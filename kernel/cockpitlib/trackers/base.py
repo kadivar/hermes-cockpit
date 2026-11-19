@@ -16,6 +16,7 @@ Shapes (each a plain dict; a tracker may carry more keys, the kernel reads only 
   created, updated, text}, in the tracker's order
 - made (`comment`): {"comment": <id>}; (`create`): {"key": <the new ticket's key>}
 """
+
 import datetime
 
 from ..errors import CockpitError
@@ -36,12 +37,25 @@ ASSIGNEE = "assignee"                     # a ticket is assigned to someone
 SPRINT = "sprint"                         # a new ticket is put in a sprint
 COMPONENT = "component"                   # a new ticket is given a component
 # fmt: on
-CAPABILITIES = (SUMMARY, STATUS, COMMENTS, IDENTITY, COMMENT, EDIT_COMMENT, ATTACHMENTS, CREATE, TRANSITION, TRANSITION_THROUGH, ASSIGNEE,
-                SPRINT, COMPONENT)
+CAPABILITIES = (
+    SUMMARY,
+    STATUS,
+    COMMENTS,
+    IDENTITY,
+    COMMENT,
+    EDIT_COMMENT,
+    ATTACHMENTS,
+    CREATE,
+    TRANSITION,
+    TRANSITION_THROUGH,
+    ASSIGNEE,
+    SPRINT,
+    COMPONENT,
+)
 
-BROWSE_URL = "{url}/browse/{key}"         # a ticket's page when the pack gives no tracker.browse_url
+BROWSE_URL = "{url}/browse/{key}"  # a ticket's page when the pack gives no tracker.browse_url
 BROWSE_FIELDS = ("url", "key", "project", "number")
-PAGE = 100                                # comments read per ticket
+PAGE = 100  # comments read per ticket
 
 
 class Unsupported(CockpitError):
@@ -52,11 +66,23 @@ def needs(intent_type: str, payload: dict) -> list:
     """The capabilities an intent of that type (its stored name) and payload needs of the tracker it is published to."""
     payload = payload or {}
     if intent_type == "jira-comment":
-        return [COMMENT, *([ATTACHMENTS] if payload.get("attach") else []),
-                *([EDIT_COMMENT] if payload.get("comment_id") or payload.get("comment_from") or payload.get("probe_title") else [])]
+        return [
+            COMMENT,
+            *([ATTACHMENTS] if payload.get("attach") else []),
+            *(
+                [EDIT_COMMENT]
+                if payload.get("comment_id") or payload.get("comment_from") or payload.get("probe_title")
+                else []
+            ),
+        ]
     if intent_type == "jira-create":
-        return [CREATE, *([COMPONENT] if payload.get("component") else []), *([SPRINT] if payload.get("sprint") else []),
-                *([ASSIGNEE] if payload.get("assignee") else []), *([TRANSITION] if payload.get("transition") else [])]
+        return [
+            CREATE,
+            *([COMPONENT] if payload.get("component") else []),
+            *([SPRINT] if payload.get("sprint") else []),
+            *([ASSIGNEE] if payload.get("assignee") else []),
+            *([TRANSITION] if payload.get("transition") else []),
+        ]
     if intent_type == "jira-transition":
         return [TRANSITION, *([ASSIGNEE] if payload.get("assignee") else [])]
     return []
@@ -73,7 +99,12 @@ def link(config: dict, key: str) -> str:
     project = key.rsplit("-", 1)[0] if "-" in key else str(config.get("project") or "")
     number = key.rsplit("-", 1)[1] if "-" in key else ""
     said = str(config.get("browse_url") or BROWSE_URL)
-    for name, value in (("url", str(config.get("url") or "").rstrip("/")), ("key", key), ("project", project), ("number", number)):
+    for name, value in (
+        ("url", str(config.get("url") or "").rstrip("/")),
+        ("key", key),
+        ("project", project),
+        ("number", number),
+    ):
         said = said.replace("{" + name + "}", value)
     return said
 
@@ -91,7 +122,7 @@ def moment(value):
         pass
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
-    elif len(text) > 5 and text[-5] in "+-" and text[-4:].isdigit():   # +0000, as some trackers write an offset
+    elif len(text) > 5 and text[-5] in "+-" and text[-4:].isdigit():  # +0000, as some trackers write an offset
         text = text[:-2] + ":" + text[-2:]
     try:
         found = datetime.datetime.fromisoformat(text)
@@ -119,8 +150,8 @@ class Tracker:
     """One tracker, as the human: reads at once, writes kept in `writes` and, in a dry run, not sent."""
 
     kind = ""
-    noun = "tracker"     # what a note to the human calls a comment's home
-    over_forge = False   # whether its tickets live on the pack's forge: such a tracker is made with the pack, not its tracker section alone
+    noun = "tracker"  # what a note to the human calls a comment's home
+    over_forge = False  # whether its tickets live on the pack's forge: such a tracker is made with the pack, not its tracker section alone
     HAS = ()
 
     def __init__(self, config, dry_run: bool = False):
@@ -168,7 +199,7 @@ class Tracker:
         for key in keys:
             try:
                 found[key] = self.status(key)
-            except Exception:   # noqa: BLE001 - a ticket that cannot be read is one without a status, whatever went wrong
+            except Exception:  # noqa: BLE001 - a ticket that cannot be read is one without a status, whatever went wrong
                 continue
         return found
 
@@ -210,8 +241,16 @@ class Wrapped(Tracker):
         self.reader = reader
 
     def capabilities(self) -> frozenset:
-        return frozenset(name for name, told in ((COMMENTS, "_request"), (STATUS, "_status"), (IDENTITY, "_myself"),
-                                                 (TRANSITION_THROUGH, "reachable")) if hasattr(self.reader, told))
+        return frozenset(
+            name
+            for name, told in (
+                (COMMENTS, "_request"),
+                (STATUS, "_status"),
+                (IDENTITY, "_myself"),
+                (TRANSITION_THROUGH, "reachable"),
+            )
+            if hasattr(self.reader, told)
+        )
 
     def me(self) -> str:
         return self.reader._myself() if hasattr(self.reader, "_myself") else ""
@@ -226,4 +265,12 @@ class Wrapped(Tracker):
         if not hasattr(self.reader, "_request"):
             raise Unsupported("the pack's tracker command has no read for comments")
         from .jira import comment_rows
-        return since_then(comment_rows((self.reader._request("GET", f"/rest/api/3/issue/{key}/comment?maxResults={PAGE}") or {}).get("comments")), since)
+
+        return since_then(
+            comment_rows(
+                (self.reader._request("GET", f"/rest/api/3/issue/{key}/comment?maxResults={PAGE}") or {}).get(
+                    "comments"
+                )
+            ),
+            since,
+        )

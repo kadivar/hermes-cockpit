@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Watcher health records and the Inbox sentence for a failure."""
+
 import json
 import os
 import re
@@ -56,6 +57,7 @@ def stale_records(pack, folder: str, now=None) -> list:
     """Registered jobs that have not succeeded within their limit: an old success, or no run at all since the job
     was registered (the cron file's time). A job that is not registered is doctor's matter, not a row here."""
     from .setup import CRON_JOBS, cron_home, cron_schedule, registered_jobs
+
     moment = time.time() if now is None else now
     registered = {str(job.get("name")) for job in registered_jobs(pack) if isinstance(job, dict)}
     found = []
@@ -74,8 +76,13 @@ def stale_records(pack, folder: str, now=None) -> list:
         jobs = os.path.join(cron_home(pack, name), "cron", "jobs.json")
         since = os.path.getmtime(jobs) if os.path.isfile(jobs) else moment
         if moment - since > limit:
-            found.append({"name": name, "record": {"ok": False, "never_ran": True},
-                          "reason": f"never ran in the {_span(moment - since)} since it was registered"})
+            found.append(
+                {
+                    "name": name,
+                    "record": {"ok": False, "never_ran": True},
+                    "reason": f"never ran in the {_span(moment - since)} since it was registered",
+                }
+            )
     return found
 
 

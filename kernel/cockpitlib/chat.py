@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """One terminal per ticket, held by this process. Closing the modal leaves it running."""
+
 import base64
 import fnmatch
 import glob
@@ -25,6 +26,7 @@ def _agent_home() -> str:
     try:
         from .pack import agent_launch, load
         from .paths import pack_path
+
         home = agent_launch(load(pack_path())).get("home") or ""
     except Exception:
         return ""
@@ -34,7 +36,12 @@ def _agent_home() -> str:
 
 
 def _filled(text: str, ticket: str) -> str:
-    return text.replace("{ticket}", ticket).replace("{wt}", wt()).replace("{workspace}", workspace()).replace("{root}", root())
+    return (
+        text.replace("{ticket}", ticket)
+        .replace("{wt}", wt())
+        .replace("{workspace}", workspace())
+        .replace("{root}", root())
+    )
 
 
 def chat_cwd(ticket: str) -> str:
@@ -71,6 +78,7 @@ def _providers() -> dict:
     try:
         from .pack import load
         from .paths import pack_path
+
         path = pack_path()
         key = (path, open(path, "rb").read(), load)
         if key not in _PROVIDERS:
@@ -121,8 +129,11 @@ def lane_transcript(card: str) -> str:
     template = _lane_glob()
     if not template or not card:
         return ""
-    found = [path for path in glob.glob(template.replace("{card_slug}", card_slug(card)).replace("{card}", card))
-             if os.path.isfile(path)]
+    found = [
+        path
+        for path in glob.glob(template.replace("{card_slug}", card_slug(card)).replace("{card}", card))
+        if os.path.isfile(path)
+    ]
     return max(found, key=os.path.getmtime) if found else ""
 
 
@@ -151,7 +162,10 @@ def chat_env(ticket: str) -> dict:
     """The pack's providers.chat.env for a chat on this ticket: {PATH} stands for the PATH the chat would have had."""
     spec = _providers().get("chat")
     table = spec.get("env") if isinstance(spec, dict) and isinstance(spec.get("env"), dict) else {}
-    return {str(key): _filled(str(value), ticket).replace("{PATH}", os.environ.get("PATH", "")) for key, value in table.items()}
+    return {
+        str(key): _filled(str(value), ticket).replace("{PATH}", os.environ.get("PATH", ""))
+        for key, value in table.items()
+    }
 
 
 def _chat_command() -> list:
@@ -164,7 +178,9 @@ def session_exists(session: str) -> bool:
     pattern = _chat_spec().get("session_glob") or ""
     if not pattern or not session:
         return False
-    return any(os.path.isfile(path) for path in glob.glob(pattern.replace("{root}", root()).replace("{session}", session)))
+    return any(
+        os.path.isfile(path) for path in glob.glob(pattern.replace("{root}", root()).replace("{session}", session))
+    )
 
 
 def _fill(argv: list, session: str, source: str) -> list:
@@ -236,6 +252,7 @@ class Term:
         import pty
         import struct
         import termios
+
         self.buf = bytearray()
         self.base = 0
         self.lock = threading.Lock()
@@ -282,7 +299,7 @@ class Term:
             end = self.base + len(self.buf)
             if offset < self.base:
                 offset = self.base
-            return bytes(self.buf[offset - self.base:]), end
+            return bytes(self.buf[offset - self.base :]), end
 
     def write(self, data: bytes) -> None:
         if not self.alive:
@@ -294,6 +311,7 @@ class Term:
         import signal
         import struct
         import termios
+
         if not self.alive:
             return
         try:
@@ -308,6 +326,7 @@ class Term:
         gone: on macOS, closing it while the reader thread sits in read() blocks for good."""
         import signal
         import time
+
         for sig in (signal.SIGHUP, signal.SIGTERM):
             try:
                 os.kill(self.pid, sig)
@@ -376,7 +395,7 @@ def ticket_of_transcript(path: str) -> str:
     prefix = template.split("{ticket}", 1)[0].replace("{root}", root()) if "{ticket}" in template else ""
     for candidate in (path, os.path.realpath(path)):
         if prefix and candidate.startswith(prefix):
-            rest = candidate[len(prefix):]
+            rest = candidate[len(prefix) :]
             match = _TICKET_KEY.match(rest)
             if match:
                 return match.group(1)
@@ -528,6 +547,7 @@ def _pick_run(ticket: str, source: str = "", card: str = ""):
 
 def _record_path(ticket: str) -> str:
     from .paths import chat_dir
+
     if _personal(ticket):
         return os.path.join(chat_dir(), "own.json")
     return qa_of(ticket, "chat.json")
@@ -556,12 +576,14 @@ def _start_record(ticket: str, run, reset: bool) -> dict:
     old = _read_record(ticket)
     previous = list(old.get("previous") or []) if isinstance(old.get("previous"), list) else []
     if reset and old.get("session"):
-        previous.append({
-            "session": old.get("session") or "",
-            "forked_from": old.get("forked_from") or "",
-            "source": old.get("source") or "",
-            "created": old.get("created") or "",
-        })
+        previous.append(
+            {
+                "session": old.get("session") or "",
+                "forked_from": old.get("forked_from") or "",
+                "source": old.get("source") or "",
+                "created": old.get("created") or "",
+            }
+        )
     personal = _personal(ticket)
     record = {
         "session": str(uuid.uuid4()),
@@ -610,21 +632,25 @@ def coding_sessions(scope: str = "pipeline") -> list:
                 mtime = os.path.getmtime(path)
             except OSError:
                 mtime = 0
-            subs.append({
-                "name": os.path.splitext(os.path.basename(path))[0],
-                "path": path,
-                "mtime": int(mtime),
-            })
-        out.append({
-            "id": row["id"],
-            "running": row["running"],
-            "ticket": row["ticket"],
-            "dir": os.path.dirname(row["path"]),
-            "prompt": row["prompt"],
-            "mtime": int(row["mtime"]),
-            "path": row["path"],
-            "subagents": subs,
-        })
+            subs.append(
+                {
+                    "name": os.path.splitext(os.path.basename(path))[0],
+                    "path": path,
+                    "mtime": int(mtime),
+                }
+            )
+        out.append(
+            {
+                "id": row["id"],
+                "running": row["running"],
+                "ticket": row["ticket"],
+                "dir": os.path.dirname(row["path"]),
+                "prompt": row["prompt"],
+                "mtime": int(row["mtime"]),
+                "path": row["path"],
+                "subagents": subs,
+            }
+        )
     out += _lane_sessions()
     out.sort(key=lambda row: (-row["mtime"], row["id"]))
     return out
@@ -639,6 +665,7 @@ def _lane_sessions() -> list:
         from .lanetranscripts import sessions
         from .pack import load
         from .paths import pack_path
+
         return sessions(board_cards(load(pack_path())["board"]))
     except Exception:
         return []
@@ -665,7 +692,7 @@ def coding_tail(path: str, offset: int = 0) -> dict:
     if chunk and not chunk.endswith(b"\n"):
         cut = chunk.rfind(b"\n")
         if cut >= 0:
-            chunk = chunk[:cut + 1]
+            chunk = chunk[: cut + 1]
     end = offset + len(chunk)
     lines = chunk.decode("utf-8", "replace").splitlines()
     entries = []
@@ -680,7 +707,13 @@ def coding_tail(path: str, offset: int = 0) -> dict:
             continue
         if not isinstance(row, dict):
             continue
-        role = row.get("role") if row.get("role") in ("user", "assistant") else row.get("type") if row.get("type") in ("user", "assistant") else ""
+        role = (
+            row.get("role")
+            if row.get("role") in ("user", "assistant")
+            else row.get("type")
+            if row.get("type") in ("user", "assistant")
+            else ""
+        )
         if role and isinstance(row.get("message"), dict):
             entries.extend(_message_entries({**row, "role": role}))
             continue
@@ -688,12 +721,14 @@ def coding_tail(path: str, offset: int = 0) -> dict:
         if special:
             entries.append(special)
             continue
-        entries.append({
-            "kind": str(row.get("kind") or row.get("type") or "text"),
-            "text": str(row.get("text") or row.get("prompt") or row.get("note") or ""),
-            "ts": str(row.get("ts") or ""),
-            "name": str(row.get("name") or ""),
-        })
+        entries.append(
+            {
+                "kind": str(row.get("kind") or row.get("type") or "text"),
+                "text": str(row.get("text") or row.get("prompt") or row.get("note") or ""),
+                "ts": str(row.get("ts") or ""),
+                "name": str(row.get("name") or ""),
+            }
+        )
     running = _running(real) or (_lane_match(real) and time.time() - os.path.getmtime(real) < LANE_LIVE_SECONDS)
     return {"path": real, "offset": end, "lines": lines, "entries": entries, "running": running}
 
@@ -706,14 +741,27 @@ TOOL_HINTS = ("command", "description", "path", "file_path", "target_file", "pat
 def _special_entry(row: dict) -> dict:
     """A transcript's own lines besides messages: the final result (with its cost and turns), the session start, a summary."""
     from .render import markdown
+
     kind = row.get("type")
     when = str(row.get("timestamp") or row.get("ts") or "")
     if kind == "result":
         text = str(row.get("result") or "")
-        return {"kind": "result", "text": text[:3000], "html": markdown(text[:12000]), "ts": when, "name": "",
-                "cost": row.get("total_cost_usd"), "turns": row.get("num_turns")}
+        return {
+            "kind": "result",
+            "text": text[:3000],
+            "html": markdown(text[:12000]),
+            "ts": when,
+            "name": "",
+            "cost": row.get("total_cost_usd"),
+            "turns": row.get("num_turns"),
+        }
     if kind == "system" and row.get("subtype") == "init":
-        return {"kind": "system", "text": f"session started · model {row.get('model', '')} · tools {len(row.get('tools') or [])}", "ts": when, "name": ""}
+        return {
+            "kind": "system",
+            "text": f"session started · model {row.get('model', '')} · tools {len(row.get('tools') or [])}",
+            "ts": when,
+            "name": "",
+        }
     if kind == "summary":
         return {"kind": "system", "text": "summary: " + str(row.get("summary") or "")[:300], "ts": when, "name": ""}
     return {}
@@ -723,6 +771,7 @@ def _message_entries(row: dict) -> list:
     """A chat-message line, in either shape the coding tools keep: by `role` (Cursor's agent) or by `type` (a `user`/`assistant` line): text, thinking, tool calls and
     their results, with the line's time."""
     from .render import markdown
+
     content = row["message"].get("content")
     when = str(row.get("timestamp") or row.get("ts") or "")
     blocks = content if isinstance(content, list) else [{"type": "text", "text": str(content or "")}]
@@ -734,18 +783,45 @@ def _message_entries(row: dict) -> list:
             found.append({"kind": "thinking", "text": str(block["thinking"])[:2000], "ts": when, "name": ""})
         if block.get("type") == "tool_result":
             given = block.get("content")
-            text = given if isinstance(given, str) else "\n".join(str(item.get("text") or "") for item in given or [] if isinstance(item, dict))
-            found.append({"kind": "tool_result", "text": text[:3000], "error": bool(block.get("is_error")), "ts": when, "name": ""})
+            text = (
+                given
+                if isinstance(given, str)
+                else "\n".join(str(item.get("text") or "") for item in given or [] if isinstance(item, dict))
+            )
+            found.append(
+                {
+                    "kind": "tool_result",
+                    "text": text[:3000],
+                    "error": bool(block.get("is_error")),
+                    "ts": when,
+                    "name": "",
+                }
+            )
         if block.get("type") == "text" and str(block.get("text") or "").strip():
             text = str(block["text"]).strip()
-            found.append({"kind": "prompt" if row["role"] == "user" else "text", "text": text, "html": markdown(text),
-                          "ts": when, "name": ""})
+            found.append(
+                {
+                    "kind": "prompt" if row["role"] == "user" else "text",
+                    "text": text,
+                    "html": markdown(text),
+                    "ts": when,
+                    "name": "",
+                }
+            )
         if block.get("type") == "tool_use":
             given = block.get("input")
             shown = given if isinstance(given, str) else json.dumps(given, ensure_ascii=False, indent=1)
             hint = next((str(given[key]) for key in TOOL_HINTS if isinstance(given, dict) and given.get(key)), "")
-            found.append({"kind": "tool_use", "name": str(block.get("name") or "tool"), "summary": (hint or shown)[:240],
-                          "input": shown[:8000], "text": "", "ts": when})
+            found.append(
+                {
+                    "kind": "tool_use",
+                    "name": str(block.get("name") or "tool"),
+                    "summary": (hint or shown)[:240],
+                    "input": shown[:8000],
+                    "text": "",
+                    "ts": when,
+                }
+            )
     return found
 
 
@@ -771,7 +847,9 @@ def chat_state(ticket: str, card: str = "") -> dict:
     }
 
 
-def open_chat(ticket: str, cols: int = 120, rows: int = 36, reset: bool = False, source: str = "", card: str = "") -> dict:
+def open_chat(
+    ticket: str, cols: int = 120, rows: int = 36, reset: bool = False, source: str = "", card: str = ""
+) -> dict:
     cwd = chat_cwd(ticket)
     with _LOCK:
         current = _TERMS.get(ticket)
@@ -791,7 +869,9 @@ def open_chat(ticket: str, cols: int = 120, rows: int = 36, reset: bool = False,
             elif not _personal(ticket):
                 fork = record.get("source") or ""
             source = os.path.splitext(os.path.basename(fork))[0] if fork else ""
-            current = Term(chat_argv(ticket, record.get("session") or "", source), cwd, cols, rows, fork, chat_env(ticket))
+            current = Term(
+                chat_argv(ticket, record.get("session") or "", source), cwd, cols, rows, fork, chat_env(ticket)
+            )
             _TERMS[ticket] = current
             attached = False
         else:
@@ -828,6 +908,7 @@ def read_chat(ticket: str, offset: int = 0) -> dict:
 
 def write_chat(ticket: str, payload: bytes) -> None:
     from .errors import CockpitError
+
     with _LOCK:
         current = _TERMS.get(ticket)
     if current is None or not current.alive:

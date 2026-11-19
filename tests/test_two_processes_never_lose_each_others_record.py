@@ -7,6 +7,7 @@ them work on one ticket, one intent, one card index or one file together. What i
 end: every number taken once, every change either there or refused with a Conflict, every card kept, and a reader
 that never sees half a file.
 """
+
 import json
 import os
 import subprocess
@@ -24,15 +25,25 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TICKET = "TASK-100"
 PACK = PACKS[0]
 # every process waits for the same moment, so they work at once however long each took to start
-HEAD = (f"import json, os, sys, time\nsys.path.insert(0, {os.path.join(ROOT, 'kernel')!r})\nme = sys.argv[1]\n"
-        "time.sleep(max(0.0, float(os.environ['START_AT']) - time.time()))\n")
+HEAD = (
+    f"import json, os, sys, time\nsys.path.insert(0, {os.path.join(ROOT, 'kernel')!r})\nme = sys.argv[1]\n"
+    "time.sleep(max(0.0, float(os.environ['START_AT']) - time.time()))\n"
+)
 
 
 def _run(code: str, count: int, timeout: int = 120) -> list:
     """The printed lines of `count` processes running the same code at once, each told its number."""
     shell = {**os.environ, "START_AT": str(time.time() + 0.1 * count)}
-    children = [subprocess.Popen([sys.executable, "-c", HEAD + code, str(index)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                 text=True, env=shell) for index in range(count)]
+    children = [
+        subprocess.Popen(
+            [sys.executable, "-c", HEAD + code, str(index)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=shell,
+        )
+        for index in range(count)
+    ]
     lines = []
     for child in children:
         out, err = child.communicate(timeout=timeout)
@@ -60,12 +71,16 @@ def test_eight_processes_creating_on_one_ticket_each_get_their_own_number(bare):
     bodies = []
     for name in files:
         with open(os.path.join(folder, name), encoding="utf-8") as handle:
-            record = json.load(handle)   # every intent is whole
+            record = json.load(handle)  # every intent is whole
         assert record["id"] == f"{TICKET}/{name[:-5]}"
         bodies.append(record["payload"]["body"])
-    assert sorted(bodies) == sorted(f"{process}-{index}" for process in range(8) for index in range(25)), "an intent was overwritten"
+    assert sorted(bodies) == sorted(f"{process}-{index}" for process in range(8) for index in range(25)), (
+        "an intent was overwritten"
+    )
     assert sorted(row["id"] for row in all_intents(TICKET)) == sorted(ids)
-    assert [name for name in os.listdir(folder) if name.startswith(".")] == [store.LOCK_NAME]   # the lock, and no temp file
+    assert [name for name in os.listdir(folder) if name.startswith(".")] == [
+        store.LOCK_NAME
+    ]  # the lock, and no temp file
 
 
 APPEND = f"""
@@ -88,7 +103,9 @@ def test_a_change_decided_on_an_older_copy_is_refused_and_none_is_lost(bare):
     create(load_pack(PACK), TICKET, "infra-note", "card", "note", {"body": "x"})
     refused = _run(APPEND, 6)
     events = [row["event"] for row in load(f"{TICKET}/001-infra-note")["history"]]
-    assert sorted(events) == sorted(f"{process}-{index}" for process in range(6) for index in range(20)), "a change was lost"
+    assert sorted(events) == sorted(f"{process}-{index}" for process in range(6) for index in range(20)), (
+        "a change was lost"
+    )
     assert sum(int(count) for count in refused) > 0, "six writers of one record never met: the test proved nothing"
 
 
@@ -124,10 +141,15 @@ def test_endorse_amend_and_hold_on_one_intent_leave_a_record_one_of_them_made(ba
     elif final["status"] == "held":
         assert final["hold"]["reason"] in done and "endorsement" not in final
     else:
-        assert final["status"] == "pending" and final["agent_summary"] in done and "hold" not in final and "endorsement" not in final
+        assert (
+            final["status"] == "pending"
+            and final["agent_summary"] in done
+            and "hold" not in final
+            and "endorsement" not in final
+        )
     with open(receipt_log(), encoding="utf-8") as handle:
         amends = sum(1 for line in handle if line.startswith("AMEND "))
-    assert amends == sum(1 for tag in done if tag.startswith("amend-"))   # an amend that was refused wrote nothing
+    assert amends == sum(1 for tag in done if tag.startswith("amend-"))  # an amend that was refused wrote nothing
 
 
 CARDS = """
@@ -140,11 +162,16 @@ for index in range(25):
 
 def test_cards_remembered_by_eight_processes_at_once_are_all_in_the_index(bare):
     from cockpitlib.kanban import _index
+
     _run(CARDS, 8)
     board = _index()["board"]
     assert len(board) == 200
-    assert all(board[f"t_{process}_{index}"] == {"kind": "worker", "ticket": "TASK-100", "key": f"{process}-{index}", "seen": True}
-               for process in range(8) for index in range(25))
+    assert all(
+        board[f"t_{process}_{index}"]
+        == {"kind": "worker", "ticket": "TASK-100", "key": f"{process}-{index}", "seen": True}
+        for process in range(8)
+        for index in range(25)
+    )
 
 
 REWRITE = """
@@ -158,12 +185,16 @@ for index in range(500):
 def test_a_reader_never_sees_half_a_record_while_it_is_rewritten_five_hundred_times(tmp_path):
     path = str(tmp_path / "record.json")
     store.dump_json(path, {"n": -1, "rows": []})
-    writer = subprocess.Popen([sys.executable, "-c", HEAD + REWRITE, "0", path], stderr=subprocess.PIPE, text=True,
-                              env={**os.environ, "START_AT": "0"})
+    writer = subprocess.Popen(
+        [sys.executable, "-c", HEAD + REWRITE, "0", path],
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "START_AT": "0"},
+    )
     reads = 0
     while writer.poll() is None:
         with open(path, encoding="utf-8") as handle:
-            record = json.load(handle)   # a decode error here is half a file
+            record = json.load(handle)  # a decode error here is half a file
         assert len(record["rows"]) == record["n"] % 50 or record["n"] == -1
         reads += 1
     assert writer.returncode == 0, writer.stderr.read()[-2000:]

@@ -12,6 +12,7 @@ stops every lane, so a commit the live pack does not load under is never merged.
 The record (watch/plugin-update.json) also keeps `previous`, the commit the last update moved the checkout from, which
 is where `rollback` goes back to, and `rolled_back_from`, so a check after a rollback says that the commits it counts
 as ahead are the ones that were rolled back."""
+
 import json
 import os
 import shutil
@@ -25,24 +26,34 @@ from .store import dump_json
 
 CHECK_EVERY = 3600
 PREFLIGHT_TIMEOUT = 120
-FLOOR_FILE = "UPDATE-FLOOR"            # tracked, at the root: its first line is the commit a rollback never goes below
-CHANGES_FILE = "UPDATE-CHANGES.json"   # in a release's tree: {"effective_changes": [key, ...]}, the pack values it changes on purpose
-SIGNERS_FILE = "UPDATE-SIGNERS"        # tracked, at the root of the INSTALLED tree: ssh allowed signers; then only a signed tag is an update
+FLOOR_FILE = "UPDATE-FLOOR"  # tracked, at the root: its first line is the commit a rollback never goes below
+CHANGES_FILE = "UPDATE-CHANGES.json"  # in a release's tree: {"effective_changes": [key, ...]}, the pack values it changes on purpose
+SIGNERS_FILE = "UPDATE-SIGNERS"  # tracked, at the root of the INSTALLED tree: ssh allowed signers; then only a signed tag is an update
 SIGNERS_ENV = "COCKPIT_UPDATE_SIGNERS"  # or this: a file of ssh allowed signers, or a GPG keyring folder
-LOCK_FILE = "requirements.lock"       # tracked, at the root: the run-time dependencies, each file with its hash (scripts/lock)
+LOCK_FILE = (
+    "requirements.lock"  # tracked, at the root: the run-time dependencies, each file with its hash (scripts/lock)
+)
 PYCACHE_ROOTS = ("kernel/cockpitlib", "kernel/cockpitlib/advisories", "dashboard/cockpit", "hooks", "hermes_side")
 
 
 def _root(root: str = "") -> str:
     """The checkout to update: the one named, else COCKPIT_PLUGIN_ROOT (tests point it at a stand-in), else this plugin."""
     from .paths import PLUGIN_ROOT
+
     return root or os.environ.get("COCKPIT_PLUGIN_ROOT") or PLUGIN_ROOT
 
 
 def _git(root: str, *args, timeout: int = 120, env=None) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, timeout=timeout, check=False, stdin=subprocess.DEVNULL,
-                              env=env)
+        return subprocess.run(
+            ["git", "-C", root, *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            env=env,
+        )
     except subprocess.TimeoutExpired as exc:
         raise CockpitError(f"git {args[0]} timed out") from exc
 
@@ -56,12 +67,14 @@ def _out(root: str, *args) -> str:
 
 def _check_path() -> str:
     from .paths import watch_dir
+
     return os.path.join(watch_dir(), "plugin-update.json")
 
 
 def _read_check() -> dict:
     """The last check as recorded; nothing on an installation with no workspace bound (the record lives in its records)."""
     from .errors import NeedMigrate
+
     try:
         data = json.load(open(_check_path(), encoding="utf-8"))
     except (OSError, ValueError, NeedMigrate):
@@ -71,16 +84,21 @@ def _read_check() -> dict:
 
 def _write_check(data: dict) -> None:
     from .errors import NeedMigrate
+
     try:
         path = _check_path()
     except NeedMigrate:
-        return   # no workspace bound: there is nowhere to keep the record, and nothing reads it
+        return  # no workspace bound: there is nowhere to keep the record, and nothing reads it
     os.makedirs(os.path.dirname(path), exist_ok=True)
     dump_json(path, data)
 
 
 KEPT = ("previous", "rolled_back_from")
-SIGNED = ("tag", "unsigned_ahead", "signers")   # in the record only when signers are named: the tag offered, what is ahead of it
+SIGNED = (
+    "tag",
+    "unsigned_ahead",
+    "signers",
+)  # in the record only when signers are named: the tag offered, what is ahead of it
 
 
 def _kept(root: str, head: str) -> dict:
@@ -89,7 +107,7 @@ def _kept(root: str, head: str) -> dict:
     last = _read_check()
     found = {"previous": last["previous"]} if last.get("previous") else {}
     if last.get("rehomed_from"):
-        found["rehomed_from"] = last["rehomed_from"]   # the repository this checkout was moved from (rehome.py)
+        found["rehomed_from"] = last["rehomed_from"]  # the repository this checkout was moved from (rehome.py)
     left = str(last.get("rolled_back_from") or "")
     if left and not _is_ancestor(root, left, head):
         found["rolled_back_from"] = left
@@ -107,15 +125,15 @@ def remote_branch(root: str) -> str:
     done = _git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
     name = done.stdout.strip() if done.returncode == 0 else ""
     if name.startswith("origin/"):
-        return name[len("origin/"):]
+        return name[len("origin/") :]
     done = _git(root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
     name = done.stdout.strip() if done.returncode == 0 else ""
     if name.startswith("refs/remotes/origin/"):
-        return name[len("refs/remotes/origin/"):]
+        return name[len("refs/remotes/origin/") :]
     done = _git(root, "ls-remote", "--symref", "origin", "HEAD")
     for line in (done.stdout or "").splitlines() if done.returncode == 0 else []:
         if line.startswith("ref: refs/heads/"):
-            return line.split()[1][len("refs/heads/"):]   # "ref: refs/heads/<branch>\tHEAD"
+            return line.split()[1][len("refs/heads/") :]  # "ref: refs/heads/<branch>\tHEAD"
     return "master"
 
 
@@ -130,13 +148,20 @@ def _signers(root: str):
             return {"kind": "gpg", "path": named, "source": f"{SIGNERS_ENV}={named}"}
         if os.path.isfile(named):
             return {"kind": "ssh", "path": named, "source": f"{SIGNERS_ENV}={named}"}
-        raise CockpitError(f"{SIGNERS_ENV} names {named}, which is neither a file of allowed signers nor a keyring folder: no update is "
-                           "offered or applied until it is one")
+        raise CockpitError(
+            f"{SIGNERS_ENV} names {named}, which is neither a file of allowed signers nor a keyring folder: no update is "
+            "offered or applied until it is one"
+        )
     if not _out(root, "ls-tree", "--name-only", "HEAD", "--", SIGNERS_FILE):
         return None
-    path = os.path.join(_out(root, "rev-parse", "--absolute-git-dir"), "cockpit-update-signers")   # beside git's own files, no working file
+    path = os.path.join(
+        _out(root, "rev-parse", "--absolute-git-dir"), "cockpit-update-signers"
+    )  # beside git's own files, no working file
     from .store import write_text
-    write_text(path, _out(root, "show", f"HEAD:{SIGNERS_FILE}") + "\n")   # whole or not at all: two checks may write it at once
+
+    write_text(
+        path, _out(root, "show", f"HEAD:{SIGNERS_FILE}") + "\n"
+    )  # whole or not at all: two checks may write it at once
     return {"kind": "ssh", "path": path, "source": f"{SIGNERS_FILE} of the installed commit"}
 
 
@@ -147,17 +172,41 @@ def _verify_tag(root: str, tag: str, signers: dict) -> str:
     if _git(root, "cat-file", "-t", ref).stdout.strip() != "tag":
         return "it is not a signed tag (a plain tag, or no tag at all, carries no signature)"
     if signers["kind"] == "ssh":
-        done = _git(root, "-c", f"gpg.ssh.allowedSignersFile={signers['path']}", "-c", "gpg.program=false", "-c", "gpg.openpgp.program=false",
-                    "verify-tag", ref)
+        done = _git(
+            root,
+            "-c",
+            f"gpg.ssh.allowedSignersFile={signers['path']}",
+            "-c",
+            "gpg.program=false",
+            "-c",
+            "gpg.openpgp.program=false",
+            "verify-tag",
+            ref,
+        )
     else:
-        done = _git(root, "-c", f"gpg.ssh.allowedSignersFile={os.devnull}", "verify-tag", ref, env={**os.environ, "GNUPGHOME": signers["path"]})
+        done = _git(
+            root,
+            "-c",
+            f"gpg.ssh.allowedSignersFile={os.devnull}",
+            "verify-tag",
+            ref,
+            env={**os.environ, "GNUPGHOME": signers["path"]},
+        )
     return "" if done.returncode == 0 else f"its signature is not one of an allowed signer ({_last_line(done)})"
 
 
 def _tags_ahead(root: str, branch: str, local: str) -> list:
     """Every tag on origin's branch that is ahead of the checkout, the furthest first: [(name, commit, commits ahead)]."""
-    listed = _out(root, "for-each-ref", "--merged", f"origin/{branch}", "--contains", local,
-                  "--format=%(refname:strip=2)%09%(objectname)%09%(*objectname)", "refs/tags")
+    listed = _out(
+        root,
+        "for-each-ref",
+        "--merged",
+        f"origin/{branch}",
+        "--contains",
+        local,
+        "--format=%(refname:strip=2)%09%(objectname)%09%(*objectname)",
+        "refs/tags",
+    )
     rows = []
     for line in listed.splitlines():
         name, target, peeled = (line.split("\t") + ["", ""])[:3]
@@ -190,18 +239,34 @@ def status(root: str = "") -> dict:
     {sha, short, behind, checked_at, error}, desktop_stale}."""
     root = _root(root)
     if not os.path.isdir(os.path.join(root, ".git")) and not os.path.isfile(os.path.join(root, ".git")):
-        return {"installed": None, "dirty": False, "remote": {}, "desktop_stale": "", "error": f"{root} is not a git checkout"}
+        return {
+            "installed": None,
+            "dirty": False,
+            "remote": {},
+            "desktop_stale": "",
+            "error": f"{root} is not a git checkout",
+        }
     sha = _out(root, "rev-parse", "HEAD")
     subject = _out(root, "log", "-1", "--format=%s")
     date = _out(root, "log", "-1", "--format=%cI")
     dirty = bool(_out(root, "status", "--porcelain", "--untracked-files=no"))
     check = _read_check()
-    remote = {key: check.get(key) for key in ("sha", "short", "behind", "checked_at", "error", "branch", *KEPT, *SIGNED) if key in check}
+    remote = {
+        key: check.get(key)
+        for key in ("sha", "short", "behind", "checked_at", "error", "branch", *KEPT, *SIGNED)
+        if key in check
+    }
     if check.get("local") and check.get("local") != sha:
-        remote["behind"] = None   # the checkout moved since the check: the count no longer means anything
+        remote["behind"] = None  # the checkout moved since the check: the count no longer means anything
     from .setup import desktop_copy_stale
-    return {"installed": {"sha": sha, "short": sha[:7], "subject": subject, "date": date, "branch": branch_of(root)},
-            "dirty": dirty, "remote": remote, "desktop_stale": desktop_copy_stale(root), "error": ""}
+
+    return {
+        "installed": {"sha": sha, "short": sha[:7], "subject": subject, "date": date, "branch": branch_of(root)},
+        "dirty": dirty,
+        "remote": remote,
+        "desktop_stale": desktop_copy_stale(root),
+        "error": "",
+    }
 
 
 def check(root: str = "", now=None) -> dict:
@@ -214,14 +279,16 @@ def check(root: str = "", now=None) -> dict:
     done = _git(root, "fetch", "-q", "origin", branch)
     record = {**_kept(root, local), "local": local, "branch": branch, "checked_at": moment}
     if done.returncode != 0:
-        record.update(error=(done.stderr or done.stdout or "fetch failed").strip()[-200:], behind=None, sha="", short="")
+        record.update(
+            error=(done.stderr or done.stdout or "fetch failed").strip()[-200:], behind=None, sha="", short=""
+        )
         _write_check(record)
         return status(root)
     remote = _out(root, "rev-parse", f"origin/{branch}")
     behind = int(_out(root, "rev-list", "--count", f"HEAD..origin/{branch}") or 0)
     record.update(sha=remote, short=remote[:7], behind=behind, error="")
     signers = _signers(root)
-    if signers:   # only a tag one of them signed is an update: the head itself, unsigned, is not offered
+    if signers:  # only a tag one of them signed is an update: the head itself, unsigned, is not offered
         _fetch_tags(root)
         record.update(_signed_fields(_offer(root, branch, local, signers), behind, signers))
     _write_check(record)
@@ -230,8 +297,14 @@ def check(root: str = "", now=None) -> dict:
 
 def _signed_fields(offer: dict, head_ahead: int, signers: dict) -> dict:
     """What the record says in the signed mode: the offered tag's commit and distance, and how much lies beyond it."""
-    return {"sha": offer["commit"], "short": offer["commit"][:7], "behind": offer["behind"], "tag": offer["tag"],
-            "unsigned_ahead": max(0, head_ahead - offer["behind"]), "signers": signers["source"]}
+    return {
+        "sha": offer["commit"],
+        "short": offer["commit"][:7],
+        "behind": offer["behind"],
+        "tag": offer["tag"],
+        "unsigned_ahead": max(0, head_ahead - offer["behind"]),
+        "signers": signers["source"],
+    }
 
 
 def check_if_due(root: str = "", now=None) -> str:
@@ -263,17 +336,31 @@ def inbox_row() -> dict:
     if check_.get("local") and check_.get("local") != current:
         return {}
     from .afterupdate import launcher
+
     left = str(check_.get("rolled_back_from") or "")
-    text = (f"cockpit is {behind} commit(s) behind its repository ({str(check_.get('short') or '')})"
-            + (f", after a rollback from {left[:7]} (an update brings those commits back)" if left else "")
-            + f": Settings → Update, or `{launcher('cockpit', _root())} update apply`")
-    return {"name": "update", "update": True, "ok": False, "reason": text, "summary": text, "fails": 0, "last_ok": None, "last_error": None,
-            "error": ""}   # `update`: an update to apply, not a watcher that failed (the Inbox offers the update, not a run)
+    text = (
+        f"cockpit is {behind} commit(s) behind its repository ({str(check_.get('short') or '')})"
+        + (f", after a rollback from {left[:7]} (an update brings those commits back)" if left else "")
+        + f": Settings → Update, or `{launcher('cockpit', _root())} update apply`"
+    )
+    return {
+        "name": "update",
+        "update": True,
+        "ok": False,
+        "reason": text,
+        "summary": text,
+        "fails": 0,
+        "last_ok": None,
+        "last_error": None,
+        "error": "",
+    }  # `update`: an update to apply, not a watcher that failed (the Inbox offers the update, not a run)
 
 
 def _spawn(argv: list) -> None:
     """Start a command detached from this process (the gateway restart drains running jobs for minutes)."""
-    subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    subprocess.Popen(
+        argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+    )
 
 
 def _clear_bytecode(root: str) -> int:
@@ -290,9 +377,21 @@ def _record_hermes_revision(name: str, revision: str) -> str:
     """Hermes's install record of the plugin, so `hermes plugins check-updates` agrees with the checkout. Best effort."""
     try:
         from .hermesrt import run_helper
-        results = run_helper("plugins", {"ops": [{"op": "record_revision", "name": name, "revision": revision}]}).get("results") or []
+
+        results = (
+            run_helper("plugins", {"ops": [{"op": "record_revision", "name": name, "revision": revision}]}).get(
+                "results"
+            )
+            or []
+        )
         first = results[0] if results else {}
-        return "" if first is True else str((first or {}).get("error") or "not recorded") if isinstance(first, dict) else ""
+        return (
+            ""
+            if first is True
+            else str((first or {}).get("error") or "not recorded")
+            if isinstance(first, dict)
+            else ""
+        )
     except Exception as exc:  # noqa: BLE001 - the update stands whether or not Hermes's record follows
         return str(exc)[:160]
 
@@ -320,7 +419,11 @@ def _commit(root: str, name: str) -> str:
     """The commit a human named (a hash, a tag, a branch), as its full hash. A name git would read as an option, or one
     that is no commit of this checkout, is refused."""
     name = str(name or "").strip()
-    done = _git(root, "rev-parse", "--verify", "--quiet", name + "^{commit}") if name and not name.startswith("-") else None
+    done = (
+        _git(root, "rev-parse", "--verify", "--quiet", name + "^{commit}")
+        if name and not name.startswith("-")
+        else None
+    )
     if done is None or done.returncode != 0 or not done.stdout.strip():
         raise CockpitError(f"{name or '(nothing)'} is not a commit of this checkout")
     return done.stdout.strip()
@@ -330,6 +433,7 @@ def _bound_pack() -> str:
     """The live pack's file, or empty on an installation with no workspace bound."""
     from .errors import NeedMigrate
     from .paths import pack_path
+
     try:
         return pack_path()
     except NeedMigrate:
@@ -346,7 +450,9 @@ def _export(root: str, commit: str, folder: str) -> str:
     os.makedirs(tree)
     archive = os.path.join(folder, "tree.tar")
     _out(root, "archive", "--format=tar", "-o", archive, commit)
-    done = subprocess.run(["tar", "-xf", archive, "-C", tree], capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+    done = subprocess.run(
+        ["tar", "-xf", archive, "-C", tree], capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL
+    )
     if done.returncode != 0:
         raise CockpitError(f"update refused: the tree of {commit[:7]} could not be unpacked: {_last_line(done)}")
     return tree
@@ -372,8 +478,16 @@ def _cockpit(tree: str, python: str, env: dict, *args) -> subprocess.CompletedPr
     A command that does not answer in time has failed."""
     argv = [python, os.path.join(tree, "bin", "cockpit"), *args]
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=PREFLIGHT_TIMEOUT, env=env, cwd=tree, check=False,
-                              stdin=subprocess.DEVNULL)
+        return subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=PREFLIGHT_TIMEOUT,
+            env=env,
+            cwd=tree,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(argv, 124, "", f"no answer within {PREFLIGHT_TIMEOUT} s")
 
@@ -424,9 +538,16 @@ def _preflight(root: str, commit: str, compare: bool = True) -> dict:
     skip it; an installation with no workspace has no live pack and says so."""
     pack = _bound_pack()
     if not pack:
-        return {"ran": False, "checks": [], "effective_changes": [],
-                "notes": ["pre-flight skipped: no workspace is bound, so there is no live pack to check the new code against"]}
+        return {
+            "ran": False,
+            "checks": [],
+            "effective_changes": [],
+            "notes": [
+                "pre-flight skipped: no workspace is bound, so there is no live pack to check the new code against"
+            ],
+        }
     from .paths import hermes_home
+
     env = {**os.environ, "COCKPIT_PACK": pack, "COCKPIT_HERMES_HOME": hermes_home(), "PYTHONDONTWRITEBYTECODE": "1"}
     python = _python(root)
     found = {"ran": True, "checks": ["pack check"], "effective_changes": [], "notes": []}
@@ -436,29 +557,46 @@ def _preflight(root: str, commit: str, compare: bool = True) -> dict:
         checked = _cockpit(tree, python, env, "pack", "check")
         if checked.returncode != 0:
             # a new dependency is installed only after the merge, so the new code may fail here for lack of it: say so
-            hint = (" (pyproject.toml changes with it: if the new code needs a dependency this environment lacks, install it "
-                    "into the plugin's environment and apply again)") if _out(root, "diff", "--name-only", "HEAD", commit, "--", "pyproject.toml") else ""
-            raise CockpitError(f"update refused: the live pack ({pack}) does not load under {commit[:7]}, and a pack that does not "
-                               f"load stops every lane: {_last_line(checked)}{hint}")
+            hint = (
+                (
+                    " (pyproject.toml changes with it: if the new code needs a dependency this environment lacks, install it "
+                    "into the plugin's environment and apply again)"
+                )
+                if _out(root, "diff", "--name-only", "HEAD", commit, "--", "pyproject.toml")
+                else ""
+            )
+            raise CockpitError(
+                f"update refused: the live pack ({pack}) does not load under {commit[:7]}, and a pack that does not "
+                f"load stops every lane: {_last_line(checked)}{hint}"
+            )
         theirs = _effective(tree, python, env, commit[:7]) if compare else None
         ours = _effective(root, python, env, "the installed kernel") if theirs is not None else None
         if theirs is not None and ours is None:
-            found["notes"].append(f"pre-flight: {commit[:7]} prints the pack's effective values and the installed kernel does not, "
-                                  "so they were not compared this once")
+            found["notes"].append(
+                f"pre-flight: {commit[:7]} prints the pack's effective values and the installed kernel does not, "
+                "so they were not compared this once"
+            )
         if theirs is not None and ours is not None:
             found["checks"].append("pack effective")
             before, after = _flat(ours), _flat(theirs)
             missing = object()
-            differs = sorted(key for key in set(before) | set(after) if before.get(key, missing) != after.get(key, missing))
+            differs = sorted(
+                key for key in set(before) | set(after) if before.get(key, missing) != after.get(key, missing)
+            )
             declared = _declared(tree)
             silent = [key for key in differs if not any(key == name or key.startswith(name + ".") for name in declared)]
             if silent:
-                raise CockpitError(f"update refused: {commit[:7]} changes what the live pack means without declaring it ("
-                                   + ", ".join(silent[:8]) + (f" and {len(silent) - 8} more" if len(silent) > 8 else "")
-                                   + f"): a release lists such keys under effective_changes in {CHANGES_FILE}")
+                raise CockpitError(
+                    f"update refused: {commit[:7]} changes what the live pack means without declaring it ("
+                    + ", ".join(silent[:8])
+                    + (f" and {len(silent) - 8} more" if len(silent) > 8 else "")
+                    + f"): a release lists such keys under effective_changes in {CHANGES_FILE}"
+                )
             if differs:
                 found["effective_changes"] = differs
-                found["notes"].append("pre-flight: the update changes these pack values, as it declares: " + ", ".join(differs))
+                found["notes"].append(
+                    "pre-flight: the update changes these pack values, as it declares: " + ", ".join(differs)
+                )
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     return found
@@ -489,27 +627,37 @@ def apply(root: str = "", restart: bool = True, now=None, to: str = "") -> dict:
         if to:
             why = _verify_tag(root, to, signers)
             if why:
-                raise CockpitError(f"--to {to}: update refused, {why}. With signers named ({signers['source']}) an update goes to a signed tag")
+                raise CockpitError(
+                    f"--to {to}: update refused, {why}. With signers named ({signers['source']}) an update goes to a signed tag"
+                )
             to = f"refs/tags/{to}"
         else:
             ahead = int(_out(root, "rev-list", "--count", f"{before}..{target}") or 0)
             if ahead and not offer["tag"]:
-                raise CockpitError(f"update refused: origin/{branch} is {ahead} commit(s) ahead and none of them carries a tag signed by an "
-                                   f"allowed signer ({signers['source']})" + "".join(f"; {line}" for line in offer["refused"][:3]))
-            to = f"refs/tags/{offer['tag']}" if offer["tag"] else ""   # nothing ahead: the head is where the checkout is already
+                raise CockpitError(
+                    f"update refused: origin/{branch} is {ahead} commit(s) ahead and none of them carries a tag signed by an "
+                    f"allowed signer ({signers['source']})" + "".join(f"; {line}" for line in offer["refused"][:3])
+                )
+            to = (
+                f"refs/tags/{offer['tag']}" if offer["tag"] else ""
+            )  # nothing ahead: the head is where the checkout is already
     if to:
         newest, target = target, _commit(root, to)
         if not _is_ancestor(root, target, newest):
-            raise CockpitError(f"--to {to}: {target[:7]} is not on origin/{branch}, and an update only moves along its repository's line")
+            raise CockpitError(
+                f"--to {to}: {target[:7]} is not on origin/{branch}, and an update only moves along its repository's line"
+            )
         if not _is_ancestor(root, before, target):
-            raise CockpitError(f"--to {to}: {target[:7]} is not ahead of the installed {before[:7]}: `update rollback --to` goes back")
+            raise CockpitError(
+                f"--to {to}: {target[:7]} is not ahead of the installed {before[:7]}: `update rollback --to` goes back"
+            )
     # only a commit the checkout would move to is checked: one already here changes nothing, one off its line is refused below
     checked = _preflight(root, target) if target != before and _is_ancestor(root, before, target) else {}
     pulled = _git(root, "merge", "--ff-only", target)
     if pulled.returncode != 0:
         raise CockpitError("not a fast-forward: " + (pulled.stderr or pulled.stdout or "").strip()[-200:])
     result = _finish(root, before, branch, restart, now, checked)
-    if signers:   # the record counts what is still offered (a signed tag beyond a named one), not the unsigned head
+    if signers:  # the record counts what is still offered (a signed tag beyond a named one), not the unsigned head
         after = _out(root, "rev-parse", "HEAD")
         head_ahead = int(_out(root, "rev-list", "--count", f"{after}..origin/{branch}") or 0)
         left = int(_out(root, "rev-list", "--count", f"{after}..{offer['commit']}") or 0)
@@ -523,27 +671,37 @@ def _finish(root: str, before: str, branch: str, restart: bool, now, checked: di
     bytecode, the Desktop bundle time, Hermes's record, the update record, the gateway restart, the line left to the human."""
     after = _out(root, "rev-parse", "HEAD")
     changed = _out(root, "diff", "--name-only", f"{before}..{after}").splitlines() if after != before else []
-    span = f"{after}..{before}" if back else f"{before}..{after}"   # a rollback lists the commits it left
+    span = f"{after}..{before}" if back else f"{before}..{after}"  # a rollback lists the commits it left
     commits = _out(root, "log", "--no-decorate", "--format=%h %s", span).splitlines() if after != before else []
     pip = ""
     if (set(changed) & {"pyproject.toml", LOCK_FILE}) and os.path.exists(os.path.join(root, ".venv", "bin", "pip")):
         pip = _refresh_dependencies(root)
     cleared = _clear_bytecode(root) if after != before else 0
     from .setup import desktop_refresh
+
     desktop = desktop_refresh(root) or any(name.startswith("desktop/") for name in changed)
     recorded = _record_hermes_revision(os.path.basename(root), after) if after != before else ""
     # the checkout may now be short of origin (a named commit, a rollback): the record says how far, and of which commit
     counted = _git(root, "rev-list", "--count", f"HEAD..origin/{branch}")
-    behind = int(counted.stdout.strip() or 0) if counted.returncode == 0 else None   # no origin branch here to count against
+    behind = (
+        int(counted.stdout.strip() or 0) if counted.returncode == 0 else None
+    )  # no origin branch here to count against
     newest = _out(root, "rev-parse", f"origin/{branch}") if behind else "" if behind is None else after
-    record = {"local": after, "branch": branch, "checked_at": time.time() if now is None else now, "sha": newest, "short": newest[:7],
-              "behind": behind, "error": ""}
+    record = {
+        "local": after,
+        "branch": branch,
+        "checked_at": time.time() if now is None else now,
+        "sha": newest,
+        "short": newest[:7],
+        "behind": behind,
+        "error": "",
+    }
     if after == before:
-        record.update(_kept(root, after))             # nothing moved: what the record knew still holds
+        record.update(_kept(root, after))  # nothing moved: what the record knew still holds
     elif back:
-        record["rolled_back_from"] = before           # and no `previous`: a second rollback names its commit
+        record["rolled_back_from"] = before  # and no `previous`: a second rollback names its commit
     else:
-        record["previous"] = before                   # where `rollback` goes back to
+        record["previous"] = before  # where `rollback` goes back to
     _write_check(record)
     restarted = "skipped"
     if restart and after != before:
@@ -553,16 +711,37 @@ def _finish(root: str, before: str, branch: str, restart: bool, now, checked: di
             restarted = "requested"
         else:
             restarted = "hermes not found"
-    result = {"ok": True, "from": before[:7], "to": after[:7], "changed": after != before, "commits": commits, "files": len(changed), "pip": pip,
-              "bytecode_cleared": cleared, "desktop": bool(desktop), "hermes_record": recorded, "restart": restarted,
-              "preflight": checked,
-              "out": ((f"rolled back {before[:7]} → {after[:7]}: {len(commits)} commit(s) left" if back else
-                       f"updated {before[:7]} → {after[:7]}: {len(commits)} commit(s)") if after != before else
-                      f"already at {after[:7]}" if back else "already up to date")
-              + (f"; {pip}" if pip else "") + ("; gateway restart requested" if restarted == "requested" else "")
-              + ("; restart the Desktop to load the new UI" if desktop else "")}
+    result = {
+        "ok": True,
+        "from": before[:7],
+        "to": after[:7],
+        "changed": after != before,
+        "commits": commits,
+        "files": len(changed),
+        "pip": pip,
+        "bytecode_cleared": cleared,
+        "desktop": bool(desktop),
+        "hermes_record": recorded,
+        "restart": restarted,
+        "preflight": checked,
+        "out": (
+            (
+                f"rolled back {before[:7]} → {after[:7]}: {len(commits)} commit(s) left"
+                if back
+                else f"updated {before[:7]} → {after[:7]}: {len(commits)} commit(s)"
+            )
+            if after != before
+            else f"already at {after[:7]}"
+            if back
+            else "already up to date"
+        )
+        + (f"; {pip}" if pip else "")
+        + ("; gateway restart requested" if restarted == "requested" else "")
+        + ("; restart the Desktop to load the new UI" if desktop else ""),
+    }
     # what is left to the human, as one line for this machine's shell: the launcher resolved, the seats, doctor, the Desktop
     from .afterupdate import after as next_steps
+
     result["next"] = next_steps(result, root)
     return result
 
@@ -576,7 +755,9 @@ def _floor(root: str) -> str:
     try:
         return _commit(root, lines[0] if lines else "")
     except CockpitError as exc:
-        raise CockpitError(f"rollback refused: {FLOOR_FILE} names no commit of this checkout, so how far back is safe is unknown") from exc
+        raise CockpitError(
+            f"rollback refused: {FLOOR_FILE} names no commit of this checkout, so how far back is safe is unknown"
+        ) from exc
 
 
 def rollback(root: str = "", restart: bool = True, now=None, to: str = "") -> dict:
@@ -592,21 +773,31 @@ def rollback(root: str = "", restart: bool = True, now=None, to: str = "") -> di
     before = seen["installed"]["sha"]
     name = to or str(_read_check().get("previous") or "")
     if not name:
-        raise CockpitError("nothing to roll back to: no update is recorded since the last rollback; name the commit: "
-                           "`cockpit update rollback --to <commit>`")
+        raise CockpitError(
+            "nothing to roll back to: no update is recorded since the last rollback; name the commit: "
+            "`cockpit update rollback --to <commit>`"
+        )
     target = _commit(root, name)
     if not _is_ancestor(root, target, before):
-        raise CockpitError(f"{target[:7]} is not behind the installed {before[:7]}: a rollback only goes back along the checkout's own history")
+        raise CockpitError(
+            f"{target[:7]} is not behind the installed {before[:7]}: a rollback only goes back along the checkout's own history"
+        )
     floor = _floor(root)
     if floor and not _is_ancestor(root, floor, target):
-        raise CockpitError(f"rollback refused: {target[:7]} is below the floor {floor[:7]} ({FLOOR_FILE}): this installation does not go back that far")
+        raise CockpitError(
+            f"rollback refused: {target[:7]} is below the floor {floor[:7]} ({FLOOR_FILE}): this installation does not go back that far"
+        )
     branch = remote_branch(root)
     checked = {}
     if target != before:
         # the older code meets the same live pack: its own pack check, not the comparison of values (they differ on purpose)
         checked = _preflight(root, target, compare=False)
         on_branch = _out(root, "rev-parse", "--abbrev-ref", "HEAD") != "HEAD"
-        moved = _git(root, "checkout", "-q", "-B", branch_of(root), target) if on_branch else _git(root, "checkout", "-q", "--detach", target)
+        moved = (
+            _git(root, "checkout", "-q", "-B", branch_of(root), target)
+            if on_branch
+            else _git(root, "checkout", "-q", "--detach", target)
+        )
         if moved.returncode != 0:
             raise CockpitError("rollback failed: " + (moved.stderr or moved.stdout or "").strip()[-200:])
     return _finish(root, before, branch, restart, now, checked, back=True)

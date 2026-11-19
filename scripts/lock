@@ -16,6 +16,7 @@ Every release file's hash is listed (each wheel and the source archive), so one 
 both supported systems. The set is resolved for each of them, and a package only some of them need carries a marker.
 Standard library and pip only.
 """
+
 import json
 import os
 import re
@@ -28,7 +29,10 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RUNTIME, TEST = "requirements.lock", "requirements-test.lock"
 PYTHONS = ("3.11", "3.12", "3.13")
-PLATFORMS = (("linux", ("manylinux2014_x86_64", "manylinux_2_17_x86_64", "manylinux_2_28_x86_64")), ("darwin", ("macosx_11_0_arm64",)))
+PLATFORMS = (
+    ("linux", ("manylinux2014_x86_64", "manylinux_2_17_x86_64", "manylinux_2_28_x86_64")),
+    ("darwin", ("macosx_11_0_arm64",)),
+)
 INDEX = "https://pypi.org/pypi/{name}/{version}/json"
 ENTRY = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)(?:\s*;\s*([^\\]+?))?\s*\\?$")
 HASH = re.compile(r"^\s+--hash=sha256:([0-9a-f]{64})\s*\\?$")
@@ -53,14 +57,34 @@ def resolve(requirements: list, python: str, platforms: tuple) -> dict:
     """{name: version} pip would install for that Python on that system, from wheels, asked without installing."""
     with tempfile.TemporaryDirectory() as scratch:
         report = os.path.join(scratch, "report.json")
-        argv = [sys.executable, "-m", "pip", "install", "--dry-run", "--ignore-installed", "--quiet", "--no-input", "--disable-pip-version-check",
-                "--report", report, "--target", os.path.join(scratch, "target"), "--only-binary", ":all:", "--python-version", python,
-                "--implementation", "cp"]
+        argv = [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--dry-run",
+            "--ignore-installed",
+            "--quiet",
+            "--no-input",
+            "--disable-pip-version-check",
+            "--report",
+            report,
+            "--target",
+            os.path.join(scratch, "target"),
+            "--only-binary",
+            ":all:",
+            "--python-version",
+            python,
+            "--implementation",
+            "cp",
+        ]
         for platform in platforms:
             argv += ["--platform", platform]
         done = subprocess.run(argv + list(requirements), capture_output=True, text=True, check=False)
         if done.returncode != 0:
-            raise SystemExit(f"pip could not resolve for python {python} on {platforms[0]}: {(done.stderr or done.stdout).strip()[-400:]}")
+            raise SystemExit(
+                f"pip could not resolve for python {python} on {platforms[0]}: {(done.stderr or done.stdout).strip()[-400:]}"
+            )
         items = json.load(open(report, encoding="utf-8"))["install"]
     return {canonical(item["metadata"]["name"]): item["metadata"]["version"] for item in items}
 
@@ -68,8 +92,10 @@ def resolve(requirements: list, python: str, platforms: tuple) -> dict:
 def _trust():
     """The certificate authorities pip itself trusts, where this Python was built without the system's."""
     import ssl
+
     try:
         from pip._vendor import certifi
+
         return ssl.create_default_context(cafile=certifi.where())
     except ImportError:
         return ssl.create_default_context()
@@ -94,8 +120,10 @@ def resolved(requirements: list) -> dict:
     every = {(python, system) for python in PYTHONS for system, _platforms in PLATFORMS}
     for name, versions in sorted(seen.items()):
         if len(versions) != 1:
-            raise SystemExit(f"{name} resolves to several versions ({', '.join(sorted(versions))}): bound it in pyproject.toml")
-        (version, where), = versions.items()
+            raise SystemExit(
+                f"{name} resolves to several versions ({', '.join(sorted(versions))}): bound it in pyproject.toml"
+            )
+        ((version, where),) = versions.items()
         found[name] = (version, marker(where, every))
     return found
 
@@ -114,12 +142,17 @@ def marker(where: set, every: set) -> str:
 
 
 def render(pins: dict, digests: dict, what: str) -> str:
-    lines = [f"# {what}. Written by scripts/lock from pyproject.toml: do not edit by hand.",
-             "# pip install --require-hashes -r <this file> && pip install --no-deps -e ."]
+    lines = [
+        f"# {what}. Written by scripts/lock from pyproject.toml: do not edit by hand.",
+        "# pip install --require-hashes -r <this file> && pip install --no-deps -e .",
+    ]
     for name, (version, mark) in sorted(pins.items()):
         lines.append(f"{name}=={version}" + (f" ; {mark}" if mark else "") + " \\")
         chosen = digests[(name, version)]
-        lines += [f"    --hash=sha256:{digest}" + (" \\" if index < len(chosen) - 1 else "") for index, digest in enumerate(chosen)]
+        lines += [
+            f"    --hash=sha256:{digest}" + (" \\" if index < len(chosen) - 1 else "")
+            for index, digest in enumerate(chosen)
+        ]
     return "\n".join(lines) + "\n"
 
 
@@ -156,10 +189,21 @@ def problems(root: str = ROOT) -> list:
     for name, pins in locks.items():
         found += [f"{name}: {package} has no hash" for package, pin in pins.items() if not pin["hashes"]]
         found += [f"{name}: the plugin itself is not a dependency" for package in pins if package == "hermes-cockpit"]
-    found += [f"{RUNTIME}: {required(line)} is declared in pyproject.toml and not locked" for line in runtime if required(line) not in locks[RUNTIME]]
-    found += [f"{TEST}: {required(line)} is declared in pyproject.toml and not locked" for line in runtime + test if required(line) not in locks[TEST]]
-    found += [f"{TEST}: {package} is {locks[TEST].get(package, {}).get('version', 'absent')}, and {RUNTIME} has {pin['version']}"
-              for package, pin in locks[RUNTIME].items() if locks[TEST].get(package, {}).get("version") != pin["version"]]
+    found += [
+        f"{RUNTIME}: {required(line)} is declared in pyproject.toml and not locked"
+        for line in runtime
+        if required(line) not in locks[RUNTIME]
+    ]
+    found += [
+        f"{TEST}: {required(line)} is declared in pyproject.toml and not locked"
+        for line in runtime + test
+        if required(line) not in locks[TEST]
+    ]
+    found += [
+        f"{TEST}: {package} is {locks[TEST].get(package, {}).get('version', 'absent')}, and {RUNTIME} has {pin['version']}"
+        for package, pin in locks[RUNTIME].items()
+        if locks[TEST].get(package, {}).get("version") != pin["version"]
+    ]
     return found
 
 
@@ -170,7 +214,10 @@ def write(root: str = ROOT) -> list:
     # the runtime set is the test set's own choice of versions, so the suite runs what an installation runs
     pins = {name: both[name] for name in alone}
     digests = {(name, version): hashes(name, version) for name, (version, _mark) in both.items()}
-    for name, chosen, what in ((RUNTIME, pins, "What the plugin needs to run"), (TEST, both, "What the plugin and its tests need")):
+    for name, chosen, what in (
+        (RUNTIME, pins, "What the plugin needs to run"),
+        (TEST, both, "What the plugin and its tests need"),
+    ):
         open(os.path.join(root, name), "w", encoding="utf-8").write(render(chosen, digests, what))
     return [f"{RUNTIME}: {len(pins)} packages", f"{TEST}: {len(both)} packages"]
 
@@ -180,7 +227,14 @@ def main(argv, root: str = ROOT) -> int:
         found = problems(root)
         for line in found:
             print(line, file=sys.stderr)
-        print("lock files: " + (f"{len(found)} problem(s): scripts/lock writes them again" if found else "well formed, and they cover pyproject.toml"))
+        print(
+            "lock files: "
+            + (
+                f"{len(found)} problem(s): scripts/lock writes them again"
+                if found
+                else "well formed, and they cover pyproject.toml"
+            )
+        )
         return 1 if found else 0
     if argv:
         print(__doc__.strip(), file=sys.stderr)

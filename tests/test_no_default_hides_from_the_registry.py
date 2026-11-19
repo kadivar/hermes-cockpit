@@ -7,6 +7,7 @@ in. The scan reads kernel/cockpitlib for `x.get("key") or DEFAULT` and `x.get("k
 blocks; each (file, key) it finds must be in tests/contract/pack-defaults.json. The list only shrinks (a default that
 moved into pack.load) or changes with review (a new default, registered in packkeys with its reader and its rule).
 """
+
 import json
 import os
 
@@ -24,11 +25,18 @@ def _allowed() -> set:
 def test_every_default_given_at_a_reading_place_is_on_the_reviewed_list():
     hits = scan()
     found = {(hit["file"], hit["key"]) for hit in hits}
-    new = sorted(f"{hit['file']}:{hit['line']} {hit['key']} ({hit['form']} {hit['fallback']})" for hit in hits
-                 if (hit["file"], hit["key"]) not in _allowed())
-    assert new == [], ("a pack key gets a default here that the list does not know: register the default in packkeys (default, when, "
-                       "site) with its probe, then add the pair to tests/contract/pack-defaults.json")
-    assert sorted(_allowed() - found) == [], "a listed default is gone: take the pair out of tests/contract/pack-defaults.json"
+    new = sorted(
+        f"{hit['file']}:{hit['line']} {hit['key']} ({hit['form']} {hit['fallback']})"
+        for hit in hits
+        if (hit["file"], hit["key"]) not in _allowed()
+    )
+    assert new == [], (
+        "a pack key gets a default here that the list does not know: register the default in packkeys (default, when, "
+        "site) with its probe, then add the pair to tests/contract/pack-defaults.json"
+    )
+    assert sorted(_allowed() - found) == [], (
+        "a listed default is gone: take the pair out of tests/contract/pack-defaults.json"
+    )
 
 
 def test_the_reviewed_list_is_sorted_names_registry_keys_and_no_pair_twice():
@@ -38,7 +46,7 @@ def test_the_reviewed_list_is_sorted_names_registry_keys_and_no_pair_twice():
     assert all(set(row) == {"file", "key"} and packkeys.label(packkeys.find(row["key"])) == row["key"] for row in rows)
 
 
-SAMPLE = '''
+SAMPLE = """
 def reader(pack, row, repo):
     forge = (pack or {}).get("forge") or {}
     bots = forge.get("bots") or ["example-bot"]
@@ -57,7 +65,7 @@ class Reader:
         def inner():
             return pack.get("base_branch") or "trunk"
         return (pack.get("budget") or {}).get("monthly_usd", 5), inner
-'''
+"""
 
 
 def test_the_scan_finds_a_default_over_the_pack_and_its_blocks_and_nothing_else():
@@ -70,7 +78,7 @@ def test_the_scan_finds_a_default_over_the_pack_and_its_blocks_and_nothing_else(
         ("reader", "board", "or", "'board'"),
         ("reader", "hours.retry_seconds", "or", "3"),
         ("reader", "repos.yaml:repos[].watched", "get", "True"),
-        ("Reader.inner", "base_branch", "or", "'trunk'"),   # a function inside a method is named after the class
+        ("Reader.inner", "base_branch", "or", "'trunk'"),  # a function inside a method is named after the class
         ("Reader.run", "budget.monthly_usd", "get", "5"),
     ]
     # an empty fallback is no default: it is listed only when asked for

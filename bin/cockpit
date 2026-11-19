@@ -12,12 +12,17 @@ def _run_on_the_plugin_venv():
     plugin's own venv when one exists beside it: `python3 -m venv .venv && .venv/bin/pip install -e .` in the plugin folder."""
     try:
         import yaml  # noqa: F401
+
         return
     except ImportError:
         pass
     root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
     venv = os.path.join(root, ".venv", "bin", "python")
-    if os.path.exists(venv) and os.path.realpath(sys.executable) != os.path.realpath(venv) and not os.environ.get("COCKPIT_NO_VENV"):
+    if (
+        os.path.exists(venv)
+        and os.path.realpath(sys.executable) != os.path.realpath(venv)
+        and not os.environ.get("COCKPIT_NO_VENV")
+    ):
         os.execv(venv, [venv, os.path.realpath(__file__), *sys.argv[1:]])
 
 
@@ -31,8 +36,15 @@ def _complete_a_bare_path():
     have = os.environ.get("PATH", "")
     parts = have.split(os.pathsep) if have else []
     home = os.path.expanduser("~")
-    for extra in ("/usr/local/bin", "/opt/homebrew/bin", "/home/linuxbrew/.linuxbrew/bin", os.path.join(home, "bin"),
-                  os.path.join(home, ".local", "bin"), os.path.join(home, ".hermes", "bin"), os.path.dirname(sys.executable)):
+    for extra in (
+        "/usr/local/bin",
+        "/opt/homebrew/bin",
+        "/home/linuxbrew/.linuxbrew/bin",
+        os.path.join(home, "bin"),
+        os.path.join(home, ".local", "bin"),
+        os.path.join(home, ".hermes", "bin"),
+        os.path.dirname(sys.executable),
+    ):
         if extra and extra not in parts and os.path.isdir(extra):
             parts.append(extra)
     os.environ["PATH"] = os.pathsep.join(parts)

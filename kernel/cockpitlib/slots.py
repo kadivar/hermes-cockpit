@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Slot owner files and the three reference providers. CI does not start a runtime."""
+
 import json
 import os
 import signal
@@ -29,6 +30,7 @@ def pack_state_dir(slot: int) -> str:
     try:
         from .pack import load
         from .paths import pack_path, root, workspace
+
         path = pack_path()
         stamp = (path, os.path.getmtime(path))
         if stamp not in _STATE_TEMPLATES:
@@ -36,7 +38,7 @@ def pack_state_dir(slot: int) -> str:
             _STATE_TEMPLATES[stamp] = str(((load(path).get("slots") or {}).get("state_dir")) or "")
         template = _STATE_TEMPLATES[stamp]
         return template.format(slot=slot, root=root(), workspace=workspace()) if template else ""
-    except (OSError, KeyError, IndexError, ValueError, CockpitError):   # no bound pack (a test, a bare call): no mirror
+    except (OSError, KeyError, IndexError, ValueError, CockpitError):  # no bound pack (a test, a bare call): no mirror
         return ""
 
 
@@ -47,7 +49,7 @@ def _mirror(slot: int, name: str, text: str) -> None:
     try:
         os.makedirs(folder, exist_ok=True)
         target = os.path.join(folder, name)
-        write_text(target, text)   # whole or not at all: a slot script never reads half a file
+        write_text(target, text)  # whole or not at all: a slot script never reads half a file
     except OSError:
         pass
 
@@ -125,8 +127,14 @@ def _stop_pid(pid) -> None:
 def start_slot_runtime(pack, slot: int) -> dict:
     """Start the pack's slot browser and dev servers with this slot's ports and folders, and remember their pids."""
     provider = CommandProvider(pack)
-    browser = provider.argv([str(part) for part in (pack.get("slot_browser") or [])], slot) if pack.get("slot_browser") else []
-    servers = [provider.argv([str(part) for part in command], slot) for command in (pack.get("dev_servers") or []) if command]
+    browser = (
+        provider.argv([str(part) for part in (pack.get("slot_browser") or [])], slot)
+        if pack.get("slot_browser")
+        else []
+    )
+    servers = [
+        provider.argv([str(part) for part in command], slot) for command in (pack.get("dev_servers") or []) if command
+    ]
     record = {"browser": None, "browser_command": browser, "servers": [], "server_commands": servers}
     if browser:
         record["browser"] = subprocess.Popen(browser, start_new_session=True).pid
@@ -152,14 +160,16 @@ def capture_baseline(pack, slot: int) -> dict:
     """Remember the provider's store snapshot. Reset puts this copy back."""
     stores = []
     for item in (pack or {}).get("stores") or []:
-        stores.append({
-            "name": str(item.get("name") or ""),
-            "present": bool(item.get("present")),
-            "capacity": item.get("capacity"),
-            "minimum": int(item.get("minimum") or 0),
-            "names": [str(label) for label in (item.get("names") or [])],
-            "have": [str(label) for label in (item.get("have") or [])],
-        })
+        stores.append(
+            {
+                "name": str(item.get("name") or ""),
+                "present": bool(item.get("present")),
+                "capacity": item.get("capacity"),
+                "minimum": int(item.get("minimum") or 0),
+                "names": [str(label) for label in (item.get("names") or [])],
+                "have": [str(label) for label in (item.get("have") or [])],
+            }
+        )
     record = {"provider": str((pack or {}).get("slot_provider") or "none"), "stores": stores}
     os.makedirs(state_dir(slot), exist_ok=True)
     dump_json(_baseline_path(slot), record)
@@ -225,9 +235,16 @@ def read_slot_secret(slot: int) -> dict:
     """The slot's demo login: data/login.json, else the login.json or demo.json the pack's login command keeps in the
     slot's state folder. {username, email, password} plus whatever else the file says."""
     folder = state_dir(int(slot or 1))
-    mirror = pack_state_dir(int(slot or 1))   # the pack's own state folder (slots.state_dir), where its login command keeps them
+    mirror = pack_state_dir(
+        int(slot or 1)
+    )  # the pack's own state folder (slots.state_dir), where its login command keeps them
     extra = [os.path.join(mirror, "login.json"), os.path.join(mirror, "demo.json")] if mirror else []
-    for path in (_slot_secret_path(slot), os.path.join(folder, "login.json"), os.path.join(folder, "demo.json"), *extra):
+    for path in (
+        _slot_secret_path(slot),
+        os.path.join(folder, "login.json"),
+        os.path.join(folder, "demo.json"),
+        *extra,
+    ):
         if not os.path.isfile(path):
             continue
         try:
@@ -237,7 +254,11 @@ def read_slot_secret(slot: int) -> dict:
         if not isinstance(loaded, dict):
             continue
         # a file that names a username names the login; one with only an email (the login command's note) leaves the account to the record
-        return {**loaded, "username": loaded.get("username") or "", "email": loaded.get("email") or loaded.get("username") or ""}
+        return {
+            **loaded,
+            "username": loaded.get("username") or "",
+            "email": loaded.get("email") or loaded.get("username") or "",
+        }
     return {}
 
 
@@ -294,7 +315,7 @@ def warm_slot(slot: int, ticket: str, owner: str, pack=None) -> str:
     _acquire(slot)
     write_owner(slot, owner)
     write_ticket(slot, ticket)
-    clear_release_claim(slot)   # a new claim: a release claim marks it again (kickoff._claim_for_release)
+    clear_release_claim(slot)  # a new claim: a release claim marks it again (kickoff._claim_for_release)
     write_text(os.path.join(folder, "state"), "warming\n")
     write_text(os.path.join(folder, "bringup.log"), "started\n")
     touch(slot)
@@ -302,9 +323,15 @@ def warm_slot(slot: int, ticket: str, owner: str, pack=None) -> str:
         return "warming"
     import sys
     from .paths import PLUGIN_ROOT
+
     with open(os.path.join(folder, "bringup.log"), "a", encoding="utf-8") as log:
-        child = subprocess.Popen([sys.executable, os.path.join(PLUGIN_ROOT, "bin", "cockpit"), "slot", "bringup", str(slot)],
-                                 stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+        child = subprocess.Popen(
+            [sys.executable, os.path.join(PLUGIN_ROOT, "bin", "cockpit"), "slot", "bringup", str(slot)],
+            stdout=log,
+            stderr=log,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
     _hand_lock(slot, child.pid)
     return "warming"
 
@@ -407,7 +434,7 @@ def _acquire(slot: int, wait: float = 0.0) -> bool:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     deadline = time.time() + max(0.0, wait)
     while True:
-        try:   # the lock appears with its holder's name in it: nobody reads an empty lock and takes it for a dead one
+        try:  # the lock appears with its holder's name in it: nobody reads an empty lock and takes it for a dead one
             write_text(path, _lock_token(), mode=0o600, exclusive=True)
         except FileExistsError:
             holder = _holder(slot)
@@ -504,6 +531,7 @@ def apply_capacity(pack, slot: int) -> list:
 
 def slot_up(slot: int, ticket: str, pack=None) -> None:
     from .halt import refuse
+
     refuse(ticket)
     other = slot_of(ticket, but=slot)
     if other:
@@ -556,13 +584,19 @@ def release(slot: int, pack, provider) -> str:
         raise CockpitError(f"slot {slot}: a bring-up holds it; release it when that ends")
     from .kanban import board_cards
     from .browsercard import RUNNING
+
     board = str((pack or {}).get("board") or "")
-    running = [card["id"] for card in (board_cards(board) if board else []) if card.get("ticket") == ticket and card.get("status") in RUNNING]
+    running = [
+        card["id"]
+        for card in (board_cards(board) if board else [])
+        if card.get("ticket") == ticket and card.get("status") in RUNNING
+    ]
     if ticket and running:
         raise CockpitError(f"slot {slot}: {ticket} has a card running ({', '.join(running)}); stop it first")
     with _held(slot):
         provider.free(slot)
     from .store import log
+
     log(f"SLOT-RELEASE {slot} was {ticket or '-'} ({owner})")
     return f"released slot {slot} (was {ticket or 'unbound'}, {owner})"
 
@@ -646,9 +680,14 @@ def _probed(pack, slot: int) -> list:
     for store in (pack.get("slots") or {}).get("stores") or []:
         probe = provider.run(f"probe-{store['name']}", slot, words=store["probe"])
         answer = probe["out"] if isinstance(probe["out"], dict) else {}
-        row = {"name": store["name"], "present": probe["state"] == "ok" and answer.get("present", True) is not False,
-               "have": [str(item) for item in answer.get("have") or []], "minimum": int(store.get("minimum") or 0),
-               "names": [str(item) for item in store.get("names") or []], "capacity": None}
+        row = {
+            "name": store["name"],
+            "present": probe["state"] == "ok" and answer.get("present", True) is not False,
+            "have": [str(item) for item in answer.get("have") or []],
+            "minimum": int(store.get("minimum") or 0),
+            "names": [str(item) for item in store.get("names") or []],
+            "capacity": None,
+        }
         if store.get("capacity"):
             counted = provider.run(f"capacity-{store['name']}", slot, words=store["capacity"])
             text = str(counted["out"]).strip()
@@ -787,6 +826,7 @@ def free_slots(count: int) -> list:
 def exec_refused(pack, argv) -> str:
     """The pack's slots.exec_refuse patterns: a command a slot never runs."""
     import re
+
     text = " ".join(str(word) for word in argv)
     for pattern in ((pack or {}).get("slots") or {}).get("exec_refuse") or []:
         if re.search(pattern, text):
@@ -828,6 +868,7 @@ def release_claim_of(slot: int) -> str:
 def _open_card_tickets(pack) -> set:
     """Tickets with a card that is not finished, claimed and in_progress included (kanban.OPEN), and scheduled too."""
     from .kanban import OPEN, OPEN_STATUSES, board_cards
+
     board = str((pack or {}).get("board") or "")
     statuses = set(OPEN) | set(OPEN_STATUSES)
     return {card["ticket"] for card in board_cards(board) if card.get("status") in statuses} if board else set()
@@ -853,11 +894,11 @@ def hand_over_release_slots(pack, count: int, ticket: str) -> list:
         if holder in open_tickets or time.time() - last_active(slot) < RELEASE_GRACE_SECONDS:
             continue
         try:
-            with _held(slot):   # no wait: a slot another process holds is skipped
+            with _held(slot):  # no wait: a slot another process holds is skipped
                 if release_claim_of(slot) != holder or read_ticket(slot) != holder:
                     continue
                 provider.free(slot)
-        except Exception:   # a failing or refused down must never fail the card's start; gc retries the slot
+        except Exception:  # a failing or refused down must never fail the card's start; gc retries the slot
             continue
         return [slot]
     return []
@@ -882,7 +923,15 @@ class NoneProvider:
 
     def status(self, slot=None, count=1):
         slots = [slot] if slot else list(range(1, count + 1))
-        return [{"slot": item, "owner": read_owner(item), "ticket": read_ticket(item), "ready": ready_answer(item, self.pack)} for item in slots]
+        return [
+            {
+                "slot": item,
+                "owner": read_owner(item),
+                "ticket": read_ticket(item),
+                "ready": ready_answer(item, self.pack),
+            }
+            for item in slots
+        ]
 
     def exec(self, slot, argv):
         if exec_refused(self.pack, argv):
@@ -923,8 +972,11 @@ class NoneProvider:
 
     def _open_tickets(self) -> set:
         from .kanban import OPEN_STATUSES, board_cards
+
         board = str((self.pack or {}).get("board") or "")
-        return {card["ticket"] for card in board_cards(board) if card.get("status") in OPEN_STATUSES} if board else set()
+        return (
+            {card["ticket"] for card in board_cards(board) if card.get("status") in OPEN_STATUSES} if board else set()
+        )
 
 
 # A pack command's exit code: 0 ok, 1 failed (its last lines are kept), 2 still working, 3 a dependency is down.
@@ -944,13 +996,22 @@ class CommandProvider(NoneProvider):
 
     def values(self, slot, ticket="", repo="") -> dict:
         from .paths import records, root, workspace
+
         slot = int(slot)
         ticket = ticket or read_ticket(slot)
-        found = {"slot": str(slot), "ticket": ticket, "owner": read_owner(slot), "repo": repo, "records": records(),
-                 "worktree": worktree_of(ticket) if ticket else ""}
+        found = {
+            "slot": str(slot),
+            "ticket": ticket,
+            "owner": read_owner(slot),
+            "repo": repo,
+            "records": records(),
+            "worktree": worktree_of(ticket) if ticket else "",
+        }
         for field in ("state_dir", "data_dir"):
             template = self.config.get(field)
-            found[field] = template.format(slot=slot, root=root(), workspace=workspace()) if template else state_dir(slot)
+            found[field] = (
+                template.format(slot=slot, root=root(), workspace=workspace()) if template else state_dir(slot)
+            )
         for name, base in (self.config.get("ports") or {}).items():
             found[f"port.{name}"] = str(int(base) + slot)
         return found
@@ -990,8 +1051,13 @@ class CommandProvider(NoneProvider):
                 raise CockpitError(f"slot {verb} takes no arguments")
         argv = self.argv(entry["argv"], slot, ticket, args, repo)
         values = self.values(slot, ticket, repo)
-        env = {**os.environ, "COCKPIT_SLOT": values["slot"], "COCKPIT_TICKET": values["ticket"], "COCKPIT_OWNER": values["owner"],
-               "COCKPIT_LANE": os.environ.get("COCKPIT_LANE") or ""}
+        env = {
+            **os.environ,
+            "COCKPIT_SLOT": values["slot"],
+            "COCKPIT_TICKET": values["ticket"],
+            "COCKPIT_OWNER": values["owner"],
+            "COCKPIT_LANE": os.environ.get("COCKPIT_LANE") or "",
+        }
         try:
             done = subprocess.run(argv, capture_output=True, text=True, env=env, check=False, timeout=3600)
             code, out, err = done.returncode, done.stdout or "", done.stderr or ""
@@ -1006,7 +1072,14 @@ class CommandProvider(NoneProvider):
             parsed = json.loads(out) if out.strip().startswith(("{", "[")) else None
         except ValueError:
             parsed = None
-        return {"verb": verb, "slot": int(slot), "code": code, "state": state, "out": parsed if parsed is not None else out.strip(), "tail": " ".join(tail)}
+        return {
+            "verb": verb,
+            "slot": int(slot),
+            "code": code,
+            "state": state,
+            "out": parsed if parsed is not None else out.strip(),
+            "tail": " ".join(tail),
+        }
 
     def _checked(self, verb, slot, ticket="", args=()) -> dict:
         result = self.run(verb, slot, ticket, args)
@@ -1036,7 +1109,10 @@ class CommandProvider(NoneProvider):
         """The pack's ready command: ok, failed with its last lines, still working, or a dependency down."""
         if not self.has("ready"):
             answer = ready_answer(slot, self.pack)
-            return {"state": "ok" if answer == "ready" else ("working" if answer == "still warming" else "failed"), "tail": answer}
+            return {
+                "state": "ok" if answer == "ready" else ("working" if answer == "still warming" else "failed"),
+                "tail": answer,
+            }
         return self.run("ready", slot)
 
     def status(self, slot=None, count=1):
@@ -1046,7 +1122,9 @@ class CommandProvider(NoneProvider):
         for row in rows:
             result = self.run("status", row["slot"])
             if isinstance(result["out"], dict):
-                row.update({key: value for key, value in result["out"].items() if key not in ("slot", "owner", "ticket")})
+                row.update(
+                    {key: value for key, value in result["out"].items() if key not in ("slot", "owner", "ticket")}
+                )
             row["runtime"] = result["state"]
         return rows
 
@@ -1062,7 +1140,9 @@ class CommandProvider(NoneProvider):
         if not self.has("login"):
             return super().login(ticket, user)
         slot = next((number for number in range(1, 9) if read_ticket(number) == ticket), 1)
-        result = self._checked("login", slot, ticket, args=[user] if (self.config["commands"]["login"].get("passthrough")) else ())
+        result = self._checked(
+            "login", slot, ticket, args=[user] if (self.config["commands"]["login"].get("passthrough")) else ()
+        )
         answer = result["out"] if isinstance(result["out"], dict) else {}
         return {"ticket": ticket, "user": answer.get("user") or user, "password": answer.get("password") or ""}
 

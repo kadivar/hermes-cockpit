@@ -3,6 +3,7 @@
 """What a push or a checkout changes, as the Inbox's diff pane shows it: the commits and the diff against the base
 branch's merge-base, against origin (what a force push drops, marked replaced or lost), the pair's real change after
 a rebase step, and the rebase itself. Read-only: never fetches, never pushes."""
+
 import os
 import re
 import subprocess
@@ -16,7 +17,14 @@ REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 
 def git(repo_dir: str, *args, timeout: int = 30) -> str:
     try:
-        done = subprocess.run(["git", "-C", repo_dir, *args], capture_output=True, text=True, timeout=timeout, check=False, stdin=subprocess.DEVNULL)
+        done = subprocess.run(
+            ["git", "-C", repo_dir, *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
     except FileNotFoundError as exc:
         raise CockpitError("git not found") from exc
     except subprocess.TimeoutExpired as exc:
@@ -36,7 +44,10 @@ def ref_ok(value: str) -> bool:
 
 def checkout_of(ticket: str, repo: str, pack=None) -> str:
     from .worktree import _checkout
-    if not re.match(r"^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+$", ticket or "") or not re.match(r"^[a-z0-9._-]+$", repo or ""):
+
+    if not re.match(r"^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+$", ticket or "") or not re.match(
+        r"^[a-z0-9._-]+$", repo or ""
+    ):
         raise CockpitError("bad ticket or repo")
     return _checkout(ticket, repo, pack)
 
@@ -47,12 +58,17 @@ def last_fetch(repo_dir: str):
         if not os.path.isabs(common):
             common = os.path.join(repo_dir, common)
         import datetime
-        return datetime.datetime.fromtimestamp(os.stat(os.path.join(common, "FETCH_HEAD")).st_mtime).astimezone().isoformat(timespec="minutes")
+
+        return (
+            datetime.datetime.fromtimestamp(os.stat(os.path.join(common, "FETCH_HEAD")).st_mtime)
+            .astimezone()
+            .isoformat(timespec="minutes")
+        )
     except (CockpitError, OSError):
         return None
 
 
-LEGACY_HELD_SUFFIX = "-wt"   # what came off a branch name before a repo could name its own suffix
+LEGACY_HELD_SUFFIX = "-wt"  # what came off a branch name before a repo could name its own suffix
 
 
 def held_suffix(pack) -> str:
@@ -70,14 +86,15 @@ def remote_branch_of(local_branch: str, publish_as: str = "", pack=None, repo: s
         return publish_as
     if pack is not None and repo:
         from .gitpush import publish_name, repo_entry
+
         try:
             named = repo_entry(pack, repo).get("branch_suffix_when_held")
-        except CockpitError:   # a repo the pack does not list has no suffix of its own
+        except CockpitError:  # a repo the pack does not list has no suffix of its own
             named = ""
         if named:
             return publish_name(pack, repo, local_branch)
     suffix = held_suffix(pack)
-    return local_branch[:-len(suffix)] if suffix and local_branch.endswith(suffix) else local_branch
+    return local_branch[: -len(suffix)] if suffix and local_branch.endswith(suffix) else local_branch
 
 
 def _cut(out: dict) -> dict:
@@ -100,10 +117,16 @@ def diff_payload(repo_dir: str, base_ref: str, head_ref: str, include_uncommitte
     except CockpitError:
         base = base_ref
     rng = f"{base}..{head_ref}"
-    out = {"repo_dir": repo_dir, "base": base_ref, "merge_base": base[:12], "head": head_ref, "range": rng,
-           "commits": git(repo_dir, "log", "--no-decorate", "--format=%h %s (%an, %ar)", rng).strip().splitlines(),
-           "stat": git(repo_dir, "diff", "--stat=120", rng).strip(),
-           "diff": git(repo_dir, "diff", "--no-color", "--find-renames", rng, timeout=60)}
+    out = {
+        "repo_dir": repo_dir,
+        "base": base_ref,
+        "merge_base": base[:12],
+        "head": head_ref,
+        "range": rng,
+        "commits": git(repo_dir, "log", "--no-decorate", "--format=%h %s (%an, %ar)", rng).strip().splitlines(),
+        "stat": git(repo_dir, "diff", "--stat=120", rng).strip(),
+        "diff": git(repo_dir, "diff", "--no-color", "--find-renames", rng, timeout=60),
+    }
     if include_uncommitted:
         _uncommitted(repo_dir, out)
     return _cut(out)
@@ -112,10 +135,19 @@ def diff_payload(repo_dir: str, base_ref: str, head_ref: str, include_uncommitte
 def _patch_ids(repo_dir: str, rng: str) -> list:
     """(patch-id, commit) for every commit in the range, oldest first."""
     out = []
-    revs = subprocess.run(["git", "-C", repo_dir, "rev-list", "--reverse", rng, "--"], capture_output=True, text=True, check=False).stdout.split()
+    revs = subprocess.run(
+        ["git", "-C", repo_dir, "rev-list", "--reverse", rng, "--"], capture_output=True, text=True, check=False
+    ).stdout.split()
     for commit in revs:
-        shown = subprocess.run(["git", "-C", repo_dir, "show", "--no-color", "--format=", commit], capture_output=True, text=True, check=False).stdout
-        pid = subprocess.run(["git", "patch-id", "--stable"], input=shown, capture_output=True, text=True, check=False).stdout.split()
+        shown = subprocess.run(
+            ["git", "-C", repo_dir, "show", "--no-color", "--format=", commit],
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout
+        pid = subprocess.run(
+            ["git", "patch-id", "--stable"], input=shown, capture_output=True, text=True, check=False
+        ).stdout.split()
         if pid:
             out.append((pid[0], commit))
     return out
@@ -136,27 +168,49 @@ def dropped_classified(repo_dir: str, remote_ref: str, local_ref: str) -> list:
     return out
 
 
-def origin_diff_payload(repo_dir: str, local_ref: str, remote_branch: str, base_ref: str, include_uncommitted: bool) -> dict:
+def origin_diff_payload(
+    repo_dir: str, local_ref: str, remote_branch: str, base_ref: str, include_uncommitted: bool
+) -> dict:
     """What a (force) push of local_ref to origin/<remote_branch> changes: the commits only local (added), the commits
     only on origin (dropped), the diff origin..local, from the remote-tracking ref as last fetched."""
     remote_ref = f"origin/{remote_branch}"
     exists = _ok(repo_dir, "rev-parse", "--verify", "-q", remote_ref + "^{commit}")
-    out = {"repo_dir": repo_dir, "mode": "origin", "head": local_ref, "remote": remote_ref, "remote_exists": exists, "last_fetch": last_fetch(repo_dir)}
+    out = {
+        "repo_dir": repo_dir,
+        "mode": "origin",
+        "head": local_ref,
+        "remote": remote_ref,
+        "remote_exists": exists,
+        "last_fetch": last_fetch(repo_dir),
+    }
     if not exists:
-        out.update(range=f"(new branch) ..{local_ref}", commits=[], commits_base=[], commits_rc=[], dropped=[], stat="", diff="", fast_forward=True,
-                   note=f"{remote_ref} is not known locally: either the branch is not on origin yet (everything local is new) or it was never fetched. Fetch to compare.")
+        out.update(
+            range=f"(new branch) ..{local_ref}",
+            commits=[],
+            commits_base=[],
+            commits_rc=[],
+            dropped=[],
+            stat="",
+            diff="",
+            fast_forward=True,
+            note=f"{remote_ref} is not known locally: either the branch is not on origin yet (everything local is new) or it was never fetched. Fetch to compare.",
+        )
     else:
         rng = f"{remote_ref}..{local_ref}"
         own = set(git(repo_dir, "rev-list", rng, "--not", base_ref).split())
         added = git(repo_dir, "log", "--no-decorate", "--format=%H %h %s (%an, %ar)", rng).strip().splitlines()
-        out.update(range=rng,
-                   commits=[line.split(" ", 1)[1] for line in added if line.split(" ", 1)[0] in own],
-                   commits_base=[line.split(" ", 1)[1] for line in added if line.split(" ", 1)[0] not in own],
-                   dropped=dropped_classified(repo_dir, remote_ref, local_ref),
-                   stat=git(repo_dir, "diff", "--stat=120", rng).strip(),
-                   diff=git(repo_dir, "diff", "--no-color", "--find-renames", rng, timeout=60),
-                   fast_forward=_ok(repo_dir, "merge-base", "--is-ancestor", remote_ref, local_ref))
-        out["commits_rc"] = list(out["commits_base"])   # the field's older name, which a page built before commits_base reads
+        out.update(
+            range=rng,
+            commits=[line.split(" ", 1)[1] for line in added if line.split(" ", 1)[0] in own],
+            commits_base=[line.split(" ", 1)[1] for line in added if line.split(" ", 1)[0] not in own],
+            dropped=dropped_classified(repo_dir, remote_ref, local_ref),
+            stat=git(repo_dir, "diff", "--stat=120", rng).strip(),
+            diff=git(repo_dir, "diff", "--no-color", "--find-renames", rng, timeout=60),
+            fast_forward=_ok(repo_dir, "merge-base", "--is-ancestor", remote_ref, local_ref),
+        )
+        out["commits_rc"] = list(
+            out["commits_base"]
+        )  # the field's older name, which a page built before commits_base reads
     if include_uncommitted:
         _uncommitted(repo_dir, out)
     return _cut(out)
@@ -164,6 +218,7 @@ def origin_diff_payload(repo_dir: str, local_ref: str, remote_branch: str, base_
 
 def _base_name(pack, repo: str) -> str:
     from .gitpush import repo_branch
+
     return repo_branch(pack, repo)
 
 
@@ -178,8 +233,22 @@ def _base_ref(pack, folder: str, repo: str = ""):
 
 
 def _bare(folder: str, ticket: str, repo: str, note: str) -> dict:
-    return {"repo_dir": folder, "ticket": ticket, "repo": repo, "base": "", "merge_base": "", "head": "", "range": "", "commits": [], "stat": "",
-            "diff": "", "dropped": [], "uncommitted_status": "", "uncommitted_diff": "", "note": note}
+    return {
+        "repo_dir": folder,
+        "ticket": ticket,
+        "repo": repo,
+        "base": "",
+        "merge_base": "",
+        "head": "",
+        "range": "",
+        "commits": [],
+        "stat": "",
+        "diff": "",
+        "dropped": [],
+        "uncommitted_status": "",
+        "uncommitted_diff": "",
+        "note": note,
+    }
 
 
 def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
@@ -199,6 +268,7 @@ def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
         sha_named = SHA.match(str(payload.get("sha") or ""))
         try:
             from .worktree import repo_source
+
             source = repo_source(pack, repo) if sha_named else ""
         except (CockpitError, KeyError, TypeError):
             source = ""
@@ -207,9 +277,19 @@ def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
         folder = source
     base_ref = _base_ref(pack, folder, repo)
     if base_ref is None or not _ok(folder, "rev-parse", "--verify", "-q", "HEAD^{commit}"):
-        return {**_bare(folder, ticket, repo, f"the checkout at {folder} has no {_base_name(pack, repo)} to compare against yet"), "intent": row.get("id"), "mode": mode}
+        return {
+            **_bare(
+                folder, ticket, repo, f"the checkout at {folder} has no {_base_name(pack, repo)} to compare against yet"
+            ),
+            "intent": row.get("id"),
+            "mode": mode,
+        }
     # the commit the intent is about: what a push sends, what a patch applies, the head a CI run is rerun on
-    sha = payload.get("sha") if row.get("type") in ("push-branch", "pr-patch-apply", "ci-rerun") and SHA.match(str(payload.get("sha") or "")) else ""
+    sha = (
+        payload.get("sha")
+        if row.get("type") in ("push-branch", "pr-patch-apply", "ci-rerun") and SHA.match(str(payload.get("sha") or ""))
+        else ""
+    )
     local = sha or "HEAD"
     if mode in ("origin", "change", "rebase"):
         branch = payload.get("branch") or git(folder, "rev-parse", "--abbrev-ref", "HEAD").strip()
@@ -219,41 +299,133 @@ def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
             step1 = (previous or {}).get("payload") or None
         if mode == "change" and step1 and SHA.match(str(step1.get("sha") or "")):
             tip = step1["sha"]
-            base_after = step1.get("base_after") if SHA.match(str(step1.get("base_after") or "")) else git(folder, "merge-base", base_ref, local).strip()
-            out = {"repo_dir": folder, "ticket": ticket, "repo": repo, "intent": row.get("id"), "mode": "change", "base": tip, "merge_base": tip[:12], "head": local,
-                   "remote": f"rebase step {payload['after']} @ {tip[:9]}", "remote_exists": True, "fast_forward": True, "dropped": [], "commits_base": [], "commits_rc": [],
-                   "last_fetch": None, "range": f"{tip[:9]} → {local[:9]} (tree diff after the rebase step)",
-                   "commits": git(folder, "log", "--no-decorate", "--format=%h %s (%an, %ar)", f"{base_after}..{local}").strip().splitlines(),
-                   "stat": git(folder, "diff", "--stat=120", tip, local).strip(),
-                   "diff": git(folder, "diff", "--no-color", "--find-renames", tip, local, timeout=60)}
+            base_after = (
+                step1.get("base_after")
+                if SHA.match(str(step1.get("base_after") or ""))
+                else git(folder, "merge-base", base_ref, local).strip()
+            )
+            out = {
+                "repo_dir": folder,
+                "ticket": ticket,
+                "repo": repo,
+                "intent": row.get("id"),
+                "mode": "change",
+                "base": tip,
+                "merge_base": tip[:12],
+                "head": local,
+                "remote": f"rebase step {payload['after']} @ {tip[:9]}",
+                "remote_exists": True,
+                "fast_forward": True,
+                "dropped": [],
+                "commits_base": [],
+                "commits_rc": [],
+                "last_fetch": None,
+                "range": f"{tip[:9]} → {local[:9]} (tree diff after the rebase step)",
+                "commits": git(folder, "log", "--no-decorate", "--format=%h %s (%an, %ar)", f"{base_after}..{local}")
+                .strip()
+                .splitlines(),
+                "stat": git(folder, "diff", "--stat=120", tip, local).strip(),
+                "diff": git(folder, "diff", "--no-color", "--find-renames", tip, local, timeout=60),
+            }
             _uncommitted(folder, out)
             try:
-                out["range_diff"] = git(folder, "range-diff", "--no-color", f"{base_after}..{tip}", f"{base_after}..{local}", timeout=60)[:20000]
+                out["range_diff"] = git(
+                    folder, "range-diff", "--no-color", f"{base_after}..{tip}", f"{base_after}..{local}", timeout=60
+                )[:20000]
             except CockpitError as exc:
                 out["range_diff"] = f"(range-diff failed: {exc})"
             return _cut(out)
         if mode == "rebase":
-            tip = step1["sha"] if step1 and SHA.match(str(step1.get("sha") or "")) else (local if payload.get("rebase_only") else None)
+            tip = (
+                step1["sha"]
+                if step1 and SHA.match(str(step1.get("sha") or ""))
+                else (local if payload.get("rebase_only") else None)
+            )
             if not tip:
                 raise CockpitError("no rebase step for this intent")
             source = step1 if step1 else payload
-            out = origin_diff_payload(folder, tip, remote_branch_of(branch, payload.get("publish_as") or "", pack, repo), base_ref, include_uncommitted=False)
+            out = origin_diff_payload(
+                folder,
+                tip,
+                remote_branch_of(branch, payload.get("publish_as") or "", pack, repo),
+                base_ref,
+                include_uncommitted=False,
+            )
             out.update(ticket=ticket, repo=repo, intent=row.get("id"), mode="rebase")
             if SHA.match(str(source.get("base_before") or "")) and SHA.match(str(source.get("base_after") or "")):
                 remote_sha = source.get("remote_sha") if SHA.match(str(source.get("remote_sha") or "")) else ""
-                out["rebase"] = {"proof": source.get("rebase_proof", ""), "base_before": source["base_before"][:9], "base_after": source["base_after"][:9],
-                                 "commits": source.get("rebase_commits"), "step": payload.get("after") or row.get("id"),
-                                 "range_diff": (_safe(lambda: git(folder, "range-diff", "--no-color", f"{source['base_before']}..{remote_sha}", f"{source['base_after']}..{tip}", timeout=60)[:20000]) if remote_sha else ""),
-                                 "base_log": _safe(lambda: git(folder, "log", "--no-decorate", "--format=%h %s (%an)", f"{source['base_before']}..{source['base_after']}").strip())}
+                out["rebase"] = {
+                    "proof": source.get("rebase_proof", ""),
+                    "base_before": source["base_before"][:9],
+                    "base_after": source["base_after"][:9],
+                    "commits": source.get("rebase_commits"),
+                    "step": payload.get("after") or row.get("id"),
+                    "range_diff": (
+                        _safe(
+                            lambda: git(
+                                folder,
+                                "range-diff",
+                                "--no-color",
+                                f"{source['base_before']}..{remote_sha}",
+                                f"{source['base_after']}..{tip}",
+                                timeout=60,
+                            )[:20000]
+                        )
+                        if remote_sha
+                        else ""
+                    ),
+                    "base_log": _safe(
+                        lambda: git(
+                            folder,
+                            "log",
+                            "--no-decorate",
+                            "--format=%h %s (%an)",
+                            f"{source['base_before']}..{source['base_after']}",
+                        ).strip()
+                    ),
+                }
             return out
-        out = origin_diff_payload(folder, local, remote_branch_of(branch, payload.get("publish_as") or "", pack, repo), base_ref, include_uncommitted=True)
+        out = origin_diff_payload(
+            folder,
+            local,
+            remote_branch_of(branch, payload.get("publish_as") or "", pack, repo),
+            base_ref,
+            include_uncommitted=True,
+        )
         out.update(ticket=ticket, repo=repo, intent=row.get("id"))
-        if payload.get("rebase_only") and SHA.match(str(payload.get("base_before") or "")) and SHA.match(str(payload.get("base_after") or "")):
+        if (
+            payload.get("rebase_only")
+            and SHA.match(str(payload.get("base_before") or ""))
+            and SHA.match(str(payload.get("base_after") or ""))
+        ):
             old_tip = payload.get("remote_sha") if SHA.match(str(payload.get("remote_sha") or "")) else ""
-            out["rebase"] = {"proof": payload.get("rebase_proof", ""), "base_before": payload["base_before"][:9], "base_after": payload["base_after"][:9],
-                             "commits": payload.get("rebase_commits"),
-                             "range_diff": _safe(lambda: git(folder, "range-diff", "--no-color", f"{payload['base_before']}..{old_tip}", f"{payload['base_after']}..{local}", timeout=60)[:20000]) if old_tip else "",
-                             "base_log": _safe(lambda: git(folder, "log", "--no-decorate", "--format=%h %s (%an)", f"{payload['base_before']}..{payload['base_after']}").strip())}
+            out["rebase"] = {
+                "proof": payload.get("rebase_proof", ""),
+                "base_before": payload["base_before"][:9],
+                "base_after": payload["base_after"][:9],
+                "commits": payload.get("rebase_commits"),
+                "range_diff": _safe(
+                    lambda: git(
+                        folder,
+                        "range-diff",
+                        "--no-color",
+                        f"{payload['base_before']}..{old_tip}",
+                        f"{payload['base_after']}..{local}",
+                        timeout=60,
+                    )[:20000]
+                )
+                if old_tip
+                else "",
+                "base_log": _safe(
+                    lambda: git(
+                        folder,
+                        "log",
+                        "--no-decorate",
+                        "--format=%h %s (%an)",
+                        f"{payload['base_before']}..{payload['base_after']}",
+                    ).strip()
+                ),
+            }
         return out
     if sha:
         base = payload.get("base") if ref_ok(str(payload.get("base") or "")) else base_ref
@@ -269,10 +441,14 @@ def checkout_diff(pack, ticket: str, repo: str, mode: str = "rc") -> dict:
     folder = checkout_of(ticket, repo)
     base_ref = _base_ref(pack, folder, repo)
     if base_ref is None or not _ok(folder, "rev-parse", "--verify", "-q", "HEAD^{commit}"):
-        return _bare(folder, ticket, repo, f"the checkout at {folder} has no {_base_name(pack, repo)} to compare against yet")
+        return _bare(
+            folder, ticket, repo, f"the checkout at {folder} has no {_base_name(pack, repo)} to compare against yet"
+        )
     if mode == "origin":
         branch = git(folder, "rev-parse", "--abbrev-ref", "HEAD").strip()
-        out = origin_diff_payload(folder, "HEAD", remote_branch_of(branch, "", pack, repo), base_ref, include_uncommitted=True)
+        out = origin_diff_payload(
+            folder, "HEAD", remote_branch_of(branch, "", pack, repo), base_ref, include_uncommitted=True
+        )
     else:
         out = diff_payload(folder, base_ref, "HEAD", include_uncommitted=True)
     out.update(ticket=ticket, repo=repo)

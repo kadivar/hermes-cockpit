@@ -8,6 +8,7 @@ Jira connector, signed in once with `hermes connectors connect jira`; no credent
 
 Every write is read back. A dry run reads (so what it prints carries real ids) and records the writes instead.
 """
+
 import base64
 import json
 import os
@@ -24,8 +25,15 @@ from .base import Tracker
 
 def adf(text: str) -> dict:
     """Plain text as a minimal Atlassian document: one paragraph per blank-line block."""
-    return {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": block}]}
-                                                     for block in str(text).split("\n\n") if block.strip()]}
+    return {
+        "type": "doc",
+        "version": 1,
+        "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": block}]}
+            for block in str(text).split("\n\n")
+            if block.strip()
+        ],
+    }
 
 
 def adf_text(node) -> str:
@@ -52,10 +60,16 @@ def comment_rows(found) -> list:
             continue
         author = row.get("author") if isinstance(row.get("author"), dict) else {}
         body = row.get("body")
-        rows.append({"id": str(row["id"]), "account": str(author.get("accountId") or ""),
-                     "author": str(author.get("displayName") or author.get("name") or "someone"),
-                     "updated": str(row.get("updated") or row.get("created") or ""), "created": str(row.get("created") or ""),
-                     "text": (adf_text(body) if isinstance(body, dict) else str(body or "")).strip()})
+        rows.append(
+            {
+                "id": str(row["id"]),
+                "account": str(author.get("accountId") or ""),
+                "author": str(author.get("displayName") or author.get("name") or "someone"),
+                "updated": str(row.get("updated") or row.get("created") or ""),
+                "created": str(row.get("created") or ""),
+                "text": (adf_text(body) if isinstance(body, dict) else str(body or "")).strip(),
+            }
+        )
     return rows
 
 
@@ -89,12 +103,19 @@ class JiraTracker(Tracker):
         return base.since_then(comment_rows(found), since)
 
     def summary(self, issue: str) -> str:
-        return str(((self._request("GET", f"/rest/api/3/issue/{issue}?fields=summary") or {}).get("fields") or {}).get("summary") or "")
+        return str(
+            ((self._request("GET", f"/rest/api/3/issue/{issue}?fields=summary") or {}).get("fields") or {}).get(
+                "summary"
+            )
+            or ""
+        )
 
     def _auth(self) -> str:
         names = list(self.config.get("auth_env") or [])
         if len(names) != 2:
-            raise CockpitError("tracker.auth_env names the two environment variables that hold the tracker email and API token")
+            raise CockpitError(
+                "tracker.auth_env names the two environment variables that hold the tracker email and API token"
+            )
         email, token = (os.environ.get(name) or "" for name in names)
         if not email or not token:
             raise CockpitError(f"the tracker credentials are not in this shell ({', '.join(names)})")
@@ -127,6 +148,7 @@ class JiraTracker(Tracker):
     def _body(self, payload):
         """(api version, body) from the intent's draft: a .json file is a ready document, any other text is wiki markup."""
         from ..paths import workspace
+
         if payload.get("body_file"):
             path = os.path.join(workspace(), payload["body_file"])
             text = open(path, encoding="utf-8").read()
@@ -138,20 +160,34 @@ class JiraTracker(Tracker):
     # comments
     def _attachments(self, issue) -> dict:
         found = {}
-        for row in ((self._request("GET", f"/rest/api/3/issue/{issue}?fields=attachment").get("fields") or {}).get("attachment") or []):
+        for row in (self._request("GET", f"/rest/api/3/issue/{issue}?fields=attachment").get("fields") or {}).get(
+            "attachment"
+        ) or []:
             if row.get("filename") and row.get("id") is not None:
                 found[row["filename"]] = (str(row["id"]), int(row.get("size") or 0))
         return found
 
     def _upload(self, issue, path):
         from ..paths import workspace
+
         full = os.path.join(workspace(), path)
         name = os.path.basename(full)
         boundary = "----cockpit-" + uuid.uuid4().hex
-        data = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n"
-                "Content-Type: application/octet-stream\r\n\r\n").encode() + open(full, "rb").read() + f"\r\n--{boundary}--\r\n".encode()
-        found = self._request("POST", f"/rest/api/3/issue/{issue}/attachments", body={"file": name}, raw=data,
-                              headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-Atlassian-Token": "no-check"})
+        data = (
+            (
+                f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+                "Content-Type: application/octet-stream\r\n\r\n"
+            ).encode()
+            + open(full, "rb").read()
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
+        found = self._request(
+            "POST",
+            f"/rest/api/3/issue/{issue}/attachments",
+            body={"file": name},
+            raw=data,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "X-Atlassian-Token": "no-check"},
+        )
         first = found[0] if isinstance(found, list) and found else {}
         return str(first.get("id") or "")
 
@@ -169,12 +205,23 @@ class JiraTracker(Tracker):
                     out.append(node)
                     continue
                 marks = node.get("marks") or []
-                if node.get("type") == "text" and node.get("text") and not any(mark.get("type") == "link" for mark in marks) and names.search(node["text"]):
+                if (
+                    node.get("type") == "text"
+                    and node.get("text")
+                    and not any(mark.get("type") == "link" for mark in marks)
+                    and names.search(node["text"])
+                ):
                     at = 0
                     for match in names.finditer(node["text"]):
                         if match.start() > at:
-                            out.append({**node, "text": node["text"][at:match.start()]})
-                        out.append({**node, "text": match.group(0), "marks": marks + [{"type": "link", "attrs": {"href": href[match.group(0)]}}]})
+                            out.append({**node, "text": node["text"][at : match.start()]})
+                        out.append(
+                            {
+                                **node,
+                                "text": match.group(0),
+                                "marks": marks + [{"type": "link", "attrs": {"href": href[match.group(0)]}}],
+                            }
+                        )
                         at = match.end()
                     if at < len(node["text"]):
                         out.append({**node, "text": node["text"][at:]})
@@ -193,7 +240,11 @@ class JiraTracker(Tracker):
 
     def find_comment(self, issue, title):
         for row in self._request("GET", f"/rest/api/3/issue/{issue}/comment?maxResults=100").get("comments") or []:
-            first = ((row.get("body") or {}).get("content") or [{}])[0] if isinstance(row.get("body"), dict) else str(row.get("body") or "")
+            first = (
+                ((row.get("body") or {}).get("content") or [{}])[0]
+                if isinstance(row.get("body"), dict)
+                else str(row.get("body") or "")
+            )
             text = adf_text(first) if isinstance(first, dict) else first
             if text.strip().lower().startswith(title.lower()):
                 return str(row["id"])
@@ -207,11 +258,14 @@ class JiraTracker(Tracker):
         if payload.get("probe_title") and not comment_id:
             found = self.find_comment(issue, payload["probe_title"])
             if found:
-                raise CockpitError(f"{issue} already has a comment starting with '{payload['probe_title']}' (id {found}): "
-                                   f"amend the intent with --comment-id {found} so this updates it")
+                raise CockpitError(
+                    f"{issue} already has a comment starting with '{payload['probe_title']}' (id {found}): "
+                    f"amend the intent with --comment-id {found} so this updates it"
+                )
         names, ids = [], {}
         have = self._attachments(issue) if payload.get("attach") else {}
         from ..paths import workspace
+
         for path in payload.get("attach") or []:
             name = os.path.basename(path)
             size = os.path.getsize(os.path.join(workspace(), path))
@@ -226,7 +280,11 @@ class JiraTracker(Tracker):
         elif names:
             body = body.rstrip("\n") + "\n\nAttachments: " + ", ".join(f"[^{name}]" for name in names) + "\n"
         base = f"/rest/api/{version}/issue/{issue}/comment"
-        made = self._request("PUT", f"{base}/{comment_id}", {"body": body}) if comment_id else self._request("POST", base, {"body": body})
+        made = (
+            self._request("PUT", f"{base}/{comment_id}", {"body": body})
+            if comment_id
+            else self._request("POST", base, {"body": body})
+        )
         out = f"{'updated' if comment_id else 'posted'} on {issue}"
         if self.dry_run:
             return self.browse_url(issue), "would be " + out, {}
@@ -238,7 +296,11 @@ class JiraTracker(Tracker):
             raise CockpitError(f"read-back: a new comment {made_id} was made instead of updating {comment_id}")
         if version == "3" and adf_count(body, "expand") != adf_count(back.get("body"), "expand"):
             raise CockpitError("read-back: the tracker flattened the comment's expand blocks")
-        return self.browse_url(issue), f"{out} (comment {made_id}, read back)" + (f" · attached {', '.join(names)}" if names else ""), {"comment": made_id}
+        return (
+            self.browse_url(issue),
+            f"{out} (comment {made_id}, read back)" + (f" · attached {', '.join(names)}" if names else ""),
+            {"comment": made_id},
+        )
 
     # issues
     def _myself(self) -> str:
@@ -248,16 +310,26 @@ class JiraTracker(Tracker):
         return found
 
     def _meta(self, project, kind) -> dict:
-        types = self._request("GET", f"/rest/api/3/issue/createmeta/{project}/issuetypes?maxResults=50").get("issueTypes") or []
+        types = (
+            self._request("GET", f"/rest/api/3/issue/createmeta/{project}/issuetypes?maxResults=50").get("issueTypes")
+            or []
+        )
         found = next((row for row in types if str(row.get("name")).lower() == kind.lower()), None)
         if not found:
             raise CockpitError(f"{project} has no issue type {kind}")
-        fields = self._request("GET", f"/rest/api/3/issue/createmeta/{project}/issuetypes/{found['id']}?maxResults=200").get("fields") or []
+        fields = (
+            self._request("GET", f"/rest/api/3/issue/createmeta/{project}/issuetypes/{found['id']}?maxResults=200").get(
+                "fields"
+            )
+            or []
+        )
         return {row["fieldId"]: row for row in fields}
 
     def _active_sprint(self, project, field):
         query = urllib.parse.quote(f"project = {project} AND sprint in openSprints()")
-        for row in self._request("GET", f"/rest/api/3/search/jql?jql={query}&fields={field}&maxResults=5").get("issues") or []:
+        for row in (
+            self._request("GET", f"/rest/api/3/search/jql?jql={query}&fields={field}&maxResults=5").get("issues") or []
+        ):
             for sprint in (row.get("fields") or {}).get(field) or []:
                 if sprint.get("state") == "active":
                     return sprint["id"]
@@ -268,7 +340,12 @@ class JiraTracker(Tracker):
         project = payload.get("project") or self.config.get("project")
         kind = payload.get("issue_type") or self.config.get("issue_type") or "Task"
         version, description = self._body(payload) if (payload.get("body_file") or payload.get("body")) else ("2", "")
-        fields = {"project": {"key": project}, "summary": payload["summary"], "issuetype": {"name": kind}, "description": description}
+        fields = {
+            "project": {"key": project},
+            "summary": payload["summary"],
+            "issuetype": {"name": kind},
+            "description": description,
+        }
         if payload.get("labels"):
             fields["labels"] = payload["labels"]
         meta = self._meta(project, kind) if (payload.get("component") or payload.get("sprint")) else {}
@@ -282,10 +359,19 @@ class JiraTracker(Tracker):
         if payload.get("assignee"):
             fields["assignee"] = {"accountId": self._myself() if payload["assignee"] == "me" else payload["assignee"]}
         if payload.get("sprint"):
-            sprint_field = next((key for key, row in meta.items() if str((row.get("schema") or {}).get("custom") or "").endswith(":gh-sprint")), "")
+            sprint_field = next(
+                (
+                    key
+                    for key, row in meta.items()
+                    if str((row.get("schema") or {}).get("custom") or "").endswith(":gh-sprint")
+                ),
+                "",
+            )
             if not sprint_field:
                 raise CockpitError(f"{project}/{kind} has no sprint field")
-            fields[sprint_field] = self._active_sprint(project, sprint_field) if payload["sprint"] == "active" else int(payload["sprint"])
+            fields[sprint_field] = (
+                self._active_sprint(project, sprint_field) if payload["sprint"] == "active" else int(payload["sprint"])
+            )
         made = self._request("POST", f"/rest/api/{version}/issue", {"fields": fields})
         if self.dry_run:
             return "", f"would create {project} {payload['summary']!r}", {}
@@ -310,26 +396,48 @@ class JiraTracker(Tracker):
         if not wanted:
             return {}
         back = self._request("GET", f"/rest/api/3/issue/{key}?fields={','.join(wanted)}").get("fields") or {}
-        return {name: value for name, value in wanted.items()
-                if not back.get(name) or (name == "assignee" and (back.get(name) or {}).get("accountId") != value["accountId"])}
+        return {
+            name: value
+            for name, value in wanted.items()
+            if not back.get(name)
+            or (name == "assignee" and (back.get(name) or {}).get("accountId") != value["accountId"])
+        }
 
     def reachable(self, issue, to):
         want = to.lower()
         moves = self._request("GET", f"/rest/api/3/issue/{issue}/transitions").get("transitions") or []
-        hits = [row for row in moves if any(name and (name.lower() == want or want in name.lower())
-                                             for name in (row.get("name", ""), (row.get("to") or {}).get("name", "")))]
-        exact = [row for row in hits if row.get("name", "").lower() == want or (row.get("to") or {}).get("name", "").lower() == want]
+        hits = [
+            row
+            for row in moves
+            if any(
+                name and (name.lower() == want or want in name.lower())
+                for name in (row.get("name", ""), (row.get("to") or {}).get("name", ""))
+            )
+        ]
+        exact = [
+            row
+            for row in hits
+            if row.get("name", "").lower() == want or (row.get("to") or {}).get("name", "").lower() == want
+        ]
         if len(hits) > 1 and not exact:
             raise CockpitError(f"'{to}' is ambiguous: {[row['name'] for row in hits]}; name one exactly")
         return (exact or hits or [None])[0], moves
 
     def _status_category(self, issue) -> str:
         """new, indeterminate or done for the issue's status; '' when Jira does not say."""
-        status = (self._request("GET", f"/rest/api/3/issue/{issue}?fields=status").get("fields") or {}).get("status") or {}
+        status = (self._request("GET", f"/rest/api/3/issue/{issue}?fields=status").get("fields") or {}).get(
+            "status"
+        ) or {}
         return str((status.get("statusCategory") or {}).get("key") or "")
 
     def _status(self, issue) -> str:
-        return str(((self._request("GET", f"/rest/api/3/issue/{issue}?fields=status").get("fields") or {}).get("status") or {}).get("name") or "")
+        return str(
+            (
+                (self._request("GET", f"/rest/api/3/issue/{issue}?fields=status").get("fields") or {}).get("status")
+                or {}
+            ).get("name")
+            or ""
+        )
 
     def _move(self, issue, to) -> str:
         move, moves = self.reachable(issue, to)
@@ -366,12 +474,19 @@ class JiraTracker(Tracker):
         # the owner would have to undo, so only a status at least as far along as this one is a way through.
         rank = {"new": 0, "indeterminate": 1}
         here = rank.get(self._status_category(issue), 2)
-        steps = [row for row in moves if category(row) in rank and rank[category(row)] >= here
-                 and str((row.get("to") or {}).get("name") or "").lower() != start.lower()]
+        steps = [
+            row
+            for row in moves
+            if category(row) in rank
+            and rank[category(row)] >= here
+            and str((row.get("to") or {}).get("name") or "").lower() != start.lower()
+        ]
         steps.sort(key=lambda row: 0 if category(row) == "new" else 1)
         if not steps:
-            raise CockpitError(f"no transition means '{to}' from '{start}'; available: "
-                               f"{[(row.get('name'), (row.get('to') or {}).get('name')) for row in moves]}")
+            raise CockpitError(
+                f"no transition means '{to}' from '{start}'; available: "
+                f"{[(row.get('name'), (row.get('to') or {}).get('name')) for row in moves]}"
+            )
         if self.dry_run:
             return f"would move {issue} → {steps[0]['name']}, then → {to} if the workflow allows it from there"
         tried = []
@@ -384,10 +499,14 @@ class JiraTracker(Tracker):
             tried.append(middle)
             back, _moves = self.reachable(issue, start)
             if back is None:
-                raise CockpitError(f"no way from '{start}' to '{to}' through '{tried[-1]}', and no way back: {issue} is at '{tried[-1]}'")
+                raise CockpitError(
+                    f"no way from '{start}' to '{to}' through '{tried[-1]}', and no way back: {issue} is at '{tried[-1]}'"
+                )
             self._take(issue, start, back)
-        raise CockpitError(f"no transition means '{to}' from '{start}', nor from {tried} after one step there; "
-                           f"{issue} is back at '{start}'")
+        raise CockpitError(
+            f"no transition means '{to}' from '{start}', nor from {tried} after one step there; "
+            f"{issue} is back at '{start}'"
+        )
 
     def transition(self, intent, steps, issue):
         payload = intent["payload"]
@@ -396,7 +515,9 @@ class JiraTracker(Tracker):
             account = self._myself() if payload["assignee"] == "me" else payload["assignee"]
             self._request("PUT", f"/rest/api/3/issue/{issue}/assignee", {"accountId": account})
             if not self.dry_run:
-                back = ((self._request("GET", f"/rest/api/3/issue/{issue}?fields=assignee").get("fields") or {}).get("assignee") or {})
+                back = (self._request("GET", f"/rest/api/3/issue/{issue}?fields=assignee").get("fields") or {}).get(
+                    "assignee"
+                ) or {}
                 if back.get("accountId") != account:
                     raise CockpitError(f"read-back: {issue} is not assigned to {account}")
             out += f"; assigned {payload['assignee']}"
@@ -454,11 +575,17 @@ class ConnectorTracker(JiraTracker):
         if part == "comment" and method == "GET" and item:
             return self._op("GET_COMMENT", {"issue_id_or_key": key, "comment_id": item})
         if part == "comment" and method == "GET":
-            return self._op("LIST_ISSUE_COMMENTS", {"issue_id_or_key": key, "max_results": int(first("maxResults") or 50)})
+            return self._op(
+                "LIST_ISSUE_COMMENTS", {"issue_id_or_key": key, "max_results": int(first("maxResults") or 50)}
+            )
         if part == "comment" and method in ("POST", "PUT"):
             text = (body or {}).get("body")
             # A ready document (ADF) goes as the body itself; text goes as the comment, which the connector renders.
-            words = {"additional_properties": {"body": text}, "text": adf_text(text)} if isinstance(text, dict) else {"text": str(text or "")}
+            words = (
+                {"additional_properties": {"body": text}, "text": adf_text(text)}
+                if isinstance(text, dict)
+                else {"text": str(text or "")}
+            )
             if method == "POST":
                 arguments = {"issue_id_or_key": key, "comment": words["text"]}
                 tool = "ADD_COMMENT"
@@ -474,14 +601,18 @@ class ConnectorTracker(JiraTracker):
             move = str(((body or {}).get("transition") or {}).get("id") or "")
             return self._op("TRANSITION_ISSUE", {"issue_id_or_key": key, "transition_id_or_name": move})
         if part == "assignee" and method == "PUT":
-            return self._op("ASSIGN_ISSUE", {"issue_id_or_key": key, "account_id": str((body or {}).get("accountId") or "")})
+            return self._op(
+                "ASSIGN_ISSUE", {"issue_id_or_key": key, "account_id": str((body or {}).get("accountId") or "")}
+            )
         raise CockpitError(f"the connector tracker has no operation for {method} {route}")
 
     def _create(self, body):
         fields = dict(body.get("fields") or {})
-        arguments = {"project_key": str((fields.pop("project", None) or {}).get("key") or ""),
-                     "summary": str(fields.pop("summary", "") or ""),
-                     "issue_type": str((fields.pop("issuetype", None) or {}).get("name") or "")}
+        arguments = {
+            "project_key": str((fields.pop("project", None) or {}).get("key") or ""),
+            "summary": str(fields.pop("summary", "") or ""),
+            "issue_type": str((fields.pop("issuetype", None) or {}).get("name") or ""),
+        }
         description = fields.pop("description", None)
         if description:
             arguments["description"] = description
@@ -489,14 +620,17 @@ class ConnectorTracker(JiraTracker):
             arguments["labels"] = fields.pop("labels")
         if (fields.get("assignee") or {}).get("accountId"):
             arguments["assignee"] = fields.pop("assignee")["accountId"]
-        if fields:   # components by name, the sprint field: Jira's own field shapes, set as they are
+        if fields:  # components by name, the sprint field: Jira's own field shapes, set as they are
             arguments["additional_properties"] = json.dumps(fields)
         return self._op("CREATE_ISSUE", arguments)
 
     def _upload(self, issue, path):
         from ..paths import workspace
+
         full = os.path.join(workspace(), path)
-        self.writes.append({"method": "POST", "path": f"connector ADD_ATTACHMENT {issue}", "body": {"file": os.path.basename(full)}})
+        self.writes.append(
+            {"method": "POST", "path": f"connector ADD_ATTACHMENT {issue}", "body": {"file": os.path.basename(full)}}
+        )
         if self.dry_run:
             return ""
         found = self._op("ADD_ATTACHMENT", {"issue_key": issue, "file_to_upload": full})
@@ -504,10 +638,16 @@ class ConnectorTracker(JiraTracker):
         return str(first.get("id") or "")
 
     def _meta(self, project, kind) -> dict:
-        found = self._op("GET_ISSUE_CREATE_METADATA", {"projectKeys": [project], "issuetypeNames": [kind],
-                                                       "expand": "projects.issuetypes.fields"})
-        types = [row for item in found.get("projects") or [] for row in item.get("issuetypes") or []
-                 if str(row.get("name")).lower() == kind.lower()]
+        found = self._op(
+            "GET_ISSUE_CREATE_METADATA",
+            {"projectKeys": [project], "issuetypeNames": [kind], "expand": "projects.issuetypes.fields"},
+        )
+        types = [
+            row
+            for item in found.get("projects") or []
+            for row in item.get("issuetypes") or []
+            if str(row.get("name")).lower() == kind.lower()
+        ]
         if not types:
             raise CockpitError(f"{project} has no issue type {kind}")
         return {key: {**row, "fieldId": key} for key, row in (types[0].get("fields") or {}).items()}
@@ -517,7 +657,11 @@ class ConnectorTracker(JiraTracker):
         # sprint, then read the sprint field off the issue itself.
         query = f"/rest/api/3/search/jql?jql={urllib.parse.quote(f'project = {project} AND sprint in openSprints()')}&maxResults=5"
         for row in self._request("GET", query).get("issues") or []:
-            sprints = ((self._op("GET_ISSUE", {"issue_id_or_key": row.get("key"), "fields": [field]}).get("fields") or {}).get(field)) or []
+            sprints = (
+                (self._op("GET_ISSUE", {"issue_id_or_key": row.get("key"), "fields": [field]}).get("fields") or {}).get(
+                    field
+                )
+            ) or []
             for sprint in sprints:
                 if sprint.get("state") == "active":
                     return sprint["id"]

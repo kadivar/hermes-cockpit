@@ -4,6 +4,7 @@
 batch by the pack's forge.bump_batch template (and still by the BUMPS- prefix it always read); the diff pane takes
 the repo's own branch_suffix_when_held off a branch name (and, for a repo that names none, the pack's
 desktop.diff_held_suffix, which defaults to the -wt it always took off)."""
+
 import os
 import shutil
 
@@ -32,15 +33,24 @@ def _copy(pack_file, tmp_path, change, repos=None) -> dict:
 
 def _acts(pack, ticket) -> dict:
     """The acts of one window in which the ticket had a push published and a pull request of ours merged."""
-    return {ticket: {"bumps": [{"what": "api#1", "url": "", "at": 1.0}]}} if standupnote.is_bumps(pack, ticket) else \
-        {ticket: {"developed": [{"what": "branch pushed", "url": "", "at": 1.0}]}}
+    return (
+        {ticket: {"bumps": [{"what": "api#1", "url": "", "at": 1.0}]}}
+        if standupnote.is_bumps(pack, ticket)
+        else {ticket: {"developed": [{"what": "branch pushed", "url": "", "at": 1.0}]}}
+    )
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_pack_whose_template_starts_with_the_old_prefix_reads_as_it_always_did(pack_file, tmp_path):
     pack = _copy(pack_file, tmp_path, lambda data: data["forge"].update(bump_batch="BUMPS-{week}"))
     project = tracker_project(pack)
-    for ticket, batch in (("BUMPS-2026W42", True), ("BUMPS-anything", True), (f"{project}-100", False), (f"{project}-BUMPS", False), ("", False)):
+    for ticket, batch in (
+        ("BUMPS-2026W42", True),
+        ("BUMPS-anything", True),
+        (f"{project}-100", False),
+        (f"{project}-BUMPS", False),
+        ("", False),
+    ):
         assert standupnote.is_bumps(pack, ticket) is batch is ticket.startswith("BUMPS-"), ticket
 
 
@@ -48,12 +58,19 @@ def test_a_pack_whose_template_starts_with_the_old_prefix_reads_as_it_always_did
 def test_the_packs_own_batch_ticket_is_a_bump_batch_whatever_its_template(pack_file):
     pack = load(pack_file)
     ticket = batch_key(pack, 0)
-    assert not ticket.startswith("BUMPS-") and standupnote.is_bumps(pack, ticket), "before, only the BUMPS- prefix was one"
+    assert not ticket.startswith("BUMPS-") and standupnote.is_bumps(pack, ticket), (
+        "before, only the BUMPS- prefix was one"
+    )
     assert standupnote.is_bumps(pack, "BUMPS-2026W42"), "the prefix the note always read still is"
     assert not standupnote.is_bumps(pack, f"{tracker_project(pack)}-100")
     lines = standupnote.sections(pack, _acts(pack, ticket), {})
-    assert lines[0] == "**Dependency bumps:**" and lines[1].startswith("- [" + ticket + "]("), "its own ticket is a tracker ticket: linked"
-    assert standupnote.sections(pack, {"BUMPS-2026W42": {"bumps": [{"what": "api#1", "url": "", "at": 1.0}]}}, {})[1] == "- BUMPS-2026W42 — api#1"
+    assert lines[0] == "**Dependency bumps:**" and lines[1].startswith("- [" + ticket + "]("), (
+        "its own ticket is a tracker ticket: linked"
+    )
+    assert (
+        standupnote.sections(pack, {"BUMPS-2026W42": {"bumps": [{"what": "api#1", "url": "", "at": 1.0}]}}, {})[1]
+        == "- BUMPS-2026W42 — api#1"
+    )
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -71,20 +88,27 @@ def test_the_kernels_own_template_names_a_batch_the_note_never_knew(pack_file, t
 def test_a_batch_tickets_acts_are_collected_under_bumps_and_it_is_no_open_work(bare, pack_file, monkeypatch):
     import json
     from cockpitlib.paths import qa
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket, plain = batch_key(pack, 0), f"{tracker_project(pack)}-100"
     for key in (ticket, plain):
         os.makedirs(os.path.join(qa(), key, "pr"))
-        json.dump({"repo": "api", "number": 5, "merged": True, "merged_at": 50.0, "role": "author", "url": ""},
-                  open(os.path.join(qa(), key, "pr", "api-5.json"), "w", encoding="utf-8"))
+        json.dump(
+            {"repo": "api", "number": 5, "merged": True, "merged_at": 50.0, "role": "author", "url": ""},
+            open(os.path.join(qa(), key, "pr", "api-5.json"), "w", encoding="utf-8"),
+        )
     found = standupnote.collect(0.0, 100.0, pack)
     assert list(found[ticket]) == ["bumps"] and list(found[plain]) == ["merged"]
-    monkeypatch.setattr("cockpitlib.kanban.board_cards", lambda board, pack=None: [{"ticket": ticket, "flow": "dev"}, {"ticket": plain, "flow": "dev"}])
+    monkeypatch.setattr(
+        "cockpitlib.kanban.board_cards",
+        lambda board, pack=None: [{"ticket": ticket, "flow": "dev"}, {"ticket": plain, "flow": "dev"}],
+    )
     assert [row["ticket"] for row in standupnote.open_work(pack)] == [plain]
 
 
 # ---------- the held-branch suffix ----------
+
 
 def _repo(pack) -> dict:
     return pack["repos"]["repos"][0]
@@ -95,7 +119,11 @@ def test_a_repo_whose_suffix_is_the_old_one_reads_as_it_always_did(pack_file, tm
     pack = _copy(pack_file, tmp_path, None, lambda data: data["repos"][0].update(branch_suffix_when_held="-wt"))
     name = _repo(pack)["name"]
     for branch in ("work/x-wt", "work/x", "work/x-wt-wt", "-wt"):
-        assert diffs.remote_branch_of(branch, "", pack, name) == diffs.remote_branch_of(branch) == (branch[:-3] if branch.endswith("-wt") else branch)
+        assert (
+            diffs.remote_branch_of(branch, "", pack, name)
+            == diffs.remote_branch_of(branch)
+            == (branch[:-3] if branch.endswith("-wt") else branch)
+        )
     assert diffs.remote_branch_of("work/x-wt", "pub", pack, name) == "pub" == diffs.remote_branch_of("work/x-wt", "pub")
 
 
@@ -106,23 +134,39 @@ def test_a_repo_with_its_own_suffix_loses_that_one_and_no_other(pack_file):
     assert held, "each fixture pack has a repo that names a suffix"
     name, suffix = held[0]["name"], held[0]["branch_suffix_when_held"]
     assert suffix != "-wt" and diffs.remote_branch_of("work/x" + suffix, "", pack, name) == "work/x"
-    assert diffs.remote_branch_of("work/x-wt", "", pack, name) == "work/x-wt", "before, -wt came off here and the repo's own suffix did not"
-    assert diffs.remote_branch_of("work/x" + suffix) == "work/x" + suffix   # with no pack in reach, the old rule
+    assert diffs.remote_branch_of("work/x-wt", "", pack, name) == "work/x-wt", (
+        "before, -wt came off here and the repo's own suffix did not"
+    )
+    assert diffs.remote_branch_of("work/x" + suffix) == "work/x" + suffix  # with no pack in reach, the old rule
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_repo_that_names_no_suffix_still_loses_the_old_one_until_the_pack_says_otherwise(pack_file, tmp_path):
-    strip = (lambda data: [repo.pop("branch_suffix_when_held", None) for repo in data["repos"]])
+    strip = lambda data: [repo.pop("branch_suffix_when_held", None) for repo in data["repos"]]
     pack = _copy(pack_file, tmp_path / "a", None, strip)
     name = _repo(pack)["name"]
     assert diffs.held_suffix(pack) == "-wt" == diffs.held_suffix(None) == diffs.LEGACY_HELD_SUFFIX
-    assert diffs.remote_branch_of("work/x-wt", "", pack, name) == "work/x" and diffs.remote_branch_of("work/x-lane", "", pack, name) == "work/x-lane"
-    assert diffs.remote_branch_of("work/x-wt", "", pack, "not-a-repo") == "work/x", "a repo the pack does not list has no suffix of its own"
-    own = _copy(pack_file, tmp_path / "b", lambda data: data.setdefault("desktop", {}).update(diff_held_suffix=".held"), strip)
-    assert diffs.remote_branch_of("work/x.held", "", own, name) == "work/x" and diffs.remote_branch_of("work/x-wt", "", own, name) == "work/x-wt"
-    none = _copy(pack_file, tmp_path / "c", lambda data: data.setdefault("desktop", {}).update(diff_held_suffix=""), strip)
+    assert (
+        diffs.remote_branch_of("work/x-wt", "", pack, name) == "work/x"
+        and diffs.remote_branch_of("work/x-lane", "", pack, name) == "work/x-lane"
+    )
+    assert diffs.remote_branch_of("work/x-wt", "", pack, "not-a-repo") == "work/x", (
+        "a repo the pack does not list has no suffix of its own"
+    )
+    own = _copy(
+        pack_file, tmp_path / "b", lambda data: data.setdefault("desktop", {}).update(diff_held_suffix=".held"), strip
+    )
+    assert (
+        diffs.remote_branch_of("work/x.held", "", own, name) == "work/x"
+        and diffs.remote_branch_of("work/x-wt", "", own, name) == "work/x-wt"
+    )
+    none = _copy(
+        pack_file, tmp_path / "c", lambda data: data.setdefault("desktop", {}).update(diff_held_suffix=""), strip
+    )
     assert diffs.held_suffix(none) == "" and diffs.remote_branch_of("work/x-wt", "", none, name) == "work/x-wt"
-    unset = _copy(pack_file, tmp_path / "d", lambda data: data.setdefault("desktop", {}).update(diff_held_suffix=None), strip)
+    unset = _copy(
+        pack_file, tmp_path / "d", lambda data: data.setdefault("desktop", {}).update(diff_held_suffix=None), strip
+    )
     assert diffs.held_suffix(unset) == "-wt" and "diff_held_suffix" not in unset["desktop"]
 
 
@@ -135,4 +179,8 @@ def test_the_registry_resolves_the_suffix_as_the_diff_pane_reads_it(pack_file, t
         assert diffs.held_suffix({"desktop": {"diff_held_suffix": value}}) == resolved
     for index, wrong in enumerate((7, "a/b", "two words", ["-wt"])):
         with pytest.raises(PackError, match="desktop.diff_held_suffix is the end of a branch name"):
-            _copy(pack_file, tmp_path / str(index), lambda data: data.setdefault("desktop", {}).update(diff_held_suffix=wrong))
+            _copy(
+                pack_file,
+                tmp_path / str(index),
+                lambda data: data.setdefault("desktop", {}).update(diff_held_suffix=wrong),
+            )

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A ticket's activity: what its intents went through, and what happened on its cards. Which board events count as the
 ticket moving, and which are housekeeping."""
+
 import datetime
 import json
 import os
@@ -20,6 +21,7 @@ def counts(kind: str) -> bool:
 
 def _stamp(epoch) -> str:
     from .timeutil import iso
+
     try:
         return iso(datetime.datetime.fromtimestamp(float(epoch), datetime.timezone.utc))
     except (TypeError, ValueError, OverflowError, OSError):
@@ -35,14 +37,23 @@ def lane_label(name) -> str:
 
 def _intent_rows(ticket: str) -> list:
     from .intents import all_intents
+
     rows = []
     for intent in all_intents(ticket):
         what = f"{intent.get('type')} {intent.get('id')}"
 
         def add(ts, who, kind, text=""):
             if ts:
-                rows.append({"ts": ts, "src": "outbox", "who": lane_label(who), "kind": kind, "intent": intent.get("id"),
-                             "text": f"{what}" + (f": {text}" if text else "")})
+                rows.append(
+                    {
+                        "ts": ts,
+                        "src": "outbox",
+                        "who": lane_label(who),
+                        "kind": kind,
+                        "intent": intent.get("id"),
+                        "text": f"{what}" + (f": {text}" if text else ""),
+                    }
+                )
 
         add(intent.get("created_at"), intent.get("created_by"), "written", intent.get("summary") or "")
         endorsement = intent.get("endorsement") or {}
@@ -55,8 +66,12 @@ def _intent_rows(ticket: str) -> list:
         add(human.get("time"), "human", human.get("decision") or "decided", human.get("note") or "")
         receipt = intent.get("receipt") or {}
         if receipt:
-            add(receipt.get("time"), "cockpit", "published" if receipt.get("ok") else "refused",
-                receipt.get("url") or receipt.get("error") or "")
+            add(
+                receipt.get("time"),
+                "cockpit",
+                "published" if receipt.get("ok") else "refused",
+                receipt.get("url") or receipt.get("error") or "",
+            )
         for event in intent.get("history") or []:
             if isinstance(event, dict):
                 add(event.get("time"), event.get("by") or "", "history", event.get("event") or "")
@@ -65,19 +80,24 @@ def _intent_rows(ticket: str) -> list:
 
 def _board_rows(pack, ticket: str) -> list:
     from .kanban import db_path, ticket_of
+
     path = db_path((pack or {}).get("board") or "")
     if not os.path.isfile(path):
         return []
     rows = []
     connection = read_db(path)
     try:
-        cards = {row[0]: (row[1] or "", row[2] or "") for row in connection.execute("select id, title, assignee from tasks")
-                 if ticket_of(row[1] or "") == ticket}
+        cards = {
+            row[0]: (row[1] or "", row[2] or "")
+            for row in connection.execute("select id, title, assignee from tasks")
+            if ticket_of(row[1] or "") == ticket
+        }
         tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
         marks = ",".join("?" * len(cards))
         if cards and "task_events" in tables:
             for card, kind, payload, created in connection.execute(
-                    f"select task_id, kind, payload, created_at from task_events where task_id in ({marks})", tuple(cards)):
+                f"select task_id, kind, payload, created_at from task_events where task_id in ({marks})", tuple(cards)
+            ):
                 if not counts(str(kind)):
                     continue
                 try:
@@ -85,13 +105,32 @@ def _board_rows(pack, ticket: str) -> list:
                 except ValueError:
                     detail = {}
                 reason = (detail.get("reason") or detail.get("summary") or "") if isinstance(detail, dict) else ""
-                rows.append({"ts": _stamp(created), "src": "board", "who": cards[card][1], "kind": str(kind), "card": card,
-                             "title": cards[card][0], "text": str(reason or "")})
+                rows.append(
+                    {
+                        "ts": _stamp(created),
+                        "src": "board",
+                        "who": cards[card][1],
+                        "kind": str(kind),
+                        "card": card,
+                        "title": cards[card][0],
+                        "text": str(reason or ""),
+                    }
+                )
         if cards and "task_comments" in tables:
             for card, author, body, created in connection.execute(
-                    f"select task_id, author, body, created_at from task_comments where task_id in ({marks})", tuple(cards)):
-                rows.append({"ts": _stamp(created), "src": "board", "who": author or "", "kind": "comment", "card": card,
-                             "title": cards[card][0], "text": str(body or "")[:2000]})
+                f"select task_id, author, body, created_at from task_comments where task_id in ({marks})", tuple(cards)
+            ):
+                rows.append(
+                    {
+                        "ts": _stamp(created),
+                        "src": "board",
+                        "who": author or "",
+                        "kind": "comment",
+                        "card": card,
+                        "title": cards[card][0],
+                        "text": str(body or "")[:2000],
+                    }
+                )
     except sqlite3.Error:
         rows = []
     finally:

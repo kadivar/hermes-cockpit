@@ -6,15 +6,21 @@
 itself, or the reads of an object from before the protocol. `offers` says what a pack's tracker has before one is made,
 so an intent it cannot publish is refused when it is written.
 """
+
 from ..errors import PackError
 from .base import Tracker, Unsupported, link, missing, needs  # noqa: F401 - the protocol's names, for the code that uses a tracker
 
 DEFAULT = "connector"
-CANONICAL = "jira"                 # the REST tracker's documented name
-ALIASES = {"rest": CANONICAL}      # another name it is accepted under
-KINDS = {"jira": ("jira", "JiraTracker"), "connector": ("jira", "ConnectorTracker"), "command": ("command", "CommandTracker"),
-         "local": ("local", "LocalTracker"), "github-issues": ("github_issues", "GitHubIssuesTracker")}
-NAMES = ("connector", "rest", *[name for name in KINDS if name != "connector"])   # every spelling a pack may write
+CANONICAL = "jira"  # the REST tracker's documented name
+ALIASES = {"rest": CANONICAL}  # another name it is accepted under
+KINDS = {
+    "jira": ("jira", "JiraTracker"),
+    "connector": ("jira", "ConnectorTracker"),
+    "command": ("command", "CommandTracker"),
+    "local": ("local", "LocalTracker"),
+    "github-issues": ("github_issues", "GitHubIssuesTracker"),
+}
+NAMES = ("connector", "rest", *[name for name in KINDS if name != "connector"])  # every spelling a pack may write
 
 
 def kind_of(config) -> str:
@@ -29,6 +35,7 @@ def implementation(kind: str):
     if kind not in KINDS:
         raise PackError(f"tracker.kind is one of {', '.join(NAMES)}")
     import importlib
+
     module, name = KINDS[kind]
     return getattr(importlib.import_module(f"{__name__}.{module}"), name)
 
@@ -49,6 +56,7 @@ def seam(tracker, config=None):
     if tracker is None or isinstance(tracker, Tracker):
         return tracker
     from .base import Wrapped
+
     return Wrapped(tracker, config)
 
 

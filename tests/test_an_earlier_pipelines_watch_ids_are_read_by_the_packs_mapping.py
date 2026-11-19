@@ -4,6 +4,7 @@
 (migrate.yaml records.watch_id_prefixes), by default the three the kernel has always read. A migrate.yaml that is
 there and cannot be read stops the watcher pass with a health line: a pass run with no mapping would announce every
 comment such a record knows as new."""
+
 import json
 import os
 import shutil
@@ -44,10 +45,17 @@ def test_a_pack_that_names_no_mapping_reads_the_three_prefixes_the_kernel_always
     assert prwatch.watch_id_prefixes(pack) == OWN == tuple(prwatch.LEGACY_IDS.items())
     assert packkeys.default_of(packkeys.find("migrate.yaml:records.watch_id_prefixes")) is prwatch.LEGACY_IDS
     for prefixes in (None, prwatch.watch_id_prefixes(pack)):
-        assert [prwatch.legacy_id(value, prefixes) for value in ("rc123", "ic7", "rv9", "inline:5", "rsABC", "", "rc", "rcx1")] == \
-            ["inline:123", "issue:7", "review:9", "inline:5", "rsABC", "", "rc", "rcx1"]
+        assert [
+            prwatch.legacy_id(value, prefixes)
+            for value in ("rc123", "ic7", "rv9", "inline:5", "rsABC", "", "rc", "rcx1")
+        ] == ["inline:123", "issue:7", "review:9", "inline:5", "rsABC", "", "rc", "rcx1"]
         assert prwatch.known_ids(RECORD, prefixes) == {"inline:1", "review:2", "issue:3", "old4"}
-        assert prwatch.first_baseline(RECORD, ["inline:1"], False, 0.0, 10.0, prefixes) == {"inline:1", "review:2", "issue:3", "old4"}
+        assert prwatch.first_baseline(RECORD, ["inline:1"], False, 0.0, 10.0, prefixes) == {
+            "inline:1",
+            "review:2",
+            "issue:3",
+            "old4",
+        }
     # a pack with no folder, and one with no migrate.yaml, have nothing to read a mapping from
     assert prwatch.watch_id_prefixes(None) == OWN == prwatch.watch_id_prefixes({})
 
@@ -61,13 +69,27 @@ def test_a_pack_without_a_migrate_file_reads_the_kernels_own(pack_file, tmp_path
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_packs_mapping_replaces_the_kernels_and_an_empty_one_means_none(pack_file, tmp_path, monkeypatch):
-    pack = _copy(pack_file, tmp_path, monkeypatch, lambda data: data.setdefault("records", {}).update(watch_id_prefixes={"old": "inline:", "rv": "review:"}))
+    pack = _copy(
+        pack_file,
+        tmp_path,
+        monkeypatch,
+        lambda data: data.setdefault("records", {}).update(watch_id_prefixes={"old": "inline:", "rv": "review:"}),
+    )
     prefixes = prwatch.watch_id_prefixes(pack)
-    assert prefixes == (("old", "inline:"), ("rv", "review:")) and migration.load_spec(pack)["records"]["watch_id_prefixes"] == dict(prefixes)
+    assert prefixes == (("old", "inline:"), ("rv", "review:")) and migration.load_spec(pack)["records"][
+        "watch_id_prefixes"
+    ] == dict(prefixes)
     assert prwatch.known_ids(RECORD, prefixes) == {"inline:1", "review:2", "ic3", "inline:4"}
-    none = _copy(pack_file, tmp_path / "n", monkeypatch, lambda data: data.setdefault("records", {}).update(watch_id_prefixes={}))
+    none = _copy(
+        pack_file, tmp_path / "n", monkeypatch, lambda data: data.setdefault("records", {}).update(watch_id_prefixes={})
+    )
     assert prwatch.watch_id_prefixes(none) == () and prwatch.known_ids(RECORD, ()) == {"inline:1", "rv2", "old4", "ic3"}
-    null = _copy(pack_file, tmp_path / "z", monkeypatch, lambda data: data.setdefault("records", {}).update(watch_id_prefixes=None))
+    null = _copy(
+        pack_file,
+        tmp_path / "z",
+        monkeypatch,
+        lambda data: data.setdefault("records", {}).update(watch_id_prefixes=None),
+    )
     assert prwatch.watch_id_prefixes(null) == OWN, "a key named with no value is an unset key"
 
 
@@ -84,36 +106,51 @@ def test_the_file_is_read_once_until_it_changes(pack_file, tmp_path, monkeypatch
     data = real(open(path, encoding="utf-8"))
     data.setdefault("records", {})["watch_id_prefixes"] = {"old": "issue:"}
     open(path, "w", encoding="utf-8").write(yaml.safe_dump(data))
-    assert prwatch.watch_id_prefixes(pack) == (("old", "issue:"),) == prwatch.watch_id_prefixes(pack) and len(reads) == 2
+    assert (
+        prwatch.watch_id_prefixes(pack) == (("old", "issue:"),) == prwatch.watch_id_prefixes(pack) and len(reads) == 2
+    )
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-@pytest.mark.parametrize("text, said", [
-    ("legacy: [unclosed\n", "cannot be read ("),
-    ("- a list\n", "is not a mapping with a records block"),
-    ("records: [a, b]\n", "is not a mapping with a records block"),
-    ("records: {watch_id_prefixes: [rc]}\n", "records.watch_id_prefixes maps a prefix of letters to one of inline:, issue:, review:"),
-    ("records: {watch_id_prefixes: {rc: comment}}\n", "records.watch_id_prefixes maps a prefix of letters"),
-    ("records: {watch_id_prefixes: {'r1': 'inline:'}}\n", "records.watch_id_prefixes maps a prefix of letters"),
-])
-def test_a_file_that_cannot_be_read_stops_the_pass_with_a_health_line_and_no_record_is_touched(bare, pack_file, tmp_path, monkeypatch, text, said):
+@pytest.mark.parametrize(
+    "text, said",
+    [
+        ("legacy: [unclosed\n", "cannot be read ("),
+        ("- a list\n", "is not a mapping with a records block"),
+        ("records: [a, b]\n", "is not a mapping with a records block"),
+        (
+            "records: {watch_id_prefixes: [rc]}\n",
+            "records.watch_id_prefixes maps a prefix of letters to one of inline:, issue:, review:",
+        ),
+        ("records: {watch_id_prefixes: {rc: comment}}\n", "records.watch_id_prefixes maps a prefix of letters"),
+        ("records: {watch_id_prefixes: {'r1': 'inline:'}}\n", "records.watch_id_prefixes maps a prefix of letters"),
+    ],
+)
+def test_a_file_that_cannot_be_read_stops_the_pass_with_a_health_line_and_no_record_is_touched(
+    bare, pack_file, tmp_path, monkeypatch, text, said
+):
     pack = _copy(pack_file, tmp_path, monkeypatch, text=text)
     with pytest.raises(prwatch.SpecUnreadable) as refused:
         prwatch.watch_id_prefixes(pack)
     assert said in str(refused.value) and "migrate.yaml" in str(refused.value)
     built = []
     import cockpitlib.publish as publish
+
     monkeypatch.setattr(publish, "forge_for", lambda pack: built.append(1))
     with pytest.raises(prwatch.SpecUnreadable):
         prwatch.watch(pack, now=1000.0)
     with pytest.raises(prwatch.SpecUnreadable):
         prwatch.read(pack, object(), "TASK-100", "api", 1, 1000.0)
     said_by_job = ops.watch_pr(pack, now=1000.0)
-    assert said_by_job.startswith("pr-watch did not run: ") and said in said_by_job and built == [], "no forge was asked"
+    assert said_by_job.startswith("pr-watch did not run: ") and said in said_by_job and built == [], (
+        "no forge was asked"
+    )
     health = json.load(open(os.path.join(watch_dir(), "pr-watch.json"), encoding="utf-8"))
     assert health["ok"] is False and health["summary"] == said_by_job and health["fails"] == 1
     # once the file reads again the next pass runs by its mapping
-    open(os.path.join(pack["_dir"], "migrate.yaml"), "w", encoding="utf-8").write("records: {watch_id_prefixes: {old: 'inline:'}}\n")
+    open(os.path.join(pack["_dir"], "migrate.yaml"), "w", encoding="utf-8").write(
+        "records: {watch_id_prefixes: {old: 'inline:'}}\n"
+    )
     assert prwatch.watch_id_prefixes(pack) == (("old", "inline:"),)
 
 
@@ -127,6 +164,7 @@ def test_a_file_the_machine_cannot_open_is_unreadable_too(pack_file, tmp_path, m
         if str(target) == path:
             raise PermissionError(13, "Permission denied")
         return real(target, *args, **kwargs)
+
     monkeypatch.setattr(os, "stat", stat)
     with pytest.raises(prwatch.SpecUnreadable, match="cannot be read"):
         prwatch.watch_id_prefixes(pack)
@@ -135,6 +173,13 @@ def test_a_file_the_machine_cannot_open_is_unreadable_too(pack_file, tmp_path, m
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_migration_spec_refuses_a_mapping_of_the_wrong_shape(pack_file, tmp_path, monkeypatch):
     for index, wrong in enumerate((["rc"], {"rc": "comment"}, {"r-1": "inline:"}, {7: "inline:"})):
-        pack = _copy(pack_file, tmp_path / str(index), monkeypatch, lambda data: data.setdefault("records", {}).update(watch_id_prefixes=wrong))
-        with pytest.raises(PackError, match="records.watch_id_prefixes maps a prefix of letters to one of inline:, issue:, review:"):
+        pack = _copy(
+            pack_file,
+            tmp_path / str(index),
+            monkeypatch,
+            lambda data: data.setdefault("records", {}).update(watch_id_prefixes=wrong),
+        )
+        with pytest.raises(
+            PackError, match="records.watch_id_prefixes maps a prefix of letters to one of inline:, issue:, review:"
+        ):
             migration.load_spec(pack)

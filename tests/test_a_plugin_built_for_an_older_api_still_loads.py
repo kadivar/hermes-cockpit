@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The plugin API's version check: a plugin names the version it was built for, and every version this kernel still
 serves is accepted, so raising API_VERSION does not strand the plugins written before it."""
+
 import json
 import os
 
@@ -30,7 +31,9 @@ def test_a_plugin_built_for_an_older_api_is_accepted_on_a_newer_kernel(monkeypat
 
 
 def test_a_plugin_built_for_a_newer_api_is_refused_and_told_to_update_cockpit(monkeypatch):
-    with pytest.raises(CockpitError, match=f"cockpit API {api.API_VERSION}, not {api.API_VERSION + 1}: .*update cockpit"):
+    with pytest.raises(
+        CockpitError, match=f"cockpit API {api.API_VERSION}, not {api.API_VERSION + 1}: .*update cockpit"
+    ):
         api.require(api.API_VERSION + 1)
 
 

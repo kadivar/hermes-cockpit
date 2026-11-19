@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit live` and `cockpit board`: a terminal view of the board and the lanes, with no gateway."""
+
 import io
 import json
 import sqlite3
@@ -22,7 +23,9 @@ def world(tmp_path, monkeypatch):
         create table task_events (id integer primary key, task_id text, kind text, created_at real);""")
     db.close()
     db = sqlite3.connect(lanes)
-    db.execute("create table messages (id integer primary key, session_id text, role text, content text, tool_calls text, tool_name text, timestamp real)")
+    db.execute(
+        "create table messages (id integer primary key, session_id text, role text, content text, tool_calls text, tool_name text, timestamp real)"
+    )
     db.close()
     monkeypatch.setattr(L, "db_path", lambda slug: str(board))
     monkeypatch.setattr(L, "_profile_db", lambda lane: str(lanes) if lane == "tester-1" else "")
@@ -30,21 +33,38 @@ def world(tmp_path, monkeypatch):
     return {"board": str(board), "lanes": str(lanes), "pack": {"board": "demo"}}
 
 
-def add_card(world, card, status, lane="tester-1", title="ACME-1: chrome-qa", started=None, ended=None, beat=None, run="running", error="", reason="", runs=1):
+def add_card(
+    world,
+    card,
+    status,
+    lane="tester-1",
+    title="ACME-1: chrome-qa",
+    started=None,
+    ended=None,
+    beat=None,
+    run="running",
+    error="",
+    reason="",
+    runs=1,
+):
     now = time.time()
     db = sqlite3.connect(world["board"])
     db.execute("insert into tasks values (?,?,?,?,?,?)", (card, title, status, lane, now - 600, reason))
     for _ in range(runs):
-        db.execute("insert into task_runs (task_id,status,started_at,ended_at,last_heartbeat_at,error,summary) values (?,?,?,?,?,?,?)",
-                   (card, run, started or now - 120, ended, beat or now - 3, error, "the summary"))
+        db.execute(
+            "insert into task_runs (task_id,status,started_at,ended_at,last_heartbeat_at,error,summary) values (?,?,?,?,?,?,?)",
+            (card, run, started or now - 120, ended, beat or now - 3, error, "the summary"),
+        )
     db.commit()
     db.close()
 
 
 def say(world, session, role, content, when=None, calls=None, tool=None):
     db = sqlite3.connect(world["lanes"])
-    db.execute("insert into messages (session_id,role,content,tool_calls,tool_name,timestamp) values (?,?,?,?,?,?)",
-               (session, role, content, calls, tool, when if when is not None else time.time()))
+    db.execute(
+        "insert into messages (session_id,role,content,tool_calls,tool_name,timestamp) values (?,?,?,?,?,?)",
+        (session, role, content, calls, tool, when if when is not None else time.time()),
+    )
     db.commit()
     db.close()
 
@@ -102,13 +122,23 @@ def test_a_card_with_no_run_and_a_missing_or_broken_board_read_as_nothing(world,
     feed = L.Feed(world["pack"])
     assert feed._events() == []
     monkeypatch.setattr(L, "db_path", lambda slug: str(tmp_path / "gone.db"))
-    assert L.board_rows(world["pack"]) == [] and L._open_cards(world["pack"]) == [] and L.Feed(world["pack"])._events() == []
+    assert (
+        L.board_rows(world["pack"]) == []
+        and L._open_cards(world["pack"]) == []
+        and L.Feed(world["pack"])._events() == []
+    )
 
 
 def test_the_feed_reads_new_rows_once_and_a_closed_card_one_last_time(world):
     add_card(world, "t_a", "running")
     say(world, "s1", "user", "work on card t_a")
-    say(world, "s1", "assistant", "looking", calls=json.dumps([{"function": {"name": "terminal", "arguments": "{\"command\": \"ls\"}"}}]))
+    say(
+        world,
+        "s1",
+        "assistant",
+        "looking",
+        calls=json.dumps([{"function": {"name": "terminal", "arguments": '{"command": "ls"}'}}]),
+    )
     event(world, "t_a", "claimed")
     feed = L.Feed(world["pack"], minutes=5)
     rows = feed.poll()
@@ -158,16 +188,19 @@ def test_a_lane_lookup_is_cached_and_survives_a_broken_database(world, monkeypat
     assert feed._lane(card, "") == []
 
 
-@pytest.mark.parametrize("entry,expected", [
-    ({"kind": "text", "text": "hello\nthere"}, "hello"),
-    ({"kind": "tool_use", "name": "terminal", "summary": json.dumps({"command": "ls -la"})}, "ls -la"),
-    ({"kind": "tool_use", "name": "x", "summary": "not json"}, "not json"),
-    ({"kind": "tool_use", "name": "x", "summary": json.dumps({"other": 1})}, "other"),
-    ({"kind": "tool_use", "name": "x", "summary": "[1]"}, "[1]"),
-    ({"kind": "tool_result", "text": "\n  first\nsecond"}, "first"),
-    ({"kind": "prompt", "text": "\ndo it"}, "do it"),
-    ({"kind": "event", "text": "done", "bad": False}, "◆ done"),
-])
+@pytest.mark.parametrize(
+    "entry,expected",
+    [
+        ({"kind": "text", "text": "hello\nthere"}, "hello"),
+        ({"kind": "tool_use", "name": "terminal", "summary": json.dumps({"command": "ls -la"})}, "ls -la"),
+        ({"kind": "tool_use", "name": "x", "summary": "not json"}, "not json"),
+        ({"kind": "tool_use", "name": "x", "summary": json.dumps({"other": 1})}, "other"),
+        ({"kind": "tool_use", "name": "x", "summary": "[1]"}, "[1]"),
+        ({"kind": "tool_result", "text": "\n  first\nsecond"}, "first"),
+        ({"kind": "prompt", "text": "\ndo it"}, "do it"),
+        ({"kind": "event", "text": "done", "bad": False}, "◆ done"),
+    ],
+)
 def test_each_kind_of_row_prints(entry, expected):
     lines = L.format_entry({"who": "tester-1", "ticket": "ACME-1", "ts": "2026-01-01T10:00:00Z", **entry}, PLAIN, 120)
     assert expected in lines[0] and "tester-1" in lines[0]
@@ -192,7 +225,11 @@ def test_no_control_sequence_from_a_title_lane_or_transcript_reaches_the_termina
     [row] = L.board_rows(world["pack"])
     assert "\x1b" not in row["step"] + row["lane"]
     assert "\x1b" not in "\n".join(L.render_board(world["pack"], [row], PLAIN, 140))
-    lines = L.format_entry({"kind": "text", "who": "a\x1b[2J", "ticket": "b\x1b[2J", "ts": "2026-01-01\x1b[2JT10", "text": "\ud800ok"}, PLAIN, 120)
+    lines = L.format_entry(
+        {"kind": "text", "who": "a\x1b[2J", "ticket": "b\x1b[2J", "ts": "2026-01-01\x1b[2JT10", "text": "\ud800ok"},
+        PLAIN,
+        120,
+    )
     assert "\x1b" not in lines[0] and "\ud800" not in lines[0]
     lines[0].encode("utf-8")
     assert len(L.format_entry({"kind": "event", "text": "two\nlines"}, PLAIN, 120)) == 1
@@ -208,7 +245,7 @@ def test_an_older_board_without_runs_or_columns_still_lists_its_cards(world, tmp
     monkeypatch.setattr(L, "db_path", lambda slug: str(old))
     [row] = L.board_rows(world["pack"])
     assert row["id"] == "t_o" and row["runs"] == 0 and row["lane"] == "" and row["status"] == ""
-    monkeypatch.setattr(L, "db_path", lambda slug: str(tmp_path))   # a folder cannot be opened
+    monkeypatch.setattr(L, "db_path", lambda slug: str(tmp_path))  # a folder cannot be opened
     assert L._connect(world["pack"]) is None
     monkeypatch.setattr(L.os.path, "isfile", lambda path: True)
     assert L._connect(world["pack"]) is None
@@ -279,7 +316,13 @@ def test_live_pins_a_status_line_and_gives_the_terminal_back(world, monkeypatch)
     assert L.run_live(world["pack"], []) == 0
     handlers[0]()
     out = screen.getvalue()
-    assert "\033[1;" in out and "1 running" in out and "1 waiting" in out and "1 blocked" in out and "ACME-1 chrome-qa" in out
+    assert (
+        "\033[1;" in out
+        and "1 running" in out
+        and "1 waiting" in out
+        and "1 blocked" in out
+        and "ACME-1 chrome-qa" in out
+    )
     assert out.rstrip("\n").endswith("\033[2K")
     assert "no card running" in L._status_line([], PLAIN, 120)
     busy = L.board_rows(world["pack"])
@@ -292,5 +335,7 @@ def test_the_cli_runs_them_and_a_wrong_argument_prints_the_usage(world, monkeypa
     assert cli.main(["board"]) == 0 and "t_a" in capsys.readouterr().out
     assert cli.main(["live", "--once"]) == 0
     capsys.readouterr()
-    assert cli.main(["board", "--lane"]) == 2 and "cockpit board --watch" in (lambda c: c.out + c.err)(capsys.readouterr())
+    assert cli.main(["board", "--lane"]) == 2 and "cockpit board --watch" in (lambda c: c.out + c.err)(
+        capsys.readouterr()
+    )
     assert cli.main(["live", "--bad"]) == 2

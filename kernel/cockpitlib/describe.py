@@ -4,6 +4,7 @@
 the kickoff modes and card kinds, the words a lane is told to write, the seat kinds. Every value is read from the table
 the kernel itself runs on, so the description cannot drift from the behaviour. It reads no workspace and no pack: what a
 pack or a plugin adds is not here. The top-level shape is pinned (tests/contract/describe.json)."""
+
 import os
 
 
@@ -11,6 +12,7 @@ def _version() -> str:
     """The plugin's version as its manifest states it; empty when the manifest is unreadable."""
     import yaml
     from .paths import PLUGIN_ROOT
+
     try:
         with open(os.path.join(PLUGIN_ROOT, "plugin.yaml"), encoding="utf-8") as handle:
             data = yaml.safe_load(handle) or {}
@@ -23,8 +25,16 @@ def verbs() -> dict:
     """Each command: the flags the command line accepts before the command runs (a self-parsed command checks its own, so
     its list is empty), whether it takes no argument at all, and one example that parses."""
     from .cli import COMMANDS, EXAMPLES, FLAGS, SELF_PARSED, ZERO_ARGS
-    return {name: {"flags": sorted(FLAGS.get(name, ())), "zero_args": name in ZERO_ARGS, "self_parsed": name in SELF_PARSED,
-                   "example": EXAMPLES.get(name, "")} for name in COMMANDS}
+
+    return {
+        name: {
+            "flags": sorted(FLAGS.get(name, ())),
+            "zero_args": name in ZERO_ARGS,
+            "self_parsed": name in SELF_PARSED,
+            "example": EXAMPLES.get(name, ""),
+        }
+        for name in COMMANDS
+    }
 
 
 def marks() -> dict:
@@ -33,7 +43,13 @@ def marks() -> dict:
     and the block that closes a run without a failure video."""
     from .lend import MARK, TWO_FACTOR_MARK
     from .testflow import NO_VIDEO_MARK, REVIEW_MARK
-    return {"privileged_login": MARK, "two_factor": TWO_FACTOR_MARK, "review": REVIEW_MARK, "no_failure_video": NO_VIDEO_MARK}
+
+    return {
+        "privileged_login": MARK,
+        "two_factor": TWO_FACTOR_MARK,
+        "review": REVIEW_MARK,
+        "no_failure_video": NO_VIDEO_MARK,
+    }
 
 
 def describe() -> dict:
@@ -43,6 +59,7 @@ def describe() -> dict:
     from .cli import VERB_ALIASES
     from .intents import ALIASES, TYPES
     from .pack import ROLES
+
     return {
         "api_version": api.API_VERSION,
         "api_min_supported": api.API_MIN_SUPPORTED,

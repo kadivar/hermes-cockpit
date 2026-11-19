@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The outbox is the only door: who may hold, drop and publish, what a chain shows, and what a publish refuses."""
+
 import io
 import json
 import os
@@ -24,6 +25,7 @@ def test_a_lane_cannot_hold_or_drop(env, pack_file, monkeypatch, capsys):
     from cockpitlib.cli import main
     from cockpitlib.intents import load as load_intent
     from cockpitlib.outbox import create
+
     ticket = "TASK-1018"
     row = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "branch": "main"})
     client = _client()
@@ -53,6 +55,7 @@ def test_a_lane_cannot_publish_or_discard(env, pack_file, monkeypatch):
     from cockpitlib.intents import load as load_intent
     from cockpitlib.intents import save
     from cockpitlib.outbox import create, endorse
+
     ticket = f"{pack['jira_project']}-1044"
     repo = pack["repos"]["repos"][0]["name"]
     row = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "branch": "main"})
@@ -62,7 +65,14 @@ def test_a_lane_cannot_publish_or_discard(env, pack_file, monkeypatch):
     assert "lane cannot publish" in refused.text
     assert other["name"] not in refused.text
     assert load_intent(row["id"])["status"] == "endorsed"
-    review = create(pack, ticket, "pr-review-submit", "c", "review", {"repo": repo, "number": 4, "sha": "d" * 40, "event": "COMMENT", "body": "note"})
+    review = create(
+        pack,
+        ticket,
+        "pr-review-submit",
+        "c",
+        "review",
+        {"repo": repo, "number": 4, "sha": "d" * 40, "event": "COMMENT", "body": "note"},
+    )
     review = endorse(review["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     review["status"] = "posted"
     save(review)
@@ -83,13 +93,14 @@ def test_publish_stops_when_the_remote_readback_does_not_match(env, pack_file, m
     from cockpitlib.intents import load as load_intent
     from cockpitlib.outbox import create, endorse
     from tests import fakegh
+
     ticket = "TASK-1017"
     fakegh.commit(repo, f"work/{ticket}")
     row = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "branch": f"work/{ticket}"})
     row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     # The remote takes the push, then drops the branch again: what it holds afterwards is not what was sent.
     hook = env["root"] / "remotes" / f"{repo}.git" / "hooks" / "post-receive"
-    hook.write_text("#!/bin/sh\nwhile read old new ref; do git update-ref -d \"$ref\"; done\n", encoding="utf-8")
+    hook.write_text('#!/bin/sh\nwhile read old new ref; do git update-ref -d "$ref"; done\n', encoding="utf-8")
     hook.chmod(0o755)
     refused = _client().post("/publish", json={"id": row["id"], "confirm": row["id"]})
     assert refused.status_code == 400 and "read-back" in refused.text
@@ -138,19 +149,36 @@ def test_an_intent_counts_only_the_skills_its_own_lane_loaded(env, pack_file, mo
     from cockpitlib.skilllog import loaded, log_path
     from tests.boards import raw
     from tests.hermes_contract import call
+
     board = pack["board"]
     ticket = "NORTH-1016" if pack["name"] == "bravo" else "TASK-1016"
     required = pack["skills"]["intent"]["pr-comment"]
     assert required == ["pr-review"]
-    choice_type, choice = next((kind, names[0]) for kind, names in pack["skills"]["intent"].items() if names and isinstance(names[0], list))
-    other_choice = next(kind for kind, names in other["skills"]["intent"].items() if names and isinstance(names[0], list))
+    choice_type, choice = next(
+        (kind, names[0]) for kind, names in pack["skills"]["intent"].items() if names and isinstance(names[0], list)
+    )
+    other_choice = next(
+        kind for kind, names in other["skills"]["intent"].items() if names and isinstance(names[0], list)
+    )
     assert choice_type != other_choice
 
     def note(lane, card="c", text="note"):
-        return create(pack, ticket, "pr-comment", card, text, {"repo": repo, "number": 2, "body": f"{text} {pack['name']}"}, created_by=lane)
+        return create(
+            pack,
+            ticket,
+            "pr-comment",
+            card,
+            text,
+            {"repo": repo, "number": 2, "body": f"{text} {pack['name']}"},
+            created_by=lane,
+        )
 
     made = note("reviewer")
-    assert made["status"] == "held" and made["hold"] == {**made["hold"], "reason": "missing skill: pr-review", "waits": "lane"}
+    assert made["status"] == "held" and made["hold"] == {
+        **made["hold"],
+        "reason": "missing skill: pr-review",
+        "waits": "lane",
+    }
     assert note("human")["status"] == "pending"
 
     # The held intent's publish is refused while the gap stays.
@@ -165,29 +193,62 @@ def test_an_intent_counts_only_the_skills_its_own_lane_loaded(env, pack_file, mo
     other_card = place_card(board, f"{ticket}: work", "worker-1", "ready")
     monkeypatch.setenv("HERMES_KANBAN_TASK", other_card)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
-    result = call(hooks["transform_tool_result"], "transform_tool_result", tool_name="skill_view", args={"name": "pr-review"}, result=_viewed("pr-review"))
+    result = call(
+        hooks["transform_tool_result"],
+        "transform_tool_result",
+        tool_name="skill_view",
+        args={"name": "pr-review"},
+        result=_viewed("pr-review"),
+    )
     assert result is None
     assert loaded(ticket, "worker-1") == ["pr-review"] and loaded(ticket, "reviewer") == []
     monkeypatch.delenv("COCKPIT_LANE")
     assert note("reviewer")["status"] == "held"
     monkeypatch.setenv("COCKPIT_LANE", "reviewer")
     monkeypatch.setenv("HERMES_KANBAN_TASK", card)
-    for args, text in (({"name": "pr-review", "file_path": "references/a.md"}, _viewed("pr-review")),
-                       ({"name": "pr-review"}, _viewed("pr-review", ok=False)),
-                       ({"name": "pr-review"}, "not json"),
-                       ("pr-review", _viewed("pr-review"))):
+    for args, text in (
+        ({"name": "pr-review", "file_path": "references/a.md"}, _viewed("pr-review")),
+        ({"name": "pr-review"}, _viewed("pr-review", ok=False)),
+        ({"name": "pr-review"}, "not json"),
+        ("pr-review", _viewed("pr-review")),
+    ):
         call(hooks["transform_tool_result"], "transform_tool_result", tool_name="skill_view", args=args, result=text)
-    call(hooks["transform_tool_result"], "transform_tool_result", tool_name="read_file", args={"name": "pr-review"}, result=_viewed("pr-review"))
+    call(
+        hooks["transform_tool_result"],
+        "transform_tool_result",
+        tool_name="read_file",
+        args={"name": "pr-review"},
+        result=_viewed("pr-review"),
+    )
     assert not os.path.exists(log_path(ticket, "reviewer"))
-    call(hooks["transform_tool_result"], "transform_tool_result", tool_name="skill_view", args={"name": "workspace/pr-review"}, result=_viewed("pr-review"))
-    call(hooks["transform_tool_result"], "transform_tool_result", tool_name="skill_view", args={"name": "cockpit:outbox"}, result=_viewed("cockpit:outbox"))
+    call(
+        hooks["transform_tool_result"],
+        "transform_tool_result",
+        tool_name="skill_view",
+        args={"name": "workspace/pr-review"},
+        result=_viewed("pr-review"),
+    )
+    call(
+        hooks["transform_tool_result"],
+        "transform_tool_result",
+        tool_name="skill_view",
+        args={"name": "cockpit:outbox"},
+        result=_viewed("cockpit:outbox"),
+    )
     assert loaded(ticket, "reviewer") == ["pr-review", "cockpit:outbox"]
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_gone")
-    call(hooks["transform_tool_result"], "transform_tool_result", tool_name="skill_view", args={"name": "jira-tickets"}, result=_viewed("jira-tickets"))
+    call(
+        hooks["transform_tool_result"],
+        "transform_tool_result",
+        tool_name="skill_view",
+        args={"name": "jira-tickets"},
+        result=_viewed("jira-tickets"),
+    )
     assert "jira-tickets" not in loaded(ticket, "reviewer")
     monkeypatch.delenv("COCKPIT_LANE")
     monkeypatch.delenv("HERMES_KANBAN_TASK")
     from tests import fakegh
+
     fakegh.pull(f"{pack['github_org']}/{repo}", 2, f"work/{ticket}", "a" * 40)
     ready = endorse(note("reviewer", card)["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
     assert execute(ready, pack=pack)["ok"] is True
@@ -196,8 +257,14 @@ def test_an_intent_counts_only_the_skills_its_own_lane_loaded(env, pack_file, mo
 
     # A skill the card carries is loaded for the lane the card is assigned to, and only for it.
     carried = place_card(board, f"{ticket}: test", "tester-1", "ready", skills=[choice[-1]])
-    assert create(pack, ticket, choice_type, carried, "x", {"body": "x", "summary": "x"}, created_by="tester-1")["status"] == "pending"
-    assert create(pack, ticket, choice_type, carried, "x", {"body": "x", "summary": "x"}, created_by="tester-2")["status"] == "held"
+    assert (
+        create(pack, ticket, choice_type, carried, "x", {"body": "x", "summary": "x"}, created_by="tester-1")["status"]
+        == "pending"
+    )
+    assert (
+        create(pack, ticket, choice_type, carried, "x", {"body": "x", "summary": "x"}, created_by="tester-2")["status"]
+        == "held"
+    )
 
     # While the lane's card still runs, the gap only defers the intent; it is held once the run has ended.
     connection = raw(board)
@@ -208,10 +275,19 @@ def test_an_intent_counts_only_the_skills_its_own_lane_loaded(env, pack_file, mo
     with pytest.raises(CockpitError, match="deferred while the lane runs"):
         endorse(waiting["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
     from cockpitlib.skilllog import append
+
     append(ticket, "worker-1", choice[0])
     cleared = endorse(waiting["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
     assert cleared["status"] == "endorsed" and "skills_deferred" not in load_intent(waiting["id"])
-    late = create(pack, ticket, "pr-edit", other_card, "x", {"repo": repo, "number": 2, "add_labels": ["late"]}, created_by="worker-1")
+    late = create(
+        pack,
+        ticket,
+        "pr-edit",
+        other_card,
+        "x",
+        {"repo": repo, "number": 2, "add_labels": ["late"]},
+        created_by="worker-1",
+    )
     assert late["skills_deferred"]
     connection.execute("update tasks set status = 'done' where id = ?", (other_card,))
     connection.commit()
@@ -224,10 +300,30 @@ def test_an_intent_counts_only_the_skills_its_own_lane_loaded(env, pack_file, mo
     monkeypatch.setenv("COCKPIT_LANE", "reviewer")
     from cockpitlib.cli import main
     import contextlib
+
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
-        assert main(["outbox", "new", ticket, "pr-comment", "--card", card, "--summary", "from the lane", "--repo", repo,
-                     "--number", "2", "--body", f"from {pack['name']}"]) == 0
+        assert (
+            main(
+                [
+                    "outbox",
+                    "new",
+                    ticket,
+                    "pr-comment",
+                    "--card",
+                    card,
+                    "--summary",
+                    "from the lane",
+                    "--repo",
+                    repo,
+                    "--number",
+                    "2",
+                    "--body",
+                    f"from {pack['name']}",
+                ]
+            )
+            == 0
+        )
     assert load_intent(printed.getvalue().splitlines()[0])["created_by"] == "reviewer"
 
 
@@ -251,6 +347,7 @@ def test_staging_writes_the_lent_browser_and_local_references(env, pack_file, mo
     from cockpitlib.outbox import create, verify
     from cockpitlib.paths import records_name, watch_dir
     from tests.boards import set_body
+
     ticket = f"{pack['jira_project']}-90"
     put = f"PUT https://{own['origin']}/api/items/7"
     post_test_plan(pack, ticket, f"rows for {pack['name']}\n{put}\nPOST https://{own['origin']}{own['never']}refund\n")
@@ -263,12 +360,30 @@ def test_staging_writes_the_lent_browser_and_local_references(env, pack_file, mo
     assert shell(f"curl -X PUT https://{own['origin']}/api/items/7 -d @row.json") == "the plan is not accepted: " + put
     _accept_plan(ticket, pack)
     assert shell(f"curl -X PUT https://{own['origin']}/api/items/7 -d @row.json") == ""
-    assert check_tool("execute_code", {"code": f"import requests; requests.put('https://{own['origin']}/api/items/7', json={{}})"}) == ""
-    assert shell(f"curl -X PUT https://{own['origin']}/api/items/8 -d x").startswith("the accepted plan does not list that request")
-    assert shell(f"curl -X DELETE https://{own['origin']}/api/items/7") == f"never written: DELETE https://{own['origin']}/api/items/7"
+    assert (
+        check_tool(
+            "execute_code", {"code": f"import requests; requests.put('https://{own['origin']}/api/items/7', json={{}})"}
+        )
+        == ""
+    )
+    assert shell(f"curl -X PUT https://{own['origin']}/api/items/8 -d x").startswith(
+        "the accepted plan does not list that request"
+    )
+    assert (
+        shell(f"curl -X DELETE https://{own['origin']}/api/items/7")
+        == f"never written: DELETE https://{own['origin']}/api/items/7"
+    )
     assert shell(f"curl -d x https://{own['origin']}{own['never']}refund").startswith("never written")
-    assert shell(f"curl -X PUT https://{own['origin']}/api/items/7 -d x; curl -X PUT https://{own['origin']}/api/items/7 -d x") == "one write to staging per call"
-    loose = check_tool("execute_code", {"code": f"base = 'https://{own['origin']}'\nimport requests; requests.post(base + '/api/items', json={{}})"})
+    assert (
+        shell(
+            f"curl -X PUT https://{own['origin']}/api/items/7 -d x; curl -X PUT https://{own['origin']}/api/items/7 -d x"
+        )
+        == "one write to staging per call"
+    )
+    loose = check_tool(
+        "execute_code",
+        {"code": f"base = 'https://{own['origin']}'\nimport requests; requests.post(base + '/api/items', json={{}})"},
+    )
     assert loose == "a write to staging names one literal URL"
     assert shell(f"curl https://{own['origin']}/api/items/7") == ""
     assert shell(f"curl -X PUT https://{other['origin']}/api/items/7 -d x") == ""
@@ -285,7 +400,9 @@ def test_staging_writes_the_lent_browser_and_local_references(env, pack_file, mo
     card = place_card(pack["board"], f"{lent}: test", "tester-1", "ready", kind="test", ticket=lent, pack=pack)
     set_body(pack["board"], card, "browser lent for the step\n")
     os.makedirs(watch_dir(), exist_ok=True)
-    open(os.path.join(watch_dir(), "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps({"ticket": lent, "until": 9_999_999_999, "tabs": []}))
+    open(os.path.join(watch_dir(), "shared-chrome.json"), "w", encoding="utf-8").write(
+        json.dumps({"ticket": lent, "until": 9_999_999_999, "tabs": []})
+    )
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     monkeypatch.delenv("COCKPIT_TICKET")
     monkeypatch.setenv("HERMES_KANBAN_TASK", worker)
@@ -297,15 +414,24 @@ def test_staging_writes_the_lent_browser_and_local_references(env, pack_file, mo
     stranger = place_card(pack["board"], f"{pack['jira_project']}-92: work", "worker-2", "ready")
     monkeypatch.setenv("HERMES_KANBAN_TASK", stranger)
     assert shell(f"curl http://127.0.0.1:{port}/json/version") == "the browser is lent to another ticket"
-    assert check_tool("browser_navigate", {"url": f"http://localhost:{port}/devtools/page/1"}) == "the browser is lent to another ticket"
-    assert check_tool("execute_code", {"code": "await puppeteer.connect({browserWSEndpoint: ws})"}) == "the browser is lent to another ticket"
+    assert (
+        check_tool("browser_navigate", {"url": f"http://localhost:{port}/devtools/page/1"})
+        == "the browser is lent to another ticket"
+    )
+    assert (
+        check_tool("execute_code", {"code": "await puppeteer.connect({browserWSEndpoint: ws})"})
+        == "the browser is lent to another ticket"
+    )
     assert check_tool("execute_code", {"code": "chrome-remote-interface --port 9500 list"}) == ""
     assert shell(f"curl http://127.0.0.1:{other_pack['human_browser_port']}/json") == ""
 
     # A local domain, a temp path, and the records folder never reach the tracker or the forge.
     monkeypatch.delenv("COCKPIT_LANE")
-    for body, reason in ((f"built on {own['domain']}", "a local domain"), ("see /tmp/run.log", "a temp path"),
-                         (f"see {records_name()}/watch/ci.json", "a records path")):
+    for body, reason in (
+        (f"built on {own['domain']}", "a local domain"),
+        ("see /tmp/run.log", "a temp path"),
+        (f"see {records_name()}/watch/ci.json", "a records path"),
+    ):
         with pytest.raises(CockpitError, match=f"local reference: {reason}"):
             create(pack, ticket, "jira-comment", "c", "x", {"body": body})
     fine = create(pack, ticket, "jira-comment", "c", "x", {"body": f"built on {other['domain']}"})
@@ -321,12 +447,20 @@ def test_a_finished_ticket_without_a_pull_request_is_acknowledged(env, pack_file
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
     from cockpitlib.paths import platform_dir, qa
+
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert pack["name"] != other["name"]
     ended = create(pack, "TASK-990", "ticket-done", "c", "finished", {})
     ended["status"] = "published"
     save(ended)
-    numbered = create(pack, "TASK-991", "pr-comment", "c", "note", {"repo": pack["repos"]["repos"][0]["name"], "number": 4, "body": "hi"})
+    numbered = create(
+        pack,
+        "TASK-991",
+        "pr-comment",
+        "c",
+        "note",
+        {"repo": pack["repos"]["repos"][0]["name"], "number": 4, "body": "hi"},
+    )
     numbered["status"] = "published"
     save(numbered)
     kept = create(pack, "TASK-991", "ticket-done", "c", "finished", {})
@@ -336,10 +470,13 @@ def test_a_finished_ticket_without_a_pull_request_is_acknowledged(env, pack_file
     from cockpitlib.ops import watch_pr
     from cockpitlib.paths import watch_dir
     from tests import fakegh
+
     repo = pack["repos"]["repos"][0]["name"]
     other_repo = other["repos"]["repos"][0]["name"]
     message = watch_pr(pack)
-    assert message.startswith("forge") and f"{repo}#4" in message and f"{other['github_org']}/{other_repo}" not in message
+    assert (
+        message.startswith("forge") and f"{repo}#4" in message and f"{other['github_org']}/{other_repo}" not in message
+    )
     health = json.load(open(os.path.join(watch_dir(), "pr-watch.json"), encoding="utf-8"))
     assert health["ok"] is False and repo in health["summary"]
     acked = load_intent(ended["id"])
@@ -368,10 +505,18 @@ def test_a_chain_stays_hidden_until_the_next_intent_is_endorsed(env, pack_file, 
     assert repo != other["repos"]["repos"][0]["name"]
     from cockpitlib.intents import ORDER
     from cockpitlib.outbox import create, endorse
+
     ticket = "TASK-9950"
     push = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "branch": "main"})
-    comment = create(pack, ticket, "pr-comment", "c", f"note {pack['name']}", {"repo": repo, "number": 3, "body": "Fixed in the push"},
-                     created_by="reviewer")
+    comment = create(
+        pack,
+        ticket,
+        "pr-comment",
+        "c",
+        f"note {pack['name']}",
+        {"repo": repo, "number": 3, "body": "Fixed in the push"},
+        created_by="reviewer",
+    )
     assert comment["payload"]["after"] == push["id"]
     assert comment["status"] == "held"
     endorse(push["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
@@ -402,6 +547,7 @@ def test_tracker_evidence_is_attached_as_public_links(env, pack_file, monkeypatc
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
     from cockpitlib.paths import qa
+
     ticket = "TASK-881"
     posted = post_test_plan(pack, ticket, f"plan {pack['name']}\n")
     repo = pack["repos"]["repos"][0]["name"]
@@ -458,6 +604,7 @@ def test_a_tracker_body_refuses_loopback_and_home(env, pack_file):
     from cockpitlib.localrefs import find_local_refs
     from cockpitlib.outbox import create, endorse, verify
     from cockpitlib.publish import execute
+
     loopback = f"open http://[::1]/{pack['name']}"
     home = f"notes ~/{pack['name']}"
     assert find_local_refs(loopback) == ["a loopback host"]
@@ -490,6 +637,7 @@ def test_publish_runs_the_parent_before_the_following_step(env, pack_file, monke
     from cockpitlib.paths import qa
     from cockpitlib.publish import execute
     from tests import fakegh
+
     full = f"{pack['github_org']}/{repo}"
     ticket = "TASK-1024"
     folder = os.path.join(qa(), ticket)
@@ -500,22 +648,47 @@ def test_publish_runs_the_parent_before_the_following_step(env, pack_file, monke
     sha = fakegh.commit(repo, branch)
     fakegh.head(full, branch, sha)
     parent = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "branch": branch})
-    child = create(pack, ticket, "open-pr", "c", "open", {"repo": repo, "title": pack["name"], "branch": branch, "body": f"for {pack['name']}"})
+    child = create(
+        pack,
+        ticket,
+        "open-pr",
+        "c",
+        "open",
+        {"repo": repo, "title": pack["name"], "branch": branch, "body": f"for {pack['name']}"},
+    )
     assert child["payload"]["after"] == parent["id"] and child["payload"]["remote_sha"] == sha
     parent = endorse(parent["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     child = endorse(child["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     receipt = execute(child, by_id={parent["id"]: parent}, pack=pack)
     assert receipt.get("ok") is True and fakegh.remote(repo, branch) == sha
     made = fakegh.state()["repos"][full]["pulls"]["1"]
-    assert (made["title"], made["head"]["ref"], made["body"], made["draft"]) == (pack["name"], branch, f"for {pack['name']}", False)
+    assert (made["title"], made["head"]["ref"], made["body"], made["draft"]) == (
+        pack["name"],
+        branch,
+        f"for {pack['name']}",
+        False,
+    )
     assert load_intent(parent["id"])["status"] == "published"
-    assert child["status"] == "published" and child["payload"]["number"] == 1 and child["receipt"]["url"].endswith(f"{full}/pull/1")
+    assert (
+        child["status"] == "published"
+        and child["payload"]["number"] == 1
+        and child["receipt"]["url"].endswith(f"{full}/pull/1")
+    )
     with pytest.raises(CockpitError, match=f"no intent {ticket}/099-push-branch"):
-        create(pack, ticket, "open-pr", "c", "open", {"repo": repo, "title": "alone", "branch": branch, "after": f"{ticket}/099-push-branch"})
+        create(
+            pack,
+            ticket,
+            "open-pr",
+            "c",
+            "open",
+            {"repo": repo, "title": "alone", "branch": branch, "after": f"{ticket}/099-push-branch"},
+        )
     later = f"{branch}-b"
     fakegh.commit(repo, later)
     blocked = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "branch": later})
-    follow = create(pack, ticket, "open-pr", "c", "open", {"repo": repo, "title": "later", "branch": later, "body": "b"})
+    follow = create(
+        pack, ticket, "open-pr", "c", "open", {"repo": repo, "title": "later", "branch": later, "body": "b"}
+    )
     assert follow["payload"]["after"] == blocked["id"]
     follow = endorse(follow["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     refused = _client().post("/publish", json={"id": follow["id"], "confirm": follow["id"]})
@@ -541,8 +714,11 @@ def test_a_chain_first_step_stays_hidden_until_the_next_is_endorsed(env, pack_fi
     assert repo != other["repos"]["repos"][0]["name"]
     from cockpitlib.outbox import create, endorse
     from dashboard.cockpit.screen import build
+
     first = create(pack, "TASK-1001", "push-branch", "c", "ship", {"repo": repo, "branch": "main"})
-    follow = create(pack, "TASK-1001", "pr-comment", "c", "note", {"repo": repo, "number": 3, "body": "hi", "after": first["id"]})
+    follow = create(
+        pack, "TASK-1001", "pr-comment", "c", "note", {"repo": repo, "number": 3, "body": "hi", "after": first["id"]}
+    )
     endorse(first["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     hidden = [row["id"] for row in build(pack, {})["inbox"]]
     assert first["id"] not in hidden
@@ -562,16 +738,26 @@ def test_a_dry_run_prints_the_full_write_and_sends_nothing(env, pack_file, monke
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute
     from tests import fakegh
+
     body = f"ship {pack['name']}"
     row = create(pack, "TASK-1002", "pr-comment", "c", "note", {"repo": repo, "number": 3, "body": body})
     row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     receipt = execute(row, pack=pack, dry_run=True)
     assert receipt["dry_run"] is True
-    assert receipt["actions"] == [{"method": "POST", "path": f"repos/{pack['github_org']}/{repo}/issues/3/comments", "body": {"body": body}}]
+    assert receipt["actions"] == [
+        {"method": "POST", "path": f"repos/{pack['github_org']}/{repo}/issues/3/comments", "body": {"body": body}}
+    ]
     assert row["status"] == "endorsed" and fakegh.writes() == []
     sha = fakegh.commit(repo, "work/TASK-1002")
-    push = endorse(create(pack, "TASK-1002", "push-branch", "c", "push", {"repo": repo, "branch": "work/TASK-1002"})["id"],
-                   "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
+    push = endorse(
+        create(pack, "TASK-1002", "push-branch", "c", "push", {"repo": repo, "branch": "work/TASK-1002"})["id"],
+        "low",
+        "",
+        "gatekeeper",
+        "fixture-a",
+        "fixture-large",
+        pack=pack,
+    )
     printed = execute(push, pack=pack, dry_run=True)
     assert printed["output"].startswith("would push (fast-forward)") and fakegh.remote(repo, "work/TASK-1002") == ""
     assert push["payload"]["sha"] == sha
@@ -597,23 +783,42 @@ def test_stage_two_submits_or_discards_a_pending_review(env, pack_file, monkeypa
     from cockpitlib.publish import discard_pending, execute, forge_for
     from cockpitlib.paths import workspace
     from tests import fakegh
+
     full = f"{pack['github_org']}/{repo}"
     head = "c" * 40
-    fakegh.setup(me=pack["forge"]["human_login"], labels=["Needs Work", "Needs Review", "Approved", "Changes Wanted"], repos=[full])
+    fakegh.setup(
+        me=pack["forge"]["human_login"],
+        labels=["Needs Work", "Needs Review", "Approved", "Changes Wanted"],
+        repos=[full],
+    )
     fakegh.pull(full, 7, "work/TASK-1003", head)
     threads = os.path.join(workspace(), "threads.json")
-    open(threads, "w", encoding="utf-8").write(json.dumps([{"path": f"src/{pack['name']}.py", "line": 3, "body": f"guard {pack['name']}"},
-                                                          {"path": "src/b.py", "line": 9, "side": "LEFT", "body": "drop this"}]))
+    open(threads, "w", encoding="utf-8").write(
+        json.dumps(
+            [
+                {"path": f"src/{pack['name']}.py", "line": 3, "body": f"guard {pack['name']}"},
+                {"path": "src/b.py", "line": 9, "side": "LEFT", "body": "drop this"},
+            ]
+        )
+    )
     verdict = f"hold {pack['name']}"
-    made = create(pack, "TASK-1003", "pr-review-submit", "c", "review", {"repo": repo, "number": 7, "sha": head, "event": "COMMENT",
-                                                                         "body": "draft", "threads_file": threads})
+    made = create(
+        pack,
+        "TASK-1003",
+        "pr-review-submit",
+        "c",
+        "review",
+        {"repo": repo, "number": 7, "sha": head, "event": "COMMENT", "body": "draft", "threads_file": threads},
+    )
     row = endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     receipt = execute(row, pack=pack)
     save(row)
     assert receipt["stage"] == "pending" and row["status"] == "posted"
     review = fakegh.state()["repos"][full]["pulls"]["7"]["reviews"][str(row["review"]["id"])]
     assert review["state"] == "PENDING" and review["commit_id"] == head and len(review["comments"]) == 2
-    again = create(pack, "TASK-1003", "pr-review-submit", "c", "review", {"repo": repo, "number": 7, "sha": head, "body": "more"})
+    again = create(
+        pack, "TASK-1003", "pr-review-submit", "c", "review", {"repo": repo, "number": 7, "sha": head, "body": "more"}
+    )
     again = endorse(again["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     with pytest.raises(CockpitError, match=f"pending review {row['review']['id']}"):
         assert not execute(again, pack=pack)["ok"]
@@ -641,8 +846,14 @@ def test_stage_two_submits_or_discards_a_pending_review(env, pack_file, monkeypa
     assert fakegh.state()["repos"][full]["pulls"]["7"]["reviews"] == {}
     assert load_intent(row["id"])["payload"]["body"] == "draft"
     assert client.post("/review-discard", json={"id": row["id"], "confirm": row["id"]}).status_code == 400
-    comment = endorse(create(pack, "TASK-1003", "pr-comment", "c", "note", {"repo": repo, "number": 7, "body": "x"})["id"],
-                      "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    comment = endorse(
+        create(pack, "TASK-1003", "pr-comment", "c", "note", {"repo": repo, "number": 7, "body": "x"})["id"],
+        "low",
+        "",
+        "gatekeeper",
+        "fixture-a",
+        "fixture-large",
+    )
     comment["status"] = "posted"
     save(comment)
     assert client.post("/review-discard", json={"id": comment["id"], "confirm": comment["id"]}).status_code == 400
@@ -650,15 +861,25 @@ def test_stage_two_submits_or_discards_a_pending_review(env, pack_file, monkeypa
     assert execute(again, pack=pack)["stage"] == "pending"
     save(again)
     from cockpitlib.paths import qa
+
     folder = os.path.join(qa(), "TASK-1003")
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, "skills.log"), "w", encoding="utf-8").write("skill:pr-review\n")
     event = "REQUEST_CHANGES" if pack["name"] == "acme" else "APPROVE"
     if event == "APPROVE":
-        refused = client.post("/publish", json={"id": row["id"], "confirm": row["id"], "event": event, "summary": verdict})
-        assert refused.status_code == 400 and "APPROVE waits for green checks" in refused.text and "no checks reported" in refused.text
+        refused = client.post(
+            "/publish", json={"id": row["id"], "confirm": row["id"], "event": event, "summary": verdict}
+        )
+        assert (
+            refused.status_code == 400
+            and "APPROVE waits for green checks" in refused.text
+            and "no checks reported" in refused.text
+        )
         fakegh.checks(full, head, runs=[{"name": "suite", "status": "completed", "conclusion": "failure"}])
-        assert "suite: failure" in client.post("/publish", json={"id": row["id"], "confirm": row["id"], "event": event}).text
+        assert (
+            "suite: failure"
+            in client.post("/publish", json={"id": row["id"], "confirm": row["id"], "event": event}).text
+        )
         fakegh.checks(full, head, runs=[{"name": "suite", "status": "completed", "conclusion": "success"}])
         data = fakegh.state()
         data["repos"][full]["pulls"]["7"]["labels"] = ["Changes Wanted"]
@@ -667,7 +888,9 @@ def test_stage_two_submits_or_discards_a_pending_review(env, pack_file, monkeypa
         data = fakegh.state()
         data["repos"][full]["pulls"]["7"]["labels"] = ["Needs Review"]
         fakegh.save(data)
-    submitted = client.post("/publish", json={"id": row["id"], "confirm": row["id"], "event": event, "summary": verdict})
+    submitted = client.post(
+        "/publish", json={"id": row["id"], "confirm": row["id"], "event": event, "summary": verdict}
+    )
     assert submitted.status_code == 200, submitted.text
     assert submitted.json()["receipt"]["stage"] == "submit"
     finished = load_intent(row["id"])
@@ -675,7 +898,10 @@ def test_stage_two_submits_or_discards_a_pending_review(env, pack_file, monkeypa
     assert finished["payload"]["event"] == event and finished["payload"]["body"] == verdict
     pull = fakegh.state()["repos"][full]["pulls"]["7"]
     shown = next(iter(pull["reviews"].values()))
-    assert shown["state"] == {"REQUEST_CHANGES": "CHANGES_REQUESTED", "APPROVE": "APPROVED"}[event] and shown["body"] == verdict
+    assert (
+        shown["state"] == {"REQUEST_CHANGES": "CHANGES_REQUESTED", "APPROVE": "APPROVED"}[event]
+        and shown["body"] == verdict
+    )
     rule = pack["forge"]["review_labels"][event]
     assert pull["labels"] == [label.title() for label in rule["add"]]
     assert other["forge"]["human_login"] not in json.dumps(fakegh.calls())
@@ -684,6 +910,7 @@ def test_stage_two_submits_or_discards_a_pending_review(env, pack_file, monkeypa
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_sha_mismatch_does_not_publish(env, pack_file, monkeypatch):
     import subprocess
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
@@ -696,6 +923,7 @@ def test_a_sha_mismatch_does_not_publish(env, pack_file, monkeypatch):
     from cockpitlib.publish import execute
     from cockpitlib.worktree import head_of
     from tests import fakegh
+
     source = env["root"] / "repos" / name
     worktree_add(pack, "TASK-1004", name)
     checkout = env["root"] / "wt" / "TASK-1004" / name
@@ -721,7 +949,7 @@ def test_a_sha_mismatch_does_not_publish(env, pack_file, monkeypatch):
     receipt = execute(row, pack=pack)
     assert receipt["ok"] is True and row["status"] == "published"
     assert fakegh.remote(name, row["payload"]["publish_as"]) == head
-    empty = env["root"] / "wt" / "TASK-1005" / name   # a checkout with no commit has no head
+    empty = env["root"] / "wt" / "TASK-1005" / name  # a checkout with no commit has no head
     empty.mkdir(parents=True)
     subprocess.run(["git", "init", str(empty)], check=True, capture_output=True)
     assert head_of("TASK-1005", name) == ""
@@ -739,6 +967,7 @@ def test_publish_refuses_a_finding_that_cites_an_unread_line(env, pack_file, mon
     from cockpitlib.publish import execute
     from cockpitlib.intents import load as load_intent
     from tests import fakegh
+
     ticket = "TASK-884"
     fakegh.pull(f"{pack['github_org']}/{repo}", 3, f"work/{ticket}", "e" * 40)
     folder = os.path.join(qa(), ticket)
@@ -788,6 +1017,7 @@ def test_the_forge_speaks_as_the_human_and_a_dry_run_sends_nothing(env, pack_fil
     from cockpitlib.forge import Forge
     from cockpitlib.publish import forge_for
     from tests import fakegh
+
     forge = forge_for(pack)
     assert forge.org == org and forge.repo(repo) == f"{org}/{repo}" and forge.repo("else/where") == "else/where"
     assert forge.me() == pack["forge"]["human_login"]
@@ -805,8 +1035,12 @@ def test_the_forge_speaks_as_the_human_and_a_dry_run_sends_nothing(env, pack_fil
     with pytest.raises(CockpitError, match="graphql: unknown query"):
         forge.graphql("query{nothing}", {})
     assert forge.checks(repo, "f" * 40) == ["no checks reported"]
-    fakegh.checks(f"{org}/{repo}", "f" * 40, runs=[{"name": "lint", "status": "in_progress"}],
-                  statuses=[{"context": f"{pack['name']}/ci", "state": "pending"}])
+    fakegh.checks(
+        f"{org}/{repo}",
+        "f" * 40,
+        runs=[{"name": "lint", "status": "in_progress"}],
+        statuses=[{"context": f"{pack['name']}/ci", "state": "pending"}],
+    )
     assert forge.checks(repo, "f" * 40) == ["lint: in_progress", f"{pack['name']}/ci: pending"]
 
     class Text:
@@ -825,6 +1059,7 @@ def test_the_forge_speaks_as_the_human_and_a_dry_run_sends_nothing(env, pack_fil
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_treat_keeps_the_checkout_and_amends_existing_intents(env, pack_file, monkeypatch):
     import subprocess
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
@@ -833,6 +1068,7 @@ def test_treat_keeps_the_checkout_and_amends_existing_intents(env, pack_file, mo
     from cockpitlib.acts import treat_pr
     from cockpitlib.intents import all_intents, load as load_intent
     from cockpitlib.outbox import create, endorse
+
     source = env["root"] / "repos" / name
     if not (source / ".git").exists():
         source.mkdir(parents=True)

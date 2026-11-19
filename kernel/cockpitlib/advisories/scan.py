@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """One scan: the manifest (rebuilt when its inputs changed), every source the pack names (a failure is recorded, never
 fatal), items merged by id and alias, matched against the manifest, state carried over, advisories.json written whole."""
+
 import datetime
 
 from . import acks_path, cache_dir, manifest_path, state_path
@@ -28,7 +29,12 @@ def fetch_all(manifest, cache, registry) -> tuple:
         try:
             found = source["fetch"](manifest, cache) or []
         except Exception as exc:
-            status[source["name"]] = {"ok": False, "checked": checked, "error": f"{type(exc).__name__}: {exc}"[:500], "items": 0}
+            status[source["name"]] = {
+                "ok": False,
+                "checked": checked,
+                "error": f"{type(exc).__name__}: {exc}"[:500],
+                "items": 0,
+            }
             continue
         for row in found:
             row["trust"] = source["trust"]
@@ -56,7 +62,12 @@ def merge(items) -> list:
         keys = merge_keys(row) | {canonical_id(row)}
         found = next((by_key[key] for key in keys if key in by_key), None)
         if found is None:
-            found = dict(row, id=canonical_id(row), via=[row["source"]], aliases=sorted((keys | set(row.get("aliases", []))) - {canonical_id(row)}))
+            found = dict(
+                row,
+                id=canonical_id(row),
+                via=[row["source"]],
+                aliases=sorted((keys | set(row.get("aliases", []))) - {canonical_id(row)}),
+            )
             merged.append(found)
         else:
             _fold(found, row, keys)
@@ -69,15 +80,24 @@ def _fold(found, row, keys) -> None:
     found["aliases"] = sorted((set(found["aliases"]) | keys | set(row.get("aliases", []))) - {found["id"]})
     found["via"] = sorted(set(found["via"]) | {row["source"]})
     found["exploited"] = found["exploited"] or row["exploited"]
-    better = TRUST_RANK[row["trust"]] < TRUST_RANK[found["trust"]] or (row["trust"] == found["trust"] and row["source"] != "kev" and found["source"] == "kev")
+    better = TRUST_RANK[row["trust"]] < TRUST_RANK[found["trust"]] or (
+        row["trust"] == found["trust"] and row["source"] != "kev" and found["source"] == "kev"
+    )
     if better:
         for key in ("title", "severity", "cvss", "published", "url", "source", "text", "trust"):
             found[key] = row[key] if row.get(key) not in (None, "", "unknown") else found[key]
     if not better and found.get("severity") in (None, "unknown") and row.get("severity") not in (None, "unknown"):
         found["severity"], found["cvss"] = row["severity"], row.get("cvss")
-    shapes = {(affect.get("ecosystem"), affect.get("name"), bool(affect.get("ranges") or affect.get("versions"))) for affect in found["affects"]}
-    found["affects"] += [affect for affect in row["affects"]
-                         if (affect.get("ecosystem"), affect.get("name"), bool(affect.get("ranges") or affect.get("versions"))) not in shapes]
+    shapes = {
+        (affect.get("ecosystem"), affect.get("name"), bool(affect.get("ranges") or affect.get("versions")))
+        for affect in found["affects"]
+    }
+    found["affects"] += [
+        affect
+        for affect in row["affects"]
+        if (affect.get("ecosystem"), affect.get("name"), bool(affect.get("ranges") or affect.get("versions")))
+        not in shapes
+    ]
     fix = found["fix"]
     fix["versions"] = sorted(set(fix["versions"]) | set(row["fix"]["versions"]), key=match.version_tuple)
     fix["time"] = fix["time"] or row["fix"]["time"]
@@ -92,6 +112,7 @@ def _registry(pack) -> list:
 def run(pack, fetch=None, when=None) -> dict:
     """{output, failed, new}: the record written, whether every source failed, and the alerts not announced before."""
     from ..acts import bumps_path
+
     manifest, rebuilt = stack.load_or_build(pack, manifest_path())
     previous = read_json(state_path()) or {}
     acks = read_json(acks_path()) or {}
@@ -112,7 +133,9 @@ def run(pack, fetch=None, when=None) -> dict:
         match.carry_state(by_id, advisory, stamp, acks)
         found.append(match.finish(advisory, alert, moment))
     present = {row["id"] for row in found} | {alias for row in found for alias in row["aliases"]}
-    for row in previous.get("advisories") or []:   # gone from every source: re-matched (an upgrade clears its hits), kept until stale
+    for row in (
+        previous.get("advisories") or []
+    ):  # gone from every source: re-matched (an upgrade clears its hits), kept until stale
         if row["id"] in present:
             continue
         row["hits"] = match.hits(manifest, row, moment)
@@ -130,8 +153,15 @@ def run(pack, fetch=None, when=None) -> dict:
         if row["alert"] and row["id"] not in notified:
             notified.append(row["id"])
             new.append(f"NEW ALERT {row['id']}: {row['summary']}")
-    output = {"time": iso(), "manifest_time": manifest.get("time"), "manifest_rebuilt": rebuilt, "manifest_errors": manifest.get("errors") or [],
-              "sources": status, "advisories": advisories, "notified": notified}
+    output = {
+        "time": iso(),
+        "manifest_time": manifest.get("time"),
+        "manifest_rebuilt": rebuilt,
+        "manifest_errors": manifest.get("errors") or [],
+        "sources": status,
+        "advisories": advisories,
+        "notified": notified,
+    }
     write_json(state_path(), output)
     return {"output": output, "failed": bool(status) and not any(row["ok"] for row in status.values()), "new": new}
 
@@ -139,12 +169,24 @@ def run(pack, fetch=None, when=None) -> dict:
 def state() -> dict:
     """The record in its contract shape; empty shapes before the first scan."""
     data = read_json(state_path()) or {}
-    return {"time": data.get("time"), "manifest_time": data.get("manifest_time"), "sources": data.get("sources") or {},
-            "advisories": [row for row in data.get("advisories") or [] if isinstance(row, dict)], "notified": data.get("notified") or []}
+    return {
+        "time": data.get("time"),
+        "manifest_time": data.get("manifest_time"),
+        "sources": data.get("sources") or {},
+        "advisories": [row for row in data.get("advisories") or [] if isinstance(row, dict)],
+        "notified": data.get("notified") or [],
+    }
 
 
 def find(advisory_id: str):
-    return next((row for row in state()["advisories"] if row.get("id") == advisory_id or advisory_id in (row.get("aliases") or [])), None)
+    return next(
+        (
+            row
+            for row in state()["advisories"]
+            if row.get("id") == advisory_id or advisory_id in (row.get("aliases") or [])
+        ),
+        None,
+    )
 
 
 def ack(pack, advisory_id: str, note: str = "", on: bool = True):
@@ -158,7 +200,7 @@ def ack(pack, advisory_id: str, note: str = "", on: bool = True):
             continue
         if on:
             acks[row["id"]] = {"time": iso(), "note": note or ""}
-        for key in ((row["id"], *(row.get("aliases") or [])) if not on else ()):
+        for key in (row["id"], *(row.get("aliases") or [])) if not on else ():
             acks.pop(key, None)
         row["acknowledged"] = acks.get(row["id"])
         match.finish(row, config(pack).get("alert") or {})

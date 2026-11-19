@@ -6,6 +6,7 @@ The file is a conceptual model: areas, the features inside them, and the
 cross-cutting components they share. A repository is only where an anchor
 points. It is not a node.
 """
+
 import os
 import re
 from datetime import datetime, timezone
@@ -33,11 +34,13 @@ def _n(count, singular) -> str:
 def _anchors(raw):
     found = []
     for item in raw or []:
-        found.append({
-            "repo": item.get("repo") or "",
-            "paths": list(item.get("paths") or []),
-            "key": list(item.get("key") or []),
-        })
+        found.append(
+            {
+                "repo": item.get("repo") or "",
+                "paths": list(item.get("paths") or []),
+                "key": list(item.get("key") or []),
+            }
+        )
     return found
 
 
@@ -48,45 +51,51 @@ def compile_document(document) -> dict:
         area_id = area.get("id") or ""
         if not area_id:
             raise MapError("an area has no id")
-        nodes.append({
-            "id": area_id,
-            "kind": "area",
-            "title": area.get("title") or area_id,
-            "summary": area.get("summary") or "",
-            "parent": None,
-        })
+        nodes.append(
+            {
+                "id": area_id,
+                "kind": "area",
+                "title": area.get("title") or area_id,
+                "summary": area.get("summary") or "",
+                "parent": None,
+            }
+        )
         for feature in area.get("features") or []:
             feature_id = feature.get("id") or ""
             if not feature_id:
                 raise MapError(f"{area_id}: a feature has no id")
-            nodes.append({
-                "id": feature_id,
-                "kind": "feature",
-                "title": feature.get("title") or feature_id,
-                "parent": area_id,
-                "user": feature.get("user") or "",
-                "hld": feature.get("hld") or "",
-                "lld": feature.get("lld") or "",
-                "anchors": _anchors(feature.get("anchors")),
-                "depends": list(feature.get("depends") or []),
-                "docs": list(feature.get("docs") or []),
-            })
+            nodes.append(
+                {
+                    "id": feature_id,
+                    "kind": "feature",
+                    "title": feature.get("title") or feature_id,
+                    "parent": area_id,
+                    "user": feature.get("user") or "",
+                    "hld": feature.get("hld") or "",
+                    "lld": feature.get("lld") or "",
+                    "anchors": _anchors(feature.get("anchors")),
+                    "depends": list(feature.get("depends") or []),
+                    "docs": list(feature.get("docs") or []),
+                }
+            )
     for component in document.get("components") or []:
         component_id = component.get("id") or ""
         if not component_id:
             raise MapError("a component has no id")
-        nodes.append({
-            "id": component_id,
-            "kind": "component",
-            "title": component.get("title") or component_id,
-            "parent": "components",
-            "summary": component.get("summary") or "",
-            "hld": component.get("hld") or "",
-            "lld": component.get("lld") or "",
-            "anchors": _anchors(component.get("anchors")),
-            "used_by": list(component.get("used_by") or []),
-            "docs": list(component.get("docs") or []),
-        })
+        nodes.append(
+            {
+                "id": component_id,
+                "kind": "component",
+                "title": component.get("title") or component_id,
+                "parent": "components",
+                "summary": component.get("summary") or "",
+                "hld": component.get("hld") or "",
+                "lld": component.get("lld") or "",
+                "anchors": _anchors(component.get("anchors")),
+                "used_by": list(component.get("used_by") or []),
+                "docs": list(component.get("docs") or []),
+            }
+        )
     ids = [node["id"] for node in nodes]
     duplicate = sorted({item for item in ids if ids.count(item) > 1})
     if duplicate:
@@ -124,6 +133,7 @@ def load_document(pack):
     if not os.path.isfile(path):
         return None
     import yaml
+
     return yaml.safe_load(open(path, encoding="utf-8")) or {}
 
 
@@ -168,6 +178,7 @@ def glob_re(pattern: str) -> str:
 
 def _repo_dirs(pack) -> dict:
     from .paths import root
+
     found = {}
     for repo in pack["repos"]["repos"]:
         name = repo.get("name") or ""

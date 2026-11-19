@@ -6,6 +6,7 @@ It only observes. The pack is loaded first (so a pack that does not load has no 
 pack wrote it and every key is resolved by the registry's own rule for it. Two kernels that print the same dump for a
 pack give that pack the same settings; the values are the pack's own words, so two machines print the same too.
 """
+
 import json
 import os
 
@@ -33,6 +34,7 @@ def _tree(file: str) -> dict:
 
 def _secret(name) -> bool:
     from .pack import SECRET_NAME
+
     return bool(SECRET_NAME.search(str(name)))
 
 
@@ -65,7 +67,9 @@ class _Dump:
         """The value in force of another pack.yaml key, by the registry's rule for it."""
         present, value = _raw_at(self.files[packkeys.PACK], path)
         newer = packkeys.spelling_of(path)
-        if not present and newer is not None:   # an older spelling the pack does not use: what it gave under the newer one
+        if (
+            not present and newer is not None
+        ):  # an older spelling the pack does not use: what it gave under the newer one
             present, value = _raw_at(self.files[packkeys.PACK], newer["path"])
             return value
         entry = packkeys.find(path)
@@ -78,12 +82,16 @@ class _Dump:
         item of a registered list, or a key of a block whose keys are its owner's."""
         key = path if file == packkeys.PACK else f"{file}:{path}"
         if not present and packkeys.spelling_of(key) is not None:
-            return   # an older spelling the pack does not use: its value is printed once, under the newer key
-        found = {"value": _shown(value, name), "source": PACK_SOURCE if present else DEFAULT, "registered": entry is not None or bool(under),
-                 "pattern": entry["path"] if entry else under or ""}
+            return  # an older spelling the pack does not use: its value is printed once, under the newer key
+        found = {
+            "value": _shown(value, name),
+            "source": PACK_SOURCE if present else DEFAULT,
+            "registered": entry is not None or bool(under),
+            "pattern": entry["path"] if entry else under or "",
+        }
         unused = [alias for alias in (entry or {}).get("aliases", ()) if not _raw_at(self.files[file], alias)[0]]
         if unused:
-            found["aliases"] = unused   # the older spellings this row also answers for, as the pack names none of them
+            found["aliases"] = unused  # the older spellings this row also answers for, as the pack names none of them
         if entry is not None and packkeys.defaulted(entry, present, value):
             found["value"] = _shown(packkeys.default_of(entry, self.lookup))
             found["source"] = DEFAULT_FALSY if present else DEFAULT
@@ -94,10 +102,14 @@ class _Dump:
         listed = "[]" in children
         block = value is None or isinstance(value, list if listed else dict)
         if not children or not block:
-            self.row(file, path, entry, present, value, name, under)   # a leaf, or a value that is not the block the registry expects
+            self.row(
+                file, path, entry, present, value, name, under
+            )  # a leaf, or a value that is not the block the registry expects
             return
         if entry is not None:
-            self.row(file, path, entry, present, None if value is None else f"<list of {len(value)}>" if listed else "<map>")
+            self.row(
+                file, path, entry, present, None if value is None else f"<list of {len(value)}>" if listed else "<map>"
+            )
         if listed:
             items = entry["path"] + "[]" if entry else ""
             for index, item in enumerate(value or []):
@@ -106,7 +118,7 @@ class _Dump:
                 self.walk(file, children["[]"], f"{path}[]", False, None, under=items)
             return
         data = value or {}
-        below = (lambda key: f"{path}.{key}" if path else str(key))
+        below = lambda key: f"{path}.{key}" if path else str(key)
         for key in sorted(child for child in children if child != "*"):
             self.walk(file, children[key], below(key), key in data, data.get(key), key)
         others = sorted((key for key in data if key not in children), key=str)
@@ -114,13 +126,22 @@ class _Dump:
             if "*" in children:
                 self.walk(file, children["*"], below(key), True, data[key], key)
             else:
-                self.row(file, below(key), None, True, data[key], key, under=entry["path"] + ".*" if entry and entry.get("open") else None)
+                self.row(
+                    file,
+                    below(key),
+                    None,
+                    True,
+                    data[key],
+                    key,
+                    under=entry["path"] + ".*" if entry and entry.get("open") else None,
+                )
         if "*" in children and not others:
             self.walk(file, children["*"], below("*"), False, None)
 
 
 def _read(path: str):
     import yaml
+
     if not path or not os.path.isfile(path):
         return {}
     with open(path, encoding="utf-8") as handle:
@@ -131,13 +152,18 @@ def _read(path: str):
 def _files(pack) -> dict:
     """Each pack file as the pack wrote it: the three it must have, and the others where it names or has them."""
     from .accounts import manifest_path
+
     folder = pack["_dir"]
-    beside = (lambda name: os.path.join(folder, name))
+    beside = lambda name: os.path.join(folder, name)
     helpers = pack.get("helpers")
     return {
-        packkeys.PACK: _read(pack["_path"]), packkeys.REPOS: _read(beside("repos.yaml")), packkeys.SKILLS: _read(beside("skills.yaml")),
-        packkeys.EGRESS: _read(beside("egress.yaml")), packkeys.STAGING: _read(beside("staging.yaml")),
-        packkeys.HELPERS: _read(beside(helpers)) if isinstance(helpers, str) else {}, packkeys.ACCOUNTS: _read(manifest_path(pack)),
+        packkeys.PACK: _read(pack["_path"]),
+        packkeys.REPOS: _read(beside("repos.yaml")),
+        packkeys.SKILLS: _read(beside("skills.yaml")),
+        packkeys.EGRESS: _read(beside("egress.yaml")),
+        packkeys.STAGING: _read(beside("staging.yaml")),
+        packkeys.HELPERS: _read(beside(helpers)) if isinstance(helpers, str) else {},
+        packkeys.ACCOUNTS: _read(manifest_path(pack)),
         packkeys.MIGRATE: _read(beside("migrate.yaml")),
     }
 
@@ -146,6 +172,7 @@ def _overlay() -> dict:
     """What a Settings save put over the pack, read as settings.load reads it; nothing where no workspace is bound."""
     from .errors import CockpitError
     from .settings import _overlay_path
+
     try:
         with open(_overlay_path(), encoding="utf-8") as handle:
             data = json.load(handle)
@@ -159,11 +186,17 @@ def _settings(pack, rows) -> None:
     if not overlay:
         return
     from .settings import load
+
     merged = load(pack)
 
     def put(key, value) -> None:
         entry = packkeys.find(key)
-        rows[key] = {"value": _shown(value), "source": SETTINGS, "registered": entry is not None, "pattern": entry["path"] if entry else ""}
+        rows[key] = {
+            "value": _shown(value),
+            "source": SETTINGS,
+            "registered": entry is not None,
+            "pattern": entry["path"] if entry else "",
+        }
 
     for block in OVERLAID:
         for key in sorted(overlay[block]) if isinstance(overlay.get(block), dict) else ():
@@ -205,6 +238,7 @@ def render(pack, sources: bool = False, as_json: bool = False) -> str:
     marked = set()
     if sources:
         from .packpin import awaited
+
         marked = awaited(rows_of(pack))
     lines = []
     for key, row in found.items():
@@ -219,6 +253,7 @@ def explain(pack, name: str) -> dict:
     """One key: its doc and shape from the registry, and each value it has in this pack with its source. A name the
     registry and the pack do not know is a UsageError that lists the close ones."""
     import difflib
+
     rows = rows_of(pack)
     entry = packkeys.find(name)
     wanted = packkeys.label(entry) if entry else ""
@@ -227,15 +262,24 @@ def explain(pack, name: str) -> dict:
     if exact in rows:
         values = {exact: rows[exact]}
     else:
-        values = {key: row for key, row in rows.items() if entry and row["registered"]
-                  and (packkeys.split(key)[0], row["pattern"]) == (entry["file"], entry["path"])}
+        values = {
+            key: row
+            for key, row in rows.items()
+            if entry
+            and row["registered"]
+            and (packkeys.split(key)[0], row["pattern"]) == (entry["file"], entry["path"])
+        }
     newer = packkeys.spelling_of(name)
-    if not values and newer is not None:   # an older spelling the pack does not use: the row of the key it gave instead
+    if not values and newer is not None:  # an older spelling the pack does not use: the row of the key it gave instead
         values = {key: row for key, row in rows.items() if key == packkeys.label(newer)}
     if not values:
         known = sorted({*rows, *(packkeys.label(item) for item in packkeys.ENTRIES)})
         close = difflib.get_close_matches(str(name), known, n=5, cutoff=0.5)
-        raise UsageError(f"no pack key {name}" + (f" (close: {', '.join(close)})" if close else "") + "; e.g. cockpit pack explain forge.bump_batch")
+        raise UsageError(
+            f"no pack key {name}"
+            + (f" (close: {', '.join(close)})" if close else "")
+            + "; e.g. cockpit pack explain forge.bump_batch"
+        )
     found = {"key": wanted or exact, "values": {key: _sourced(row) for key, row in values.items()}}
     if entry is None:
         return {**found, "doc": "A key the pack sets that the registry does not describe.", "file": file}
@@ -254,10 +298,16 @@ def explain(pack, name: str) -> dict:
 def render_explain(found: dict, as_json: bool = False) -> str:
     if as_json:
         return json.dumps(found, indent=2, sort_keys=True, ensure_ascii=False)
-    lines = [f"{key} = {json.dumps(row['value'], sort_keys=True, ensure_ascii=False)}  [{row['source']}]" for key, row in found["values"].items()]
+    lines = [
+        f"{key} = {json.dumps(row['value'], sort_keys=True, ensure_ascii=False)}  [{row['source']}]"
+        for key, row in found["values"].items()
+    ]
     lines.append(f"  {found['doc']}")
-    shape = [f"{field} {json.dumps(found[field], ensure_ascii=False)}" for field in ("type", "file", "enum", "min", "max", "required", "security")
-             if field in found]
+    shape = [
+        f"{field} {json.dumps(found[field], ensure_ascii=False)}"
+        for field in ("type", "file", "enum", "min", "max", "required", "security")
+        if field in found
+    ]
     if "default" in found:
         shape.append(f"default {json.dumps(found['default'], ensure_ascii=False)} when {found.get('when')}")
     lines.append("  " + " · ".join(shape))

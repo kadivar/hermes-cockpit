@@ -6,6 +6,7 @@
 a GitHub forge over an object from before the protocol. `cli_deny` is every built-in forge's own CLI writes together:
 the fence refuses them all, whichever forge the pack chose.
 """
+
 from ..errors import PackError
 from .base import Forge, Unsupported, missing, needs  # noqa: F401 - the protocol's names, for the code that uses a forge
 
@@ -23,6 +24,7 @@ def implementation(kind: str):
     if kind not in KINDS:
         raise PackError(f"forge.kind is one of {', '.join(sorted(KINDS))}")
     import importlib
+
     module, name = KINDS[kind]
     return getattr(importlib.import_module(f"{__name__}.{module}"), name)
 
@@ -37,6 +39,7 @@ def seam(forge):
     if forge is None or isinstance(forge, Forge):
         return forge
     from .github import Wrapped
+
     return Wrapped(forge)
 
 

@@ -5,6 +5,7 @@ within a bound, and never lets through a line one of the kernel's own deny rules
 damaged pack with a pack or a PackError and nothing else. The cases come from a seeded generator, so a failure names
 the seed and the case and is the same on every machine; CASES and SEED can be raised from the environment for a longer
 hunt (FUZZ_CASES=200000 FUZZ_SEED=7 scripts/test tests/<this file>)."""
+
 import os
 import random
 import re
@@ -21,37 +22,181 @@ from tests.both_packs import PACKS
 
 CASES = int(os.environ.get("FUZZ_CASES") or 2000)
 SEED = int(os.environ.get("FUZZ_SEED") or 20240229)
-BOUND = 2.0       # seconds for one input of a few kilobytes: the readers are linear, this only catches a blow-up
+BOUND = 2.0  # seconds for one input of a few kilobytes: the readers are linear, this only catches a blow-up
 LIMIT = 4096
 
-WORDS = ("git", "push", "remote", "add", "config", "commit", "--no-verify", "-n", "checkout", "-b", "merge", "tag", "branch", "-C", "/tmp/x", "-c",
-         "core.hooksPath=/dev/null", "cockpit", "publish", "apply", "setup", "update", "rollback", "rehome", "check", "outbox", "list", "hermes",
-         "kanban", "comment", "--author", "cron", "create", "kanban.db", "vault", "gh", "pr", "api", "-X", "POST", "sudo", "env", "X=1", "HUSKY=0",
-         "sh", "bash", "eval", "exec", "command", "nohup", "time", "xargs", "find", "/", "~", "rg", "grep", "echo", "printf", "cat", "ls", "rm", "-rf",
-         "curl", "https://example.test/x", "docker", "exec", "python3", "-m", "pytest", "npm", "test", "true", "false", "if", "then", "fi", "for",
-         "do", "done", "while", "case", "esac", "function", "security", "find-generic-password", "origin", "HEAD", "main", "--force", "-f", "--", "-")
-MARKS = (";", "&&", "||", "|", "&", "$(", ")", "`", "'", '"', "\\", "\n", "\r\n", "\t", " ", "  ", "<<EOF", "<<'EOF'", "EOF", "<<<", "#", "{", "}", "(",
-         ">", ">>", "<", "2>&1", "$", "${", "$((", "))", "[[", "]]", "!", "*", "?", "~", "=", "\\\n", "\x00", "\x1b[0m", " ", " ", "﻿",
-         "é", "漢", "\U0001f600", "\x7f")
+WORDS = (
+    "git",
+    "push",
+    "remote",
+    "add",
+    "config",
+    "commit",
+    "--no-verify",
+    "-n",
+    "checkout",
+    "-b",
+    "merge",
+    "tag",
+    "branch",
+    "-C",
+    "/tmp/x",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "cockpit",
+    "publish",
+    "apply",
+    "setup",
+    "update",
+    "rollback",
+    "rehome",
+    "check",
+    "outbox",
+    "list",
+    "hermes",
+    "kanban",
+    "comment",
+    "--author",
+    "cron",
+    "create",
+    "kanban.db",
+    "vault",
+    "gh",
+    "pr",
+    "api",
+    "-X",
+    "POST",
+    "sudo",
+    "env",
+    "X=1",
+    "HUSKY=0",
+    "sh",
+    "bash",
+    "eval",
+    "exec",
+    "command",
+    "nohup",
+    "time",
+    "xargs",
+    "find",
+    "/",
+    "~",
+    "rg",
+    "grep",
+    "echo",
+    "printf",
+    "cat",
+    "ls",
+    "rm",
+    "-rf",
+    "curl",
+    "https://example.test/x",
+    "docker",
+    "exec",
+    "python3",
+    "-m",
+    "pytest",
+    "npm",
+    "test",
+    "true",
+    "false",
+    "if",
+    "then",
+    "fi",
+    "for",
+    "do",
+    "done",
+    "while",
+    "case",
+    "esac",
+    "function",
+    "security",
+    "find-generic-password",
+    "origin",
+    "HEAD",
+    "main",
+    "--force",
+    "-f",
+    "--",
+    "-",
+)
+MARKS = (
+    ";",
+    "&&",
+    "||",
+    "|",
+    "&",
+    "$(",
+    ")",
+    "`",
+    "'",
+    '"',
+    "\\",
+    "\n",
+    "\r\n",
+    "\t",
+    " ",
+    "  ",
+    "<<EOF",
+    "<<'EOF'",
+    "EOF",
+    "<<<",
+    "#",
+    "{",
+    "}",
+    "(",
+    ">",
+    ">>",
+    "<",
+    "2>&1",
+    "$",
+    "${",
+    "$((",
+    "))",
+    "[[",
+    "]]",
+    "!",
+    "*",
+    "?",
+    "~",
+    "=",
+    "\\\n",
+    "\x00",
+    "\x1b[0m",
+    " ",
+    " ",
+    "﻿",
+    "é",
+    "漢",
+    "\U0001f600",
+    "\x7f",
+)
 
 
 def _shell_text(rng: random.Random) -> str:
     """One hostile shell text: words a deny rule knows, the shell's own marks, quotes left open, deep nesting, long runs."""
     kind = rng.random()
-    if kind < 0.06:      # a long run of one thing
+    if kind < 0.06:  # a long run of one thing
         return (rng.choice(WORDS + MARKS) * rng.randint(1, LIMIT))[:LIMIT]
-    if kind < 0.12:      # wrappers nested deeper than any reader follows
+    if kind < 0.12:  # wrappers nested deeper than any reader follows
         depth = rng.randint(1, 60)
         inner = " ".join(rng.choice(WORDS) for _ in range(rng.randint(1, 4)))
         for _ in range(depth):
-            wrap = rng.choice(("sh -c '{}'", 'bash -c "{}"', "$({})", "`{}`", "eval {}", "sudo env X=1 {}", "( {} )", "{{ {}; }}"))
+            wrap = rng.choice(
+                ("sh -c '{}'", 'bash -c "{}"', "$({})", "`{}`", "eval {}", "sudo env X=1 {}", "( {} )", "{{ {}; }}")
+            )
             inner = wrap.format(inner)
         return inner[:LIMIT]
     parts = []
     for _ in range(rng.randint(1, 60)):
         roll = rng.random()
-        parts.append(rng.choice(WORDS) if roll < 0.55 else rng.choice(MARKS) if roll < 0.9
-                     else "".join(chr(rng.randint(1, 0x2fff)) for _ in range(rng.randint(1, 8))))
+        parts.append(
+            rng.choice(WORDS)
+            if roll < 0.55
+            else rng.choice(MARKS)
+            if roll < 0.9
+            else "".join(chr(rng.randint(1, 0x2FFF)) for _ in range(rng.randint(1, 8)))
+        )
         parts.append(rng.choice(("", " ", " ", " ", "\t", "\n")))
     return "".join(parts)[:LIMIT]
 
@@ -72,7 +217,9 @@ def test_the_shell_reader_never_raises_and_ends_within_a_bound_for_any_text():
             moved = egress.git_moves(text, entries)
             said = egress.check(text)
         except Exception as exc:  # noqa: BLE001 - any exception at all is the failure this test looks for
-            raise AssertionError(f"the shell reader raised {type(exc).__name__}: {exc} on case {case} of seed {SEED}: {text!r}") from exc
+            raise AssertionError(
+                f"the shell reader raised {type(exc).__name__}: {exc} on case {case} of seed {SEED}: {text!r}"
+            ) from exc
         _within(started, "the shell reader", case, text)
         assert isinstance(argvs, list) and all(isinstance(argv, list) and argv for argv in argvs), (case, text)
         assert isinstance(moved, str) and isinstance(said, str), (case, text)
@@ -98,20 +245,41 @@ def test_a_lanes_tool_call_never_raises_and_a_line_a_kernel_deny_matches_is_neve
         try:
             said = egress.check_tool("terminal", {"command": text})
         except Exception as exc:  # noqa: BLE001
-            raise AssertionError(f"check_tool raised {type(exc).__name__}: {exc} on case {case} of seed {SEED}: {text!r}") from exc
+            raise AssertionError(
+                f"check_tool raised {type(exc).__name__}: {exc} on case {case} of seed {SEED}: {text!r}"
+            ) from exc
         _within(started, "check_tool", case, text)
         assert isinstance(said, str), (case, text)
         rule = next((pattern for pattern in egress.KERNEL_DENY if re.search(pattern, text)), "")
         if rule:
             denied += 1
-            assert said != "", f"allowed although the kernel deny {rule!r} matches, on case {case} of seed {SEED}: {text!r}"
-    assert denied > CASES // 40, "the generator no longer writes lines the kernel denies: the property was not exercised"
+            assert said != "", (
+                f"allowed although the kernel deny {rule!r} matches, on case {case} of seed {SEED}: {text!r}"
+            )
+    assert denied > CASES // 40, (
+        "the generator no longer writes lines the kernel denies: the property was not exercised"
+    )
 
 
-@pytest.mark.parametrize("name,shape", (("terminal", None), ("terminal", "git push"), ("terminal", ["git", "push"]), ("terminal", {"command": None}),
-                                        ("terminal", {"command": ["git", "push"]}), ("terminal", {"command": {"a": 1}}), ("", {}), (None, None),
-                                        ("write_file", {"path": None, "content": 7}), ("browser_navigate", {"url": ["x"]}), ("execute_code", {"code": 5}),
-                                        ("patch", {"path": {"x": 1}}), ("search_files", {"path": 3}), ("x" * 5000, {"x" * 5000: "y" * 5000})))
+@pytest.mark.parametrize(
+    "name,shape",
+    (
+        ("terminal", None),
+        ("terminal", "git push"),
+        ("terminal", ["git", "push"]),
+        ("terminal", {"command": None}),
+        ("terminal", {"command": ["git", "push"]}),
+        ("terminal", {"command": {"a": 1}}),
+        ("", {}),
+        (None, None),
+        ("write_file", {"path": None, "content": 7}),
+        ("browser_navigate", {"url": ["x"]}),
+        ("execute_code", {"code": 5}),
+        ("patch", {"path": {"x": 1}}),
+        ("search_files", {"path": 3}),
+        ("x" * 5000, {"x" * 5000: "y" * 5000}),
+    ),
+)
 def test_a_tool_call_of_the_wrong_shape_is_answered_and_never_raises(bare, monkeypatch, name, shape):
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     assert isinstance(egress.check_tool(name, shape), str)
@@ -119,11 +287,76 @@ def test_a_tool_call_of_the_wrong_shape_is_answered_and_never_raises(bare, monke
 
 # ---------- the pack loader ----------
 
-JUNK = (None, True, False, 0, -1, 3.5, "", " ", "x", "~", "null", "- a", "a: b", "{", "[", "*", "&a", "!!python/object:os.system", "\x00",
-        "é漢\U0001f600", "x" * 3000, "../../etc/passwd", "/", "$(id)", "`id`", "(unclosed", "[a-", "(?P<x", "\\", "0x10", "1e9", "2020-01-01",
-        "yes", "on")
-FILES = ("pack.yaml", "egress.yaml", "repos.yaml", "skills.yaml", "staging.yaml", "helpers.yaml", "accounts.yaml", "migrate.yaml")
-SALT = (":", "\t", "- ", "{", "}", "[", "]", "&x ", "*x", "!!", "|", ">", "#", "'", '"', "\x00", "%", "@", "`", "? ", "---\n", "...\n")
+JUNK = (
+    None,
+    True,
+    False,
+    0,
+    -1,
+    3.5,
+    "",
+    " ",
+    "x",
+    "~",
+    "null",
+    "- a",
+    "a: b",
+    "{",
+    "[",
+    "*",
+    "&a",
+    "!!python/object:os.system",
+    "\x00",
+    "é漢\U0001f600",
+    "x" * 3000,
+    "../../etc/passwd",
+    "/",
+    "$(id)",
+    "`id`",
+    "(unclosed",
+    "[a-",
+    "(?P<x",
+    "\\",
+    "0x10",
+    "1e9",
+    "2020-01-01",
+    "yes",
+    "on",
+)
+FILES = (
+    "pack.yaml",
+    "egress.yaml",
+    "repos.yaml",
+    "skills.yaml",
+    "staging.yaml",
+    "helpers.yaml",
+    "accounts.yaml",
+    "migrate.yaml",
+)
+SALT = (
+    ":",
+    "\t",
+    "- ",
+    "{",
+    "}",
+    "[",
+    "]",
+    "&x ",
+    "*x",
+    "!!",
+    "|",
+    ">",
+    "#",
+    "'",
+    '"',
+    "\x00",
+    "%",
+    "@",
+    "`",
+    "? ",
+    "---\n",
+    "...\n",
+)
 
 
 def _junk(rng: random.Random, depth: int = 0):
@@ -151,7 +384,9 @@ def _mutated(rng: random.Random, text: str) -> str:
     if rng.random() < 0.2:
         cut = rng.randint(0, len(text))
         salt = rng.choice(SALT)
-        return rng.choice((text[:cut], text[:cut] + salt + text[cut:], text[cut:], text + text, salt * rng.randint(1, 50), ""))
+        return rng.choice(
+            (text[:cut], text[:cut] + salt + text[cut:], text[cut:], text + text, salt * rng.randint(1, 50), "")
+        )
     data = yaml.safe_load(text)
     places = _places(data)
     if not places:
@@ -175,7 +410,7 @@ def _mutated(rng: random.Random, text: str) -> str:
             else:
                 parent.extend(list(parent))
         except (KeyError, IndexError):
-            pass      # an earlier mutation of this case removed the place
+            pass  # an earlier mutation of this case removed the place
     try:
         return yaml.safe_dump(data, allow_unicode=True)
     except (yaml.YAMLError, RecursionError):
@@ -184,7 +419,9 @@ def _mutated(rng: random.Random, text: str) -> str:
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_damaged_pack_loads_or_is_refused_as_a_pack_error_and_nothing_else(pack_file, tmp_path):
-    folder = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))    # under packs/, where a fixture pack's @skills resolve
+    folder = (
+        tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
+    )  # under packs/, where a fixture pack's @skills resolve
     shutil.copytree(os.path.dirname(pack_file), folder, symlinks=True)
     target = str(folder / "pack.yaml")
     assert isinstance(packs.load(target), dict)
@@ -204,25 +441,31 @@ def test_a_damaged_pack_loads_or_is_refused_as_a_pack_error_and_nothing_else(pac
         except PackError:
             refused += 1
         except Exception as exc:  # noqa: BLE001
-            raise AssertionError(f"the pack loader raised {type(exc).__name__}: {exc} on case {case} of seed {SEED}, {name} damaged to:\n"
-                                 f"{damaged[:1500]}") from exc
+            raise AssertionError(
+                f"the pack loader raised {type(exc).__name__}: {exc} on case {case} of seed {SEED}, {name} damaged to:\n"
+                f"{damaged[:1500]}"
+            ) from exc
         finally:
             (folder / name).write_text(originals[name], encoding="utf-8")
         _within(started, "the pack loader", case, damaged)
     packs._LOADED.clear()
-    assert isinstance(packs.load(target), dict)                       # the pack is whole again
+    assert isinstance(packs.load(target), dict)  # the pack is whole again
     assert refused > 50 and loaded > 5, f"{refused} refused, {loaded} loaded: the generator no longer makes both kinds"
 
 
 # ---------- what the generator found, each held by a case of its own ----------
+
 
 def test_a_command_with_a_nul_byte_is_checked_like_the_line_a_shell_would_run(bare, monkeypatch):
     # found by the generator: resolving a path with a NUL byte raised ValueError out of the fence
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     assert egress.check_tool("terminal", {"command": "ls \x00 /tmp/x\x00y"}) == ""
     from cockpitlib.paths import hermes_home
+
     hidden = os.path.join(hermes_home(), "va\x00ult", "x")
-    assert egress.check_tool("terminal", {"command": f"cat {hidden}"}) != ""          # the path a shell would open is the protected one
+    assert (
+        egress.check_tool("terminal", {"command": f"cat {hidden}"}) != ""
+    )  # the path a shell would open is the protected one
 
 
 def _copy(pack_file, tmp_path):
@@ -262,6 +505,7 @@ def test_a_value_of_a_shape_no_check_expected_is_refused_naming_the_check_that_m
 
 def test_the_kernels_own_errors_leave_the_loader_as_they_are_and_anything_else_is_a_pack_error(tmp_path):
     from cockpitlib.errors import NeedMigrate
+
     with pytest.raises(PackError, match="missing pack"):
         packs.load(str(tmp_path / "absent" / "pack.yaml"))
     kept = NeedMigrate()
@@ -269,4 +513,6 @@ def test_the_kernels_own_errors_leave_the_loader_as_they_are_and_anything_else_i
     bare_yaml = packs._refusal(yaml.YAMLError("the stream ended"))
     assert isinstance(bare_yaml, PackError) and str(bare_yaml) == "not valid YAML: the stream ended"
     elsewhere = packs._refusal(RuntimeError("boom"))
-    assert isinstance(elsewhere, PackError) and str(elsewhere).startswith("a value in the pack has a shape the loader cannot read (RuntimeError: boom)")
+    assert isinstance(elsewhere, PackError) and str(elsewhere).startswith(
+        "a value in the pack has a shape the loader cannot read (RuntimeError: boom)"
+    )

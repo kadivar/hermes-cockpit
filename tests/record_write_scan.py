@@ -4,6 +4,7 @@
 and `os.open` for writing, `Path.write_text`/`write_bytes`, `os.replace`/`os.rename`, the `shutil` copies and moves,
 and the calls of `store`'s own writers. A write is atomic here only when it goes through `store`; everything else is
 listed for review in tests/contract/record-writes.json, which says for each whether the file is a shared record."""
+
 import ast
 import glob
 import os
@@ -31,7 +32,9 @@ def _mode(call):
 
 
 def _os_open_writes(call) -> bool:
-    return len(call.args) > 1 and any(flag in _text(call.args[1]) for flag in ("O_WRONLY", "O_RDWR", "O_CREAT", "O_APPEND"))
+    return len(call.args) > 1 and any(
+        flag in _text(call.args[1]) for flag in ("O_WRONLY", "O_RDWR", "O_CREAT", "O_APPEND")
+    )
 
 
 class _Scan(ast.NodeVisitor):
@@ -51,9 +54,17 @@ class _Scan(ast.NodeVisitor):
     visit_FunctionDef = visit_AsyncFunctionDef = visit_ClassDef = _scoped
 
     def _hit(self, node, form, target, mode="", atomic=False):
-        self.hits.append({"file": self.file, "line": node.lineno, "function": ".".join(self.scope) or "<module>",
-                          "form": form, "target": target, "mode": mode,
-                          "atomic": atomic or os.path.basename(self.file) == "store.py"})
+        self.hits.append(
+            {
+                "file": self.file,
+                "line": node.lineno,
+                "function": ".".join(self.scope) or "<module>",
+                "form": form,
+                "target": target,
+                "mode": mode,
+                "atomic": atomic or os.path.basename(self.file) == "store.py",
+            }
+        )
 
     def visit_Call(self, node):
         func = node.func
@@ -66,7 +77,12 @@ class _Scan(ast.NodeVisitor):
             self._hit(node, "os.fdopen", first, _mode(node))
         elif name == "open" and owner == "os" and _os_open_writes(node):
             self._hit(node, "os.open", first, _text(node.args[1]))
-        elif name in ("write_text", "write_bytes") and owner and owner.split(".")[-1] != "store" and owner not in self.store_names:
+        elif (
+            name in ("write_text", "write_bytes")
+            and owner
+            and owner.split(".")[-1] != "store"
+            and owner not in self.store_names
+        ):
             self._hit(node, "Path." + name, owner)
         elif name in ("replace", "rename") and owner == "os":
             self._hit(node, "os." + name, _text(node.args[1]) if len(node.args) > 1 else first)
@@ -110,4 +126,6 @@ def unlisted(hits) -> list:
 
 if __name__ == "__main__":
     for hit in scan():
-        print(f"{hit['file']}:{hit['line']}\t{hit['function']}\t{hit['form']}\t{hit['mode']}\t{'store' if hit['atomic'] else '-'}\t{hit['target']}")
+        print(
+            f"{hit['file']}:{hit['line']}\t{hit['function']}\t{hit['form']}\t{hit['mode']}\t{'store' if hit['atomic'] else '-'}\t{hit['target']}"
+        )

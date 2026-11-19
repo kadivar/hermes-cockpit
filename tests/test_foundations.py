@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Reference foundations: resume, lend, warm, gate, standup window, authenticator seed."""
+
 import datetime
 import json
 import os
@@ -17,19 +18,26 @@ from cockpitlib.window import window_start
 
 
 def test_resume_note_drops_tool_output_and_finished_runs(monkeypatch, env):
-    assert unfinished([
-        {"ended": True, "outcome": "crashed"},
-        {"ended": True, "outcome": "done"},
-        {"ended": False, "outcome": "crashed"},
-    ]) == []
+    assert (
+        unfinished(
+            [
+                {"ended": True, "outcome": "crashed"},
+                {"ended": True, "outcome": "done"},
+                {"ended": False, "outcome": "crashed"},
+            ]
+        )
+        == []
+    )
     assert unfinished([{"ended": True, "outcome": "crashed"}])
-    note = progress_note([
-        {"output": "secret page"},
-        {"text": "read the plan"},
-        {"command": "gate", "exit": 1},
-        {"command": "status", "exit": 0},
-        "nope",
-    ])
+    note = progress_note(
+        [
+            {"output": "secret page"},
+            {"text": "read the plan"},
+            {"command": "gate", "exit": 1},
+            {"command": "status", "exit": 0},
+            "nope",
+        ]
+    )
     assert "secret" not in note
     assert "read the plan" in note
     assert "gate exit 1" in note
@@ -39,12 +47,14 @@ def test_resume_note_drops_tool_output_and_finished_runs(monkeypatch, env):
     assert hook_installed()
     import io
     import sys
+
     monkeypatch.setattr(sys, "stdin", io.StringIO("{"))
     assert main(["resume-context"]) == 0
     monkeypatch.setattr(sys, "stdin", io.StringIO('{"events":[{"text":"kept"}]}'))
     assert main(["resume-context"]) == 0
     from cockpitlib.doctor import run as doctor_run
     from cockpitlib.pack import load
+
     monkeypatch.setattr("cockpitlib.resume.hook_installed", lambda: False)
     assert "resume hook missing" in doctor_run(load(os.environ["COCKPIT_PACK"]))
 
@@ -82,15 +92,24 @@ def test_gate_refuses_a_second_run_and_hides_known_failures(env, monkeypatch):
     import subprocess
     from cockpitlib import gates as gate_mod
     from cockpitlib.gates import gates_dir, run_gates
+
     monkeypatch.setenv("COCKPIT_TICKET", "TASK-80")
-    pack = {"repos": {"repos": [{"name": "api", "gates": ["printf 'FAIL Known.one\\n'; exit 1"], "failures": ["^FAIL (\\S+)"]}]}}
+    pack = {
+        "repos": {
+            "repos": [{"name": "api", "gates": ["printf 'FAIL Known.one\\n'; exit 1"], "failures": ["^FAIL (\\S+)"]}]
+        }
+    }
     code, lines = run_gates(pack, "api", record_baseline=True)
     assert code == 1 and "baseline: 1 known failures" in lines
     code, lines = run_gates(pack, "api")
-    assert code == 1 and "only known failures (1)" in lines and not any(line.startswith("new failure") for line in lines)
+    assert (
+        code == 1 and "only known failures (1)" in lines and not any(line.startswith("new failure") for line in lines)
+    )
     holder = subprocess.Popen(["sleep", "30"])
     os.makedirs(gates_dir("TASK-80"), exist_ok=True)
-    open(os.path.join(gates_dir("TASK-80"), "live.json"), "w", encoding="utf-8").write(json.dumps({"id": "live", "status": "running", "pid": holder.pid}))
+    open(os.path.join(gates_dir("TASK-80"), "live.json"), "w", encoding="utf-8").write(
+        json.dumps({"id": "live", "status": "running", "pid": holder.pid})
+    )
     assert run_gates(pack, "api") == (1, ["gate already running (live)"])
     holder.kill()
     holder.wait()
@@ -104,6 +123,7 @@ def test_privileged_lend_and_authenticator_seed(env, monkeypatch):
     from cockpitlib.ops import vault_put
     from cockpitlib.pack import load
     from cockpitlib.vault import _items, login_metadata
+
     with pytest.raises(CockpitError, match="not sealed"):
         approve("card-1", "tester-1")
     seal_ephemeral(monkeypatch, str(env["home"]))
@@ -117,20 +137,26 @@ def test_privileged_lend_and_authenticator_seed(env, monkeypatch):
         approve("card-1", "tester-1")
     vault_put(pack, "https://app.acme.test", "admin@acme.test", "s3cret", otp="SEED")
     from cockpitlib.vault import store_login
+
     assert store_login("https://app.acme.test", "root@acme.test", "s3cret", privileged=True) == "vault stored"
     assert login_metadata()[-1]["two_factor"] is True
     assert "SEED" not in json.dumps(login_metadata())
     from cockpitlib import vault as vault_mod
+
     real_items = vault_mod._items
     monkeypatch.setattr(vault_mod, "_items", lambda: (_ for _ in ()).throw(CockpitError("unreadable")))
     assert vault_mod._previous("https://app.acme.test", "admin@acme.test") is None
     monkeypatch.setattr(vault_mod, "_items", real_items)
-    assert store_login("https://app.acme.test", "admin@acme.test", "") == "vault stored for the human: no lane owns this login"
+    assert (
+        store_login("https://app.acme.test", "admin@acme.test", "")
+        == "vault stored for the human: no lane owns this login"
+    )
     vault_put(pack, "https://app.acme.test", "admin@acme.test", "next")
     assert _items()[-1]["otp"] == "SEED" or any(item.get("otp") == "SEED" for item in _items())
     assert approve("card-1", "tester-1") == "lent"
     assert inbox_rows() == []
     from cockpitlib.lanevault import items
+
     assert [item["label"] for item in items("tester-1")] == ["cockpit lent card-1 root@acme.test"]
     returned = take_back(status_of=lambda _card: ("ready", 0))
     assert returned == []
@@ -138,9 +164,13 @@ def test_privileged_lend_and_authenticator_seed(env, monkeypatch):
     assert approve("card-1", "tester-1") == "lent"
     assert take_back(status_of=lambda _card: ("blocked", 10**12))
     assert items("tester-1") == []
-    open(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch", "blocks.json"), "w", encoding="utf-8").write("{")
+    open(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch", "blocks.json"), "w", encoding="utf-8").write(
+        "{"
+    )
     assert inbox_rows() == []
-    open(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch", "blocks.json"), "w", encoding="utf-8").write("{}")
+    open(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch", "blocks.json"), "w", encoding="utf-8").write(
+        "{}"
+    )
     assert inbox_rows() == []
     assert deny("card-1") == "denied"
 
@@ -150,6 +180,7 @@ def test_pack_policy_plan_once_and_write_fence(env, monkeypatch):
     from cockpitlib.errors import PackError
     from cockpitlib.pack import load, policy
     from cockpitlib.plan import init, require_decision
+
     pack = load(os.environ["COCKPIT_PACK"])
     assert policy(pack)["login_scope"] == "lane"
     with pytest.raises(PackError):
@@ -167,6 +198,7 @@ def test_pack_policy_plan_once_and_write_fence(env, monkeypatch):
     assert check_bound("echo ok") == ""
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import seat_drift
+
     os.makedirs(profile_dir("intake"), exist_ok=True)
     open(os.path.join(profile_dir("intake"), "SOUL.md"), "w", encoding="utf-8").write("different\n")
     assert any(item.startswith("seat drift") for item in seat_drift(pack))
@@ -181,9 +213,11 @@ def test_pack_policy_plan_once_and_write_fence(env, monkeypatch):
     pack_stores = dict(pack)
     pack_stores["stores"] = [{"name": "db", "present": False}]
     from cockpitlib.acts import session_open
+
     with pytest.raises(CockpitError, match="not ready"):
         session_open(pack_stores, 1, "TASK-100")
     import cockpitlib.lanes as lanes
+
     real_seats = lanes.seats_from
     monkeypatch.setattr(lanes, "seats_from", lambda _pack: (_ for _ in ()).throw(RuntimeError("no seats")))
     assert seat_drift(pack)[0].startswith("seat render failed")
@@ -209,9 +243,10 @@ def test_pack_policy_plan_once_and_write_fence(env, monkeypatch):
     from dashboard.cockpit.api import router
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     app = FastAPI()
     app.include_router(router)
-    refused = TestClient(app).post("/kickoff", json={"ticket": "TASK-500", "mode": "rework"})   # a rework needs a plan
+    refused = TestClient(app).post("/kickoff", json={"ticket": "TASK-500", "mode": "rework"})  # a rework needs a plan
     assert refused.status_code == 409 and "plan has no decision" in refused.text
 
 
@@ -222,6 +257,7 @@ def test_housekeeping_runs_every_step_and_bumps_do_not_double_start(env):
     from cockpitlib.kanban import db_path
     from cockpitlib.pack import load
     from cockpitlib.paths import qa
+
     pack = load(os.environ["COCKPIT_PACK"])
     path = db_path(pack["board"])
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -246,6 +282,7 @@ def test_housekeeping_runs_every_step_and_bumps_do_not_double_start(env):
     assert _noise_only(["docs/readme.md"])
     assert not _noise_only(["src/app.ts"])
     from cockpitlib.acts import bumps_path, _write
+
     _write(bumps_path(), {"repos": {"api": [{"number": 4, "sha": "abc"}]}, "started": {}, "dismissed": {}})
     take_bumps(pack, "api", "card-a", [4])
     with pytest.raises(CockpitError, match="already started"):

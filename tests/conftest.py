@@ -24,7 +24,11 @@ def _plain_git(monkeypatch) -> None:
 # temp folder that is fifty-odd long already (/var/folders/…/T), so a test's GPG home under it ends past the limit and
 # every key generation fails with "can't connect to the gpg-agent: File name too long". The run's temp root is /tmp
 # there, and a test's folder has a short name (tmp_path below).
-if len(os.path.realpath(__import__("tempfile").gettempdir())) > 24 and os.path.isdir("/tmp") and not os.environ.get("PYTEST_DEBUG_TEMPROOT"):
+if (
+    len(os.path.realpath(__import__("tempfile").gettempdir())) > 24
+    and os.path.isdir("/tmp")
+    and not os.environ.get("PYTEST_DEBUG_TEMPROOT")
+):
     os.environ["PYTEST_DEBUG_TEMPROOT"] = "/tmp"
 
 
@@ -33,7 +37,9 @@ if len(os.path.realpath(__import__("tempfile").gettempdir())) > 24 and os.path.i
 # fixtures' own) then finds no workspace at all (paths.workspace() raises NeedMigrate), never this machine's. Every
 # xdist worker reads this file, and a process a test starts inherits the same.
 _REAL_HOME = os.path.realpath(os.path.expanduser("~/.hermes"))
-_SANDBOX_HOME = os.path.realpath(__import__("tempfile").mkdtemp(prefix="ch-", dir=os.environ.get("PYTEST_DEBUG_TEMPROOT") or None))
+_SANDBOX_HOME = os.path.realpath(
+    __import__("tempfile").mkdtemp(prefix="ch-", dir=os.environ.get("PYTEST_DEBUG_TEMPROOT") or None)
+)
 __import__("atexit").register(shutil.rmtree, _SANDBOX_HOME, ignore_errors=True)
 os.environ["COCKPIT_HERMES_HOME"] = _SANDBOX_HOME
 for _name in ("COCKPIT_WORKSPACE", "COCKPIT_ROOT", "COCKPIT_PACK", "COCKPIT_LANE"):
@@ -49,10 +55,14 @@ def _inside(path: str, folder: str) -> bool:
 def the_run_never_resolves_the_machines_installation():
     """The run stops before its first test when the kernel would read or write this machine's Hermes home."""
     from cockpitlib import paths
+
     home = paths.hermes_home()
-    assert not _inside(home, _REAL_HOME) and not _inside(home, os.path.expanduser("~")) or _inside(home, _SANDBOX_HOME), \
-        f"the tests would use the real installation at {home}: tests/conftest.py must set COCKPIT_HERMES_HOME first"
-    assert not any(os.environ.get(name) for name in ("COCKPIT_WORKSPACE", "COCKPIT_ROOT", "COCKPIT_PACK")), "a real binding is in the environment"
+    assert (
+        not _inside(home, _REAL_HOME) and not _inside(home, os.path.expanduser("~")) or _inside(home, _SANDBOX_HOME)
+    ), f"the tests would use the real installation at {home}: tests/conftest.py must set COCKPIT_HERMES_HOME first"
+    assert not any(os.environ.get(name) for name in ("COCKPIT_WORKSPACE", "COCKPIT_ROOT", "COCKPIT_PACK")), (
+        "a real binding is in the environment"
+    )
     yield
 
 
@@ -62,7 +72,7 @@ def tmp_path(tmp_path_factory):
     return tmp_path_factory.mktemp("t")
 
 
-_RUN = subprocess.run   # the real one: a test may replace subprocess.run or empty PATH before teardown
+_RUN = subprocess.run  # the real one: a test may replace subprocess.run or empty PATH before teardown
 _GPGCONF = __import__("shutil").which("gpgconf") or ""
 
 
@@ -72,7 +82,7 @@ def _stop_agent(home: str) -> None:
         return
     try:
         _RUN([_GPGCONF, "--homedir", home, "--kill", "gpg-agent"], capture_output=True, check=False, timeout=20)
-    except Exception:   # noqa: BLE001 - housekeeping: a test may have replaced subprocess.Popen itself
+    except Exception:  # noqa: BLE001 - housekeeping: a test may have replaced subprocess.Popen itself
         pass
 
 
@@ -108,10 +118,13 @@ def plain_git(monkeypatch, tmp_path_factory):
 @pytest.fixture(autouse=True)
 def forge_transcript(request, monkeypatch):
     """With FORGE_TRANSCRIPT_DIR set, each test's forge calls, tracker requests and watcher records are kept there (tests/forge_transcript.py)."""
-    if not os.environ.get("FORGE_TRANSCRIPT_DIR"):   # not recording: nothing to load, in this suite or in a copy of this file
+    if not os.environ.get(
+        "FORGE_TRANSCRIPT_DIR"
+    ):  # not recording: nothing to load, in this suite or in a copy of this file
         yield
         return
     from tests import forge_transcript as recorder
+
     started = __import__("time").time()
     stem = recorder.begin(request.node.nodeid, monkeypatch.setenv)
     if stem:
@@ -121,7 +134,7 @@ def forge_transcript(request, monkeypatch):
         recorder.end(stem, started)
 
 
-REPOS = ("api", "web", "ledger", "site")   # acme's repos and bravo's
+REPOS = ("api", "web", "ledger", "site")  # acme's repos and bravo's
 
 
 @pytest.fixture(scope="session")
@@ -141,8 +154,14 @@ def _copy_repos(template: str, root: str) -> None:
 
 def _workspace(tmp_path, monkeypatch) -> dict:
     """A test's workspace, Hermes home, pack and PATH, named in its shell: all of the env fixture but the repos."""
-    made = sandbox.shell(str(tmp_path), monkeypatch.setenv, lambda name: monkeypatch.delenv(name, raising=False), PACK,
-                         homes=("acme", "bravo"), path=os.path.join(ROOT, "tests", "bin"))
+    made = sandbox.shell(
+        str(tmp_path),
+        monkeypatch.setenv,
+        lambda name: monkeypatch.delenv(name, raising=False),
+        PACK,
+        homes=("acme", "bravo"),
+        path=os.path.join(ROOT, "tests", "bin"),
+    )
     return {name: tmp_path / os.path.basename(value) for name, value in made.items()}
 
 
@@ -166,10 +185,12 @@ def bare(tmp_path, monkeypatch):
 def jira(monkeypatch):
     """The tracker stand-in on a local port; the pack's tracker reads it with credentials from this shell."""
     from tests.fakejira import Jira, serve
+
     found = Jira()
     url, stop = serve(found)
     found.url = url
     import cockpitlib.tracker as tracker
+
     real = tracker._config
     monkeypatch.setattr(tracker, "_config", lambda pack: {**real(pack), "url": url})
     for name in ("ACME_TRACKER_EMAIL", "NORTH_TICKETS_USER"):
@@ -182,15 +203,18 @@ def jira(monkeypatch):
 
 def _homes_with_keys(base: str) -> list:
     """Every GPG home under base that something was kept in, found by walking it: the slow way, for a machine without ps."""
-    return [folder for folder, dirs, files in os.walk(base)
-            if "pubring.kbx" in files or "private-keys-v1.d" in dirs or "trustdb.gpg" in files]
+    return [
+        folder
+        for folder, dirs, files in os.walk(base)
+        if "pubring.kbx" in files or "private-keys-v1.d" in dirs or "trustdb.gpg" in files
+    ]
 
 
 def _running_agent_homes(base: str):
     """The GPG homes under base whose gpg-agent is still running, read from the process list; None when it cannot be read."""
     try:
         listed = _RUN(["ps", "-axo", "command="], capture_output=True, text=True, check=False, timeout=20)
-    except Exception:   # noqa: BLE001 - no ps here: the caller walks instead
+    except Exception:  # noqa: BLE001 - no ps here: the caller walks instead
         return None
     if listed.returncode != 0:
         return None
@@ -211,7 +235,7 @@ def _stop_test_gpg_agents(tmp_path_factory):
     yield
     base = str(tmp_path_factory.getbasetemp())
     homes = _running_agent_homes(base)
-    for home in (_homes_with_keys(base) if homes is None else homes):
+    for home in _homes_with_keys(base) if homes is None else homes:
         _stop_agent(home)
 
 
@@ -222,8 +246,10 @@ def _stop_test_gpg_agents(tmp_path_factory):
 # marker to be dropped. Anything but a failed assertion in the test's own body (an import, a fixture, a typo) is an
 # ordinary failure: a report that cannot run reports nothing.
 KNOWN_BUG = "known_bug"
-FIXED = ("the bug this report describes is fixed ({where}: {what}). Remove the known_bug marker and move the file from "
-         "tests/reports/ into tests/: it is a plain test now.")
+FIXED = (
+    "the bug this report describes is fixed ({where}: {what}). Remove the known_bug marker and move the file from "
+    "tests/reports/ into tests/: it is a plain test now."
+)
 
 
 def _known_bug(item):
@@ -232,8 +258,10 @@ def _known_bug(item):
     if mark is None:
         return None
     if len(mark.args) != 2 or mark.kwargs or not all(isinstance(text, str) and text.strip() for text in mark.args):
-        raise pytest.UsageError(f"{item.nodeid}: known_bug takes two texts, e.g. "
-                                '@pytest.mark.known_bug("kernel/cockpitlib/window.py:40", "an empty day crashes the note")')
+        raise pytest.UsageError(
+            f"{item.nodeid}: known_bug takes two texts, e.g. "
+            '@pytest.mark.known_bug("kernel/cockpitlib/window.py:40", "an empty day crashes the note")'
+        )
     return mark.args[0].strip(), mark.args[1].strip()
 
 
@@ -264,4 +292,4 @@ def pytest_terminal_summary(terminalreporter):
     for report in terminalreporter.stats.get("xfailed", []):
         told = str(getattr(report, "wasxfail", ""))
         if told.startswith(KNOWN_BUG + " ("):
-            terminalreporter.write_line(f"BUG {report.nodeid} {told[len(KNOWN_BUG) + 1:]}")
+            terminalreporter.write_line(f"BUG {report.nodeid} {told[len(KNOWN_BUG) + 1 :]}")

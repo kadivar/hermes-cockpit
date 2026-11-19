@@ -3,6 +3,7 @@
 """Every tracked file states its copyright and licence: a source file in its first lines (scripts/headers writes them
 by file type), every other file through REUSE.toml. The header never moves a shebang, never changes what a Python file
 means, and a second run writes nothing."""
+
 import ast
 import importlib.machinery
 import importlib.util
@@ -78,7 +79,9 @@ def test_the_glob_reading_is_the_specifications():
     assert _pattern("*.md").fullmatch("README.md") and not _pattern("*.md").fullmatch("docs/a.md")
     assert _pattern("**/*.md").fullmatch("docs/x/a.md") and not _pattern("**/*.md").fullmatch("README.md")
     assert _pattern("starter/**").fullmatch("starter/bin/slot") and not _pattern("starter/**").fullmatch("starters/a")
-    assert _pattern("packs/*/files/**").fullmatch("packs/one/files/a.env") and not _pattern("packs/*/files/**").fullmatch("packs/a/b/files/c")
+    assert _pattern("packs/*/files/**").fullmatch("packs/one/files/a.env") and not _pattern(
+        "packs/*/files/**"
+    ).fullmatch("packs/a/b/files/c")
     assert _pattern(r"a\*b").fullmatch("a*b") and not _pattern(r"a\*b").fullmatch("axb")
 
 
@@ -110,7 +113,9 @@ def test_every_path_of_the_reuse_file_matches_a_file_and_names_the_holder_and_a_
         holders = table["SPDX-FileCopyrightText"]
         assert HOLDER in ([holders] if isinstance(holders, str) else holders), glob
         for licence in re.split(r"\s+(?:AND|OR)\s+", table["SPDX-License-Identifier"]):
-            assert os.path.isfile(os.path.join(ROOT, "LICENSES", licence + ".txt")), f"LICENSES/{licence}.txt is missing"
+            assert os.path.isfile(os.path.join(ROOT, "LICENSES", licence + ".txt")), (
+                f"LICENSES/{licence}.txt is missing"
+            )
 
 
 def test_a_file_that_is_never_headed_is_covered_whatever_its_type():
@@ -136,6 +141,7 @@ def test_the_licence_text_is_the_official_one_and_its_two_copies_are_equal():
     assert lines[-1] == "<https://www.gnu.org/licenses/>."
     assert "Kadivar" not in root.decode("utf-8") and "Required Notice" not in root.decode("utf-8")
     import hashlib
+
     assert hashlib.sha256(root).hexdigest() == "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0"
 
 
@@ -143,8 +149,10 @@ def test_the_notice_names_the_holder_the_licence_and_where_other_terms_are():
     notice = open(os.path.join(ROOT, "NOTICE"), encoding="utf-8").read()
     assert f"Copyright (C) {HOLDER}" in notice
     flat = " ".join(notice.split())
-    assert ("under the terms of the GNU Affero General Public License as published by the Free Software Foundation, "
-            "either version 3 of the License, or (at your option) any later version.") in flat
+    assert (
+        "under the terms of the GNU Affero General Public License as published by the Free Software Foundation, "
+        "either version 3 of the License, or (at your option) any later version."
+    ) in flat
     assert "COMMERCIAL.md" in notice
 
 
@@ -156,29 +164,75 @@ def test_every_executable_still_opens_with_its_shebang():
         assert _text(path).startswith("#!"), f"{path} is executable and its first line is not a shebang"
 
 
-@pytest.mark.parametrize("path, text, want", [
-    ("a.py", '"""Doc."""\nx = 1\n', '# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n# SPDX-License-Identifier: AGPL-3.0-or-later\n"""Doc."""\nx = 1\n'),
-    ("bin/tool", '#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n"""Doc."""\n',
-     '#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n# SPDX-License-Identifier: AGPL-3.0-or-later\n"""Doc."""\n'),
-    ("run.sh", "#!/bin/sh\n# why\nexit 0\n", "#!/bin/sh\n# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n# SPDX-License-Identifier: AGPL-3.0-or-later\n\n# why\nexit 0\n"),
-    ("bin/page", "#!/usr/bin/env node\nrun()\n", "#!/usr/bin/env node\n// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n// SPDX-License-Identifier: AGPL-3.0-or-later\nrun()\n"),
-    ("a.yaml", "# yaml-language-server: $schema=./pack.schema.json\nname: one\n",
-     "# yaml-language-server: $schema=./pack.schema.json\n# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n# SPDX-License-Identifier: AGPL-3.0-or-later\nname: one\n"),
-    ("a.yml", "name: one\n", "# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n# SPDX-License-Identifier: AGPL-3.0-or-later\nname: one\n"),
-    ("a.mjs", "import x from 'y'\n", "// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n// SPDX-License-Identifier: AGPL-3.0-or-later\nimport x from 'y'\n"),
-    ("a.css", ".a{}\n", "/* SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar */\n/* SPDX-License-Identifier: AGPL-3.0-or-later */\n.a{}\n"),
-    ("only-a-shebang", "#!/bin/sh", "#!/bin/sh\n# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n# SPDX-License-Identifier: AGPL-3.0-or-later\n"),
-])
+@pytest.mark.parametrize(
+    "path, text, want",
+    [
+        (
+            "a.py",
+            '"""Doc."""\nx = 1\n',
+            '# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n# SPDX-License-Identifier: AGPL-3.0-or-later\n"""Doc."""\nx = 1\n',
+        ),
+        (
+            "bin/tool",
+            '#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n"""Doc."""\n',
+            '#!/usr/bin/env python3\n# -*- coding: utf-8 -*-\n# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n# SPDX-License-Identifier: AGPL-3.0-or-later\n"""Doc."""\n',
+        ),
+        (
+            "run.sh",
+            "#!/bin/sh\n# why\nexit 0\n",
+            "#!/bin/sh\n# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n# SPDX-License-Identifier: AGPL-3.0-or-later\n\n# why\nexit 0\n",
+        ),
+        (
+            "bin/page",
+            "#!/usr/bin/env node\nrun()\n",
+            "#!/usr/bin/env node\n// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n// SPDX-License-Identifier: AGPL-3.0-or-later\nrun()\n",
+        ),
+        (
+            "a.yaml",
+            "# yaml-language-server: $schema=./pack.schema.json\nname: one\n",
+            "# yaml-language-server: $schema=./pack.schema.json\n# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n# SPDX-License-Identifier: AGPL-3.0-or-later\nname: one\n",
+        ),
+        (
+            "a.yml",
+            "name: one\n",
+            "# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n# SPDX-License-Identifier: AGPL-3.0-or-later\nname: one\n",
+        ),
+        (
+            "a.mjs",
+            "import x from 'y'\n",
+            "// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n// SPDX-License-Identifier: AGPL-3.0-or-later\nimport x from 'y'\n",
+        ),
+        (
+            "a.css",
+            ".a{}\n",
+            "/* SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar */\n/* SPDX-License-Identifier: AGPL-3.0-or-later */\n.a{}\n",
+        ),
+        (
+            "only-a-shebang",
+            "#!/bin/sh",
+            "#!/bin/sh\n# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar\n# SPDX-License-Identifier: AGPL-3.0-or-later\n",
+        ),
+    ],
+)
 def test_a_header_goes_where_its_file_type_takes_it_and_only_once(path, text, want):
     assert HEADERS.with_header(path, text) == want
     assert HEADERS.with_header(path, want) is None
 
 
-@pytest.mark.parametrize("path, text", [
-    ("README.md", "# Title\n"), ("data.json", "{}\n"), ("words.txt", "one\n"), ("no-shebang", "plain\n"),
-    ("starter/bin/slot", "#!/bin/sh\n"), ("docs/reference/x.yaml", "a: 1\n"), ("desktop/plugin.js", "var a\n"),
-    ("empty.py", ""), ("theirs.js", "// SPDX-License-Identifier: MIT\nvar a\n"),
-])
+@pytest.mark.parametrize(
+    "path, text",
+    [
+        ("README.md", "# Title\n"),
+        ("data.json", "{}\n"),
+        ("words.txt", "one\n"),
+        ("no-shebang", "plain\n"),
+        ("starter/bin/slot", "#!/bin/sh\n"),
+        ("docs/reference/x.yaml", "a: 1\n"),
+        ("desktop/plugin.js", "var a\n"),
+        ("empty.py", ""),
+        ("theirs.js", "// SPDX-License-Identifier: MIT\nvar a\n"),
+    ],
+)
 def test_a_file_that_takes_no_header_is_left_as_it_is(path, text):
     assert HEADERS.with_header(path, text) is None
 
@@ -188,7 +242,9 @@ def test_a_header_changes_nothing_a_python_file_means():
         text = _text(path)
         if not path.endswith(".py") or not text or not HEADERS.headed(text):
             continue
-        bare = "".join(line for line in text.splitlines(keepends=True) if "SPDX-" not in line or not line.startswith("#"))
+        bare = "".join(
+            line for line in text.splitlines(keepends=True) if "SPDX-" not in line or not line.startswith("#")
+        )
         assert ast.dump(ast.parse(bare)) == ast.dump(ast.parse(text)), path
         assert ast.get_docstring(ast.parse(bare)) == ast.get_docstring(ast.parse(text)), path
 
@@ -203,7 +259,10 @@ def test_write_heads_a_new_file_keeps_its_mode_and_a_second_run_writes_nothing(t
     (tmp_path / "probe-tool").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     os.chmod(tmp_path / "probe-tool", 0o755)
     script = os.path.join(ROOT, "scripts", "headers")
-    assert subprocess.run([script, "--check", str(tmp_path / "probe-tool")], capture_output=True, text=True).returncode == 1
+    assert (
+        subprocess.run([script, "--check", str(tmp_path / "probe-tool")], capture_output=True, text=True).returncode
+        == 1
+    )
     first = subprocess.run([script, "--write", str(tmp_path / "probe-tool")], capture_output=True, text=True)
     assert first.returncode == 0 and f"headed {name}" in first.stdout
     text = (tmp_path / "probe-tool").read_text(encoding="utf-8")

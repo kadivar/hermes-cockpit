@@ -5,6 +5,7 @@
 The coding tool's lines carry no time. A line gets one the first time cockpit reads it: the lines already there when
 a transcript is first read are spread between the card's start and the file's last write, and a line that appears
 later takes the moment it was read. Kept in this process only."""
+
 import glob
 import os
 import re
@@ -89,8 +90,15 @@ def job_rows(cards, since: str = "") -> list:
         card = next(item for item in cards if item["id"] == card_id)
         for entry in entries(path, card):
             if entry["ts"] > (since or "") and entry.get("kind") in ("prompt", "text", "tool_use", "result"):
-                rows.append({**entry, "src": "hermes", "who": card.get("assignee") or "", "card": card_id,
-                             "ticket": card.get("ticket") or ""})
+                rows.append(
+                    {
+                        **entry,
+                        "src": "hermes",
+                        "who": card.get("assignee") or "",
+                        "card": card_id,
+                        "ticket": card.get("ticket") or "",
+                    }
+                )
     return rows
 
 
@@ -100,10 +108,21 @@ def sessions(cards) -> list:
     for card_id, path in by_card(cards).items():
         card = next(item for item in cards if item["id"] == card_id)
         folder = os.path.join(os.path.dirname(path), "subagents")
-        subs = [{"name": os.path.splitext(os.path.basename(item))[0], "path": item, "mtime": int(os.path.getmtime(item))}
-                for item in sorted(glob.glob(os.path.join(folder, "*.jsonl")))]
-        rows.append({"id": os.path.splitext(os.path.basename(path))[0], "running": card.get("status") == "running",
-                     "ticket": card.get("ticket") or "", "dir": os.path.dirname(path),
-                     "prompt": f"{card.get('assignee') or 'lane'} · {card.get('title') or card_id}",
-                     "mtime": int(os.path.getmtime(path)), "path": path, "subagents": subs, "card": card_id})
+        subs = [
+            {"name": os.path.splitext(os.path.basename(item))[0], "path": item, "mtime": int(os.path.getmtime(item))}
+            for item in sorted(glob.glob(os.path.join(folder, "*.jsonl")))
+        ]
+        rows.append(
+            {
+                "id": os.path.splitext(os.path.basename(path))[0],
+                "running": card.get("status") == "running",
+                "ticket": card.get("ticket") or "",
+                "dir": os.path.dirname(path),
+                "prompt": f"{card.get('assignee') or 'lane'} · {card.get('title') or card_id}",
+                "mtime": int(os.path.getmtime(path)),
+                "path": path,
+                "subagents": subs,
+                "card": card_id,
+            }
+        )
     return rows

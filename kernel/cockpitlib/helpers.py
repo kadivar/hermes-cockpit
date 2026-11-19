@@ -10,6 +10,7 @@ exit 0 ok, 1 failed, 2 still working, 3 a dependency is down; JSON on stdout is 
 
 Each run has a record and a log under <records>/helpers/. A run of a helper still going is not started twice.
 """
+
 import json
 import os
 import re
@@ -21,7 +22,19 @@ from .errors import CockpitError, PackError
 from .store import dump_json
 
 GROUP_KEYS = {"label", "status"}
-HELPER_KEYS = {"label", "group", "argv", "verbs", "depends_on", "composite", "options", "who", "warn", "self", "status_names"}
+HELPER_KEYS = {
+    "label",
+    "group",
+    "argv",
+    "verbs",
+    "depends_on",
+    "composite",
+    "options",
+    "who",
+    "warn",
+    "self",
+    "status_names",
+}
 WHO = ("human", "lane", "both")
 PARSE = ("lines", "json")
 STATES = ("running", "stopped", "skipped", "failed", "working")
@@ -50,10 +63,20 @@ def _helper(name, raw, groups) -> dict:
         raise PackError(f"helpers.yaml helpers.{name} takes {', '.join(sorted(HELPER_KEYS))}")
     if bool(raw.get("argv")) == bool(raw.get("composite")):
         raise PackError(f"helpers.yaml helpers.{name}: an argv or a composite, not both")
-    entry = {"name": name, "label": str(raw.get("label") or name), "group": str(raw.get("group") or ""),
-             "who": raw.get("who", "human"), "warn": str(raw.get("warn") or ""), "self": bool(raw.get("self")),
-             "verbs": raw.get("verbs", ["start", "stop"]), "depends_on": raw.get("depends_on", []),
-             "composite": raw.get("composite", []), "status_names": raw.get("status_names", [name]), "argv": [], "options": None}
+    entry = {
+        "name": name,
+        "label": str(raw.get("label") or name),
+        "group": str(raw.get("group") or ""),
+        "who": raw.get("who", "human"),
+        "warn": str(raw.get("warn") or ""),
+        "self": bool(raw.get("self")),
+        "verbs": raw.get("verbs", ["start", "stop"]),
+        "depends_on": raw.get("depends_on", []),
+        "composite": raw.get("composite", []),
+        "status_names": raw.get("status_names", [name]),
+        "argv": [],
+        "options": None,
+    }
     if entry["group"] and entry["group"] not in groups:
         raise PackError(f"helpers.yaml helpers.{name}: no group {entry['group']}")
     if entry["who"] not in WHO:
@@ -77,7 +100,9 @@ def _helper(name, raw, groups) -> dict:
     for word in entry["argv"]:
         for field in re.findall(r"\{([^{}]*)\}", word):
             if field not in TEMPLATE_FIELDS:
-                raise PackError(f"helpers.yaml helpers.{name}: unknown field {{{field}}} (known: {', '.join(TEMPLATE_FIELDS)})")
+                raise PackError(
+                    f"helpers.yaml helpers.{name}: unknown field {{{field}}} (known: {', '.join(TEMPLATE_FIELDS)})"
+                )
     return entry
 
 
@@ -91,10 +116,12 @@ def check(data) -> None:
         raise PackError("helpers is a file beside pack.yaml")
     path = os.path.join(data["_dir"], name)
     from .pack import consulted
+
     consulted(path)
     if not os.path.isfile(path):
         raise PackError(f"helpers: missing {name}")
     import yaml
+
     raw = yaml.safe_load(open(path, encoding="utf-8")) or {}
     if not isinstance(raw, dict) or set(raw) - {"groups", "helpers"}:
         raise PackError(f"{name} takes groups and helpers")
@@ -102,8 +129,11 @@ def check(data) -> None:
     for group, entry in (raw.get("groups") or {}).items():
         if not isinstance(entry, dict) or set(entry) - GROUP_KEYS:
             raise PackError(f"{name} groups.{group} takes label and status")
-        groups[group] = {"name": group, "label": str(entry.get("label") or group),
-                         "status": _command(entry["status"], f"groups.{group}.status") if entry.get("status") else None}
+        groups[group] = {
+            "name": group,
+            "label": str(entry.get("label") or group),
+            "status": _command(entry["status"], f"groups.{group}.status") if entry.get("status") else None,
+        }
     helpers = {key: _helper(key, entry, groups) for key, entry in (raw.get("helpers") or {}).items()}
     for key, entry in helpers.items():
         for other in entry["depends_on"] + entry["composite"]:
@@ -123,7 +153,7 @@ def _order(helpers, names) -> list:
         if name in done:
             return
         if name in path:
-            raise PackError(f"helpers.yaml: {' → '.join(path[path.index(name):] + [name])} is a cycle")
+            raise PackError(f"helpers.yaml: {' → '.join(path[path.index(name) :] + [name])} is a cycle")
         path.append(name)
         entry = helpers[name]
         for other in entry["depends_on"] + entry["composite"]:
@@ -142,6 +172,7 @@ def _registry(pack) -> dict:
 
 def _folder() -> str:
     from .paths import records
+
     return os.path.join(records(), "helpers")
 
 
@@ -179,8 +210,16 @@ def _live(name: str) -> dict:
 
 def _fill(words, pack, name, verb, choice) -> list:
     from .paths import records, root, workspace
-    values = {"pack": pack["_dir"], "workspace": workspace(), "root": root(), "records": records(), "verb": verb,
-              "choice": choice, "helper": name}
+
+    values = {
+        "pack": pack["_dir"],
+        "workspace": workspace(),
+        "root": root(),
+        "records": records(),
+        "verb": verb,
+        "choice": choice,
+        "helper": name,
+    }
     filled = []
     for word in words:
         for field, value in values.items():
@@ -269,28 +308,65 @@ def run(pack, name: str, verb: str, choice: str = "", background: bool = False, 
     _caller_allowed(entry)
     takes_choice = any("{choice}" in word for word in entry["argv"])
     if takes_choice and choice not in options(pack, name):
-        raise CockpitError(f"helper {name}: pick one of {', '.join(options(pack, name)) or 'its options (none listed)'}")
+        raise CockpitError(
+            f"helper {name}: pick one of {', '.join(options(pack, name)) or 'its options (none listed)'}"
+        )
     if choice and not takes_choice:
         raise CockpitError(f"helper {name} takes no choice")
     live = _live(name)
     if live and live.get("id") != run_id:
-        return {"name": name, "verb": verb, "code": 2, "state": "working", "run": live["id"], "already": True,
-                "warn": entry["warn"]}
+        return {
+            "name": name,
+            "verb": verb,
+            "code": 2,
+            "state": "working",
+            "run": live["id"],
+            "already": True,
+            "warn": entry["warn"],
+        }
     run_id = run_id or time.strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}"
     os.makedirs(_folder(), exist_ok=True)
     log_path = os.path.join(_folder(), f"{name}.log")
     if background:
         from .paths import PLUGIN_ROOT
-        argv = [sys.executable, os.path.join(PLUGIN_ROOT, "bin", "cockpit"), "helper", "run", name, verb, "--run-id", run_id]
+
+        argv = [
+            sys.executable,
+            os.path.join(PLUGIN_ROOT, "bin", "cockpit"),
+            "helper",
+            "run",
+            name,
+            verb,
+            "--run-id",
+            run_id,
+        ]
         if choice:
             argv += ["--choice", choice]
-        child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 start_new_session=True)
-        _write(_record_path(name), {"id": run_id, "verb": verb, "choice": choice, "pid": child.pid, "status": "running",
-                                    "started": int(time.time()), "log": log_path})
+        child = subprocess.Popen(
+            argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+        )
+        _write(
+            _record_path(name),
+            {
+                "id": run_id,
+                "verb": verb,
+                "choice": choice,
+                "pid": child.pid,
+                "status": "running",
+                "started": int(time.time()),
+                "log": log_path,
+            },
+        )
         return {"name": name, "verb": verb, "code": 2, "state": "working", "run": run_id, "warn": entry["warn"]}
-    record = {"id": run_id, "verb": verb, "choice": choice, "pid": os.getpid(), "status": "running", "started": int(time.time()),
-              "log": log_path}
+    record = {
+        "id": run_id,
+        "verb": verb,
+        "choice": choice,
+        "pid": os.getpid(),
+        "status": "running",
+        "started": int(time.time()),
+        "log": log_path,
+    }
     _write(_record_path(name), record)
     helpers = _registry(pack)["helpers"]
     steps = []
@@ -299,7 +375,9 @@ def run(pack, name: str, verb: str, choice: str = "", background: bool = False, 
         for step in _steps(pack, name, verb):
             needs = [other for other in helpers[step]["depends_on"] if other in down]
             if needs and verb not in ("stop", "down"):
-                steps.append({"helper": step, "code": 3, "state": "skipped", "out": f"dependency down: {', '.join(needs)}"})
+                steps.append(
+                    {"helper": step, "code": 3, "state": "skipped", "out": f"dependency down: {', '.join(needs)}"}
+                )
                 log.write(f"skipped {step}: dependency down: {', '.join(needs)}\n")
                 down.add(step)
                 continue
@@ -311,14 +389,22 @@ def run(pack, name: str, verb: str, choice: str = "", background: bool = False, 
     target = [step for step in steps if step["helper"] == name]
     if target:
         code = target[0]["code"]
-    else:   # a composite: ok when every member is, dependency down when a member was skipped for one
+    else:  # a composite: ok when every member is, dependency down when a member was skipped for one
         codes = [step["code"] for step in steps]
         code = 0 if all(item == 0 for item in codes) else 1 if 1 in codes else max(codes)
     tail = open(log_path, encoding="utf-8").read().strip().splitlines()[-3:]
     record.update({"status": "done", "code": code, "steps": steps, "ended": int(time.time()), "tail": tail})
     _write(_record_path(name), record)
-    return {"name": name, "verb": verb, "code": code, "state": CODES[code], "run": run_id, "steps": steps, "tail": tail,
-            "warn": entry["warn"]}
+    return {
+        "name": name,
+        "verb": verb,
+        "code": code,
+        "state": CODES[code],
+        "run": run_id,
+        "steps": steps,
+        "tail": tail,
+        "warn": entry["warn"],
+    }
 
 
 def _parse_status(command, text) -> list:
@@ -332,14 +418,25 @@ def _parse_status(command, text) -> list:
         rows = []
         for item in value if isinstance(value, list) else []:
             if isinstance(item, dict) and item.get("name") and str(item.get("state") or "").lower() in STATES:
-                rows.append({"name": str(item["name"]), "state": str(item["state"]).lower(), "detail": str(item.get("detail") or "")})
+                rows.append(
+                    {
+                        "name": str(item["name"]),
+                        "state": str(item["state"]).lower(),
+                        "detail": str(item.get("detail") or ""),
+                    }
+                )
         return rows
     rows = []
     for line in (text or "").splitlines():
         match = STATUS_LINE.match(line.strip())
         if match:
-            rows.append({"name": match.group("name").strip(), "state": match.group("state").lower(),
-                         "detail": (match.group("detail") or "").strip()})
+            rows.append(
+                {
+                    "name": match.group("name").strip(),
+                    "state": match.group("state").lower(),
+                    "detail": (match.group("detail") or "").strip(),
+                }
+            )
     return rows
 
 
@@ -369,7 +466,10 @@ def status(pack, group: str = "") -> dict:
                 text, code, err = done.stdout or "", done.returncode, (done.stderr or "").strip()
             except (OSError, subprocess.TimeoutExpired) as exc:
                 text, code, err = "", 1, str(exc)
-            found["rows"] = [{**row, "helper": _helper_of(registry["helpers"], row["name"])} for row in _parse_status(entry["status"], text)]
+            found["rows"] = [
+                {**row, "helper": _helper_of(registry["helpers"], row["name"])}
+                for row in _parse_status(entry["status"], text)
+            ]
             if code not in (0, 2):
                 found["error"] = err or f"status exit {code}"
         groups.append(found)
@@ -380,11 +480,25 @@ def status(pack, group: str = "") -> dict:
         last = _read(_record_path(name))
         if last.get("status") == "running" and not _alive(last.get("pid")):
             last = {**last, "status": "ended", "code": 1}
-        helpers.append({"name": name, "label": entry["label"], "group": entry["group"], "verbs": entry["verbs"],
-                        "who": entry["who"], "warn": entry["warn"], "self": entry["self"],
-                        "depends_on": entry["depends_on"], "composite": entry["composite"],
-                        "takes_choice": any("{choice}" in word for word in entry["argv"]),
-                        "last": {key: last.get(key) for key in ("id", "verb", "choice", "status", "code", "started", "ended", "tail")} if last else None})
+        helpers.append(
+            {
+                "name": name,
+                "label": entry["label"],
+                "group": entry["group"],
+                "verbs": entry["verbs"],
+                "who": entry["who"],
+                "warn": entry["warn"],
+                "self": entry["self"],
+                "depends_on": entry["depends_on"],
+                "composite": entry["composite"],
+                "takes_choice": any("{choice}" in word for word in entry["argv"]),
+                "last": {
+                    key: last.get(key) for key in ("id", "verb", "choice", "status", "code", "started", "ended", "tail")
+                }
+                if last
+                else None,
+            }
+        )
     return {"groups": groups, "helpers": helpers}
 
 
@@ -393,10 +507,18 @@ def problems(pack) -> list:
     found = []
     registry = _registry(pack)
     commands = [(f"helper {name}", entry["argv"]) for name, entry in registry["helpers"].items() if entry["argv"]]
-    commands += [(f"helper group {name}", entry["status"]["argv"]) for name, entry in registry["groups"].items() if entry["status"]]
-    commands += [(f"helper {name} options", entry["options"]["argv"]) for name, entry in registry["helpers"].items()
-                 if isinstance(entry["options"], dict)]
+    commands += [
+        (f"helper group {name}", entry["status"]["argv"])
+        for name, entry in registry["groups"].items()
+        if entry["status"]
+    ]
+    commands += [
+        (f"helper {name} options", entry["options"]["argv"])
+        for name, entry in registry["helpers"].items()
+        if isinstance(entry["options"], dict)
+    ]
     import shutil
+
     for label, words in commands:
         program = _fill(words[:1], pack, "", "", "")[0]
         if os.path.isabs(program):

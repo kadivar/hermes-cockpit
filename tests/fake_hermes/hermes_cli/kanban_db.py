@@ -4,6 +4,7 @@
 
 It writes only the columns a test's table has, so a test may build a smaller table.
 """
+
 import json
 import secrets
 import time
@@ -26,7 +27,11 @@ def _insert(conn, table, values):
 def _event(conn, task_id, kind, payload):
     if "task_events" not in {row[0] for row in conn.execute("select name from sqlite_master where type = 'table'")}:
         return
-    _insert(conn, "task_events", {"task_id": task_id, "kind": kind, "payload": json.dumps(payload), "created_at": int(time.time())})
+    _insert(
+        conn,
+        "task_events",
+        {"task_id": task_id, "kind": kind, "payload": json.dumps(payload), "created_at": int(time.time())},
+    )
 
 
 def _status(conn, task_id):
@@ -52,27 +57,62 @@ def _set(conn, task_id, **values):
     conn.execute(f"update tasks set {assignments} where id = ?", (*kept.values(), task_id))
 
 
-def create_task(conn, *, title, body=None, assignee=None, created_by=None, workspace_kind=None, workspace_path=None,
-                branch_name=None, priority=0, parents=(), triage=False, idempotency_key=None, skills=None,
-                model_override=None, provider_override=None, reasoning_effort=None, initial_status="running",
-                max_runtime_seconds=None, **_rest):
+def create_task(
+    conn,
+    *,
+    title,
+    body=None,
+    assignee=None,
+    created_by=None,
+    workspace_kind=None,
+    workspace_path=None,
+    branch_name=None,
+    priority=0,
+    parents=(),
+    triage=False,
+    idempotency_key=None,
+    skills=None,
+    model_override=None,
+    provider_override=None,
+    reasoning_effort=None,
+    initial_status="running",
+    max_runtime_seconds=None,
+    **_rest,
+):
     if not title or not title.strip():
         raise ValueError("title is required")
     if initial_status not in VALID_INITIAL_STATUSES:
         raise ValueError(f"initial_status must be one of {sorted(VALID_INITIAL_STATUSES)}")
     if idempotency_key and "idempotency_key" in _columns(conn, "tasks"):
-        row = conn.execute("select id from tasks where idempotency_key = ? and status != 'archived'", (idempotency_key,)).fetchone()
+        row = conn.execute(
+            "select id from tasks where idempotency_key = ? and status != 'archived'", (idempotency_key,)
+        ).fetchone()
         if row:
             return row[0]
     task_id = f"t_{secrets.token_hex(4)}"
-    _insert(conn, "tasks", {
-        "id": task_id, "title": title, "body": body, "assignee": assignee, "status": "ready", "priority": priority,
-        "created_by": created_by, "created_at": int(time.time()), "workspace_kind": workspace_kind or "scratch",
-        "workspace_path": workspace_path, "branch_name": branch_name, "idempotency_key": idempotency_key,
-        "skills": json.dumps(list(skills)) if skills else None, "model_override": model_override,
-        "provider_override": provider_override, "reasoning_effort": reasoning_effort,
-        "max_runtime_seconds": int(max_runtime_seconds) if max_runtime_seconds else None,
-    })
+    _insert(
+        conn,
+        "tasks",
+        {
+            "id": task_id,
+            "title": title,
+            "body": body,
+            "assignee": assignee,
+            "status": "ready",
+            "priority": priority,
+            "created_by": created_by,
+            "created_at": int(time.time()),
+            "workspace_kind": workspace_kind or "scratch",
+            "workspace_path": workspace_path,
+            "branch_name": branch_name,
+            "idempotency_key": idempotency_key,
+            "skills": json.dumps(list(skills)) if skills else None,
+            "model_override": model_override,
+            "provider_override": provider_override,
+            "reasoning_effort": reasoning_effort,
+            "max_runtime_seconds": int(max_runtime_seconds) if max_runtime_seconds else None,
+        },
+    )
     _event(conn, task_id, "created", {"assignee": assignee})
     for parent in parents or ():
         _insert(conn, "task_links", {"parent_id": parent, "child_id": task_id})
@@ -90,8 +130,16 @@ BLOCK_RECURRENCE_LIMIT = 2
 
 def _block_state(conn, task_id):
     columns = _columns(conn, "tasks")
-    kind = conn.execute("select block_kind from tasks where id = ?", (task_id,)).fetchone()[0] if "block_kind" in columns else None
-    count = conn.execute("select block_recurrences from tasks where id = ?", (task_id,)).fetchone()[0] if "block_recurrences" in columns else 0
+    kind = (
+        conn.execute("select block_kind from tasks where id = ?", (task_id,)).fetchone()[0]
+        if "block_kind" in columns
+        else None
+    )
+    count = (
+        conn.execute("select block_recurrences from tasks where id = ?", (task_id,)).fetchone()[0]
+        if "block_recurrences" in columns
+        else 0
+    )
     return kind, int(count or 0)
 
 
@@ -147,11 +195,23 @@ def schedule_task(conn, task_id, *, reason=None, expected_run_id=None):
     return True
 
 
-def complete_task(conn, task_id, *, result=None, summary=None, metadata=None, created_cards=None, expected_run_id=None,
-                  fire_lifecycle_hook=True, force=False):
+def complete_task(
+    conn,
+    task_id,
+    *,
+    result=None,
+    summary=None,
+    metadata=None,
+    created_cards=None,
+    expected_run_id=None,
+    fire_lifecycle_hook=True,
+    force=False,
+):
     if _status(conn, task_id) not in ("running", "ready", "blocked", "review") and not force:
         return False
-    _set(conn, task_id, status="done", result=result, completed_at=int(time.time()), worker_pid=None, block_recurrences=0)
+    _set(
+        conn, task_id, status="done", result=result, completed_at=int(time.time()), worker_pid=None, block_recurrences=0
+    )
     _event(conn, task_id, "completed", {"summary": summary})
     conn.commit()
     return True
@@ -171,7 +231,9 @@ def add_comment(conn, task_id, author, body):
         raise ValueError("comment body is required")
     if not author or not author.strip():
         raise ValueError("comment author is required")
-    comment_id = _insert(conn, "task_comments", {"task_id": task_id, "author": author, "body": body, "created_at": int(time.time())})
+    comment_id = _insert(
+        conn, "task_comments", {"task_id": task_id, "author": author, "body": body, "created_at": int(time.time())}
+    )
     _event(conn, task_id, "commented", {"author": author})
     conn.commit()
     return comment_id
@@ -195,8 +257,14 @@ def assign_task(conn, task_id, profile):
     return True
 
 
-def edit_task(conn, task_id, *, title=None, body=None, priority=None, result=None, summary=None, metadata=None, board=None):
-    changed = {key: value for key, value in (("title", title), ("body", body), ("priority", priority), ("result", result)) if value is not None}
+def edit_task(
+    conn, task_id, *, title=None, body=None, priority=None, result=None, summary=None, metadata=None, board=None
+):
+    changed = {
+        key: value
+        for key, value in (("title", title), ("body", body), ("priority", priority), ("result", result))
+        if value is not None
+    }
     if not changed or _status(conn, task_id) is None:
         return False
     _set(conn, task_id, **changed)
@@ -210,8 +278,11 @@ def archive_task(conn, task_id, *, signal_fn=None):
     if _status(conn, task_id) in (None, "archived"):
         return False
     _set(conn, task_id, status="archived", worker_pid=None)
-    conn.execute("update task_runs set status = 'reclaimed', outcome = 'reclaimed', summary = 'task archived with run still active', "
-                 "ended_at = ? where task_id = ? and status = 'running'", (int(time.time()), task_id))
+    conn.execute(
+        "update task_runs set status = 'reclaimed', outcome = 'reclaimed', summary = 'task archived with run still active', "
+        "ended_at = ? where task_id = ? and status = 'running'",
+        (int(time.time()), task_id),
+    )
     _event(conn, task_id, "archived", {})
     conn.commit()
     return True
@@ -238,9 +309,15 @@ def specify_triage_task(conn, task_id, *, title=None, body=None, assignee=None, 
     return True
 
 
-RELATED = (("task_comments", "task_id"), ("task_events", "task_id"), ("task_runs", "task_id"),
-           ("task_attachments", "task_id"), ("kanban_notify_subs", "task_id"),
-           ("task_links", "parent_id"), ("task_links", "child_id"))
+RELATED = (
+    ("task_comments", "task_id"),
+    ("task_events", "task_id"),
+    ("task_runs", "task_id"),
+    ("task_attachments", "task_id"),
+    ("kanban_notify_subs", "task_id"),
+    ("task_links", "parent_id"),
+    ("task_links", "child_id"),
+)
 
 
 def delete_task(conn, task_id):

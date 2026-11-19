@@ -5,6 +5,7 @@
 Identity (org, base branch, ticket pattern, slot spec) comes from the pack. The board
 writes are the same rows `hermes kanban` comment, unblock, complete, and archive leave.
 """
+
 import json
 import os
 import re
@@ -17,7 +18,16 @@ from .chat import end_chat
 from .errors import CockpitError, Conflict
 from .gh import ForgeError, run_json
 from .halt import clear, write
-from .kanban import BoardWrites, archive_ticket_cards, board_cards, card_title, db_path, delete_ticket_cards, open_twin, ticket_of
+from .kanban import (
+    BoardWrites,
+    archive_ticket_cards,
+    board_cards,
+    card_title,
+    db_path,
+    delete_ticket_cards,
+    open_twin,
+    ticket_of,
+)
 from .intents import check_ticket, ticket_folder
 from .pack import batch_project, forge_org
 from .paths import PLUGIN_ROOT, inside, outbox, platform_dir, qa, segment, watch_dir, within, wt
@@ -37,6 +47,7 @@ def watchers() -> dict:
     aliases. Read from the job list, not kept beside it: advisories was added there and not here, and Run now on its
     row was refused."""
     from .setup import CRON_JOBS
+
     return {**{name: script for name, _schedule, script in CRON_JOBS}, **WATCHER_ALIASES}
 
 
@@ -96,6 +107,7 @@ def note_card(pack, card_id: str, author: str, body: str) -> bool:
         # write from a lane's own command ("delegate_task child contexts cannot mutate Kanban tasks"). That refusal is
         # logged and never raised: raised, a recorded act would read "failed" to the lane that made it.
         from .store import log
+
         log(f"NOTE? {card_id}: {str(exc)[-160:]}")
         return False
     finally:
@@ -158,6 +170,7 @@ def _logout_ticket(pack, title: str) -> None:
     """The lane logs out of every slot holding the ticket before a block or a complete. Slot 1 is the fallback."""
     from .kanban import ticket_of
     from .vault import logout
+
     ticket = ticket_of(title or "")
     matched = _slots_holding(ticket)
     if not matched:
@@ -196,6 +209,7 @@ def _release_waiting_reviewer(connection, ticket: str) -> None:
             continue
         # only a review card the kickoff blocked to wait for the tester: not the worker's "review the PR", not another question
         from .kanban import block_reason
+
         if not str(assignee).startswith("reviewer") or block_reason(connection, card_id) != WAITING_FOR_TESTER:
             continue
         _status(connection, card_id, "ready", "")
@@ -207,12 +221,21 @@ WAITING_FOR_TESTER = "waiting for the tester"
 def release_reviewers(pack) -> str:
     """Housekeeping: a review card waiting for the tester starts once the ticket has no open tester card, whoever finished it."""
     from .kanban import board_cards
+
     cards = board_cards(pack["board"])
-    waiting = {card.get("ticket") for card in cards if str(card.get("assignee") or "").startswith("reviewer") and card.get("status") == "blocked"}
+    waiting = {
+        card.get("ticket")
+        for card in cards
+        if str(card.get("assignee") or "").startswith("reviewer") and card.get("status") == "blocked"
+    }
     released = 0
     for ticket in sorted(item for item in waiting if item):
-        if any(card.get("ticket") == ticket and str(card.get("assignee") or "").startswith("tester") and card.get("status") not in ("done", "archived")
-               for card in cards):
+        if any(
+            card.get("ticket") == ticket
+            and str(card.get("assignee") or "").startswith("tester")
+            and card.get("status") not in ("done", "archived")
+            for card in cards
+        ):
             continue
         connection = _open(pack["board"])
         if connection is None:
@@ -220,7 +243,7 @@ def release_reviewers(pack) -> str:
         try:
             _release_waiting_reviewer(connection, ticket)
             connection.commit()
-            released += 1   # tickets whose waiting reviews were looked at
+            released += 1  # tickets whose waiting reviews were looked at
         finally:
             connection.close()
     return str(released)
@@ -233,8 +256,18 @@ def proposal_path(ticket: str) -> str:
     if os.path.isfile(direct):
         return direct
     folder = qa_of(ticket, "intake")
-    found = sorted((os.path.join(folder, name) for name in os.listdir(folder) if name.startswith("proposal") and name.endswith(".md")),
-                   key=os.path.getmtime) if os.path.isdir(folder) else []
+    found = (
+        sorted(
+            (
+                os.path.join(folder, name)
+                for name in os.listdir(folder)
+                if name.startswith("proposal") and name.endswith(".md")
+            ),
+            key=os.path.getmtime,
+        )
+        if os.path.isdir(folder)
+        else []
+    )
     return found[-1] if found else ""
 
 
@@ -256,21 +289,31 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         # "Block: rows 3, 4 missing …" on a tester's card (its lane, or a Test card by title, as the go path reads it) is the
         # rows-blocked verdict and is checked as one. On any other card an answer that starts with "block" is the human's
         # text ("Block again with exactly: …" to an analyst), commented and resumed like every other word.
-        if text.lower().startswith("block") and (tester_card or ": test" in str(row["title"] if "title" in row.keys() else "")):
+        if text.lower().startswith("block") and (
+            tester_card or ": test" in str(row["title"] if "title" in row.keys() else "")
+        ):
             from .testflow import accept_block
+
             accept_block(text)
             _logout_ticket(pack, row["title"] if "title" in row.keys() else "")
         # A go with changes on a tester's card lifts a test rule, and one that names a path reads it back: both restate
         # first. Any other go with changes (intake's plan, a patch plan) is the human's instruction, commented and resumed.
         from .testflow import named_path
-        lifted = text.lower().startswith("go with changes") and "rerun" not in text.lower() and (tester_card or bool(named_path(text)))
+
+        lifted = (
+            text.lower().startswith("go with changes")
+            and "rerun" not in text.lower()
+            and (tester_card or bool(named_path(text)))
+        )
         restated = False
         if lifted:
             from .testflow import require_restatement
+
             require_restatement(text, text)
         if text.lower().startswith("complete") and "title" in row.keys():
             from .kanban import ticket_of
             from .plan import append, require_section, sections
+
             ticket = ticket_of(row["title"] or "")
             assignee_now = row["assignee"] if "assignee" in row.keys() else ""
             title_now = row["title"] or ""
@@ -289,6 +332,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                     from .kanban import skills_of
                     from .outbox import extra_skills
                     from .skilllog import loaded
+
                     carried = skills_of(row["skills"]) if "skills" in row.keys() else []
                     if len(extra_skills(pack, "worker", loaded(ticket, str(assignee_now)), carried)) > 1:
                         raise CockpitError("the router chooses one skill")
@@ -297,20 +341,31 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if status not in ("blocked", "triage"):
             raise Conflict(f"card {card_id} is {status}: not waiting for an answer")
         waived = re.match(r"^\s*go\s+without\s+screenshots\b", text, re.I)
-        if (re.match(r"^\s*go\s*[.!]?\s*$", text, re.I) or waived) and str(row["assignee"] if "assignee" in row.keys() else "").startswith("tester"):
+        if (re.match(r"^\s*go\s*[.!]?\s*$", text, re.I) or waived) and str(
+            row["assignee"] if "assignee" in row.keys() else ""
+        ).startswith("tester"):
             # a plain go accepts a run: only a finished one ("go without screenshots" waives only the missing screenshots)
             from .kanban import block_reason, ticket_of
             from .testflow import run_not_ready
-            still = run_not_ready(pack, ticket_of(row["title"] if "title" in row.keys() else ""), block_reason(connection, card_id), card=card_id)
+
+            still = run_not_ready(
+                pack,
+                ticket_of(row["title"] if "title" in row.keys() else ""),
+                block_reason(connection, card_id),
+                card=card_id,
+            )
             if waived:
                 still = [item for item in still if not item.endswith("·screenshot")]
             if still:
-                raise Conflict("not ready for your go: rows " + ", ".join(still) + " are not finished. Send it back instead.")
+                raise Conflict(
+                    "not ready for your go: rows " + ", ".join(still) + " are not finished. Send it back instead."
+                )
         if text.lower().startswith("complete"):
             assignee_done = row["assignee"] if "assignee" in row.keys() else ""
             title_done = row["title"] if "title" in row.keys() else ""
             if str(assignee_done).startswith("tester") or ": test" in str(title_done):
                 from .kanban import ticket_of
+
                 finished = ticket_of(str(title_done))
                 if finished:
                     cleanup_settings(finished)
@@ -318,6 +373,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if lifted:
             from .lend import note_block, request_line
             from .testflow import expected_read, lane_reaches, named_path
+
             target = named_path(text)
             if not lane_reaches(pack, target):
                 why = f"no path to {target or 'the value'}"
@@ -345,6 +401,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if text.lower().startswith("complete") or STOP.match(text):
             _status(connection, card_id, "done", text)
             from .kanban import mark_card
+
             mark_card(pack["board"], card_id, ended_by="owner")
             out = "completed"
         elif status == "triage":
@@ -360,9 +417,11 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         ticket = ""
         if "title" in row.keys():
             from .kanban import ticket_of
+
             ticket = ticket_of(row["title"] or "")
         from .kanban import _index
-        recorded = ((_index().get(pack["board"]) or {}).get(card_id) or {})
+
+        recorded = (_index().get(pack["board"]) or {}).get(card_id) or {}
         kind = recorded.get("kind") if isinstance(recorded, dict) else ""
         # Only a Test kickoff's own cards (its plan, its run) end in the test run's ticket-done: a tester card that follows a
         # worker in the dev chain ("<ticket>: tester") is accepted by the plan's flow, and its plain go makes no intent.
@@ -370,23 +429,27 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if ticket and standalone and text.strip() == "go":
             from .testflow import plain_go
             from .kanban import block_reason
-            offered = "plan ready" in block_reason(connection, card_id).lower()   # the tester's "Test plan ready … go?"
+
+            offered = "plan ready" in block_reason(connection, card_id).lower()  # the tester's "Test plan ready … go?"
             kickoff = kind == "test-kickoff" or "test kickoff" in title or offered
             if kickoff and not _plan_accepted(ticket):
                 _accept_plan(ticket, pack)
             elif plain_go(text):
                 from .outbox import create
+
                 attach_evidence(pack, ticket)
                 # under kickoff.done_rows: developed, a test the human only asked for ends with its results post, not a done row
                 if not done_rows_developed(pack):
                     published = create(pack, ticket, "ticket-done", card_id, "test run finished", {})["id"]
         if ticket:
             from .testflow import rerun_rows
+
             rerun = rerun_rows(text)
             assignee = row["assignee"] if "assignee" in row.keys() else ""
             intake = ": intake" in title or str(assignee).startswith("intake")
             if intake and (text.strip() == "go" or text.lower().startswith("go with changes")):
                 from .plan import init
+
                 body = ""
                 proposal = proposal_path(ticket)
                 if proposal:
@@ -406,6 +469,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
 def fail_login(pack, card: str, reason: str) -> dict:
     """Block the card once and record the reason. A second failure does not block again."""
     from .paths import watch_dir
+
     folder = watch_dir()
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "login-blocks.json")
@@ -439,6 +503,7 @@ def fail_login(pack, card: str, reason: str) -> dict:
 def _results_path(ticket: str) -> str:
     """The ticket's own results file, by the bound pack's name for it."""
     from .testflow import bound, results_file
+
     return qa_of(ticket, results_file(bound()))
 
 
@@ -534,7 +599,7 @@ def _require_fail_recordings(ticket: str) -> None:
 def _shot_path(ticket: str, token: str) -> str:
     """The screenshot a results row names, under the ticket's records (or, as qa/<ticket>/…, under the records). A
     name that leads anywhere else is no screenshot: "" is no file."""
-    name = token.strip("`," )
+    name = token.strip("`,")
     try:
         return qa_of("", name[3:]) if name.startswith("qa/") else qa_of(ticket, name)
     except CockpitError:
@@ -565,6 +630,7 @@ def _require_test_table(ticket: str) -> None:
     path = _results_path(ticket)
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
     from .testflow import results_still_open
+
     bare = [line for line in text.splitlines() if ("✅" in line or "❌" in line) and ".png" not in line]
     if bare or ".png" not in text or results_still_open(text):
         raise CockpitError("unfinished screenshot")
@@ -578,13 +644,16 @@ def start_manual_plan(pack, ticket: str) -> dict:
     """The slot must be ready. A human session stops it. Then the cheap gate runs, and red does not start the plan."""
     from .halt import refuse
     from .slots import tester_slot
+
     refuse(ticket)
     tester_slot(pack, ticket)
     from .gates import run_gates
+
     code, lines = run_gates(pack, ticket=ticket)
     if code != 0:
         from .slots import _tester_slot_for
         from .vault import logout
+
         logout(_tester_slot_for(pack, ticket))
         raise CockpitError("gate is red: " + "; ".join(lines))
     folder = qa_of(ticket)
@@ -622,29 +691,44 @@ def _accept_plan(ticket: str, pack) -> None:
 def post_test_plan(pack, ticket: str, body: str) -> dict:
     """A test kickoff has no cheap gate. The plan is posted on the card and the lane blocks."""
     from .halt import refuse
+
     refuse(ticket)
     from .localrefs import find_local_refs
+
     hits = find_local_refs(body or "", pack)
     if hits:
         raise CockpitError(f"local reference: {hits[0]}")
     from .kanban import open_cards, place_card
     from .lanes import free_lane
     from .outbox import create
+
     folder = qa_of(ticket)
     os.makedirs(folder, exist_ok=True)
     write_text(os.path.join(folder, "test-kickoff.md"), body or "")
     from .testflow import rows_from_plan
+
     rows = rows_from_plan(body or "")
     if any(row.get("human") for row in rows):
         handover_human_rows(ticket, rows)
     lane = free_lane("tester", pack, open_cards(pack["board"]), ticket=ticket)
-    card = place_card(pack["board"], card_title("test-kickoff", ticket, pack=pack), lane, "blocked", body=body or None,
-                      reason="waiting for go on the test plan", kind="test-kickoff", ticket=ticket, pack=pack)
+    card = place_card(
+        pack["board"],
+        card_title("test-kickoff", ticket, pack=pack),
+        lane,
+        "blocked",
+        body=body or None,
+        reason="waiting for go on the test plan",
+        kind="test-kickoff",
+        ticket=ticket,
+        pack=pack,
+    )
     from .browsercard import run_card_for_plan
+
     run_card = run_card_for_plan(pack, ticket)
     if run_card:
         from .kanban import mark_card
-        mark_card(pack["board"], card, run_card=run_card)   # the browser choice follows this run card only
+
+        mark_card(pack["board"], card, run_card=run_card)  # the browser choice follows this run card only
     intent = create(pack, ticket, "jira-comment", card, "tracker", {"body": "test kickoff started"})
     return {"card": card, "intent": intent["id"], "blocked": True}
 
@@ -656,6 +740,7 @@ def _public_origin(pack) -> str:
     if not os.path.isfile(path):
         return ""
     import yaml
+
     data = yaml.safe_load(open(path, encoding="utf-8")) or {}
     if not isinstance(data, dict):
         return ""
@@ -677,12 +762,17 @@ def developed(pack, ticket: str) -> bool:
     from .intents import PUSHES, all_intents
     from .kanban import board_cards
     from .owners import owner_of
-    if any(card["flow"] in ("intake", "rework", "card") for card in board_cards(pack["board"], pack) if card["ticket"] == ticket):
+
+    if any(
+        card["flow"] in ("intake", "rework", "card")
+        for card in board_cards(pack["board"], pack)
+        if card["ticket"] == ticket
+    ):
         return True
     if os.path.isfile(qa_of(ticket, "session.json")):
         return True
     folder = qa_of(ticket, "pr")
-    for name in (sorted(os.listdir(folder)) if os.path.isdir(folder) else []):
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if name.endswith(".json") and _read(os.path.join(folder, name)).get("role", "author") == "author":
             return True
     if any(row.get("type") in (*PUSHES, "open-pr") for row in all_intents(ticket)):
@@ -694,9 +784,11 @@ def attach_evidence(pack, ticket: str) -> list:
     """Store public evidence links on the tracker comment. A local path is refused."""
     from .intents import all_intents, save
     from .localrefs import find_local_refs
+
     origin = _public_origin(pack)
     links = []
     from .testflow import evidence_dir
+
     shots = qa_of(ticket, evidence_dir(pack))
     if os.path.isdir(shots):
         for name in sorted(os.listdir(shots)):
@@ -801,6 +893,7 @@ def _slots_holding(ticket: str) -> list:
     """Slot numbers whose ticket file is this ticket."""
     from .paths import volumes
     from .slots import read_ticket
+
     found = []
     root = volumes()
     if not ticket or not os.path.isdir(root):
@@ -818,6 +911,7 @@ def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
     """Prepare human-only rows last, after the ticket's slot has logged out."""
     from .testflow import order_human_rows
     from .vault import logout
+
     matched = _slots_holding(ticket)
     if not matched:
         matched = [int(slot or 1)]
@@ -834,6 +928,7 @@ def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
 def run_listed(ticket: str, request: str, pack=None) -> str:
     """A scripted write runs only when the accepted plan lists that one line."""
     from .testflow import scripted_line
+
     if not _plan_accepted(ticket):
         raise CockpitError("the plan is not accepted")
     path = qa_of(ticket, "test-kickoff.md")
@@ -847,6 +942,7 @@ def open_test_rows(ticket: str) -> None:
     path = _results_path(ticket)
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
     from .testflow import results_still_open
+
     if results_still_open(text):
         raise CockpitError("review waits for open rows")
     _require_fail_recordings(ticket)
@@ -871,6 +967,7 @@ def open_test_rows(ticket: str) -> None:
 def reviewer_ready(pack, ticket: str) -> None:
     """A reviewer card waits while this ticket still has an open tester card."""
     from .kanban import board_cards
+
     for card in board_cards(pack["board"]):
         if card.get("ticket") != ticket:
             continue
@@ -903,6 +1000,7 @@ def begin_change(pack, ticket: str, text: str, lane: str) -> dict:
     if not ticket:
         raise CockpitError("no ticket")
     from .halt import refuse
+
     refuse(ticket)
     folder = qa_of(ticket)
     os.makedirs(folder, exist_ok=True)
@@ -918,6 +1016,7 @@ def claim_slot(pack, ticket: str, lane: str) -> dict:
     """Warm the first free slot whose data is ready for the ticket, owned by the lane: intake's claim, and a release
     worker card's when its ticket holds no slot yet."""
     from .slots import data_ready, free_slots, warm_slot
+
     count = int((pack.get("seats") or {}).get("slots") or 0)
     open_slots = free_slots(count)
     if not open_slots:
@@ -947,10 +1046,12 @@ def finish_intake(pack, card_id, proposal) -> dict:
         if not str(assignee).startswith("intake") and ": intake" not in str(title):
             raise CockpitError("not an intake card")
         from .kanban import ticket_of
+
         ticket = ticket_of(title or "")
         if not ticket:
             raise CockpitError("no ticket")
         from .halt import refuse
+
         refuse(ticket)
         folder = qa_of(ticket)
         os.makedirs(folder, exist_ok=True)
@@ -968,6 +1069,7 @@ def halt_ticket(pack, ticket, note="") -> list:
     """Marker first. Open cards close, a bound slot is reclaimed, and pending intents are held. The checkout stays until archive."""
     from .intents import all_intents
     from .outbox import hold
+
     write(ticket, note)
     lines = [f"halted {ticket}" + (f" ({note})" if note else "")]
     reason = f"Human: halted {ticket}" + (f" — {note}" if note else "")
@@ -980,6 +1082,7 @@ def halt_ticket(pack, ticket, note="") -> list:
                 _comment(connection, card["id"], "human", reason)
                 _status(connection, card["id"], "done", reason)
                 from .kanban import mark_card
+
                 mark_card(pack["board"], card["id"], ended_by="owner")
                 lines.append(f"closed {card['id']}")
             connection.commit()
@@ -993,10 +1096,12 @@ def halt_ticket(pack, ticket, note="") -> list:
     for slot in free_ticket_slots(pack, ticket):
         lines.append(f"reclaimed slot {slot}")
     from .gates import stop_gate
+
     stopped = stop_gate(ticket)
     if stopped:
         lines.append(f"reclaimed gate {stopped}")
     from .chat import end_chat
+
     if end_chat(ticket):
         lines.append("reclaimed chat")
     return lines
@@ -1009,12 +1114,15 @@ def resume_ticket(ticket) -> str:
     return f"{ticket} was not halted"
 
 
-def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "reopen", repos=None, chain: bool = True) -> dict:
+def continue_ticket(
+    pack, ticket: str, prompt: str, evidence=None, kind: str = "reopen", repos=None, chain: bool = True
+) -> dict:
     """A new Reopen card, or Rework cards: one per repo (the named ones, else those the ticket has a checkout of), each
     with a tester and a reviewer behind it. It does not reopen a card that already closed."""
     from .halt import describe, halted
     from .kanban import board_cards, open_cards, place_card
     from .lanes import free_lane
+
     ticket = (ticket or "").strip()
     if not ticket:
         raise CockpitError("no ticket")
@@ -1030,7 +1138,11 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
     if not isinstance(paths, list):
         raise CockpitError("evidence must be a list")
     mode = "rework" if kind == "rework" else "reopen"
-    closed = [card["id"] for card in board_cards(pack["board"]) if card.get("ticket") == ticket and card.get("status") in ("done", "archived")]
+    closed = [
+        card["id"]
+        for card in board_cards(pack["board"])
+        if card.get("ticket") == ticket and card.get("status") in ("done", "archived")
+    ]
     if mode == "rework":
         title = card_title("rework", ticket, pack=pack)
         lane = free_lane("worker", pack, open_cards(pack["board"]), ticket=ticket)
@@ -1038,7 +1150,7 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
     else:
         title = card_title("reopened", ticket, pack=pack)
         lane = free_lane("intake", pack, open_cards(pack["board"]))
-        status = "ready"   # intake proposes first, then blocks for go
+        status = "ready"  # intake proposes first, then blocks for go
     folder = qa_of(ticket)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{mode}.md")
@@ -1046,8 +1158,9 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
     if paths:
         body += "\n".join(f"evidence: {item}" for item in paths) + "\n"
     write_text(path, body)
-    card_body = REOPEN_BODY[mode].format(ticket=ticket, text=text, path=path,
-                                         evidence="\n".join(f"- {item}" for item in paths) or "- none attached")
+    card_body = REOPEN_BODY[mode].format(
+        ticket=ticket, text=text, path=path, evidence="\n".join(f"- {item}" for item in paths) or "- none attached"
+    )
     made = []
     if mode == "rework":
         try:
@@ -1058,16 +1171,40 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
             # returned intent's card; the lane is told so instead of "failed".
             if not os.environ.get("COCKPIT_LANE") or "helper failed" not in str(exc):
                 raise
-            _queue_rework({"ticket": ticket, "title": title, "body": card_body, "instruction": text, "repos": list(repos or []),
-                           "chain": bool(chain)})
-            return {"ok": True, "queued": True, "card_id": "", "title": title, "status": status, "lane": "", "path": path,
-                    "closed": closed, "cards": [], "reopened": [],
-                    "out": f"rework {ticket} is queued: the board is closed to a lane's own command, the housekeeping makes the "
-                           "card(s) within a minute"}
+            _queue_rework(
+                {
+                    "ticket": ticket,
+                    "title": title,
+                    "body": card_body,
+                    "instruction": text,
+                    "repos": list(repos or []),
+                    "chain": bool(chain),
+                }
+            )
+            return {
+                "ok": True,
+                "queued": True,
+                "card_id": "",
+                "title": title,
+                "status": status,
+                "lane": "",
+                "path": path,
+                "closed": closed,
+                "cards": [],
+                "reopened": [],
+                "out": f"rework {ticket} is queued: the board is closed to a lane's own command, the housekeeping makes the "
+                "card(s) within a minute",
+            }
         card_id, lane = made[0]["card"], made[0]["lane"]
     else:
-        card_id = place_card(pack["board"], title, lane, status, body=card_body, kind="reopened", ticket=ticket, pack=pack)
-    stayed = [card["id"] for card in board_cards(pack["board"]) if card["id"] in closed and card.get("status") in ("done", "archived")]
+        card_id = place_card(
+            pack["board"], title, lane, status, body=card_body, kind="reopened", ticket=ticket, pack=pack
+        )
+    stayed = [
+        card["id"]
+        for card in board_cards(pack["board"])
+        if card["id"] in closed and card.get("status") in ("done", "archived")
+    ]
     retired = _retire_done_rows(pack, ticket, card_id, mode)
     return {
         "ok": True,
@@ -1091,6 +1228,7 @@ def _retire_done_rows(pack, ticket: str, card: str, kind: str) -> list:
     from .intents import advance, all_intents, save
     from .store import log
     from .timeutil import iso
+
     moved = []
     for intent in all_intents(ticket):
         if intent.get("type") != "ticket-done" or intent.get("status") not in ("pending", "acknowledged"):
@@ -1100,19 +1238,26 @@ def _retire_done_rows(pack, ticket: str, card: str, kind: str) -> list:
         save(intent)
         log(f"REOPENED {intent['id']} by {kind} card {card}")
         if (pack.get("outbox") or {}).get("comment_card") and intent.get("card_id"):
-            note_card(pack, intent["card_id"], "cockpit", f"{intent['id']}: {ticket} was {'reworked' if kind == 'rework' else 'reopened'} "
-                                                          f"on card {card}; a new done row follows the next merge")
+            note_card(
+                pack,
+                intent["card_id"],
+                "cockpit",
+                f"{intent['id']}: {ticket} was {'reworked' if kind == 'rework' else 'reopened'} "
+                f"on card {card}; a new done row follows the next merge",
+            )
         moved.append(intent["id"])
     return moved
 
 
 def _rework_queue_path() -> str:
     from .paths import watch_dir
+
     return os.path.join(watch_dir(), "rework-queue.json")
 
 
 def _queue_rework(request: dict) -> None:
     from .store import read_json, write_json
+
     waiting = [row for row in (read_json(_rework_queue_path()) or []) if isinstance(row, dict)]
     waiting.append(request)
     write_json(_rework_queue_path(), waiting)
@@ -1122,14 +1267,22 @@ def rework_queued(pack) -> str:
     """Make the rework cards a lane asked for while the board was closed to its command. A request that fails again
     stays queued, with what the board said, and is tried on the next pass."""
     from .store import log, read_json, write_json
+
     waiting = [row for row in (read_json(_rework_queue_path()) or []) if isinstance(row, dict)]
     if not waiting:
         return "0"
     left, made = [], 0
     for row in waiting:
         try:
-            cards = _rework_per_repo(pack, row["ticket"], row["title"], row["body"], row["instruction"], row.get("repos") or None,
-                                     bool(row.get("chain", True)))
+            cards = _rework_per_repo(
+                pack,
+                row["ticket"],
+                row["title"],
+                row["body"],
+                row["instruction"],
+                row.get("repos") or None,
+                bool(row.get("chain", True)),
+            )
             _retire_done_rows(pack, row["ticket"], cards[0]["card"], "rework")
             log(f"REWORK-QUEUED {row['ticket']} → {' '.join(card['card'] for card in cards)}")
             made += 1
@@ -1146,11 +1299,14 @@ def _ticket_repos(pack, ticket: str) -> list:
     return [repo["name"] for repo in pack["repos"]["repos"] if repo.get("name") in present]
 
 
-def _rework_per_repo(pack, ticket: str, title: str, body: str, instruction: str, repos=None, chain: bool = True) -> list:
+def _rework_per_repo(
+    pack, ticket: str, title: str, body: str, instruction: str, repos=None, chain: bool = True
+) -> list:
     """One worker card per repo with the pack's rework skills and the repo's, then its tester and reviewer."""
     from .gate import _chain
     from .kanban import card_skills, open_cards, place_card
     from .lanes import free_lane
+
     known = {repo["name"] for repo in pack["repos"]["repos"]}
     named = [str(repo) for repo in (repos or []) if str(repo).strip()]
     unknown = [repo for repo in named if repo not in known]
@@ -1161,9 +1317,18 @@ def _rework_per_repo(pack, ticket: str, title: str, body: str, instruction: str,
     for repo in chosen:
         lane = free_lane("worker", pack, open_cards(pack["board"]), ticket=ticket)
         named_title = f"{title} ({repo})" if repo and len(chosen) > 1 else title
-        card = place_card(pack["board"], named_title, lane, "ready", body=body + (f"\nRepo: {repo}\n" if repo else ""),
-                          skills=card_skills(pack, "rework", repos=[repo] if repo else []), kind="rework", ticket=ticket, pack=pack,
-                          repos=[repo] if repo else [])
+        card = place_card(
+            pack["board"],
+            named_title,
+            lane,
+            "ready",
+            body=body + (f"\nRepo: {repo}\n" if repo else ""),
+            skills=card_skills(pack, "rework", repos=[repo] if repo else []),
+            kind="rework",
+            ticket=ticket,
+            pack=pack,
+            repos=[repo] if repo else [],
+        )
         behind = _chain(pack, {"ticket": ticket, "payload": {"repo": repo}}, card, instruction) if chain else []
         made.append({"repo": repo, "card": card, "lane": lane, "chain": behind})
     return made
@@ -1172,7 +1337,7 @@ def _rework_per_repo(pack, ticket: str, title: str, body: str, instruction: str,
 REOPEN_BODY = {
     "rework": "Rework {ticket}.\n\n## Instruction\n{text}\n\n## Evidence\n{evidence}\n\nThe same text is in {path}.\n",
     "reopen": "{ticket} is reopened.\n\n## What changed\n{text}\n\n## Evidence\n{evidence}\n\nThe same text is in {path}. Read the "
-              "plan, propose what changes, then block for go.\n",
+    "plan, propose what changes, then block for go.\n",
 }
 CI_REAL_BODY = """CI failed for a real reason on {ticket}{where}.
 
@@ -1182,6 +1347,7 @@ Read the analyst's card and the failed run, propose the fix as a plan change, th
 
 def _provider(pack):
     from .slots import provider_for
+
     return provider_for(pack.get("slot_provider"), pack)
 
 
@@ -1197,6 +1363,7 @@ def refuse_busy(pack, ticket) -> None:
 
 def free_ticket_slots(pack, ticket) -> list:
     from .slots import clear_release_claim, stop_slot_runtime, write_owner, write_ticket
+
     provider = _provider(pack)
     freed = []
     for row in provider.status(count=max(1, pack["seats"]["slots"])):
@@ -1223,15 +1390,17 @@ def snapshot(pack, ticket) -> list:
             source = repo_source(pack, repo)
         except CockpitError:
             source = path
-        found.append({
-            "repo": repo,
-            "path": path,
-            "branch": branch,
-            "unpushed": int(count) if count.isdigit() else 0,
-            "dirty": len([line for line in dirty.splitlines() if line.strip()]),
-            "source": source,
-            "inplace": False,
-        })
+        found.append(
+            {
+                "repo": repo,
+                "path": path,
+                "branch": branch,
+                "unpushed": int(count) if count.isdigit() else 0,
+                "dirty": len([line for line in dirty.splitlines() if line.strip()]),
+                "source": source,
+                "inplace": False,
+            }
+        )
     for repo in pack["repos"]["repos"]:
         name = repo.get("name") or ""
         if not name:
@@ -1244,15 +1413,17 @@ def snapshot(pack, ticket) -> list:
         if _git(source, ["rev-parse", "--verify", "--quiet", branch]).returncode != 0:
             continue
         count = _git(source, ["rev-list", "--count", branch, "--not", "--remotes"]).stdout.strip()
-        found.append({
-            "repo": name,
-            "path": source,
-            "branch": branch,
-            "unpushed": int(count) if count.isdigit() else 0,
-            "dirty": 0,
-            "source": source,
-            "inplace": True,
-        })
+        found.append(
+            {
+                "repo": name,
+                "path": source,
+                "branch": branch,
+                "unpushed": int(count) if count.isdigit() else 0,
+                "dirty": 0,
+                "source": source,
+                "inplace": True,
+            }
+        )
     return found
 
 
@@ -1313,7 +1484,14 @@ def archive_ticket(pack, ticket) -> dict:
     removed = remove_worktrees(pack, ticket)
     freed = free_ticket_slots(pack, ticket)
     end_chat(ticket)
-    return {"ok": True, "out": f"archived {ticket}", "cards": ids, "worktrees": removed, "slots": freed, "kept": ["outbox", "qa", "branches"]}
+    return {
+        "ok": True,
+        "out": f"archived {ticket}",
+        "cards": ids,
+        "worktrees": removed,
+        "slots": freed,
+        "kept": ["outbox", "qa", "branches"],
+    }
 
 
 def delete_ticket(pack, ticket, force=False) -> dict:
@@ -1336,13 +1514,15 @@ def delete_ticket(pack, ticket, force=False) -> dict:
 def describe_ticket(pack, ticket) -> dict:
     trees = []
     for item in snapshot(pack, ticket):
-        trees.append({
-            "repo": item["repo"],
-            "branch": item["branch"],
-            "unpushed": item["unpushed"],
-            "dirty": item["dirty"],
-            "dir": item["path"],
-        })
+        trees.append(
+            {
+                "repo": item["repo"],
+                "branch": item["branch"],
+                "unpushed": item["unpushed"],
+                "dirty": item["dirty"],
+                "dir": item["path"],
+            }
+        )
     slot = None
     for row in _provider(pack).status(count=max(1, pack["seats"]["slots"])):
         if row.get("ticket") == ticket:
@@ -1354,6 +1534,7 @@ def describe_ticket(pack, ticket) -> dict:
     sections = []
     if os.path.isdir(folder):
         from .testflow import run_folders
+
         runs = run_folders(pack, folder)
         for dirpath, _dirs, files in os.walk(folder):
             for name in files:
@@ -1374,8 +1555,13 @@ def describe_ticket(pack, ticket) -> dict:
             except (OSError, json.JSONDecodeError):
                 continue
             if isinstance(record, dict) and "number" in record:
-                prs.append(dict(record, closed=bool(record.get("merged")) or str(record.get("state") or "open").lower() != "open"))
-    prs.sort(key=lambda row: (row["closed"], str(row.get("repo") or ""), str(row.get("number"))))   # by repo, open first
+                prs.append(
+                    dict(
+                        record,
+                        closed=bool(record.get("merged")) or str(record.get("state") or "open").lower() != "open",
+                    )
+                )
+    prs.sort(key=lambda row: (row["closed"], str(row.get("repo") or ""), str(row.get("number"))))  # by repo, open first
     return {
         "worktrees": trees,
         "slot": slot,
@@ -1399,13 +1585,19 @@ def fetch_ref(pack, repo_name, branch, ticket="") -> dict:
     if not folder:
         folder = repo_source(pack, repo_name)
     from .gitpush import repo_branch
+
     ref = branch or repo_branch(pack, repo_name)
     remotes = _git(folder, ["remote"]).stdout.split()
     if "origin" not in remotes:
         return {"ok": False, "fetched": False, "out": f"no origin in {folder}", "repo": repo_name}
     result = _git(folder, ["fetch", "origin", ref])
     out = (result.stderr or result.stdout or "").strip()
-    return {"ok": result.returncode == 0, "fetched": result.returncode == 0, "out": out or f"fetch {repo_name} {ref}", "repo": repo_name}
+    return {
+        "ok": result.returncode == 0,
+        "fetched": result.returncode == 0,
+        "out": out or f"fetch {repo_name} {ref}",
+        "repo": repo_name,
+    }
 
 
 def _read(path):
@@ -1466,11 +1658,13 @@ def taken_over(pr, pack, repo_default) -> bool:
 def _bound_forge():
     """The bound pack's forge, for a read that is handed an organisation and no pack; GitHub when no pack is bound."""
     from .forges import make
+
     try:
         from .pack import load
         from .paths import pack_path
+
         return make(load(pack_path()))
-    except Exception:   # noqa: BLE001 - no workspace, or a pack that does not load: the read still names its forge
+    except Exception:  # noqa: BLE001 - no workspace, or a pack that does not load: the read still names its forge
         return make({})
 
 
@@ -1499,11 +1693,12 @@ def scan_bumps(pack, runner=None) -> str:
     repos = {}
     errors = []
     from .pack import bump_scanned, shipped
+
     for repo in pack["repos"]["repos"]:
         name = repo.get("name") or ""
-        if not name or not bump_scanned(repo):   # a repo the bump scan leaves out (repos.yaml bumps, else watched)
+        if not name or not bump_scanned(repo):  # a repo the bump scan leaves out (repos.yaml bumps, else watched)
             continue
-        if ((pack.get("forge") or {}).get("bumps_shipped_only")) and not shipped(repo):   # only the products we ship
+        if ((pack.get("forge") or {}).get("bumps_shipped_only")) and not shipped(repo):  # only the products we ship
             continue
         try:
             listed = list_prs(org, name, "open", runner=runner)
@@ -1561,7 +1756,12 @@ def started_bumps(pack=None) -> dict:
     closed_cards = set()
     if pack is not None:
         from .kanban import board_cards
-        closed_cards = {card["id"] for card in board_cards(pack["board"], pack) if (card.get("status") or "") in ("done", "archived", "cancelled")}
+
+        closed_cards = {
+            card["id"]
+            for card in board_cards(pack["board"], pack)
+            if (card.get("status") or "") in ("done", "archived", "cancelled")
+        }
     repos = {}
     for name, rows in (data.get("repos") or {}).items():
         held = []
@@ -1652,6 +1852,7 @@ def record_grooming(pack, repo: str, number, act: str) -> dict:
 def derive_grooming(pack) -> list:
     """The grooming acts the published intents prove, per the pack's rules; a human's tick stays. [(pr, act)]."""
     from .intents import all_intents
+
     rules = (pack or {}).get("grooming_rules") or []
     data = _read(bumps_path())
     started = data.get("started") if isinstance(data.get("started"), dict) else {}
@@ -1667,8 +1868,10 @@ def derive_grooming(pack) -> list:
                 continue
             for intent in published:
                 payload = intent.get("payload") or {}
-                same = payload.get("repo") == repo and (str(payload.get("number") or "") == number
-                                                        or (row.get("head") and (payload.get("publish_as") or payload.get("head")) == row.get("head")))
+                same = payload.get("repo") == repo and (
+                    str(payload.get("number") or "") == number
+                    or (row.get("head") and (payload.get("publish_as") or payload.get("head")) == row.get("head"))
+                )
                 if not same or intent["type"] != rule["intent"]:
                     continue
                 if rule["field"] and payload.get(rule["field"]) in (None, "", [], False):
@@ -1738,7 +1941,12 @@ def take_bumps(pack, repo, card_id, numbers) -> None:
         previous = (data.get("started") or {}).get(key) or {}
         if previous.get("card") and previous.get("card") != card_id and previous.get("sha") == (row.get("sha") or ""):
             raise CockpitError(f"already started on {previous.get('card')}")
-        data["started"][key] = {"sha": row.get("sha") or "", "card": card_id, "head": row.get("head") or "", "acts": previous.get("acts") or []}
+        data["started"][key] = {
+            "sha": row.get("sha") or "",
+            "card": card_id,
+            "head": row.get("head") or "",
+            "acts": previous.get("acts") or [],
+        }
     _write(bumps_path(), data)
 
 
@@ -1767,7 +1975,7 @@ def _anchor_hit(pattern, filename) -> bool:
     stem = pattern.rstrip("/")
     for tail in ("/**", "/*"):
         if stem.endswith(tail):
-            stem = stem[:-len(tail)]
+            stem = stem[: -len(tail)]
             break
     if any(mark in stem for mark in "*?"):
         return bool(segment_glob(pattern.rstrip("/")).match(filename) or segment_glob(stem + "/**").match(filename))
@@ -1776,6 +1984,7 @@ def _anchor_hit(pattern, filename) -> bool:
 
 def attribute(pack, repo_name, files) -> list:
     from .mapbuild import compiled_tree
+
     tree = compiled_tree(pack) or {"nodes": []}
     found = []
     for node in tree.get("nodes") or []:
@@ -1832,9 +2041,11 @@ def _cursor_path() -> str:
 
 def scan_base(pack, runner=None, days=7, now=None) -> str:
     from .pack import watched
+
     """PRs merged onto the base branch since the last scan of each repo, attributed to map anchors. Bumps, bots and
     noise-only changes are skipped. Each change gets one analyst card, on the platform ticket, so it is on the board."""
     import datetime
+
     org = forge_org(pack)
     base = pack.get("base_branch") or "main"
     bots = tuple((pack.get("forge") or {}).get("bots") or ())
@@ -1845,10 +2056,12 @@ def scan_base(pack, runner=None, days=7, now=None) -> str:
     errors = []
     for repo in pack["repos"]["repos"]:
         name = repo.get("name") or ""
-        if not name or not watched(repo):   # not this forge's, or not a repo the watches read
+        if not name or not watched(repo):  # not this forge's, or not a repo the watches read
             continue
         try:
-            listed = list_prs(org, name, "merged", runner=runner, base=repo.get("watch_base") or repo.get("base") or base)
+            listed = list_prs(
+                org, name, "merged", runner=runner, base=repo.get("watch_base") or repo.get("base") or base
+            )
         except ForgeError as exc:
             errors.append(f"{name}: {exc}")
             continue
@@ -1873,20 +2086,44 @@ def scan_base(pack, runner=None, days=7, now=None) -> str:
                 status = "relevant"
             else:
                 status = "unmapped"
-            record = {"repo": name, "number": number, "title": pr.get("title") or "", "author": login, "url": str(pr.get("url") or ""),
-                      "body": str(pr.get("body") or ""), "merged_at": merged_at, "files": files, "nodes": nodes, "status": status,
-                      "seen": bool(previous.get("seen")), "base": base, "days": days, "card": previous.get("card") or ""}
+            record = {
+                "repo": name,
+                "number": number,
+                "title": pr.get("title") or "",
+                "author": login,
+                "url": str(pr.get("url") or ""),
+                "body": str(pr.get("body") or ""),
+                "merged_at": merged_at,
+                "files": files,
+                "nodes": nodes,
+                "status": status,
+                "seen": bool(previous.get("seen")),
+                "base": base,
+                "days": days,
+                "card": previous.get("card") or "",
+            }
             if previous.get("verdict") not in (None, "", {}, []):
                 record["verdict"] = previous["verdict"]
             if status != "skipped" and not record["seen"] and not record["card"]:
-                record["card"] = open_analyst(pack, "base", f"{batch_project(pack)}-PLATFORM", repos=[name],
-                                              change=f"{name}#{number}", url=record["url"],
-                                              files="\n".join(f"- {item}" for item in files[:30]) + (f"\n- … {len(files) - 30} more" if len(files) > 30 else ""))
+                record["card"] = open_analyst(
+                    pack,
+                    "base",
+                    f"{batch_project(pack)}-PLATFORM",
+                    repos=[name],
+                    change=f"{name}#{number}",
+                    url=record["url"],
+                    files="\n".join(f"- {item}" for item in files[:30])
+                    + (f"\n- … {len(files) - 30} more" if len(files) > 30 else ""),
+                )
             _write(path, record)
             changes.append(record)
         cursors[name] = newest
     _write(_cursor_path(), cursors)
-    summary = {"repos": [repo.get("name") for repo in pack["repos"]["repos"] if repo.get("name")], "changes": changes, "errors": errors}
+    summary = {
+        "repos": [repo.get("name") for repo in pack["repos"]["repos"] if repo.get("name")],
+        "changes": changes,
+        "errors": errors,
+    }
     _write(os.path.join(platform_dir(), "base-watch.json"), summary)
     if errors:
         return "forge " + "; ".join(errors)
@@ -1904,15 +2141,30 @@ def _copy_only(name: str) -> bool:
     return low.startswith(("copy/", "i18n/", "locales/"))
 
 
-NOISE = ("**/test/**", "**/tests/**", "test/**", "tests/**", "docs/**", "**/docs/**", "*.md", "**/*.md", "*.txt", "**/*.txt",
-         "*.rst", "**/*.rst")
+NOISE = (
+    "**/test/**",
+    "**/tests/**",
+    "test/**",
+    "tests/**",
+    "docs/**",
+    "**/docs/**",
+    "*.md",
+    "**/*.md",
+    "*.txt",
+    "**/*.txt",
+    "*.rst",
+    "**/*.rst",
+)
 
 
 def _noise_only(files, pack=None) -> bool:
     """Every file is noise: tests, docs, prose, copy, or a glob the pack adds (watchers.base.noise)."""
     if not files:
         return False
-    globs = [segment_glob(glob) for glob in (*NOISE, *((((pack or {}).get("watchers") or {}).get("base") or {}).get("noise") or []))]
+    globs = [
+        segment_glob(glob)
+        for glob in (*NOISE, *((((pack or {}).get("watchers") or {}).get("base") or {}).get("noise") or []))
+    ]
     for name in files:
         if _copy_only(name.lower()) or any(glob.match(name) for glob in globs):
             continue
@@ -1982,11 +2234,13 @@ def change_detail(repo, number) -> dict:
     record.setdefault("diff", "")
     if not record.get("body_html") and record.get("body"):
         import html
+
         record["body_html"] = "<pre>" + html.escape(str(record["body"])[:20000]) + "</pre>"
     current = record.get("diff")
     if not (isinstance(current, dict) and current.get("diff")):
         from .pack import load
         from .paths import pack_path
+
         org = forge_org(load(pack_path())) or ""
         text = pr_diff_text(org, repo, number) if org else ""
         if text:
@@ -2010,6 +2264,7 @@ def diff_repo(source, paths) -> dict:
 
 def node_diff(pack, node_id, days=7) -> dict:
     from .mapbuild import compiled_tree
+
     tree = compiled_tree(pack) or {"nodes": []}
     node = next((item for item in tree.get("nodes") or [] if item["id"] == node_id), None)
     if node is None:
@@ -2036,6 +2291,7 @@ def acknowledge_closed(pack) -> list:
     """A published end with no pull request is acknowledged once. A ticket that has a pull request is left."""
     from .intents import all_intents
     from .outbox import ack
+
     grouped = {}
     for intent in all_intents():
         ticket = intent.get("ticket") or ""
@@ -2062,6 +2318,7 @@ def acknowledge_closed(pack) -> list:
 
 def pr_state(ticket, repo, number) -> dict:
     from .recordwrite import with_checked
+
     path = _pr_path(ticket, repo, number)
     return with_checked("pr", path, _read(path)) or {"ticket": ticket, "repo": repo, "number": number, "comments": []}
 
@@ -2106,13 +2363,17 @@ def pr_diff_text(org, repo, number, runner=None) -> str:
 def checkout_diff(pack, ticket: str, repo: str) -> str:
     """The diff the forge would show for this checkout. Empty only when there is no checkout."""
     from .worktree import _checkout
+
     try:
         folder = _checkout(ticket, repo, pack)
     except CockpitError:
         return ""
     from .gitpush import repo_branch
+
     base = repo_branch(pack, repo)
-    probe = subprocess.run(["git", "-C", folder, "rev-parse", "--verify", "--quiet", base], check=False, capture_output=True, text=True)
+    probe = subprocess.run(
+        ["git", "-C", folder, "rev-parse", "--verify", "--quiet", base], check=False, capture_output=True, text=True
+    )
     spec = [f"{base}...HEAD"] if probe.returncode == 0 else ["HEAD~1", "HEAD"]
     done = subprocess.run(["git", "-C", folder, "diff", *spec], check=False, capture_output=True, text=True)
     if done.returncode != 0:
@@ -2124,6 +2385,7 @@ def mark_pr_seen(ticket, repo, number) -> dict:
     if not ticket or not repo or not number:
         raise CockpitError("bad ticket/repo/number")
     from .prwatch import seen
+
     seen(ticket, repo, number)
     return {"ok": True, "ticket": ticket, "repo": repo, "number": number, "out": "seen"}
 
@@ -2131,9 +2393,11 @@ def mark_pr_seen(ticket, repo, number) -> dict:
 def treat_pr(pack, ticket, repo, number, note="") -> dict:
     from .kanban import open_cards, place_card
     from .lanes import free_lane
+
     if not ticket:
         raise CockpitError("ticket")
     from .halt import halted, describe
+
     marker = halted(ticket)
     if marker:
         raise Conflict(describe(ticket, marker))
@@ -2147,44 +2411,75 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
             raise Conflict(f"already open: card {twin}")
         folded, comments = _fold_treat(pack, ticket, repo, number, twin, comments)
     from .ops import worktree_add
+
     kept = worktree_add(pack, ticket, repo)
     _set_push_mode(pack, ticket, False)
     lane = free_lane("worker", pack, open_cards(pack["board"]), ticket=ticket)
     from .intents import all_intents
     from .outbox import amend
+
     amended = []
     head = state.get("head") or ""
     for intent in all_intents(ticket):
-        if intent.get("type") not in ("push-branch", "open-pr", "pr-edit", "pr-comment", "pr-patch-apply", "pr-review-submit"):
+        if intent.get("type") not in (
+            "push-branch",
+            "open-pr",
+            "pr-edit",
+            "pr-comment",
+            "pr-patch-apply",
+            "pr-review-submit",
+        ):
             continue
         if intent.get("status") not in ("pending", "endorsed", "returned"):
             continue
         payload = intent.get("payload") or {}
-        this_pr = str(payload.get("number") or "") == str(number) or (head and (payload.get("publish_as") or payload.get("head")) == head)
-        if payload.get("repo") != repo or not this_pr:   # an intent of another PR keeps its endorsement
+        this_pr = str(payload.get("number") or "") == str(number) or (
+            head and (payload.get("publish_as") or payload.get("head")) == head
+        )
+        if payload.get("repo") != repo or not this_pr:  # an intent of another PR keeps its endorsement
             continue
         if ((pack or {}).get("outbox") or {}).get("amend_on_treat", True) is False:
-            amended.append(intent["id"])   # named on the card; the worker amends one when its change touches it
+            amended.append(intent["id"])  # named on the card; the worker amends one when its change touches it
             continue
         amend(intent["id"], summary=f"amend for {repo}#{number}", created_by=lane)
         amended.append(intent["id"])
     leave = ((pack or {}).get("outbox") or {}).get("amend_on_treat", True) is False
-    lines = [f"New comments on {repo}#{number}. Keep the checkout. " + ("Amend an open intent only when your change touches it. "
-                                                                        if leave else "Amend the existing intents. ") + "Do not open new ones."]
+    lines = [
+        f"New comments on {repo}#{number}. Keep the checkout. "
+        + ("Amend an open intent only when your change touches it. " if leave else "Amend the existing intents. ")
+        + "Do not open new ones."
+    ]
     if folded:
-        lines.append(f"Card {folded} was waiting for the human's go on its plan for the earlier of these comments; it is closed "
-                     f"and nothing of it was patched. One plan here covers all {len(comments)} comment(s).")
+        lines.append(
+            f"Card {folded} was waiting for the human's go on its plan for the earlier of these comments; it is closed "
+            f"and nothing of it was patched. One plan here covers all {len(comments)} comment(s)."
+        )
     if amended:
-        lines.append(("Open intents of this PR (amend one when your change touches it; an untouched one keeps its endorsement): "
-                      if leave else "Amend: ") + ", ".join(amended))
+        lines.append(
+            (
+                "Open intents of this PR (amend one when your change touches it; an untouched one keeps its endorsement): "
+                if leave
+                else "Amend: "
+            )
+            + ", ".join(amended)
+        )
     from .quoted import external
-    for comment in comments:   # a reviewer's words are quoted: the card's own lines stay the task
+
+    for comment in comments:  # a reviewer's words are quoted: the card's own lines stay the task
         if isinstance(comment, str):
             lines.append(external(comment))
             continue
         if isinstance(comment, dict):
-            where = f" · {comment['path']}" + (f":{comment['line']}" if comment.get("line") else "") if comment.get("path") else ""
-            lines.append(f"### {comment.get('author') or '?'}{where} · {comment.get('url') or ''} · id {comment.get('id') or ''}".rstrip(" ·"))
+            where = (
+                f" · {comment['path']}" + (f":{comment['line']}" if comment.get("line") else "")
+                if comment.get("path")
+                else ""
+            )
+            lines.append(
+                f"### {comment.get('author') or '?'}{where} · {comment.get('url') or ''} · id {comment.get('id') or ''}".rstrip(
+                    " ·"
+                )
+            )
             lines.append(external(comment.get("body")))
     if note:
         lines.append(note)
@@ -2193,20 +2488,48 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"pr-{repo}-{number}.md")
     write_text(path, body + "\n")
-    card_id = place_card(pack["board"], title, lane, "ready", body=body, kind="pr-treat", ticket=ticket, key=f"{repo}#{number}",
-                         pack=pack, repos=[repo])
+    card_id = place_card(
+        pack["board"],
+        title,
+        lane,
+        "ready",
+        body=body,
+        kind="pr-treat",
+        ticket=ticket,
+        key=f"{repo}#{number}",
+        pack=pack,
+        repos=[repo],
+    )
     from .prwatch import seen, treated
     from .timeutil import iso
+
     if state.get("new"):
         seen(ticket, repo, number)
-    treated(ticket, repo, number, {"time": iso(), "card": card_id, "lane": lane, "comments": comments,
-                                   **({"supersedes": folded} if folded else {})})
+    treated(
+        ticket,
+        repo,
+        number,
+        {
+            "time": iso(),
+            "card": card_id,
+            "lane": lane,
+            "comments": comments,
+            **({"supersedes": folded} if folded else {}),
+        },
+    )
     if folded:
         writes = BoardWrites(pack["board"])
         writes.comment(folded, "cockpit", f"superseded by {card_id}: its comments are planned there")
         writes.flush()
-    return {"ok": True, "card_id": card_id, "out": body, "path": path, "amended": amended, "checkout": kept,
-            **({"supersedes": folded} if folded else {})}
+    return {
+        "ok": True,
+        "card_id": card_id,
+        "out": body,
+        "path": path,
+        "amended": amended,
+        "checkout": kept,
+        **({"supersedes": folded} if folded else {}),
+    }
 
 
 def _at_its_plan(pack, card: str) -> bool:
@@ -2214,6 +2537,7 @@ def _at_its_plan(pack, card: str) -> bool:
     from .intents import all_intents
     from .kanban import board_cards
     from .plangate import said_ok
+
     if next((row["status"] for row in board_cards(pack["board"]) if row["id"] == card), "") != "blocked":
         return False
     if any(intent.get("card_id") == card for intent in all_intents()):
@@ -2226,12 +2550,19 @@ def _fold_treat(pack, ticket, repo, number, card, comments) -> tuple:
     the human. (closed card, every comment)."""
     from .prwatch import treatment_of
     from .store import log
+
     seen_ids = {comment.get("id") for comment in comments if isinstance(comment, dict)}
-    older = [comment for comment in treatment_of(ticket, repo, number, card).get("comments") or []
-             if not (isinstance(comment, dict) and comment.get("id") in seen_ids)]
+    older = [
+        comment
+        for comment in treatment_of(ticket, repo, number, card).get("comments") or []
+        if not (isinstance(comment, dict) and comment.get("id") in seen_ids)
+    ]
     writes = BoardWrites(pack["board"])
-    writes.complete(card, result=f"superseded: {len(comments)} newer comment(s) on {repo}#{number} arrived before the go; "
-                                 "one plan covers all of them on the next treat card")
+    writes.complete(
+        card,
+        result=f"superseded: {len(comments)} newer comment(s) on {repo}#{number} arrived before the go; "
+        "one plan covers all of them on the next treat card",
+    )
     if not writes.flush()[0]:
         raise Conflict(f"already open: card {card} (it could not be closed)")
     log(f"TREAT {ticket} {repo}#{number}: {card} superseded, its comments fold into the new card")
@@ -2240,6 +2571,7 @@ def _fold_treat(pack, ticket, repo, number, card, comments) -> tuple:
 
 def dismiss_ci(pack, ticket, repo, sha) -> dict:
     from .ciwatch import dismiss
+
     return dismiss(pack, ticket, repo, sha)
 
 
@@ -2248,6 +2580,7 @@ def open_analyst(pack, kind, ticket="", repos=(), body="", **fields) -> str:
     from .halt import halted
     from .kanban import open_cards, open_twin, place_card
     from .lanes import free_lane
+
     if ticket and halted(ticket):
         return ""
     title = card_title(kind, ticket, pack=pack, **fields)
@@ -2256,18 +2589,40 @@ def open_analyst(pack, kind, ticket="", repos=(), body="", **fields) -> str:
     if existing:
         return existing
     lane = free_lane("analyst", pack, open_cards(pack["board"]))
-    if not body:   # the pack's text for this kind of analyst card, when it has one
+    if not body:  # the pack's text for this kind of analyst card, when it has one
         text = ((((pack.get("skills") or {}).get("cards") or {}).get("analyst") or {}).get(kind)) or ""
-        body = text.format(ticket=ticket, repo=(list(repos) or [""])[0], change=str(fields.get("change") or ""), sha=str(fields.get("sha") or ""),
-                           id=str(fields.get("change") or fields.get("sha") or ""), url=str(fields.get("url") or ""),
-                           files=str(fields.get("files") or "")) if text else ""
-    return place_card(pack["board"], title, lane, "ready", body=body or None, kind=kind, ticket=ticket, key=key, pack=pack, repos=repos)
+        body = (
+            text.format(
+                ticket=ticket,
+                repo=(list(repos) or [""])[0],
+                change=str(fields.get("change") or ""),
+                sha=str(fields.get("sha") or ""),
+                id=str(fields.get("change") or fields.get("sha") or ""),
+                url=str(fields.get("url") or ""),
+                files=str(fields.get("files") or ""),
+            )
+            if text
+            else ""
+        )
+    return place_card(
+        pack["board"],
+        title,
+        lane,
+        "ready",
+        body=body or None,
+        kind=kind,
+        ticket=ticket,
+        key=key,
+        pack=pack,
+        repos=repos,
+    )
 
 
 def intake_waiting(pack, ticket: str) -> str:
     """The wait for go: a blocked intake card, or an open intake or reopened card that is still proposing (no go
     answered on it yet). Work does not start past it."""
     from .kanban import board_cards
+
     for card in board_cards((pack or {}).get("board") or ""):
         if card.get("ticket") != ticket:
             continue
@@ -2312,9 +2667,14 @@ def mark_ci(pack, ticket: str, sha: str, verdict: str, repo: str = "", run_id: s
 def _mark_flaky(pack, ticket: str, sha: str, repo: str, run_id: str) -> dict:
     from .intents import all_intents
     from .outbox import create
+
     for intent in all_intents(ticket):
         payload = intent.get("payload") or {}
-        if intent.get("type") == "ci-rerun" and payload.get("sha") == sha and (not run_id or str(payload.get("run_id")) == run_id):
+        if (
+            intent.get("type") == "ci-rerun"
+            and payload.get("sha") == sha
+            and (not run_id or str(payload.get("run_id")) == run_id)
+        ):
             return {"ok": True, "verdict": "flaky", "intent": intent["id"], "created": False}
     if not repo:
         for intent in all_intents(ticket):
@@ -2326,7 +2686,14 @@ def _mark_flaky(pack, ticket: str, sha: str, repo: str, run_id: str) -> dict:
         raise CockpitError("repo")
     if not run_id:
         raise CockpitError("flaky needs the id of the failed run, to start its failed jobs again")
-    row = create(pack, ticket, "ci-rerun", _diagnosis_card(pack, ticket, sha) or "ci", f"rerun {sha[:9]}", {"repo": repo, "sha": sha, "run_id": run_id})
+    row = create(
+        pack,
+        ticket,
+        "ci-rerun",
+        _diagnosis_card(pack, ticket, sha) or "ci",
+        f"rerun {sha[:9]}",
+        {"repo": repo, "sha": sha, "run_id": run_id},
+    )
     return {"ok": True, "verdict": "flaky", "intent": row["id"], "created": True}
 
 
@@ -2334,12 +2701,19 @@ def _diagnosis_cards(pack, ticket: str, sha: str) -> list:
     """The analyst's diagnosis cards of this commit, newest first (card ids are random: the board's creation time orders them)."""
     import sqlite3
     from .kanban import _index, db_path
-    cards = [cid for cid, entry in (_index().get(pack["board"]) or {}).items()
-             if isinstance(entry, dict) and entry.get("kind") == "ci" and entry.get("ticket") == ticket and str(entry.get("key") or "").startswith(sha[:9])]
+
+    cards = [
+        cid
+        for cid, entry in (_index().get(pack["board"]) or {}).items()
+        if isinstance(entry, dict)
+        and entry.get("kind") == "ci"
+        and entry.get("ticket") == ticket
+        and str(entry.get("key") or "").startswith(sha[:9])
+    ]
     if len(cards) < 2:
         return cards
     try:
-        connection = read_db(db_path(pack['board']))
+        connection = read_db(db_path(pack["board"]))
         marks = ",".join("?" * len(cards))
         made = dict(connection.execute(f"select id, created_at from tasks where id in ({marks})", cards).fetchall())
         connection.close()
@@ -2360,13 +2734,17 @@ def _diagnosis_of(pack, ticket: str, sha: str) -> str:
         return ""
     import sqlite3
     from .kanban import db_path
+
     cards = _diagnosis_cards(pack, ticket, sha)
     if not cards:
         return ""
     try:
-        connection = read_db(db_path(pack['board']))
+        connection = read_db(db_path(pack["board"]))
         marks = ",".join("?" * len(cards))
-        row = connection.execute(f"select task_id, body from task_comments where task_id in ({marks}) and author like 'analyst%' order by created_at desc limit 1", cards).fetchone()
+        row = connection.execute(
+            f"select task_id, body from task_comments where task_id in ({marks}) and author like 'analyst%' order by created_at desc limit 1",
+            cards,
+        ).fetchone()
         connection.close()
     except sqlite3.Error:
         return ""
@@ -2379,8 +2757,10 @@ def _mark_real(pack, ticket: str, sha: str = "", repo: str = "") -> dict:
     """Intake gets the failure as a ready card: it proposes the fix, then blocks for go. An intake card already open
     hears about it in a comment and keeps its state."""
     from .halt import refuse
+
     refuse(ticket)
     from .owners import owner_of
+
     owner = owner_of(ticket)
     if owner:
         # A plugin runs this ticket (a release's unit): its own CI step fails on this run and sends the fix itself.
@@ -2388,6 +2768,7 @@ def _mark_real(pack, ticket: str, sha: str = "", repo: str = "") -> dict:
         return {"ok": True, "verdict": "real", "owner": owner, "card_id": "", "waiting": "", "created": False}
     from .kanban import BoardWrites, open_cards, open_twin, place_card
     from .lanes import free_lane
+
     where = f" at {sha[:9]}" + (f" in {repo}" if repo else "") if sha else ""
     body = CI_REAL_BODY.format(ticket=ticket, where=where) + _diagnosis_of(pack, ticket, sha)
     title = card_title("intake", ticket, pack=pack)
@@ -2406,11 +2787,13 @@ def forget_ci(ticket, sha) -> dict:
     if not ticket or not sha:
         raise CockpitError("bad ticket/sha")
     from .ciwatch import forget
+
     return forget(ticket, sha)
 
 
 def request_sweep() -> str:
     from .gate import request_sweep as ask
+
     ask("human")
     log = os.path.join(watch_dir(), "sweep.log")
     os.makedirs(os.path.dirname(log), exist_ok=True)
@@ -2438,6 +2821,7 @@ def run_watcher(name) -> dict:
     env = os.environ.copy()
     env["PATH"] = os.path.join(PLUGIN_ROOT, "bin") + os.pathsep + env.get("PATH", "")
     import fcntl
+
     os.makedirs(watch_dir(), exist_ok=True)
     # One run of a script at a time from here: a second Run now while the first is going would run it twice.
     with open(os.path.join(watch_dir(), f".run-{script}.lock"), "w", encoding="utf-8") as lock:
@@ -2452,6 +2836,7 @@ def run_watcher(name) -> dict:
 
 def resolve_slot(pack, slot):
     from .slots import free_slots
+
     if str(slot) in ("", "auto", "None"):
         found = free_slots(pack["seats"]["slots"])
         if not found:
@@ -2466,6 +2851,7 @@ def resolve_slot(pack, slot):
 def _set_push_mode(pack, ticket: str, human: bool) -> None:
     """Lane mode cannot push. Human mode can."""
     from .worktree import mode
+
     for repo in (pack.get("repos") or {}).get("repos") or []:
         name = repo.get("name") or ""
         if not name:
@@ -2479,6 +2865,7 @@ def _set_push_mode(pack, ticket: str, human: bool) -> None:
 def session_open(pack, slot, ticket, repos=()) -> str:
     """Open the human's session on a slot. Named repos are checked out for the ticket before the pack's open command runs."""
     from .halt import refuse
+
     refuse(ticket)
     known = {repo["name"] for repo in pack["repos"]["repos"]}
     unknown = [name for name in repos if name not in known]
@@ -2486,25 +2873,32 @@ def session_open(pack, slot, ticket, repos=()) -> str:
         raise CockpitError(f"{unknown[0]} is not a repo of this pack")
     from .ops import worktree_add
     from .slots import caller, data_ready, warm_slot
+
     number = resolve_slot(pack, slot)
     ready = data_ready(pack, number)
     if ready != "ready":
         raise CockpitError(ready)
     who = caller()
     from .slots import read_owner
+
     owner = read_owner(number)
-    if owner.startswith("lane:"):   # a lane works there: the session would take its slot from under it
-        raise CockpitError(f"slot {number} is busy with the pipeline ({owner}): pick another slot or wait until it is free")
+    if owner.startswith("lane:"):  # a lane works there: the session would take its slot from under it
+        raise CockpitError(
+            f"slot {number} is busy with the pipeline ({owner}): pick another slot or wait until it is free"
+        )
     # The bring-up (a detached `cockpit slot bringup N`) runs the pack's up, the slot browser, and the dev servers.
     warm_slot(number, ticket, who, pack)
     if (pack.get("slot_provider") or "none") in ("none", "", "pack"):
-        held = _ticket_repos(pack, ticket)   # the ticket's own checkouts when it has some (a per-ticket session), else every repo
+        held = _ticket_repos(
+            pack, ticket
+        )  # the ticket's own checkouts when it has some (a per-ticket session), else every repo
         for name in held:
             worktree_add(pack, ticket, name)
         if not held:
             worktree_add(pack, ticket)
         _set_push_mode(pack, ticket, who == "human")
     from .slots import capture_baseline, touch
+
     capture_baseline(pack, number)
     touch(number)
     for name in repos:
@@ -2521,6 +2915,7 @@ def finish_open_runs(pack, ticket: str) -> list:
     A card still waiting on a parent (todo) has not run, so it is left as it is.
     """
     from .kanban import board_cards
+
     failed = []
     connection = _open(pack["board"])
     if connection is None:
@@ -2533,11 +2928,18 @@ def finish_open_runs(pack, ticket: str) -> list:
             title = str(card.get("title") or "")
             if not assignee.startswith("tester") and ": test" not in title:
                 continue
-            if card.get("status") not in ("ready", "running", "in_progress", "claimed", "scheduled"):   # scheduled: waits on a quota
+            if card.get("status") not in (
+                "ready",
+                "running",
+                "in_progress",
+                "claimed",
+                "scheduled",
+            ):  # scheduled: waits on a quota
                 continue
             if card.get("status") == "scheduled":
                 # its own batch, so the guarded block's answer says whether it failed or a worker took it meanwhile
                 from .kanban import BoardWrites
+
                 writes = BoardWrites(pack["board"])
                 writes.unblock(card["id"])
                 writes.block(card["id"], f"failed {pack.get('name') or ''}", guard=True)
@@ -2559,6 +2961,7 @@ def finish_open_runs(pack, ticket: str) -> list:
 def _session_command(pack, action: str, slot: int, ticket: str, human_only: bool = False) -> None:
     """The pack's slots.session open or close command. Open's extras are the human's session only."""
     from .slots import CommandProvider, caller
+
     words = (((pack or {}).get("slots") or {}).get("session") or {}).get(action)
     if not words or (human_only and caller() != "human"):
         return
@@ -2570,6 +2973,7 @@ def _session_command(pack, action: str, slot: int, ticket: str, human_only: bool
 def session_close(pack, slot) -> str:
     """Stop the runtime, run the pack's close, and put the checkout back in lane mode, which cannot push."""
     from .slots import read_owner, read_ticket, stop_slot_runtime, write_owner, write_ticket
+
     number = int(slot)
     close = ((pack or {}).get("slots") or {}).get("close") or {}
     if close.get("human_only") and read_owner(number) != "human":
@@ -2585,10 +2989,12 @@ def session_close(pack, slot) -> str:
         _provider(pack).down(number)
     else:
         from .slots import keep_stack
-        keep_stack(number)   # the cleanup takes it down once idle
+
+        keep_stack(number)  # the cleanup takes it down once idle
     write_owner(number, "free")
     write_ticket(number, "")
     from .slots import clear_release_claim
+
     clear_release_claim(number)
     return f"closed {number} was {previous} owner {read_owner(number)} stopped {int(bool(stopped.get('browser'))) + len(stopped.get('servers') or [])}"
 
@@ -2599,6 +3005,7 @@ def session_handoff(pack, slot, lane) -> str:
     from .halt import refuse
     from .kanban import place_card
     from .slots import _read_runtime, _stop_pid, clear_release_claim, read_owner, read_ticket, write_owner
+
     number = int(slot)
     if read_owner(number) not in ("human", "free"):
         raise CockpitError(f"slot {number} is not the human's to hand off ({read_owner(number)})")
@@ -2607,28 +3014,49 @@ def session_handoff(pack, slot, lane) -> str:
         refuse(ticket)
     seat = str(lane or "").strip()
     if seat.startswith("lane:"):
-        seat = seat[len("lane:"):]
+        seat = seat[len("lane:") :]
     if not seat:
         from .kanban import open_cards
         from .lanes import free_lane
+
         seat = free_lane("worker", pack, open_cards(pack["board"]), ticket=ticket)
     owner = f"lane:{seat}"
     if ticket:
-        _session_command(pack, "handoff", number, ticket)   # the pack's hook (stop the human's browser, say)
+        _session_command(pack, "handoff", number, ticket)  # the pack's hook (stop the human's browser, say)
     record = _read_runtime(number)
     if record.get("browser"):
         _stop_pid(record["browser"])
     write_owner(number, owner)
-    clear_release_claim(number)   # the human's session re-owned it: no release claim any more
+    clear_release_claim(number)  # the human's session re-owned it: no release claim any more
     if ticket:
         from .kanban import open_cards
         from .lanes import free_lane
-        work = place_card(pack["board"], card_title("work", ticket, pack=pack), seat, "ready", kind="work", ticket=ticket, pack=pack)
+
+        work = place_card(
+            pack["board"], card_title("work", ticket, pack=pack), seat, "ready", kind="work", ticket=ticket, pack=pack
+        )
         tester = free_lane("tester", pack, open_cards(pack["board"]), ticket=ticket)
-        test = place_card(pack["board"], card_title("tester", ticket, pack=pack), tester, "ready", parents=[work], kind="tester", ticket=ticket,
-                          pack=pack)   # the chain's tester, not a Test kickoff
+        test = place_card(
+            pack["board"],
+            card_title("tester", ticket, pack=pack),
+            tester,
+            "ready",
+            parents=[work],
+            kind="tester",
+            ticket=ticket,
+            pack=pack,
+        )  # the chain's tester, not a Test kickoff
         reviewer = free_lane("reviewer", pack, open_cards(pack["board"]), ticket=ticket)
-        place_card(pack["board"], card_title("review", ticket, pack=pack), reviewer, "ready", parents=[test], kind="review", ticket=ticket, pack=pack)
+        place_card(
+            pack["board"],
+            card_title("review", ticket, pack=pack),
+            reviewer,
+            "ready",
+            parents=[test],
+            kind="review",
+            ticket=ticket,
+            pack=pack,
+        )
         _set_push_mode(pack, ticket, False)
     return f"handoff {number} {owner}"
 
@@ -2639,6 +3067,7 @@ def _origin_probe(url: str) -> bool:
         return False
     import socket
     from urllib.parse import urlparse
+
     parsed = urlparse(url)
     host = parsed.hostname
     if not host:
@@ -2667,6 +3096,7 @@ def save_demo(ticket, record, slot: int = 1) -> dict:
     """The demo file keeps environment, account, links, and steps. The secret goes to the slot copy."""
     from .paths import qa
     from .slots import write_slot_secret
+
     clean = {}
     secret = {}
     for key, value in (record or {}).items():
@@ -2725,6 +3155,7 @@ def _standup_window_day(pack, folder) -> str:
     if re.match(r"\d{4}-\d{2}-\d{2}T", since):
         return since[:10]
     from .window import pack_standup, window_start
+
     hour, days, minute = pack_standup(pack)
     return window_start(hour=hour, working=days, minute=minute).date().isoformat()
 
@@ -2736,16 +3167,18 @@ def standup_send(pack, text) -> dict:
     folder = platform_dir()
     markdown = os.path.join(folder, "standup.md")
     from .standupnote import chat_file
+
     slack = os.path.join(folder, chat_file(pack))
     drafted = open(markdown, encoding="utf-8").read().strip() if os.path.isfile(markdown) else ""
     channel = open(slack, encoding="utf-8").read().strip() if drafted and os.path.isfile(slack) else ""
     if channel and (not body or body == drafted):
-        body = channel   # the draft as drafted goes out in the channel's own format
+        body = channel  # the draft as drafted goes out in the channel's own format
     elif not body:
         body = drafted
     if not body:
         raise CockpitError("the note is empty")
     from .notify import command, run
+
     folder = platform_dir()
     os.makedirs(folder, exist_ok=True)
     today = time.strftime("%Y-%m-%d")
@@ -2765,8 +3198,10 @@ def standup_send(pack, text) -> dict:
     if not sent:
         raise CockpitError(detail)
     write_text(sent_path, body + "\n")
-    _write(os.path.join(folder, "standup-sent.json"), {"day": _standup_window_day(pack, folder), "sent_on": today,
-                                                        "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    _write(
+        os.path.join(folder, "standup-sent.json"),
+        {"day": _standup_window_day(pack, folder), "sent_on": today, "time": time.strftime("%Y-%m-%dT%H:%M:%S")},
+    )
     return {"ok": True, "sent": True, "out": detail}
 
 
@@ -2774,15 +3209,21 @@ def kickoff_text(pack, ticket, mode, prompt) -> str:
     from .pack import agent_launch
     from .prompts import resolve
     from .registry import kickoff_modes
+
     skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
     launch = agent_launch(pack)
     # A question's answer is read in the Inbox (cockpitlib.answers): the complete call's summary and the files the lane
     # wrote under qa/<ticket>/ are the row. The other modes' work reaches the human through their intents and cards.
     question = (kickoff_modes(pack).get(mode) or {}).get("capacity_bucket") == "question"
-    finish = ("Finish with the board's complete call: your summary and every file you wrote under "
-              f"{qa_of(ticket)}/ reach the human's Inbox as the answer. Name each file you wrote in the summary; "
-              "a question for the human is a block, as always.") if question else \
-        "Finish with the board's complete call. The human reads it on the Cockpit page."
+    finish = (
+        (
+            "Finish with the board's complete call: your summary and every file you wrote under "
+            f"{qa_of(ticket)}/ reach the human's Inbox as the answer. Name each file you wrote in the summary; "
+            "a question for the human is a block, as always."
+        )
+        if question
+        else "Finish with the board's complete call. The human reads it on the Cockpit page."
+    )
     lines = [
         f"{ticket}: {mode}",
         resolve(pack, prompt) if prompt else f"Kick off {ticket}.",
@@ -2795,6 +3236,7 @@ def kickoff_text(pack, ticket, mode, prompt) -> str:
         lines.append(f"Coding tool home: {launch['home']}")
     if mode == "bumps" and (pack.get("bump_sequence") or {}).get("stages"):
         from .sequence import order_text
+
         lines.append("Each PR goes out as a sequence, " + order_text(pack["bump_sequence"]) + ".")
     checkout = worktree_of(ticket) if ticket else ""
     if checkout and os.path.isdir(checkout):

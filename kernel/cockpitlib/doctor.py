@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Health of a bound workspace. A red doctor is a failed setup."""
+
 import os
 import re
 
@@ -8,7 +9,17 @@ from .egress import check
 from .lanes import seats_from
 from .pack import extra_plugins_for, plugin_root, seat_skills_for
 from .paths import hermes_home
-from .setup import CRON_JOBS, calls_tools, cron_home, cron_plan, gateway_status, plugin_enabled, plugin_present, profile_dir, registered_jobs
+from .setup import (
+    CRON_JOBS,
+    calls_tools,
+    cron_home,
+    cron_plan,
+    gateway_status,
+    plugin_enabled,
+    plugin_present,
+    profile_dir,
+    registered_jobs,
+)
 from .store import read_db
 
 
@@ -18,7 +29,7 @@ from .store import read_db
 HERMES_VERIFIED = ("0.22", "0.23")
 
 
-VERSION_TIMEOUT = 180   # a fresh Hermes home prepares its runtime on the first call
+VERSION_TIMEOUT = 180  # a fresh Hermes home prepares its runtime on the first call
 
 
 def _hermes() -> dict:
@@ -28,11 +39,14 @@ def _hermes() -> dict:
     recorded shapes is accepted and says so; a probe that did not pass says why."""
     import shutil
     import subprocess
+
     hermes = shutil.which("hermes")
     if not hermes:
         return {"version": "", "problem": "hermes not found", "note": ""}
     try:
-        done = subprocess.run([hermes, "--version"], capture_output=True, text=True, timeout=VERSION_TIMEOUT, check=False)
+        done = subprocess.run(
+            [hermes, "--version"], capture_output=True, text=True, timeout=VERSION_TIMEOUT, check=False
+        )
     except subprocess.TimeoutExpired:
         return {"version": "", "problem": f"hermes --version did not answer within {VERSION_TIMEOUT} s", "note": ""}
     match = re.search(r"v(\d+)\.(\d+)\.(\d+)", done.stdout or "")
@@ -45,16 +59,27 @@ def _hermes() -> dict:
     unchecked = f"hermes {version} is not a version this plugin was checked against ({', '.join(HERMES_VERIFIED)})"
     newest = max(tuple(int(part) for part in known.split(".")) for known in HERMES_VERIFIED)
     if int(match.group(1)) != newest[0] or int(match.group(2)) < newest[1]:
-        return {"version": version, "problem": unchecked, "note": ""}   # older, or another major: no probe makes up for that
+        return {
+            "version": version,
+            "problem": unchecked,
+            "note": "",
+        }  # older, or another major: no probe makes up for that
     from .hookprobe import probe
+
     why = probe()
     if why:
-        return {"version": version, "problem": unchecked,
-                "note": f"hermes {version}: the live hook probe did not pass, so the version stays unaccepted: {why}"}
-    return {"version": version, "problem": "",
-            "note": f"hermes {version} is newer than the versions this plugin was checked against ({', '.join(HERMES_VERIFIED)}): "
-                    "its hooks answered the recorded shapes in a live probe, so doctor accepts it (the board, "
-                    "delegation and config shapes were not probed)"}
+        return {
+            "version": version,
+            "problem": unchecked,
+            "note": f"hermes {version}: the live hook probe did not pass, so the version stays unaccepted: {why}",
+        }
+    return {
+        "version": version,
+        "problem": "",
+        "note": f"hermes {version} is newer than the versions this plugin was checked against ({', '.join(HERMES_VERIFIED)}): "
+        "its hooks answered the recorded shapes in a live probe, so doctor accepts it (the board, "
+        "delegation and config shapes were not probed)",
+    }
 
 
 def hermes_check() -> dict:
@@ -93,14 +118,18 @@ def _plugin_problems(name, home, plugins=(COCKPIT,)) -> list:
 
 
 def _skill_problems(name, home, skills) -> list:
-    return [f"{name} skills/ lacks {skill['name']}" for skill in skills
-            if not os.path.isfile(os.path.join(home, "skills", skill["name"], "SKILL.md"))]
+    return [
+        f"{name} skills/ lacks {skill['name']}"
+        for skill in skills
+        if not os.path.isfile(os.path.join(home, "skills", skill["name"], "SKILL.md"))
+    ]
 
 
 def _env_file_problems(pack) -> list:
     """A seat env file holds secrets: it exists, only its owner reads it, and it is outside every git tree."""
     import subprocess
     from .pack import seat_env_files
+
     problems = []
     for kind in seats_from(pack):
         for path in seat_env_files(pack, kind):
@@ -109,8 +138,12 @@ def _env_file_problems(pack) -> list:
                 continue
             if os.stat(path).st_mode & 0o077:
                 problems.append(f"env file {path} is readable by others (chmod 600)")
-            done = subprocess.run(["git", "-C", os.path.dirname(path), "rev-parse", "--is-inside-work-tree"],
-                                  capture_output=True, text=True, check=False)
+            done = subprocess.run(
+                ["git", "-C", os.path.dirname(path), "rev-parse", "--is-inside-work-tree"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
             if done.stdout.strip() == "true":
                 problems.append(f"env file {path} is inside a git tree")
     return sorted(set(problems))
@@ -120,7 +153,10 @@ def _harness_problems(pack, lane, folder, env: str) -> list:
     """Under lanes.browser_session a seat's .env names its own browser-harness home; a seat rendered before the setting
     still shares the machine-wide one until it is re-rendered."""
     from .setup import seat_harness_home
-    if seat_harness_home(pack, os.path.join(folder, ".env")) and not any(line.startswith("BH_HOME=") for line in env.splitlines()):
+
+    if seat_harness_home(pack, os.path.join(folder, ".env")) and not any(
+        line.startswith("BH_HOME=") for line in env.splitlines()
+    ):
         return [f"{lane} env lacks BH_HOME (lanes.browser_session): cockpit setup --rerender --seat {lane}"]
     return []
 
@@ -132,6 +168,7 @@ def last_providers(home, count: int = 2) -> list:
     says nothing about which plugin ran.
     """
     import sqlite3
+
     path = os.path.join(home, "state.db")
     if not os.path.isfile(path):
         return []
@@ -142,8 +179,11 @@ def last_providers(home, count: int = 2) -> list:
             if not {"billing_provider", "started_at"} <= columns:
                 return []
             root = " and parent_session_id is null" if "parent_session_id" in columns else ""
-            rows = connection.execute("select billing_provider, started_at from sessions where started_at is not null "
-                                      f"and billing_provider is not null and billing_provider != ''{root} order by started_at desc limit ?", (count,)).fetchall()
+            rows = connection.execute(
+                "select billing_provider, started_at from sessions where started_at is not null "
+                f"and billing_provider is not null and billing_provider != ''{root} order by started_at desc limit ?",
+                (count,),
+            ).fetchall()
         finally:
             connection.close()
     except sqlite3.Error:
@@ -173,24 +213,38 @@ def provider_drift(home, configured: str):
 def _dependencies(plugin) -> list:
     """The requirement strings a provider plugin declares (python_dependencies, or Hermes's pip_dependencies)."""
     import yaml
+
     try:
         meta = yaml.safe_load(open(os.path.join(plugin["path"], "plugin.yaml"), encoding="utf-8")) or {}
     except (OSError, yaml.YAMLError):
         return []
     if not isinstance(meta, dict):
         return []
-    return [str(item).strip() for key in ("python_dependencies", "pip_dependencies") for item in meta.get(key) or [] if str(item).strip()]
+    return [
+        str(item).strip()
+        for key in ("python_dependencies", "pip_dependencies")
+        for item in meta.get(key) or []
+        if str(item).strip()
+    ]
 
 
 def _same_provider(configured: str, used: str) -> bool:
     """Hermes resolves an alias (a short name) to its canonical id when it records the session; ask it whether two names are
     one provider. When Hermes cannot answer, they are taken as different."""
     from .hermesrt import run_helper
+
     try:
-        found = (run_helper("plugins", {"ops": [{"op": "canonical", "names": [configured, used]}]}).get("results") or [{}])[0]
+        found = (
+            run_helper("plugins", {"ops": [{"op": "canonical", "names": [configured, used]}]}).get("results") or [{}]
+        )[0]
     except Exception:
         return False
-    return isinstance(found, dict) and "error" not in found and bool(found.get(configured)) and found.get(configured) == found.get(used)
+    return (
+        isinstance(found, dict)
+        and "error" not in found
+        and bool(found.get(configured))
+        and found.get(configured) == found.get(used)
+    )
 
 
 def provider_problems(pack) -> list:
@@ -198,6 +252,7 @@ def provider_problems(pack) -> list:
     A provider whose dependency is missing fails only when a card first reaches it."""
     from .hermesrt import run_helper
     from .setup import _config_data
+
     problems = []
     for names in seats_from(pack).values():
         for lane in names:
@@ -207,20 +262,36 @@ def provider_problems(pack) -> list:
             if used and _same_provider(configured, used):
                 used = ""
             if used:
-                problems.append(f"{lane} ran its last two sessions on provider {used}, configured {configured}: "
-                                f"another provider plugin may claim {configured}")
-    wanted = sorted({requirement for plugin in (pack.get("extra_plugins") or []) if plugin["provider"]
-                     for requirement in _dependencies(plugin)})
+                problems.append(
+                    f"{lane} ran its last two sessions on provider {used}, configured {configured}: "
+                    f"another provider plugin may claim {configured}"
+                )
+    wanted = sorted(
+        {
+            requirement
+            for plugin in (pack.get("extra_plugins") or [])
+            if plugin["provider"]
+            for requirement in _dependencies(plugin)
+        }
+    )
     if not wanted:
         return problems
     try:
-        found = (run_helper("plugins", {"ops": [{"op": "installed", "requirements": wanted}]}).get("results") or [{}])[0]
+        found = (run_helper("plugins", {"ops": [{"op": "installed", "requirements": wanted}]}).get("results") or [{}])[
+            0
+        ]
     except Exception as exc:
         return [*problems, f"provider dependencies not checked: {exc}"]
     if not isinstance(found, dict) or "error" in found:
         return [*problems, f"provider dependencies not checked: {found}"]
-    return [*problems, *(f"Hermes's environment lacks {requirement}, a provider plugin's dependency"
-                         for requirement in wanted if found.get(requirement) is False)]
+    return [
+        *problems,
+        *(
+            f"Hermes's environment lacks {requirement}, a provider plugin's dependency"
+            for requirement in wanted
+            if found.get(requirement) is False
+        ),
+    ]
 
 
 def host_problems(pack) -> list:
@@ -234,10 +305,16 @@ def host_problems(pack) -> list:
     if not probes:
         sample = str(hosts[0]).replace("\\.", ".")
         return [] if check(f"curl https://{sample}", production_hosts=hosts) else ["production host NOT blocked"]
-    problems = [f"production host NOT blocked: {command}" for command in probes.get("refused") or []
-                if not check(command, production_hosts=hosts)]
-    problems += [f"production_hosts refuses a command it must allow: {command}" for command in probes.get("allowed") or []
-                 if check(command, production_hosts=hosts)]
+    problems = [
+        f"production host NOT blocked: {command}"
+        for command in probes.get("refused") or []
+        if not check(command, production_hosts=hosts)
+    ]
+    problems += [
+        f"production_hosts refuses a command it must allow: {command}"
+        for command in probes.get("allowed") or []
+        if check(command, production_hosts=hosts)
+    ]
     return problems
 
 
@@ -246,8 +323,12 @@ def allowed_read_problems(pack) -> list:
     entry never runs, and a pack that lists one means to let out what only the outbox lets out."""
     from .egress import _secret_read, kernel_refusal
     from .pack import policy
-    return [f"allowed.reads lists a command the kernel refuses: {entry}" for entry in policy(pack)["reads"]
-            if kernel_refusal(entry, pack) or _secret_read(entry)]
+
+    return [
+        f"allowed.reads lists a command the kernel refuses: {entry}"
+        for entry in policy(pack)["reads"]
+        if kernel_refusal(entry, pack) or _secret_read(entry)
+    ]
 
 
 PLAIN_READS = ("git status", "git diff", "git log")
@@ -259,6 +340,7 @@ def pack_read_problems(pack) -> list:
     kernel itself refuses is another check's, and a read the pack lists under allowed.reads is past its denies."""
     from .egress import check, explained, git_moves
     from .pack import policy
+
     egress = pack.get("egress") or {}
     rules = policy(pack)
     deny = [*(egress.get("terminal_deny") or []), *(re.escape(item) for item in rules["commands"] if item)]
@@ -285,6 +367,7 @@ def egress_key_problems(pack) -> list:
     list is a rule that does not apply, silently."""
     import difflib
     from .packkeys import EGRESS, entries, segments
+
     egress = pack.get("egress")
     if not isinstance(egress, dict):
         return []
@@ -292,7 +375,11 @@ def egress_key_problems(pack) -> list:
     found = []
     for key in sorted(str(key) for key in egress if str(key) not in known):
         close = difflib.get_close_matches(key, known, n=1, cutoff=0.6)
-        found.append(f"egress.yaml: unknown key {key}" + (f" (did you mean {close[0]}?)" if close else "") + ": no kernel code reads it")
+        found.append(
+            f"egress.yaml: unknown key {key}"
+            + (f" (did you mean {close[0]}?)" if close else "")
+            + ": no kernel code reads it"
+        )
     return found
 
 
@@ -314,17 +401,32 @@ REINSTALL = "the kernel's own deny list is damaged: put the plugin's code back (
 # {pack} (the pack's folder), {home} (the Hermes home), {plugin} (this plugin's folder) and {verified}.
 CHECKS = {
     "prompt.missing": _c(E, "write that file, or correct the prompts entry in {pack}/pack.yaml"),
-    "pack.spelling-conflict": _c(E, "give {subject} once in {pack}/pack.yaml: under its newer spelling, or under its older one"),
+    "pack.spelling-conflict": _c(
+        E, "give {subject} once in {pack}/pack.yaml: under its newer spelling, or under its older one"
+    ),
     "egress.push-blocked": _c(E, REINSTALL, security=True),
     "egress.forge-write-blocked": _c(E, REINSTALL, security=True),
     "egress.read-allowed": _c(E, REINSTALL),
-    "egress.allowed-read-denied": _c(E, "take that line out of allowed.reads in {pack}/pack.yaml: the kernel refuses it whatever a pack "
-                                        "lists, and an outward act goes through the outbox", security=True),
-    "egress.pack-refuses-read": _c(E, "narrow that rule in {pack}/egress.yaml (or refused.commands in {pack}/pack.yaml) until git status, git diff "
-                                      "and git log pass, or list the read under allowed.reads in {pack}/pack.yaml"),
-    "egress.unknown-key": _c(W, "rename that key in {pack}/egress.yaml to the key it was meant to be, or take it out", born=True),
-    "hermes.auto-decompose": _c(E, SETUP + " (it writes kanban.auto_decompose: false into {home}/config.yaml)", security=True),
-    "hermes.review-dispatch": _c(E, SETUP + " (it writes kanban.review_dispatch: false into {home}/config.yaml)", security=True),
+    "egress.allowed-read-denied": _c(
+        E,
+        "take that line out of allowed.reads in {pack}/pack.yaml: the kernel refuses it whatever a pack "
+        "lists, and an outward act goes through the outbox",
+        security=True,
+    ),
+    "egress.pack-refuses-read": _c(
+        E,
+        "narrow that rule in {pack}/egress.yaml (or refused.commands in {pack}/pack.yaml) until git status, git diff "
+        "and git log pass, or list the read under allowed.reads in {pack}/pack.yaml",
+    ),
+    "egress.unknown-key": _c(
+        W, "rename that key in {pack}/egress.yaml to the key it was meant to be, or take it out", born=True
+    ),
+    "hermes.auto-decompose": _c(
+        E, SETUP + " (it writes kanban.auto_decompose: false into {home}/config.yaml)", security=True
+    ),
+    "hermes.review-dispatch": _c(
+        E, SETUP + " (it writes kanban.review_dispatch: false into {home}/config.yaml)", security=True
+    ),
     "board.metadata": _c(E, SETUP),
     "egress.hook-allowlisted": _c(E, SETUP, security=True),
     "seat.not-applied": _c(E, SETUP),
@@ -332,26 +434,58 @@ CHECKS = {
     "seat.skill": _c(E, RERENDER),
     "seat.env-lane": _c(E, RERENDER, security=True),
     "seat.env-browser-home": _c(E, RERENDER, security=True),
-    "seat.memory-full": _c(W, "shorten {home}/profiles/{subject}/memories/MEMORY.md under 600 characters, or divide its notes with a line holding §"),
-    "egress.production-hosts-empty": _c(E, "list one pattern per production hostname under production_hosts in {pack}/egress.yaml, "
-                                           "or declare no_production_hosts: true when the project has no production", security=True),
+    "seat.memory-full": _c(
+        W,
+        "shorten {home}/profiles/{subject}/memories/MEMORY.md under 600 characters, or divide its notes with a line holding §",
+    ),
+    "egress.production-hosts-empty": _c(
+        E,
+        "list one pattern per production hostname under production_hosts in {pack}/egress.yaml, "
+        "or declare no_production_hosts: true when the project has no production",
+        security=True,
+    ),
     "egress.no-production": _c(I, "", born=True),
-    "egress.production-host-blocked": _c(E, "correct the pattern under production_hosts in {pack}/egress.yaml until it refuses that host", security=True),
-    "egress.host-probe-allowed": _c(E, "narrow the pattern under production_hosts in {pack}/egress.yaml, or correct host_probes.allowed", security=True),
-    "provider.drift": _c(W, "hermes --profile {subject} plugins list, then remove the provider plugin that claims the same id"),
-    "provider.dependencies-unchecked": _c(W, "cockpit doctor again once `hermes` answers: the provider plugins' requirements could not be asked"),
-    "provider.dependency-missing": _c(E, "install that requirement into the environment Hermes runs in (hermes --print-runtime-command names its Python)"),
+    "egress.production-host-blocked": _c(
+        E, "correct the pattern under production_hosts in {pack}/egress.yaml until it refuses that host", security=True
+    ),
+    "egress.host-probe-allowed": _c(
+        E,
+        "narrow the pattern under production_hosts in {pack}/egress.yaml, or correct host_probes.allowed",
+        security=True,
+    ),
+    "provider.drift": _c(
+        W, "hermes --profile {subject} plugins list, then remove the provider plugin that claims the same id"
+    ),
+    "provider.dependencies-unchecked": _c(
+        W, "cockpit doctor again once `hermes` answers: the provider plugins' requirements could not be asked"
+    ),
+    "provider.dependency-missing": _c(
+        E,
+        "install that requirement into the environment Hermes runs in (hermes --print-runtime-command names its Python)",
+    ),
     "fence.editor-hook": _c(E, SETUP, security=True),
-    "staging.missing": _c(W, "write {pack}/staging.yaml with an origins map, one name per origin (app: https://staging.example.test)"),
+    "staging.missing": _c(
+        W, "write {pack}/staging.yaml with an origins map, one name per origin (app: https://staging.example.test)"
+    ),
     "staging.origins-empty": _c(W, "name at least one origin with its URL under origins in {pack}/staging.yaml"),
     "repos.no-gates": _c(W, "give one repo its test command under gates in {pack}/repos.yaml"),
     "agent.home-missing": _c(E, "create that folder, or correct agent.home in {pack}/pack.yaml"),
     "skills.router-missing": _c(E, "write that file, or correct router in {pack}/skills.yaml"),
-    "env-file.missing": _c(E, "create {subject} (chmod 600) outside every git tree, or drop it from seat_config env_files in {pack}/pack.yaml", security=True),
+    "env-file.missing": _c(
+        E,
+        "create {subject} (chmod 600) outside every git tree, or drop it from seat_config env_files in {pack}/pack.yaml",
+        security=True,
+    ),
     "env-file.readable": _c(E, "chmod 600 {subject}", security=True),
-    "env-file.in-git": _c(E, "move {subject} out of the git tree and correct seat_config env_files in {pack}/pack.yaml", security=True),
-    "helper.program-missing": _c(W, "make that program executable or put it on PATH, or correct its argv in {pack}/helpers.yaml"),
-    "plugin.block-unchecked": _c(W, "install that plugin (extra_plugins in {pack}/pack.yaml), or drop its block under plugins"),
+    "env-file.in-git": _c(
+        E, "move {subject} out of the git tree and correct seat_config env_files in {pack}/pack.yaml", security=True
+    ),
+    "helper.program-missing": _c(
+        W, "make that program executable or put it on PATH, or correct its argv in {pack}/helpers.yaml"
+    ),
+    "plugin.block-unchecked": _c(
+        W, "install that plugin (extra_plugins in {pack}/pack.yaml), or drop its block under plugins"
+    ),
     "vault.locked": _c(E, "cockpit vault index", security=True),
     "vault.key-unsealed": _c(E, "cockpit vault init --key <fingerprint>", security=True),
     "vault.key-unsealed-empty": _c(W, "cockpit vault init --key <fingerprint>"),
@@ -361,32 +495,59 @@ CHECKS = {
     "gateway.state": _c(E, "hermes gateway status, then cockpit up"),
     "cron.script-missing": _c(E, SETUP),
     "hermes.version": _c(E, "install Hermes {verified} and put `hermes` on PATH"),
-    "hermes.newer-unprobed": _c(E, "install Hermes {verified}, or a plugin checked against this Hermes (cockpit update check)", security=True),
+    "hermes.newer-unprobed": _c(
+        E, "install Hermes {verified}, or a plugin checked against this Hermes (cockpit update check)", security=True
+    ),
     "hermes.note": _c(I, ""),
     "cron.not-registered": _c(E, SETUP),
     "cron.turned-off": _c(W, SETUP),
     "cron.schedule-differs": _c(W, SETUP),
     "desktop.stale-copy": _c(W, "restart the Desktop: it copies the plugin's UI again when it starts"),
-    "coding.command-missing": _c(W, "install that program or put it on PATH, or correct providers.coding.command in {pack}/pack.yaml", born=True),
+    "coding.command-missing": _c(
+        W, "install that program or put it on PATH, or correct providers.coding.command in {pack}/pack.yaml", born=True
+    ),
     "tools.video": _c(W, "install ffmpeg (it brings ffprobe) and put it on PATH", born=True),
-    "forge.cli-missing": _c(W, "install the forge's command line and put `gh` on PATH: nothing is published or watched without it", born=True),
+    "forge.cli-missing": _c(
+        W,
+        "install the forge's command line and put `gh` on PATH: nothing is published or watched without it",
+        born=True,
+    ),
     "forge.cli-login": _c(W, "gh auth login", born=True),
-    "notify.unknown-event": _c(W, "rename that key under notify in {pack}/pack.yaml to an event the kernel sends ({events}, or ci_<state>)", born=True),
-    "tracker.auth-env-unset": _c(W, "export {subject} where cockpit and the seats start, or correct tracker.auth_env in {pack}/pack.yaml", born=True),
-    "repos.path-missing": _c(W, "clone that repository there, or correct its path in {pack}/repos.yaml (a relative path starts at the workspace's parent)",
-                             born=True),
+    "notify.unknown-event": _c(
+        W,
+        "rename that key under notify in {pack}/pack.yaml to an event the kernel sends ({events}, or ci_<state>)",
+        born=True,
+    ),
+    "tracker.auth-env-unset": _c(
+        W,
+        "export {subject} where cockpit and the seats start, or correct tracker.auth_env in {pack}/pack.yaml",
+        born=True,
+    ),
+    "repos.path-missing": _c(
+        W,
+        "clone that repository there, or correct its path in {pack}/repos.yaml (a relative path starts at the workspace's parent)",
+        born=True,
+    ),
     "python.yaml-missing": _c(W, "python3 -m venv .venv && .venv/bin/pip install -e . in {plugin}", born=True),
-    "pack.finding-labels": _c(W, "write finding_labels in {pack}/pack.yaml as a list of tags, e.g. finding_labels: [B, Q]", born=True),
+    "pack.finding-labels": _c(
+        W, "write finding_labels in {pack}/pack.yaml as a list of tags, e.g. finding_labels: [B, Q]", born=True
+    ),
 }
 
-LOGIN_TIMEOUT = 15   # seconds the forge's sign-in question may take; it is asked only with --online
+LOGIN_TIMEOUT = 15  # seconds the forge's sign-in question may take; it is asked only with --online
 YAML_TIMEOUT = 20
 
 
 def _finding(check_id: str, message: str, subject: str, places: dict) -> dict:
     spec = CHECKS[check_id]
-    return {"id": check_id, "severity": spec["severity"], "security": spec["security"], "subject": subject, "message": message,
-            "fix": spec["fix"].format(subject=subject, **places)}
+    return {
+        "id": check_id,
+        "severity": spec["severity"],
+        "security": spec["security"],
+        "subject": subject,
+        "message": message,
+        "fix": spec["fix"].format(subject=subject, **places),
+    }
 
 
 def _host_check(message: str) -> str:
@@ -412,10 +573,10 @@ ENV_FILE_TAILS = {" is readable by others (chmod 600)": "env-file.readable", " i
 def _env_file_check(message: str) -> tuple:
     """(check, path) of an _env_file_problems line; each of the three is a security error."""
     if message.startswith("env file missing "):
-        return "env-file.missing", message[len("env file missing "):]
+        return "env-file.missing", message[len("env file missing ") :]
     for tail, check_id in ENV_FILE_TAILS.items():
         if message.endswith(tail):
-            return check_id, message[len("env file "):-len(tail)]
+            return check_id, message[len("env file ") : -len(tail)]
     return "env-file.in-git", message
 
 
@@ -428,12 +589,17 @@ def origins_named(origins) -> bool:
 def _coding_problems(pack) -> list:
     """providers.coding.command starts the human's coding tool: its program is a file that runs, or is on PATH."""
     import shutil
+
     command = ((pack.get("providers") or {}).get("coding") or {}).get("command")
     program = str(command[0]) if isinstance(command, list) and command else ""
     if not program:
         return []
     if os.path.isabs(program):
-        return [] if os.path.isfile(program) and os.access(program, os.X_OK) else [f"providers.coding.command: {program} is not an executable file"]
+        return (
+            []
+            if os.path.isfile(program) and os.access(program, os.X_OK)
+            else [f"providers.coding.command: {program} is not an executable file"]
+        )
     return [] if shutil.which(program) else [f"providers.coding.command: {program} is not on PATH"]
 
 
@@ -442,6 +608,7 @@ def _video_problems() -> list:
     Hermes's own tools)."""
     from .errors import CockpitError
     from .record import _tool
+
     missing = []
     for name in ("ffmpeg", "ffprobe"):
         try:
@@ -456,14 +623,21 @@ def _forge_problems(online: bool) -> list:
     question is answered by the forge over the network, so it is asked only when the human asks for network probes."""
     import shutil
     import subprocess
+
     program = shutil.which("gh")
     if not program:
         return [("forge.cli-missing", "gh is not on PATH")]
     if not online:
         return []
     try:
-        done = subprocess.run([program, "auth", "status"], capture_output=True, text=True, timeout=LOGIN_TIMEOUT, check=False,
-                              stdin=subprocess.DEVNULL)
+        done = subprocess.run(
+            [program, "auth", "status"],
+            capture_output=True,
+            text=True,
+            timeout=LOGIN_TIMEOUT,
+            check=False,
+            stdin=subprocess.DEVNULL,
+        )
     except subprocess.TimeoutExpired:
         return [("forge.cli-login", f"gh auth status did not answer within {LOGIN_TIMEOUT} s")]
     except OSError as exc:
@@ -474,6 +648,7 @@ def _forge_problems(online: bool) -> list:
 def _notify_problems(pack) -> list:
     """The notify keys no kernel code sends: a command under one of them never runs."""
     from .notify import known_event
+
     return [str(event) for event in (pack.get("notify") or {}) if not known_event(str(event))]
 
 
@@ -488,6 +663,7 @@ def _tracker_env_problems(pack) -> list:
 def _repo_path_problems(pack) -> list:
     """[(name, path)] of each repo whose folder is not there: a relative path starts at the workspace's parent."""
     from .paths import root
+
     missing = []
     for repo in (pack.get("repos") or {}).get("repos") or []:
         path = repo.get("path") if isinstance(repo, dict) else None
@@ -503,6 +679,7 @@ def _python_problems() -> list:
     """A cron or a hook starts cockpit with a bare PATH: its python3 has PyYAML, or the plugin has a .venv to fall back on."""
     import shutil
     import subprocess
+
     if os.path.exists(os.path.join(plugin_root(), ".venv", "bin", "python")):
         return []
     program = shutil.which("python3")
@@ -518,15 +695,22 @@ def _python_problems() -> list:
 def _collect(pack, online: bool) -> tuple:
     """(findings, what the running Hermes said): one pass over every check, in the order doctor has always listed them."""
     from .prompts import problems as prompt_problems
-    places = {"pack": pack.get("_dir") or "", "home": hermes_home(), "plugin": plugin_root(), "verified": " or ".join(HERMES_VERIFIED)}
+
+    places = {
+        "pack": pack.get("_dir") or "",
+        "home": hermes_home(),
+        "plugin": plugin_root(),
+        "verified": " or ".join(HERMES_VERIFIED),
+    }
     found = []
 
     def add(check_id, message, subject="", **more):
         found.append(_finding(check_id, message, subject, {**places, **more}))
 
     for line in prompt_problems(pack):
-        add("prompt.missing", line, line[len("prompt "):].split(" missing: ", 1)[0])
+        add("prompt.missing", line, line[len("prompt ") :].split(" missing: ", 1)[0])
     from .pack import spelling_conflicts
+
     for line in spelling_conflicts(pack):
         add("pack.spelling-conflict", line, line.split(" is given twice", 1)[0])
     if not check("git push origin x"):
@@ -571,7 +755,11 @@ def _collect(pack, online: bool) -> tuple:
                 add("seat.plugin", line, lane)
             for line in _skill_problems(lane, folder, seat_skills_for(pack, kind)):
                 add("seat.skill", line, lane)
-            env = open(os.path.join(folder, ".env"), encoding="utf-8").read() if os.path.isfile(os.path.join(folder, ".env")) else ""
+            env = (
+                open(os.path.join(folder, ".env"), encoding="utf-8").read()
+                if os.path.isfile(os.path.join(folder, ".env"))
+                else ""
+            )
             if f"COCKPIT_LANE={lane}" not in env:
                 add("seat.env-lane", f"{lane} env lacks COCKPIT_LANE", lane)
             for line in _harness_problems(pack, lane, folder, env):
@@ -590,19 +778,28 @@ def _collect(pack, online: bool) -> tuple:
     for line in host_problems(pack):
         if declared_none and _host_check(line) == "egress.production-hosts-empty":
             # the pack answered the question: there is no production to refuse, which is not the same as not saying
-            add("egress.no-production", "egress no_production_hosts: the pack declares that this project has no production")
+            add(
+                "egress.no-production",
+                "egress no_production_hosts: the pack declares that this project has no production",
+            )
             continue
         add(_host_check(line), line)
     for line in provider_problems(pack):
         add(_provider_check(line), line, line.split(" ", 1)[0] if _provider_check(line) == "provider.drift" else "")
     from .setup import cursor_hook_installed, cursor_hooks_path
+
     if (pack.get("agent") or {}).get("cursor_hooks") and not cursor_hook_installed():
-        add("fence.editor-hook", f"cockpit's fence is not in {cursor_hooks_path()} (agent.cursor_hooks): run setup", cursor_hooks_path())
+        add(
+            "fence.editor-hook",
+            f"cockpit's fence is not in {cursor_hooks_path()} (agent.cursor_hooks): run setup",
+            cursor_hooks_path(),
+        )
     staging = os.path.join(pack["_dir"], "staging.yaml")
     if not os.path.isfile(staging):
         add("staging.missing", "staging.yaml missing", staging)
     if os.path.isfile(staging):
         import yaml
+
         origins = (yaml.safe_load(open(staging, encoding="utf-8")) or {}).get("origins") or {}
         if not origins_named(origins):
             add("staging.origins-empty", "staging origins empty", staging)
@@ -610,6 +807,7 @@ def _collect(pack, online: bool) -> tuple:
     if repos and not any(repo.get("gates") for repo in repos):
         add("repos.no-gates", "no repo gates")
     from .pack import agent_launch
+
     launch = agent_launch(pack)
     if launch["home"] and not os.path.isdir(launch["home"]):
         add("agent.home-missing", "agent home missing", launch["home"])
@@ -619,23 +817,31 @@ def _collect(pack, online: bool) -> tuple:
         check_id, path = _env_file_check(line)
         add(check_id, line, path)
     from .helpers import problems as helper_problems
+
     for line in helper_problems(pack):
         add("helper.program-missing", line, line.split(":", 1)[0])
     for name in pack.get("_plugins_unchecked") or []:
         add("plugin.block-unchecked", f"plugins.{name}: the plugin is not installed, so its block is not checked", name)
     from .scrub import locked
+
     if locked():
         add("vault.locked", "vault locked: the scrub index lacks logins added since (cockpit vault index)")
     from . import vault
+
     if vault.needs_seal():
         # a public key with nothing to seal yet is a reminder; a key or an entry left unwrapped is an exposure
-        add("vault.key-unsealed" if vault.key_needs_wrap() or vault._vault_material() else "vault.key-unsealed-empty", "vault key not sealed")
+        add(
+            "vault.key-unsealed" if vault.key_needs_wrap() or vault._vault_material() else "vault.key-unsealed-empty",
+            "vault key not sealed",
+        )
     from .resume import hook_installed, hook_registered
+
     if not hook_installed():
         add("resume.hook-missing", "resume hook missing")
     if not hook_registered():
         add("resume.hook-unregistered", "resume hook not registered")
     from .setup import seat_drift
+
     for line in seat_drift(pack):
         add("seat.drift", line)
     if gateway_status() not in ("running", "stopped"):
@@ -652,10 +858,15 @@ def _collect(pack, online: bool) -> tuple:
             add("cron.not-registered", f"{action['name']} cron not registered", action["name"])
             continue
         if action["op"] == "remove":
-            add("cron.turned-off", f"{action['name']} cron is registered but the pack turns it off: run setup", action["name"])
+            add(
+                "cron.turned-off",
+                f"{action['name']} cron is registered but the pack turns it off: run setup",
+                action["name"],
+            )
             continue
         add("cron.schedule-differs", f"{action['name']} cron schedule differs", action["name"])
     from .setup import desktop_copy_stale
+
     stale = desktop_copy_stale()
     if stale:
         add("desktop.stale-copy", stale)
@@ -666,9 +877,14 @@ def _collect(pack, online: bool) -> tuple:
     for check_id, line in _forge_problems(online):
         add(check_id, line, "gh")
     from .notify import EVENTS
+
     for event in _notify_problems(pack):
-        add("notify.unknown-event", f"notify.{event}: no kernel code sends an event of that name, so its command never runs", event,
-            events=", ".join(EVENTS))
+        add(
+            "notify.unknown-event",
+            f"notify.{event}: no kernel code sends an event of that name, so its command never runs",
+            event,
+            events=", ".join(EVENTS),
+        )
     for name in _tracker_env_problems(pack):
         add("tracker.auth-env-unset", f"tracker.auth_env: {name} is not set in this environment", name)
     for name, path in _repo_path_problems(pack):
@@ -676,6 +892,7 @@ def _collect(pack, online: bool) -> tuple:
     for line in _python_problems():
         add("python.yaml-missing", line)
     from .prwatch import finding_labels_problem
+
     labels_problem = finding_labels_problem(pack)
     if labels_problem:
         add("pack.finding-labels", f"finding_labels {labels_problem}", "finding_labels")
@@ -698,13 +915,21 @@ def failing(found, strict: bool = False) -> list:
 def report(pack, online: bool = False, strict: bool = False) -> dict:
     """What `cockpit doctor --json` prints: the verdict, the counts, the pack, the running Hermes and every finding."""
     found, hermes = _collect(pack, online)
-    return {"ok": not failing(found, strict), "errors": sum(item["severity"] == E for item in found),
-            "warnings": sum(item["severity"] == W for item in found), "pack": pack.get("name") or "", "hermes": hermes["version"],
-            "findings": found}
+    return {
+        "ok": not failing(found, strict),
+        "errors": sum(item["severity"] == E for item in found),
+        "warnings": sum(item["severity"] == W for item in found),
+        "pack": pack.get("name") or "",
+        "hermes": hermes["version"],
+        "findings": found,
+    }
 
 
 def run(pack) -> list:
     """The lines that have always failed doctor, in their order: every error, and every warning that was a failure
     before the tiers existed. Empty means green. A warning born with the tiers is in findings() only."""
-    return [item["message"] for item in findings(pack)
-            if item["severity"] == E or (item["severity"] == W and not CHECKS[item["id"]]["born"])]
+    return [
+        item["message"]
+        for item in findings(pack)
+        if item["severity"] == E or (item["severity"] == W and not CHECKS[item["id"]]["born"])
+    ]

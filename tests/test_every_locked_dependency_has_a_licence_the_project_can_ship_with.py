@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Every locked dependency declares a licence the project can be distributed with under AGPL-3.0-or-later, read from
 what is installed, and docs/contributing/dependencies.md lists each one with that licence."""
+
 import json
 import os
 import re
@@ -31,7 +32,9 @@ NODE_LOCK = json.load(open(os.path.join(ROOT, "desktop", "package-lock.json"), e
 
 def _locked(name: str) -> list:
     with open(os.path.join(ROOT, name), encoding="utf-8") as handle:
-        return sorted({match.group(1).lower() for match in (re.match(r"^([A-Za-z0-9_.\-]+)==", line) for line in handle) if match})
+        return sorted(
+            {match.group(1).lower() for match in (re.match(r"^([A-Za-z0-9_.\-]+)==", line) for line in handle) if match}
+        )
 
 
 PYTHON = sorted(set(_locked("requirements.lock")) | set(_locked("requirements-test.lock")))
@@ -55,12 +58,18 @@ def _acceptable(name: str, expression: str) -> bool:
         return False
     if REVIEWED.get(name) == expression:
         return True
-    return all(any(choice.strip("() ") in ALLOWED for choice in re.split(r"\s+OR\s+", part))
-               for part in re.split(r"\s+AND\s+", expression))
+    return all(
+        any(choice.strip("() ") in ALLOWED for choice in re.split(r"\s+OR\s+", part))
+        for part in re.split(r"\s+AND\s+", expression)
+    )
 
 
 def test_the_rule_reads_an_expression_as_spdx_does():
-    assert _acceptable("x", "MIT") and _acceptable("x", "Apache-2.0 OR BSD-2-Clause") and _acceptable("x", "GPL-3.0-only OR MIT")
+    assert (
+        _acceptable("x", "MIT")
+        and _acceptable("x", "Apache-2.0 OR BSD-2-Clause")
+        and _acceptable("x", "GPL-3.0-only OR MIT")
+    )
     assert _acceptable("x", "MIT AND BSD-3-Clause") and not _acceptable("x", "MIT AND GPL-2.0-only")
     assert not _acceptable("x", "") and not _acceptable("x", "MPL-2.0") and not _acceptable("x", "SSPL-1.0")
     assert _acceptable("certifi", "MPL-2.0") and not _acceptable("certifi", "GPL-2.0-only")
@@ -77,7 +86,9 @@ def test_a_locked_python_package_has_a_licence_on_the_list_and_a_row_on_the_page
         licence = _declared(name)
     except metadata.PackageNotFoundError:
         pytest.skip(f"{name} is locked and not installed here: its licence cannot be read from its metadata")
-    assert _acceptable(name, licence), f"{name} declares {licence or 'no licence'}: not on the list in docs/contributing/dependencies.md"
+    assert _acceptable(name, licence), (
+        f"{name} declares {licence or 'no licence'}: not on the list in docs/contributing/dependencies.md"
+    )
     assert f"| `{name}` | {licence} |" in PAGE, f"docs/contributing/dependencies.md has no row `{name}` with {licence}"
 
 
@@ -87,13 +98,23 @@ def test_a_locked_package_of_the_page_has_a_licence_on_the_list_and_a_row_on_the
     locked = NODE_LOCK["packages"]["node_modules/" + name]
     if os.path.isfile(manifest):
         licence = json.load(open(manifest, encoding="utf-8")).get("license") or ""
-        assert licence == locked.get("license"), f"{name}: installed says {licence}, the lock says {locked.get('license')}"
+        assert licence == locked.get("license"), (
+            f"{name}: installed says {licence}, the lock says {locked.get('license')}"
+        )
     elif locked.get("optional") and os.path.isdir(os.path.join(ROOT, "desktop", "node_modules")):
-        licence = locked.get("license") or ""  # another platform's program is never installed here: the lock is its record
+        licence = (
+            locked.get("license") or ""
+        )  # another platform's program is never installed here: the lock is its record
     else:
-        pytest.skip(f"{name} is not installed here (run `npm ci` in desktop/): its licence cannot be read from its manifest")
+        pytest.skip(
+            f"{name} is not installed here (run `npm ci` in desktop/): its licence cannot be read from its manifest"
+        )
     assert _acceptable(name, licence), f"{name} declares {licence or 'no licence'}"
-    row = "| `@esbuild/*` (one per platform, optional) | MIT |" if name.startswith("@esbuild/") else f"| `{name}` | {licence} |"
+    row = (
+        "| `@esbuild/*` (one per platform, optional) | MIT |"
+        if name.startswith("@esbuild/")
+        else f"| `{name}` | {licence} |"
+    )
     assert row in PAGE, f"docs/contributing/dependencies.md has no row for {name} with {licence}"
 
 

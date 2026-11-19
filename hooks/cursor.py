@@ -7,6 +7,7 @@ Hermes never sees that agent's tool calls, so its pre_tool_call hook cannot fenc
 hook instead. A call outside a cockpit lane (no COCKPIT_LANE: a person's own Cursor session) is allowed untouched. In a
 lane, unreadable input and any failure of the fence itself are refused.
 """
+
 import json
 import os
 import sys
@@ -14,17 +15,26 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 try:
     from _boot import boot
+
     boot(__file__)
     BOOT_ERROR = ""
-except Exception as exc:   # judged in main(): a lane is refused, a person's own call goes through
+except Exception as exc:  # judged in main(): a lane is refused, a person's own call goes through
     BOOT_ERROR = f"{type(exc).__name__}: {exc}"
 
 # Cursor's tool names, as its preToolUse payload gives them, mapped to the Hermes names the fence knows.
 NAMES = {
     "Shell": "terminal",
-    "Write": "write_file", "Edit": "write_file", "StrReplace": "write_file", "MultiEdit": "write_file",
-    "Delete": "write_file", "EditNotebook": "write_file", "ApplyPatch": "apply_patch",
-    "Read": "read_file", "Grep": "grep", "Glob": "glob", "LS": "list",
+    "Write": "write_file",
+    "Edit": "write_file",
+    "StrReplace": "write_file",
+    "MultiEdit": "write_file",
+    "Delete": "write_file",
+    "EditNotebook": "write_file",
+    "ApplyPatch": "apply_patch",
+    "Read": "read_file",
+    "Grep": "grep",
+    "Glob": "glob",
+    "LS": "list",
 }
 
 
@@ -55,6 +65,7 @@ def _verdict(payload) -> tuple:
     if here and os.path.isdir(here):
         os.chdir(here)
     from cockpitlib.egress import check_tool, explained
+
     reason = check_tool(name, tool_input)
     return ("deny", explained(reason)) if reason else ("allow", "")
 
@@ -62,7 +73,7 @@ def _verdict(payload) -> tuple:
 def main() -> int:
     """Cursor lets a call through when its hook crashes, so in a lane every failure here is a refusal instead."""
     lane = os.environ.get("COCKPIT_LANE")
-    try:   # read it all first: Cursor is still writing a large Write payload
+    try:  # read it all first: Cursor is still writing a large Write payload
         payload = json.load(sys.stdin)
     except Exception:
         payload = None

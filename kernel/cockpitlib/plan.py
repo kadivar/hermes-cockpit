@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The one plan file per ticket: a head, then `## ` sections in any order."""
+
 import os
 import re
 
@@ -31,7 +32,9 @@ def _parse(text: str) -> tuple:
                 found.append(current)
             continue
         (current[1] if current is not None else head).append(line)
-    return "\n".join(head).strip(), [[name, re.sub(r"\n{3,}", "\n\n", "\n".join(lines).strip())] for name, lines in found]
+    return "\n".join(head).strip(), [
+        [name, re.sub(r"\n{3,}", "\n\n", "\n".join(lines).strip())] for name, lines in found
+    ]
 
 
 _NESTED_BRIEF = re.compile(r"^(#{3,6})\s*Brief\b[^\n]*$", re.I)
@@ -46,7 +49,7 @@ def _nested_brief(body: str) -> str:
             continue
         level = len(match.group(1))
         kept = []
-        for later in lines[index + 1:]:
+        for later in lines[index + 1 :]:
             heading = re.match(r"^(#{1,6})\s", later)
             if heading and len(heading.group(1)) <= level:
                 break
@@ -84,7 +87,7 @@ def _put(found: list, name: str, body: str, add: bool = False) -> None:
     found.append([name, body])
 
 
-OUTSIDE_MARK = "outside work, no intake plan"   # in kickoff.OUTSIDE_GO, the decision a kickoff of outside work records
+OUTSIDE_MARK = "outside work, no intake plan"  # in kickoff.OUTSIDE_GO, the decision a kickoff of outside work records
 
 
 def init(ticket: str, body: str, decision: str, outline: bool = False) -> str:
@@ -101,12 +104,14 @@ def init(ticket: str, body: str, decision: str, outline: bool = False) -> str:
             if {name for name, _body in found} <= {"Decision", CHANGES}:
                 new_head, sections = _parse(body)
                 names = {name for name, _body in sections}
-                kept = sections + [section for section in found if section[0] not in names]   # the outline's sections, then the go
+                kept = sections + [
+                    section for section in found if section[0] not in names
+                ]  # the outline's sections, then the go
                 write_text(path, _render(new_head, kept))
         return path
     os.makedirs(os.path.dirname(path), exist_ok=True)
     head, found = _parse(show(ticket)) if os.path.isfile(path) else ("", [])
-    if not head and [name for name, _body in found] in ([], ["Decision"]):   # a bare decision is no plan yet
+    if not head and [name for name, _body in found] in ([], ["Decision"]):  # a bare decision is no plan yet
         head, found = _parse(body or f"# Plan {ticket}")
     stamp = iso()
     if changes:
@@ -118,12 +123,14 @@ def init(ticket: str, body: str, decision: str, outline: bool = False) -> str:
 
 def require_decision(ticket: str) -> None:
     from .errors import CockpitError
+
     if not decided(ticket):
         raise CockpitError("plan has no decision")
 
 
 def require_section(ticket: str, section: str) -> None:
     from .errors import CockpitError
+
     if section not in sections(ticket):
         raise CockpitError(f"missing section {section}")
 
@@ -131,6 +138,7 @@ def require_section(ticket: str, section: str) -> None:
 def append(ticket: str, section: str, body: str) -> str:
     """Add a stamped entry to a section of an existing plan. A second entry goes under the same heading."""
     from .errors import CockpitError
+
     path = plan_path(ticket)
     if not os.path.isfile(path):
         raise CockpitError(f"no plan for {ticket}: intake writes it at go")

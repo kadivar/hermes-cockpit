@@ -7,6 +7,7 @@ cockpitlib. A secret never leaves this process: listing returns metadata, and th
 The plugin's own hooks also import fingerprints() and codes() directly, since they run in Hermes's process.
 stdin: {"ops": [{"op": name, ...}]}. stdout: {"results": [...]}, one result per op, in order.
 """
+
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ MARK = "cockpit "
 
 def _store(home):
     from agent.vault_store import VaultStore
+
     return VaultStore(base_dir=Path(home) / "vault")
 
 
@@ -35,12 +37,17 @@ def _list(op):
 def _add(op):
     """Place one login. A cockpit item for the same origin, identifier, and label is replaced, not doubled."""
     from agent.vault_store import normalize_origin
+
     store = _store(op["home"])
     origin = normalize_origin(op["origin"])
     for item in store.list_items():
         if item.label == op["label"] and item.origin == origin and item.identifier == op["identifier"]:
             store.remove_item(item.id)
-    secret = {"identifier_type": op.get("identifier_type") or "email", "identifier": op["identifier"], "password": op["password"]}
+    secret = {
+        "identifier_type": op.get("identifier_type") or "email",
+        "identifier": op["identifier"],
+        "password": op["password"],
+    }
     if op.get("otp_secret"):
         secret["otp_secret"] = op["otp_secret"]
     return store.add_item("login", op["label"], secret, origin=origin).id
@@ -58,6 +65,7 @@ def _secret(op):
     if not os.path.isfile(_vault_file(op["home"])):
         return None
     from agent.vault_store import normalize_origin
+
     store = _store(op["home"])
     origin = normalize_origin(op["origin"]) if op.get("origin") else ""
     wanted = str(op.get("identifier") or "").strip().lower()
@@ -109,6 +117,7 @@ def fingerprints(homes, salt, min_len):
 def codes(homes, at=None):
     """The current authenticator codes of every seat store, to mask them in a result."""
     from agent.vault_store import totp_now
+
     found = []
     for home in homes:
         if not os.path.isfile(_vault_file(home)):
@@ -131,11 +140,13 @@ def _codes(op):
 
 def _normalize_otp(op):
     from agent.vault_store import normalize_otp_secret
+
     return normalize_otp_secret(op["value"])
 
 
 def _totp(op):
     from agent.vault_store import totp_now
+
     return totp_now(op["seed"], at=op.get("at"))
 
 

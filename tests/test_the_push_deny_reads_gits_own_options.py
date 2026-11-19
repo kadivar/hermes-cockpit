@@ -3,6 +3,7 @@
 """The kernel's push deny reads git's argv: an option between `git` and the verb (-C, -c, --git-dir, --work-tree,
 --no-pager …), a wrapper, or an inner shell line does not carry a push past it. What was refused stays refused and a
 read stays a read, for a seat that writes, a seat that only reads, and the human."""
+
 import os
 
 import pytest
@@ -11,7 +12,7 @@ from cockpitlib import egress
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
-SEATS = ("worker-1", "reviewer", "")   # a seat that writes, a seat that only reads, the human
+SEATS = ("worker-1", "reviewer", "")  # a seat that writes, a seat that only reads, the human
 
 BEHIND_OPTIONS = (
     "git -C /work/api push origin work/TASK-100",
@@ -90,7 +91,7 @@ def test_a_read_through_gits_own_options_is_still_a_read(command):
 
 def test_a_line_the_fence_cannot_read_is_a_push_when_it_names_git_and_push():
     assert egress.check("git -C /work/api push origin 'main") == "blocked"
-    assert egress.check("git -C /work/api status 'main") == ""   # unreadable, and no push in it: as before
+    assert egress.check("git -C /work/api status 'main") == ""  # unreadable, and no push in it: as before
     assert egress.check("echo 'unbalanced") == ""
     assert egress.check(None) == "unreadable tool call"
 
@@ -108,5 +109,9 @@ def test_every_seat_and_the_human_get_the_same_answer_as_for_a_plain_push(env, p
     for command in BEHIND_OPTIONS:
         assert egress.check_bound(command) == plain, command
     assert egress.check_tool("terminal", {"command": "git -C /work/api push origin work/TASK-100"}) != ""
-    for command in ("git -C /work/api status", "git --no-pager -C /work/api log --oneline -3", "git -C /work/api stash list"):
+    for command in (
+        "git -C /work/api status",
+        "git --no-pager -C /work/api log --oneline -3",
+        "git -C /work/api stash list",
+    ):
         assert egress.check_bound(command) == egress.check_bound("git status"), command

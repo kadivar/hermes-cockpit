@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Test stand-in for the hermes CLI. It records cron jobs the way Hermes does, refuses a script the home lacks,
 and publishes a runtime command whose hermes_cli is tests/fake_hermes."""
+
 import json
 import os
 import secrets
@@ -62,6 +63,7 @@ def main(argv):
     if argv[:1] == ["--version"]:
         if os.environ.get("COCKPIT_STUB_VERSION_SLEEP"):
             import time
+
             time.sleep(float(os.environ["COCKPIT_STUB_VERSION_SLEEP"]))
         print(f"Hermes Agent v{os.environ.get('COCKPIT_STUB_VERSION') or '0.22.2'} (stub)")
         return 0
@@ -75,15 +77,19 @@ def main(argv):
     if argv[1] == "create":
         script = _option(argv, "--script")
         if not os.path.isfile(os.path.join(home, "scripts", script)):
-            print(f"Failed to create job: Script file not found: {os.path.join(home, 'scripts', script)}", file=sys.stderr)
+            print(
+                f"Failed to create job: Script file not found: {os.path.join(home, 'scripts', script)}", file=sys.stderr
+            )
             return 1
-        data["jobs"].append({
-            "id": secrets.token_hex(6),
-            "name": _option(argv, "--name"),
-            "script": script,
-            "no_agent": "--no-agent" in argv,
-            "schedule": _schedule(argv[2]),
-        })
+        data["jobs"].append(
+            {
+                "id": secrets.token_hex(6),
+                "name": _option(argv, "--name"),
+                "script": script,
+                "no_agent": "--no-agent" in argv,
+                "schedule": _schedule(argv[2]),
+            }
+        )
     if argv[1] == "edit":
         found = [job for job in data["jobs"] if job["id"] == argv[2]]
         if not found:

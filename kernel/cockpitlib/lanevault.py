@@ -6,6 +6,7 @@ Cockpit places, lists, and removes them through the hermes_side vault helper; th
 A login is placed only for an owning lane or for the seats a shared login names as readers, and only for a staging
 or slot origin.
 """
+
 import os
 import re
 
@@ -22,6 +23,7 @@ def label(kind: str, identifier: str, card: str = "") -> str:
 
 def _run(ops) -> list:
     from .hermesrt import run_helper
+
     results = run_helper("vault", {"ops": ops})["results"]
     for result in results:
         if isinstance(result, dict) and result.get("error"):
@@ -52,12 +54,25 @@ def store_stamps(pack) -> dict:
     return found
 
 
-def place(lane: str, origin: str, identifier: str, password: str, otp: str = "", kind: str = "lane", card: str = "") -> str:
+def place(
+    lane: str, origin: str, identifier: str, password: str, otp: str = "", kind: str = "lane", card: str = ""
+) -> str:
     if not password:
         raise CockpitError("a login needs its password")
-    return _run([{"op": "add", "home": profile_dir(lane), "label": label(kind, identifier, card), "origin": origin,
-                  "identifier": identifier, "identifier_type": identifier_type(identifier), "password": password,
-                  "otp_secret": otp or ""}])[0]
+    return _run(
+        [
+            {
+                "op": "add",
+                "home": profile_dir(lane),
+                "label": label(kind, identifier, card),
+                "origin": origin,
+                "identifier": identifier,
+                "identifier_type": identifier_type(identifier),
+                "password": password,
+                "otp_secret": otp or "",
+            }
+        ]
+    )[0]
 
 
 def remove(lane: str, item_id: str) -> bool:
@@ -73,7 +88,9 @@ def secret_for(pack, origin: str, identifier: str) -> str:
     lanes = [lane for lane in order if os.path.isfile(os.path.join(profile_dir(lane), "vault", "vault.json.enc"))]
     if not lanes or not identifier:
         return ""
-    for result in _run([{"op": "secret", "home": profile_dir(lane), "origin": origin, "identifier": identifier} for lane in lanes]):
+    for result in _run(
+        [{"op": "secret", "home": profile_dir(lane), "origin": origin, "identifier": identifier} for lane in lanes]
+    ):
         if isinstance(result, str) and result:
             return result
     return ""
@@ -95,6 +112,7 @@ def seats(pack) -> list:
 def accepted_origins(pack) -> list:
     """The pack's staging origins (staging.yaml), each environment's origins, and any loopback slot origin."""
     import yaml
+
     found = []
     path = os.path.join((pack or {}).get("_dir") or "", "staging.yaml")
     if os.path.isfile(path):
@@ -107,6 +125,7 @@ def accepted_origins(pack) -> list:
 
 def _origin_of(url: str) -> str:
     from urllib.parse import urlsplit
+
     parts = urlsplit(str(url or ""))
     if not parts.scheme or not parts.hostname:
         return ""
@@ -133,10 +152,15 @@ def readers(pack, origin: str, identifier: str) -> list:
     """The seats a shared login names (logins.shared[].readers, or an accounts-manifest entry's readers): seat names
     or seat kinds."""
     from .accounts import readers as account_readers
+
     kinds = seats_from(pack)
     names = []
     for row in ((pack or {}).get("logins") or {}).get("shared") or []:
-        if isinstance(row, dict) and _origin_of(row.get("origin")) == _origin_of(origin) and row.get("email") == identifier:
+        if (
+            isinstance(row, dict)
+            and _origin_of(row.get("origin")) == _origin_of(origin)
+            and row.get("email") == identifier
+        ):
             names += row.get("readers") or []
     names += account_readers(pack, origin, identifier)
     found = []
@@ -150,6 +174,7 @@ def readers(pack, origin: str, identifier: str) -> list:
 def _expected(pack) -> dict:
     """(lane, origin, identifier) -> kind: what cockpit placed, from its metadata (no key needed) and the pack."""
     from .vault import login_metadata
+
     expected = {}
     for row in login_metadata():
         if row.get("lane") and row.get("lane") in seats(pack):
@@ -162,6 +187,7 @@ def _expected(pack) -> dict:
 def _lent_cards() -> set:
     import json
     from .paths import watch_dir
+
     path = os.path.join(watch_dir(), "admin-lends.json")
     try:
         rows = json.load(open(path, encoding="utf-8"))
@@ -185,12 +211,12 @@ def audit(pack, fix: bool = False) -> list:
             origin = _origin_of(item.get("origin"))
             identifier = item.get("identifier") or ""
             tag = str(item.get("label") or "")
-            kind = tag[len(MARK):].split(" ", 1)[0] if tag.startswith(MARK) else "own"
+            kind = tag[len(MARK) :].split(" ", 1)[0] if tag.startswith(MARK) else "own"
             key = (lane, origin, identifier)
             problem = ""
             if not origin_accepted(pack, origin):
                 problem = "foreign origin"
-            elif kind == "lent" and tag[len(MARK + "lent "):].split(" ", 1)[0] not in lent:
+            elif kind == "lent" and tag[len(MARK + "lent ") :].split(" ", 1)[0] not in lent:
                 problem = "lend with no record"
             elif kind in ("lane", "shared") and expected.get(key) != kind:
                 problem = "not placed by cockpit"
@@ -209,10 +235,19 @@ def audit(pack, fix: bool = False) -> list:
     for lane, item in removals:
         remove(lane, item)
     from .vault import _previous, _scope_for
+
     for lane, origin, identifier in missing:
         stored = _previous(origin, identifier, _scope_for(False)) or {}
         if stored.get("secret"):
-            place(lane, stored.get("origin") or origin, identifier, stored["secret"], stored.get("otp") or "", kind=expected[(lane, origin, identifier)])
+            place(
+                lane,
+                stored.get("origin") or origin,
+                identifier,
+                stored["secret"],
+                stored.get("otp") or "",
+                kind=expected[(lane, origin, identifier)],
+            )
     from .scrub import rebuild
+
     rebuild()
     return audit(pack)

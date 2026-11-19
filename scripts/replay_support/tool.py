@@ -9,6 +9,7 @@ receipt   writes the hashes and counts that may leave the machine
 
 Standard library only. The kernel under replay runs in its own process (replay_support/driver.py).
 """
+
 import argparse
 import datetime
 import hashlib
@@ -25,13 +26,53 @@ VERSION = "1"
 SUPPORT = os.path.dirname(os.path.abspath(__file__))
 SPARSE_MB = 16
 # seat -> the lane its fence is asked as. `human` is no lane at all; `editor` is an editor session outside the lanes.
-SEATS = (("human", ""), ("worker", "worker-1"), ("tester", "tester-1"), ("reviewer", "reviewer"), ("intake", "intake"),
-         ("analyst", "analyst"), ("gatekeeper", "gatekeeper"), ("editor", ""))
+SEATS = (
+    ("human", ""),
+    ("worker", "worker-1"),
+    ("tester", "tester-1"),
+    ("reviewer", "reviewer"),
+    ("intake", "intake"),
+    ("analyst", "analyst"),
+    ("gatekeeper", "gatekeeper"),
+    ("editor", ""),
+)
 # commands a kernel may start that would leave the machine or reach the live runtime: each is a stand-in that refuses
-REFUSED = ("hermes", "curl", "wget", "ssh", "scp", "sftp", "rsync", "nc", "open", "xdg-open", "osascript", "docker", "kubectl",
-           "glab", "mail", "sendmail")
+REFUSED = (
+    "hermes",
+    "curl",
+    "wget",
+    "ssh",
+    "scp",
+    "sftp",
+    "rsync",
+    "nc",
+    "open",
+    "xdg-open",
+    "osascript",
+    "docker",
+    "kubectl",
+    "glab",
+    "mail",
+    "sendmail",
+)
 # what the views parse is copied whole whatever its size; anything else over the limit (a video, an archive) is listed, not read
-WHOLE = (".json", ".jsonl", ".md", ".yaml", ".yml", ".txt", ".log", ".db", ".csv", ".html", ".patch", ".diff", ".py", ".sh", "")
+WHOLE = (
+    ".json",
+    ".jsonl",
+    ".md",
+    ".yaml",
+    ".yml",
+    ".txt",
+    ".log",
+    ".db",
+    ".csv",
+    ".html",
+    ".patch",
+    ".diff",
+    ".py",
+    ".sh",
+    "",
+)
 HEAVY = (".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", "dist", "build", ".tmp")
 DIFFS_SHOWN = 5
 
@@ -47,6 +88,7 @@ class ReplayError(Exception):
 
 
 # ---- files ----
+
 
 def sha256_file(path: str) -> str:
     digest = hashlib.sha256()
@@ -105,7 +147,7 @@ def copy_tree(source: str, target: str, limit: int, skip=()) -> dict:
             os.utime(copy, ns=(seen.st_atime_ns, seen.st_mtime_ns))
             counts["files"] += 1
         dirs[:] = sorted(name for name in dirs if name not in skip and not os.path.islink(os.path.join(folder, name)))
-    for folder, made in reversed(folders):   # a folder's own time, once nothing more is written into it
+    for folder, made in reversed(folders):  # a folder's own time, once nothing more is written into it
         seen = os.stat(folder)
         os.utime(made, ns=(seen.st_atime_ns, seen.st_mtime_ns))
     return counts
@@ -168,6 +210,7 @@ def read_json(path: str):
 
 # ---- the kernel ----
 
+
 def kernel_python(kernel: str, given: str = "") -> str:
     """The interpreter a kernel runs on: the one named, its own .venv, or this one."""
     own = os.path.join(kernel, ".venv", "bin", "python")
@@ -176,6 +219,7 @@ def kernel_python(kernel: str, given: str = "") -> str:
 
 def kernel_identity(kernel: str) -> dict:
     """The kernel's commit, whether its tree has edits, and a hash of the code a replay runs."""
+
     def git(*argv) -> str:
         try:
             done = subprocess.run(["git", "-C", kernel, *argv], capture_output=True, text=True, check=False, timeout=60)
@@ -187,9 +231,14 @@ def kernel_identity(kernel: str) -> dict:
     digest = hashlib.sha256()
     for name in ("kernel", "dashboard", "hooks", "hermes_side"):
         if os.path.isdir(os.path.join(kernel, name)):
-            digest.update(f"{name}\0{tree_digest(os.path.join(kernel, name), skip=('__pycache__', 'node_modules'))}\n".encode())
-    return {"commit": commit or "unknown", "edited": bool(git("status", "--porcelain", "--untracked-files=no")) if commit else False,
-            "tree": digest.hexdigest()}
+            digest.update(
+                f"{name}\0{tree_digest(os.path.join(kernel, name), skip=('__pycache__', 'node_modules'))}\n".encode()
+            )
+    return {
+        "commit": commit or "unknown",
+        "edited": bool(git("status", "--porcelain", "--untracked-files=no")) if commit else False,
+        "tree": digest.hexdigest(),
+    }
 
 
 def run_driver(python: str, job: dict, env: dict, timeout: int) -> dict:
@@ -197,12 +246,21 @@ def run_driver(python: str, job: dict, env: dict, timeout: int) -> dict:
     job_file = job["answer"] + ".job"
     write_json(job_file, job)
     try:
-        done = subprocess.run([python, os.path.join(SUPPORT, "driver.py"), job_file], env=env, capture_output=True, text=True,
-                              check=False, timeout=timeout, cwd=env["COCKPIT_ROOT"])
+        done = subprocess.run(
+            [python, os.path.join(SUPPORT, "driver.py"), job_file],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+            cwd=env["COCKPIT_ROOT"],
+        )
     except subprocess.TimeoutExpired as exc:
         raise ReplayError(f"the kernel gave no answer in {timeout} seconds ({job['mode']})") from exc
     if done.returncode != 0 or not os.path.isfile(job["answer"]):
-        raise ReplayError(f"the kernel could not be replayed ({job['mode']}, exit {done.returncode}):\n{(done.stderr or done.stdout).strip()[-2000:]}")
+        raise ReplayError(
+            f"the kernel could not be replayed ({job['mode']}, exit {done.returncode}):\n{(done.stderr or done.stdout).strip()[-2000:]}"
+        )
     return read_json(job["answer"])
 
 
@@ -211,14 +269,30 @@ def sandbox_env(box: dict, python: str) -> dict:
     closed = "http://127.0.0.1:9"
     env = {
         "PATH": os.pathsep.join([box["bin"], "/usr/bin", "/bin", "/usr/sbin", "/sbin"]),
-        "HOME": box["user"], "TMPDIR": box["tmp"], "TZ": "UTC", "LC_ALL": "C", "PYTHONUTF8": "1", "PYTHONHASHSEED": "0",
-        "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1",
-        "COCKPIT_WORKSPACE": box["ws"], "COCKPIT_ROOT": box["root"], "COCKPIT_HERMES_HOME": box["home"], "COCKPIT_PACK": box["pack"],
-        "COCKPIT_WT": os.path.join(box["root"], "wt"), "COCKPIT_VOLUMES": os.path.join(box["root"], "volumes"),
-        "COCKPIT_CURSOR_HOOKS": os.path.join(box["user"], "cursor", "hooks.json"), "COCKPIT_NO_VENV": "1",
-        "HERMES_HOME": box["home"], "GNUPGHOME": os.path.join(box["user"], "gnupg"),
-        "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "file",
-        "REPLAY_FORGE_READS": box["reads"], "REPLAY_CALLS": box["calls"],
+        "HOME": box["user"],
+        "TMPDIR": box["tmp"],
+        "TZ": "UTC",
+        "LC_ALL": "C",
+        "PYTHONUTF8": "1",
+        "PYTHONHASHSEED": "0",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONNOUSERSITE": "1",
+        "COCKPIT_WORKSPACE": box["ws"],
+        "COCKPIT_ROOT": box["root"],
+        "COCKPIT_HERMES_HOME": box["home"],
+        "COCKPIT_PACK": box["pack"],
+        "COCKPIT_WT": os.path.join(box["root"], "wt"),
+        "COCKPIT_VOLUMES": os.path.join(box["root"], "volumes"),
+        "COCKPIT_CURSOR_HOOKS": os.path.join(box["user"], "cursor", "hooks.json"),
+        "COCKPIT_NO_VENV": "1",
+        "HERMES_HOME": box["home"],
+        "GNUPGHOME": os.path.join(box["user"], "gnupg"),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_ALLOW_PROTOCOL": "file",
+        "REPLAY_FORGE_READS": box["reads"],
+        "REPLAY_CALLS": box["calls"],
     }
     for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
         env[name] = env[name.lower()] = closed
@@ -227,6 +301,7 @@ def sandbox_env(box: dict, python: str) -> dict:
 
 def stand_ins(box: dict, python: str) -> None:
     """The commands first on the kernel's PATH: a forge that answers recorded reads, and refusals for the rest."""
+
     def put(name: str, script: str) -> None:
         path = os.path.join(box["bin"], name)
         with open(path, "w", encoding="utf-8") as handle:
@@ -239,6 +314,7 @@ def stand_ins(box: dict, python: str) -> None:
 
 
 # ---- snapshot ----
+
 
 def records_of(folder: str) -> list:
     """Every JSON record of a folder, read plainly."""
@@ -272,10 +348,19 @@ def forge_reads(records: str) -> dict:
             continue
         merged = bool(record.get("merged"))
         state = str(record.get("state") or "open").lower()
-        pull = {"number": int(number), "title": record.get("title") or "", "html_url": record.get("url") or "",
-                "state": "open" if state == "open" else "closed", "merged": merged, "merged_at": record.get("last_check") if merged else None,
-                "head": {"ref": record.get("head") or "", "sha": record.get("head_sha") or ""}, "base": {"ref": record.get("base") or ""},
-                "user": {"login": record.get("author") or ""}, "requested_reviewers": [], "created_at": record.get("first_sight") or ""}
+        pull = {
+            "number": int(number),
+            "title": record.get("title") or "",
+            "html_url": record.get("url") or "",
+            "state": "open" if state == "open" else "closed",
+            "merged": merged,
+            "merged_at": record.get("last_check") if merged else None,
+            "head": {"ref": record.get("head") or "", "sha": record.get("head_sha") or ""},
+            "base": {"ref": record.get("base") or ""},
+            "user": {"login": record.get("author") or ""},
+            "requested_reviewers": [],
+            "created_at": record.get("first_sight") or "",
+        }
         named = re.search(r"//[^/]+/([^/]+)/([^/]+)/pull/\d+", str(record.get("url") or ""))
         pulls[f"{named.group(1)}/{named.group(2)}#{int(number)}" if named else f"*/{repo}#{int(number)}"] = pull
         pulls.setdefault(f"*/{repo}#{int(number)}", pull)
@@ -289,15 +374,28 @@ def record_counts(snapshot: str, records: str, board: str) -> dict:
     """How much was replayed: counts only."""
     root = os.path.join(snapshot, "ws", records)
     outbox = os.path.join(root, "outbox")
-    tickets = [name for name in sorted(os.listdir(outbox)) if not name.startswith("_") and os.path.isdir(os.path.join(outbox, name))] \
-        if os.path.isdir(outbox) else []
+    tickets = (
+        [
+            name
+            for name in sorted(os.listdir(outbox))
+            if not name.startswith("_") and os.path.isdir(os.path.join(outbox, name))
+        ]
+        if os.path.isdir(outbox)
+        else []
+    )
     qa = os.path.join(root, "qa")
     counts = {
-        "intents": sum(1 for ticket in tickets for name in os.listdir(os.path.join(outbox, ticket)) if name.endswith(".json")),
+        "intents": sum(
+            1 for ticket in tickets for name in os.listdir(os.path.join(outbox, ticket)) if name.endswith(".json")
+        ),
         "outbox_tickets": len(tickets),
-        "qa_tickets": sum(1 for name in os.listdir(qa) if os.path.isdir(os.path.join(qa, name))) if os.path.isdir(qa) else 0,
+        "qa_tickets": sum(1 for name in os.listdir(qa) if os.path.isdir(os.path.join(qa, name)))
+        if os.path.isdir(qa)
+        else 0,
         "pr_records": len(pr_records(root)),
-        "watch_files": len(walk_files(os.path.join(root, "watch"))) if os.path.isdir(os.path.join(root, "watch")) else 0,
+        "watch_files": len(walk_files(os.path.join(root, "watch")))
+        if os.path.isdir(os.path.join(root, "watch"))
+        else 0,
         "cards": 0,
     }
     path = os.path.join(snapshot, "home", "kanban", "boards", board, "kanban.db")
@@ -354,10 +452,15 @@ def copy_home_bits(home: str, target: str, limit: int) -> None:
     providers = []
     listed = os.path.join(home, "known-providers")
     if os.path.isfile(listed):
-        providers += [line.strip() for line in open(listed, encoding="utf-8") if line.strip() and not line.startswith("#")]
+        providers += [
+            line.strip() for line in open(listed, encoding="utf-8") if line.strip() and not line.startswith("#")
+        ]
     config = os.path.join(home, "config.yaml")
     if os.path.isfile(config):
-        match = re.search(r"(?m)^model:\n(?:  .*\n)*?  provider:\s*['\"]?([^\s'\"]+)", open(config, encoding="utf-8", errors="replace").read())
+        match = re.search(
+            r"(?m)^model:\n(?:  .*\n)*?  provider:\s*['\"]?([^\s'\"]+)",
+            open(config, encoding="utf-8", errors="replace").read(),
+        )
         if match:
             providers.append(match.group(1))
     if providers:
@@ -380,8 +483,16 @@ def copy_home_bits(home: str, target: str, limit: int) -> None:
         copy_tree(folder, os.path.join(target, "plugins", name), limit, skip=HEAVY)
 
 
-def snapshot(kernel: str, workspace: str, pack: str, home: str, out: str, clock: str = "", python: str = "",
-             sparse_mb: int = SPARSE_MB) -> dict:
+def snapshot(
+    kernel: str,
+    workspace: str,
+    pack: str,
+    home: str,
+    out: str,
+    clock: str = "",
+    python: str = "",
+    sparse_mb: int = SPARSE_MB,
+) -> dict:
     """Copy what a replay reads out of a live installation, reading only: the pack, the records folder the pack names,
     the board, and what a pack load reads of the runtime's home."""
     workspace, pack, home = os.path.realpath(workspace), os.path.realpath(pack), os.path.realpath(home)
@@ -392,7 +503,9 @@ def snapshot(kernel: str, workspace: str, pack: str, home: str, out: str, clock:
     pack_dir = os.path.dirname(pack)
     for place, what in ((workspace, "the workspace"), (home, "the runtime's home"), (pack_dir, "the pack")):
         if inside(out, place):
-            raise ReplayError(f"{os.path.abspath(out)} is inside {what}: a replay writes nothing there, name a folder elsewhere")
+            raise ReplayError(
+                f"{os.path.abspath(out)} is inside {what}: a replay writes nothing there, name a folder elsewhere"
+            )
     if inside(workspace, pack_dir) and workspace != pack_dir:
         raise ReplayError("the workspace is inside the pack's folder: this layout is not replayed")
     out = empty_folder(out, "the snapshot folder")
@@ -415,29 +528,61 @@ def snapshot(kernel: str, workspace: str, pack: str, home: str, out: str, clock:
     moment = epoch_of(clock) if clock else float(int(datetime.datetime.now(datetime.timezone.utc).timestamp()))
     with tempfile.TemporaryDirectory(prefix="replay-") as scratch:
         box = _box(scratch, ws, box_home, os.path.join(out, pack_copy))
-        told = run_driver(kernel_python(kernel, python), _job(box, kernel, "describe", moment), sandbox_env(box, kernel_python(kernel, python)), 300)
+        told = run_driver(
+            kernel_python(kernel, python),
+            _job(box, kernel, "describe", moment),
+            sandbox_env(box, kernel_python(kernel, python)),
+            300,
+        )
     records, board = told["records"], told["board"]
     source = os.path.join(workspace, records)
     if not os.path.isdir(source) or not inside(source, workspace):
-        raise ReplayError(f"this kernel keeps its records in {records}/ and the workspace has no such folder: is it the kernel this workspace runs on?")
+        raise ReplayError(
+            f"this kernel keeps its records in {records}/ and the workspace has no such folder: is it the kernel this workspace runs on?"
+        )
     add(copy_tree(source, os.path.join(ws, records), limit))
-    meta = {"tool": "replay", "version": VERSION, "clock": moment, "clock_iso": iso(moment), "records": records, "board": board,
-            "board_copy": copy_board(home, board, box_home), "pack": pack_copy, "copied": counts, "sparse_mb": sparse_mb,
-            "pack_digest": tree_digest(os.path.dirname(os.path.join(out, pack_copy)), limit),
-            "counts": record_counts(out, records, board)}
-    meta["digest"] = hashlib.sha256("\n".join(
-        f"{name}:{tree_digest(os.path.join(out, name), limit, times=True)}" for name in ("ws", "home", "packs") if os.path.isdir(os.path.join(out, name))
-    ).encode()).hexdigest()
+    meta = {
+        "tool": "replay",
+        "version": VERSION,
+        "clock": moment,
+        "clock_iso": iso(moment),
+        "records": records,
+        "board": board,
+        "board_copy": copy_board(home, board, box_home),
+        "pack": pack_copy,
+        "copied": counts,
+        "sparse_mb": sparse_mb,
+        "pack_digest": tree_digest(os.path.dirname(os.path.join(out, pack_copy)), limit),
+        "counts": record_counts(out, records, board),
+    }
+    meta["digest"] = hashlib.sha256(
+        "\n".join(
+            f"{name}:{tree_digest(os.path.join(out, name), limit, times=True)}"
+            for name in ("ws", "home", "packs")
+            if os.path.isdir(os.path.join(out, name))
+        ).encode()
+    ).hexdigest()
     write_json(os.path.join(out, "snapshot.json"), meta)
     return meta
 
 
 # ---- capture ----
 
+
 def _box(sandbox: str, ws: str, home: str, pack: str) -> dict:
-    box = {"sandbox": sandbox, "ws": ws, "home": home, "pack": pack, "root": os.path.join(sandbox, "root"), "user": os.path.join(sandbox, "user"),
-           "tmp": os.path.join(sandbox, "tmp"), "bin": os.path.join(sandbox, "bin"), "reads": os.path.join(sandbox, "forge-reads.json"),
-           "calls": os.path.join(sandbox, "calls.jsonl"), "answers": os.path.join(sandbox, "answers")}
+    box = {
+        "sandbox": sandbox,
+        "ws": ws,
+        "home": home,
+        "pack": pack,
+        "root": os.path.join(sandbox, "root"),
+        "user": os.path.join(sandbox, "user"),
+        "tmp": os.path.join(sandbox, "tmp"),
+        "bin": os.path.join(sandbox, "bin"),
+        "reads": os.path.join(sandbox, "forge-reads.json"),
+        "calls": os.path.join(sandbox, "calls.jsonl"),
+        "answers": os.path.join(sandbox, "answers"),
+    }
     for name in ("root", "user", "tmp", "bin", "answers"):
         os.makedirs(box[name], exist_ok=True)
     for path in (os.path.join(box["root"], "wt"), os.path.join(box["root"], "volumes")):
@@ -452,14 +597,35 @@ def _both(path: str) -> list:
 
 
 def _job(box: dict, kernel: str, mode: str, clock: float, out: str = "", seat: str = "") -> dict:
-    places = {"{WORKSPACE}": _both(box["ws"]), "{HERMES_HOME}": _both(box["home"]), "{ROOT}": _both(box["root"]), "{HOME}": _both(box["user"]),
-              "{TMP}": _both(box["tmp"]), "{PACK}": _both(os.path.dirname(box["pack"])), "{SANDBOX}": _both(box["sandbox"]),
-              "{KERNEL}": _both(kernel), "{REPLAY}": _both(SUPPORT)}
-    return {"mode": mode, "kernel": kernel, "clock": clock, "out": out, "pack": box["pack"], "seat": seat, "places": places,
-            "watched": {"{WORKSPACE}": box["ws"], "{HERMES_HOME}": box["home"], "{ROOT}": box["root"]},
-            "commands": os.path.join(SUPPORT, "commands.txt"), "answer": os.path.join(box["answers"], f"{mode}{'-' + seat if seat else ''}.json"),
-            "env": {"COCKPIT_WORKSPACE": box["ws"], "COCKPIT_HERMES_HOME": box["home"], "COCKPIT_WT": os.path.join(box["root"], "wt"),
-                    "COCKPIT_VOLUMES": os.path.join(box["root"], "volumes")}}
+    places = {
+        "{WORKSPACE}": _both(box["ws"]),
+        "{HERMES_HOME}": _both(box["home"]),
+        "{ROOT}": _both(box["root"]),
+        "{HOME}": _both(box["user"]),
+        "{TMP}": _both(box["tmp"]),
+        "{PACK}": _both(os.path.dirname(box["pack"])),
+        "{SANDBOX}": _both(box["sandbox"]),
+        "{KERNEL}": _both(kernel),
+        "{REPLAY}": _both(SUPPORT),
+    }
+    return {
+        "mode": mode,
+        "kernel": kernel,
+        "clock": clock,
+        "out": out,
+        "pack": box["pack"],
+        "seat": seat,
+        "places": places,
+        "watched": {"{WORKSPACE}": box["ws"], "{HERMES_HOME}": box["home"], "{ROOT}": box["root"]},
+        "commands": os.path.join(SUPPORT, "commands.txt"),
+        "answer": os.path.join(box["answers"], f"{mode}{'-' + seat if seat else ''}.json"),
+        "env": {
+            "COCKPIT_WORKSPACE": box["ws"],
+            "COCKPIT_HERMES_HOME": box["home"],
+            "COCKPIT_WT": os.path.join(box["root"], "wt"),
+            "COCKPIT_VOLUMES": os.path.join(box["root"], "volumes"),
+        },
+    }
 
 
 def outward(box: dict, network: list, places: dict) -> dict:
@@ -482,7 +648,9 @@ def outward(box: dict, network: list, places: dict) -> dict:
     return {"calls": by_view, "network": sorted(network), "forge_writes_refused": writes}
 
 
-def capture(kernel: str, snapshot_dir: str, out: str, clock: str = "", python: str = "", timeout: int = 3600, keep: bool = False) -> dict:
+def capture(
+    kernel: str, snapshot_dir: str, out: str, clock: str = "", python: str = "", timeout: int = 3600, keep: bool = False
+) -> dict:
     """One kernel's answers over a fresh copy of the snapshot. The snapshot is only read; the copy is thrown away."""
     kernel = os.path.realpath(kernel)
     if not os.path.isdir(os.path.join(kernel, "kernel", "cockpitlib")):
@@ -490,7 +658,9 @@ def capture(kernel: str, snapshot_dir: str, out: str, clock: str = "", python: s
     try:
         meta = read_json(os.path.join(snapshot_dir, "snapshot.json"))
     except (OSError, ValueError) as exc:
-        raise ReplayError(f"{snapshot_dir} is not a snapshot (no snapshot.json): make one with `replay snapshot`") from exc
+        raise ReplayError(
+            f"{snapshot_dir} is not a snapshot (no snapshot.json): make one with `replay snapshot`"
+        ) from exc
     if inside(out, snapshot_dir):
         raise ReplayError("the capture folder is inside the snapshot: name a folder elsewhere")
     out = empty_folder(out, "the capture folder")
@@ -503,7 +673,9 @@ def capture(kernel: str, snapshot_dir: str, out: str, clock: str = "", python: s
             if os.path.isdir(os.path.join(snapshot_dir, name)):
                 copy_tree(os.path.join(snapshot_dir, name), os.path.join(sandbox, name), limit)
         os.makedirs(os.path.join(sandbox, "home"), exist_ok=True)
-        box = _box(sandbox, os.path.join(sandbox, "ws"), os.path.join(sandbox, "home"), os.path.join(sandbox, meta["pack"]))
+        box = _box(
+            sandbox, os.path.join(sandbox, "ws"), os.path.join(sandbox, "home"), os.path.join(sandbox, meta["pack"])
+        )
         write_json(box["reads"], forge_reads(os.path.join(box["ws"], meta["records"])))
         stand_ins(box, python)
         env = sandbox_env(box, python)
@@ -512,7 +684,9 @@ def capture(kernel: str, snapshot_dir: str, out: str, clock: str = "", python: s
         for seat, lane in SEATS:
             seat_env = {**env, **({"COCKPIT_LANE": lane} if lane else {})}
             answers.append(run_driver(python, _job(box, kernel, "fence", moment, out, seat), seat_env, timeout))
-        tried = outward(box, sorted({item for answer in answers for item in answer.get("network") or []}), job["places"])
+        tried = outward(
+            box, sorted({item for answer in answers for item in answer.get("network") or []}), job["places"]
+        )
         os.makedirs(os.path.join(out, "views", "effects"), exist_ok=True)
         write_json(os.path.join(out, "views", "effects", "outward.json"), {"result": tried})
     finally:
@@ -525,15 +699,28 @@ def capture(kernel: str, snapshot_dir: str, out: str, clock: str = "", python: s
     for answer in answers:
         skipped.update(answer.get("skipped") or {})
         errors += answer.get("errors") or []
-    manifest = {"tool": "replay", "version": VERSION, "kernel": {**kernel_identity(kernel), "path": kernel}, "clock": moment,
-                "clock_iso": iso(moment), "pack_digest": meta["pack_digest"], "snapshot_digest": meta["digest"], "counts": meta["counts"],
-                "views": len(files), "files": files, "skipped": skipped, "errors": sorted(errors),
-                "forge_writes_refused": tried["forge_writes_refused"], "network_attempts": len(tried["network"])}
+    manifest = {
+        "tool": "replay",
+        "version": VERSION,
+        "kernel": {**kernel_identity(kernel), "path": kernel},
+        "clock": moment,
+        "clock_iso": iso(moment),
+        "pack_digest": meta["pack_digest"],
+        "snapshot_digest": meta["digest"],
+        "counts": meta["counts"],
+        "views": len(files),
+        "files": files,
+        "skipped": skipped,
+        "errors": sorted(errors),
+        "forge_writes_refused": tried["forge_writes_refused"],
+        "network_attempts": len(tried["network"]),
+    }
     write_json(os.path.join(out, "manifest.json"), manifest)
     return manifest
 
 
 # ---- compare ----
+
 
 def _show(value) -> str:
     text = json.dumps(value, ensure_ascii=False, sort_keys=True)
@@ -569,9 +756,16 @@ def load_allow(path: str) -> list:
     try:
         rules = read_json(path)
     except (OSError, ValueError) as exc:
-        raise ReplayError(f"--allow {path}: a JSON list of {{\"file\": glob, \"path\": glob, \"reason\": text}} is wanted") from exc
-    if not isinstance(rules, list) or any(not isinstance(rule, dict) or not str(rule.get("file") or "") or not str(rule.get("path") or "")
-                                          or not str(rule.get("reason") or "").strip() for rule in rules):
+        raise ReplayError(
+            f'--allow {path}: a JSON list of {{"file": glob, "path": glob, "reason": text}} is wanted'
+        ) from exc
+    if not isinstance(rules, list) or any(
+        not isinstance(rule, dict)
+        or not str(rule.get("file") or "")
+        or not str(rule.get("path") or "")
+        or not str(rule.get("reason") or "").strip()
+        for rule in rules
+    ):
         raise ReplayError(f"--allow {path}: each entry names a file glob, a path glob and a reason")
     return rules
 
@@ -592,9 +786,16 @@ def compare(first: str, second: str, allow: str = "", across: bool = False) -> d
         one, other = read_json(os.path.join(first, "manifest.json")), read_json(os.path.join(second, "manifest.json"))
     except (OSError, ValueError) as exc:
         raise ReplayError(f"not a capture (no manifest.json): {exc}") from exc
-    for key, what in (("version", "tool versions"), ("snapshot_digest", "snapshots"), ("clock", "clocks"), ("pack_digest", "packs")):
+    for key, what in (
+        ("version", "tool versions"),
+        ("snapshot_digest", "snapshots"),
+        ("clock", "clocks"),
+        ("pack_digest", "packs"),
+    ):
         if one.get(key) != other.get(key) and not (across and key != "version"):
-            raise ReplayError(f"the two captures are not of the same replay: their {what} differ. Capture both kernels from one snapshot.")
+            raise ReplayError(
+                f"the two captures are not of the same replay: their {what} differ. Capture both kernels from one snapshot."
+            )
     for folder, manifest in ((first, one), (second, other)):
         for name, digest in manifest["files"].items():
             if not os.path.isfile(os.path.join(folder, name)) or sha256_file(os.path.join(folder, name)) != digest:
@@ -620,10 +821,20 @@ def compare(first: str, second: str, allow: str = "", across: bool = False) -> d
             lines.append(f"  ... and {len(open_) - DIFFS_SHOWN} more")
     for name in sorted(set(one.get("skipped") or {}) ^ set(other.get("skipped") or {})):
         side = "A" if name in (one.get("skipped") or {}) else "B"
-        lines.append(f"skipped only in {side}: {name} ({(one.get('skipped') or {}).get(name) or (other.get('skipped') or {}).get(name)})")
+        lines.append(
+            f"skipped only in {side}: {name} ({(one.get('skipped') or {}).get(name) or (other.get('skipped') or {}).get(name)})"
+        )
     result = "different" if differing else "allowed" if total else "identical"
-    return {"result": result, "files": len(set(one["files"]) | set(other["files"])), "different": differing, "differences": total,
-            "allowed": excused, "lines": lines, "skipped_a": len(one.get("skipped") or {}), "skipped_b": len(other.get("skipped") or {})}
+    return {
+        "result": result,
+        "files": len(set(one["files"]) | set(other["files"])),
+        "different": differing,
+        "differences": total,
+        "allowed": excused,
+        "lines": lines,
+        "skipped_a": len(one.get("skipped") or {}),
+        "skipped_b": len(other.get("skipped") or {}),
+    }
 
 
 # ---- receipt ----
@@ -638,15 +849,26 @@ def effective_result(baseline: str, candidate: str) -> dict:
     if not all(os.path.isfile(path) for path in paths):
         return {"result": "unavailable"}
     found = differences(read_json(paths[0]), read_json(paths[1]))
-    return {"result": "different" if found else "identical", "differences": len(found), "baseline": sha256_file(paths[0]),
-            "candidate": sha256_file(paths[1])}
+    return {
+        "result": "different" if found else "identical",
+        "differences": len(found),
+        "baseline": sha256_file(paths[0]),
+        "candidate": sha256_file(paths[1]),
+    }
 
 
 def pack_tests(command: str, kernel: str) -> dict:
     """The adopter's own pack tests against the candidate kernel: the exit status and the counts its last lines name."""
     if not command:
         return {"result": "not run"}
-    done = subprocess.run(command, shell=True, capture_output=True, text=True, check=False, env={**os.environ, "COCKPIT_PLUGIN_DIR": kernel})
+    done = subprocess.run(
+        command,
+        shell=True,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "COCKPIT_PLUGIN_DIR": kernel},
+    )
     counts = {}
     for line in reversed((done.stdout + "\n" + done.stderr).strip().splitlines()[-15:]):
         found = COUNTED.findall(line)
@@ -656,7 +878,9 @@ def pack_tests(command: str, kernel: str) -> dict:
     return {"result": "passed" if done.returncode == 0 else "failed", "exit": done.returncode, "counts": counts}
 
 
-def receipt(baseline: str, candidate: str, command: str = "", allow: str = "", out: str = "", across: bool = False) -> dict:
+def receipt(
+    baseline: str, candidate: str, command: str = "", allow: str = "", out: str = "", across: bool = False
+) -> dict:
     """What may leave the machine about one adopter's replay: hashes, counts and verdicts. No record, no pack content, no
     ticket, no path."""
     compared = compare(baseline, candidate, allow, across)
@@ -667,17 +891,37 @@ def receipt(baseline: str, candidate: str, command: str = "", allow: str = "", o
 
     tests = pack_tests(command, other["kernel"]["path"])
     effective = effective_result(baseline, candidate)
-    passed = compared["result"] in ("identical", "allowed") and effective["result"] != "different" and tests["result"] == "passed"
+    passed = (
+        compared["result"] in ("identical", "allowed")
+        and effective["result"] != "different"
+        and tests["result"] == "passed"
+    )
     found = {
-        "tool": "replay", "version": VERSION, "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
-        "baseline": kernel(one), "candidate": kernel(other), "pack_digest": one["pack_digest"], "snapshot_digest": one["snapshot_digest"],
-        "records": one["counts"], "effective": effective,
-        "replay": {key: compared[key] for key in ("result", "files", "different", "differences", "allowed", "skipped_a", "skipped_b")},
+        "tool": "replay",
+        "version": VERSION,
+        "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
+        "baseline": kernel(one),
+        "candidate": kernel(other),
+        "pack_digest": one["pack_digest"],
+        "snapshot_digest": one["snapshot_digest"],
+        "records": one["counts"],
+        "effective": effective,
+        "replay": {
+            key: compared[key]
+            for key in ("result", "files", "different", "differences", "allowed", "skipped_a", "skipped_b")
+        },
         "replay_errors": {"baseline": len(one.get("errors") or []), "candidate": len(other.get("errors") or [])},
-        "forge_writes_refused": {"baseline": one.get("forge_writes_refused", 0), "candidate": other.get("forge_writes_refused", 0)},
-        "allow_file": sha256_file(allow) if allow else None, "pack_tests": tests,
-        "verdict": "accept" if passed else "incomplete" if tests["result"] == "not run" and compared["result"] != "different"
-        and effective["result"] != "different" else "refuse",
+        "forge_writes_refused": {
+            "baseline": one.get("forge_writes_refused", 0),
+            "candidate": other.get("forge_writes_refused", 0),
+        },
+        "allow_file": sha256_file(allow) if allow else None,
+        "pack_tests": tests,
+        "verdict": "accept"
+        if passed
+        else "incomplete"
+        if tests["result"] == "not run" and compared["result"] != "different" and effective["result"] != "different"
+        else "refuse",
     }
     if out:
         write_json(out, found)
@@ -686,39 +930,69 @@ def receipt(baseline: str, candidate: str, command: str = "", allow: str = "", o
 
 # ---- the command line ----
 
+
 def parser() -> argparse.ArgumentParser:
-    top = argparse.ArgumentParser(prog="scripts/replay", description="Prove a new kernel reads an installation's records as the old one does.")
+    top = argparse.ArgumentParser(
+        prog="scripts/replay", description="Prove a new kernel reads an installation's records as the old one does."
+    )
     verbs = top.add_subparsers(dest="verb", required=True)
     home = os.path.expanduser("~/.hermes")
 
     def source(verb, needed: bool) -> None:
         verb.add_argument("--workspace", required=needed, help="the adopter's workspace (only read)")
         verb.add_argument("--pack", required=needed, help="the adopter's pack.yaml (only read)")
-        verb.add_argument("--hermes-home", default=home, help="the runtime's home, for the board (only read; default ~/.hermes)")
-        verb.add_argument("--clock", default="", help="the moment the replay runs at (ISO); default: when the snapshot was cut")
-        verb.add_argument("--python", default="", help="the interpreter the kernel runs on (default: its .venv, else this one)")
-        verb.add_argument("--sparse-mb", type=int, default=SPARSE_MB, help="files larger than this are copied as empty files of the same size")
+        verb.add_argument(
+            "--hermes-home", default=home, help="the runtime's home, for the board (only read; default ~/.hermes)"
+        )
+        verb.add_argument(
+            "--clock", default="", help="the moment the replay runs at (ISO); default: when the snapshot was cut"
+        )
+        verb.add_argument(
+            "--python", default="", help="the interpreter the kernel runs on (default: its .venv, else this one)"
+        )
+        verb.add_argument(
+            "--sparse-mb",
+            type=int,
+            default=SPARSE_MB,
+            help="files larger than this are copied as empty files of the same size",
+        )
 
     cut = verbs.add_parser("snapshot", help="copy the records, the pack and the board, reading only")
-    cut.add_argument("--kernel", required=True, help="a kernel checkout, asked which records folder and board the pack names")
+    cut.add_argument(
+        "--kernel", required=True, help="a kernel checkout, asked which records folder and board the pack names"
+    )
     source(cut, True)
-    cut.add_argument("--out", required=True, help="a new folder for the snapshot (it holds private records: keep it on this machine)")
+    cut.add_argument(
+        "--out", required=True, help="a new folder for the snapshot (it holds private records: keep it on this machine)"
+    )
     take = verbs.add_parser("capture", help="run one kernel over the snapshot and keep what it answers")
     take.add_argument("--kernel", required=True, help="the kernel checkout to replay")
-    take.add_argument("--snapshot", default="", help="a snapshot made by `replay snapshot` (both kernels must use the same one)")
+    take.add_argument(
+        "--snapshot", default="", help="a snapshot made by `replay snapshot` (both kernels must use the same one)"
+    )
     source(take, False)
     take.add_argument("--out", required=True, help="a new folder for the capture")
     take.add_argument("--timeout", type=int, default=3600, help="seconds each kernel process may take")
-    take.add_argument("--keep-sandbox", action="store_true", help="leave the sandbox in place, to look at what a view read")
+    take.add_argument(
+        "--keep-sandbox", action="store_true", help="leave the sandbox in place, to look at what a view read"
+    )
     both = verbs.add_parser("compare", help="say which answers differ between two captures")
     both.add_argument("a")
     both.add_argument("b")
     both.add_argument("--allow", default="", help="a JSON list of reviewed differences: {file, path, reason}")
-    both.add_argument("--across-snapshots", action="store_true", help="compare captures of two different snapshots (never for a receipt)")
+    both.add_argument(
+        "--across-snapshots",
+        action="store_true",
+        help="compare captures of two different snapshots (never for a receipt)",
+    )
     slip = verbs.add_parser("receipt", help="write the hashes and counts that may leave the machine")
     slip.add_argument("--baseline", required=True)
     slip.add_argument("--candidate", required=True)
-    slip.add_argument("--pack-tests", default="", help="the adopter's own pack test command; it gets COCKPIT_PLUGIN_DIR=<candidate kernel>")
+    slip.add_argument(
+        "--pack-tests",
+        default="",
+        help="the adopter's own pack test command; it gets COCKPIT_PLUGIN_DIR=<candidate kernel>",
+    )
     slip.add_argument("--allow", default="")
     slip.add_argument("--out", required=True)
     return top
@@ -728,33 +1002,68 @@ def main(argv=None) -> int:
     args = parser().parse_args(argv)
     try:
         if args.verb == "snapshot":
-            meta = snapshot(args.kernel, args.workspace, args.pack, args.hermes_home, args.out, args.clock, args.python, args.sparse_mb)
-            print(f"snapshot at {os.path.abspath(args.out)}: {meta['counts']['intents']} intents, {meta['counts']['qa_tickets']} QA folders, "
-                  f"{meta['counts']['pr_records']} PR records, {meta['counts']['cards']} cards; clock {meta['clock_iso']}")
+            meta = snapshot(
+                args.kernel,
+                args.workspace,
+                args.pack,
+                args.hermes_home,
+                args.out,
+                args.clock,
+                args.python,
+                args.sparse_mb,
+            )
+            print(
+                f"snapshot at {os.path.abspath(args.out)}: {meta['counts']['intents']} intents, {meta['counts']['qa_tickets']} QA folders, "
+                f"{meta['counts']['pr_records']} PR records, {meta['counts']['cards']} cards; clock {meta['clock_iso']}"
+            )
             return 0
         if args.verb == "capture":
             if args.snapshot:
-                made = capture(args.kernel, args.snapshot, args.out, args.clock, args.python, args.timeout, args.keep_sandbox)
+                made = capture(
+                    args.kernel, args.snapshot, args.out, args.clock, args.python, args.timeout, args.keep_sandbox
+                )
             else:
                 if not args.workspace or not args.pack:
                     raise ReplayError("capture needs --snapshot <folder>, or --workspace and --pack to cut one first")
                 with tempfile.TemporaryDirectory(prefix="replay-snapshot-") as scratch:
-                    snapshot(args.kernel, args.workspace, args.pack, args.hermes_home, os.path.join(scratch, "snapshot"), args.clock,
-                             args.python, args.sparse_mb)
-                    made = capture(args.kernel, os.path.join(scratch, "snapshot"), args.out, "", args.python, args.timeout, args.keep_sandbox)
-            print(f"capture of {made['kernel']['commit'][:12]} at {os.path.abspath(args.out)}: {made['views']} views, "
-                  f"{len(made['skipped'])} skipped, {len(made['errors'])} raised, {made['forge_writes_refused']} forge writes refused")
+                    snapshot(
+                        args.kernel,
+                        args.workspace,
+                        args.pack,
+                        args.hermes_home,
+                        os.path.join(scratch, "snapshot"),
+                        args.clock,
+                        args.python,
+                        args.sparse_mb,
+                    )
+                    made = capture(
+                        args.kernel,
+                        os.path.join(scratch, "snapshot"),
+                        args.out,
+                        "",
+                        args.python,
+                        args.timeout,
+                        args.keep_sandbox,
+                    )
+            print(
+                f"capture of {made['kernel']['commit'][:12]} at {os.path.abspath(args.out)}: {made['views']} views, "
+                f"{len(made['skipped'])} skipped, {len(made['errors'])} raised, {made['forge_writes_refused']} forge writes refused"
+            )
             return 0
         if args.verb == "compare":
             found = compare(args.a, args.b, args.allow, args.across_snapshots)
             for line in found["lines"]:
                 print(line)
-            print(f"{found['result']}: {found['files']} views compared, {found['different']} differ, "
-                  f"{found['differences']} difference(s), {found['allowed']} allowed")
+            print(
+                f"{found['result']}: {found['files']} views compared, {found['different']} differ, "
+                f"{found['differences']} difference(s), {found['allowed']} allowed"
+            )
             return 0 if found["result"] != "different" else 1
         found = receipt(args.baseline, args.candidate, args.pack_tests, args.allow, args.out)
-        print(f"receipt at {os.path.abspath(args.out)}: replay {found['replay']['result']}, effective settings {found['effective']['result']}, "
-              f"pack tests {found['pack_tests']['result']}: {found['verdict']}")
+        print(
+            f"receipt at {os.path.abspath(args.out)}: replay {found['replay']['result']}, effective settings {found['effective']['result']}, "
+            f"pack tests {found['pack_tests']['result']}: {found['verdict']}"
+        )
         return 0 if found["verdict"] == "accept" else 1
     except ReplayError as exc:
         print(f"replay: {exc}", file=sys.stderr)

@@ -11,6 +11,7 @@ to any, unless `tracker.local.transitions` maps each status to the ones it may m
 route goes the shortest way there. It has no sprints and no components. It is what a demonstration without an account and a hermetic
 test use; someone else's comment is written with `add_comment(key, body, author)`.
 """
+
 import contextlib
 import datetime
 import json
@@ -35,7 +36,10 @@ class LocalTracker(Tracker):
         names = [str(name) for name in local.get("statuses") or STATUSES]
         told = local.get("transitions")
         # each status and the ones a ticket may move to from it: with no transitions named, every status leads to every other
-        self.moves = {name: ([str(to) for to in told.get(name) or []] if told else [to for to in names if to != name]) for name in names}
+        self.moves = {
+            name: ([str(to) for to in told.get(name) or []] if told else [to for to in names if to != name])
+            for name in names
+        }
 
     # ---- the files
     def root(self) -> str:
@@ -43,10 +47,12 @@ class LocalTracker(Tracker):
         if self._root:
             return os.path.abspath(os.path.expanduser(self._root))
         from ..paths import records
+
         return os.path.join(records(), "tracker")
 
     def _file(self, key: str) -> str:
         from ..paths import inside
+
         return inside(self.root(), f"{key}.json", what="ticket")
 
     def _load(self, key: str) -> dict:
@@ -61,11 +67,15 @@ class LocalTracker(Tracker):
     def _locked(self):
         """One writer at a time over the folder: a new ticket's number and a ticket's change are each one step."""
         from ..store import locked_file
-        with locked_file(os.path.join(self.root(), "tickets")):   # the folder's one lock: .tickets.lock, which no listing reads
+
+        with locked_file(
+            os.path.join(self.root(), "tickets")
+        ):  # the folder's one lock: .tickets.lock, which no listing reads
             yield
 
     def _save(self, ticket: dict) -> None:
         from ..store import dump_json
+
         dump_json(self._file(ticket["key"]), ticket, indent=1, sort_keys=True)
 
     @contextlib.contextmanager
@@ -88,6 +98,7 @@ class LocalTracker(Tracker):
         """The intent's draft: a file in the workspace, or the text itself."""
         if payload.get("body_file"):
             from ..paths import workspace
+
             return open(os.path.join(workspace(), payload["body_file"]), encoding="utf-8").read()
         return str(payload.get("body") or "")
 
@@ -109,9 +120,17 @@ class LocalTracker(Tracker):
         return str(self._load(key).get("status") or "")
 
     def comments(self, key: str, since=None) -> list:
-        rows = [{"id": str(row["id"]), "account": str(row.get("author") or ""), "author": str(row.get("author") or "someone"),
-                 "created": str(row.get("created") or ""), "updated": str(row.get("updated") or row.get("created") or ""),
-                 "text": str(row.get("body") or "").strip()} for row in self._load(key).get("comments") or []]
+        rows = [
+            {
+                "id": str(row["id"]),
+                "account": str(row.get("author") or ""),
+                "author": str(row.get("author") or "someone"),
+                "created": str(row.get("created") or ""),
+                "updated": str(row.get("updated") or row.get("created") or ""),
+                "text": str(row.get("body") or "").strip(),
+            }
+            for row in self._load(key).get("comments") or []
+        ]
         return base.since_then(rows, since)
 
     def find_comment(self, key: str, title: str) -> str:
@@ -127,8 +146,17 @@ class LocalTracker(Tracker):
     # ---- writes
     def seed(self, key: str, summary: str = "", body: str = "", status: str = "") -> dict:
         """A ticket with that key, as if someone made it in the tracker: what a demonstration and a test start from."""
-        ticket = {"key": key, "summary": summary, "body": body, "status": status or next(iter(self.moves)), "labels": [], "assignee": "",
-                  "comments": [], "attachments": [], "created": self._now()}
+        ticket = {
+            "key": key,
+            "summary": summary,
+            "body": body,
+            "status": status or next(iter(self.moves)),
+            "labels": [],
+            "assignee": "",
+            "comments": [],
+            "attachments": [],
+            "created": self._now(),
+        }
         with self._locked():
             self._save(ticket)
         return ticket
@@ -141,7 +169,9 @@ class LocalTracker(Tracker):
     def _append(self, ticket: dict, body: str, attach: list, author: str) -> str:
         made = str(1 + max([int(row["id"]) for row in ticket["comments"]] or [0]))
         now = self._now()
-        ticket["comments"].append({"id": made, "author": author, "created": now, "updated": now, "body": body, "attach": attach})
+        ticket["comments"].append(
+            {"id": made, "author": author, "created": now, "updated": now, "body": body, "attach": attach}
+        )
         return made
 
     def comment(self, intent, steps):
@@ -152,22 +182,33 @@ class LocalTracker(Tracker):
         if payload.get("probe_title") and not comment_id:
             found = self.find_comment(key, payload["probe_title"])
             if found:
-                raise CockpitError(f"{key} already has a comment starting with '{payload['probe_title']}' (id {found}): "
-                                   f"amend the intent with --comment-id {found} so this updates it")
+                raise CockpitError(
+                    f"{key} already has a comment starting with '{payload['probe_title']}' (id {found}): "
+                    f"amend the intent with --comment-id {found} so this updates it"
+                )
         from ..paths import workspace
-        files = [{"name": os.path.basename(path), "path": path, "size": os.path.getsize(os.path.join(workspace(), path))}
-                 for path in payload.get("attach") or []]
+
+        files = [
+            {"name": os.path.basename(path), "path": path, "size": os.path.getsize(os.path.join(workspace(), path))}
+            for path in payload.get("attach") or []
+        ]
         names = [row["name"] for row in files]
         out = f"{'updated' if comment_id else 'posted'} on {key}"
-        if not self._sent("comment", key, {"body": body, "attach": [row["path"] for row in files], "comment_id": comment_id}):
-            self._load(key)   # a dry run still reads: a ticket that is not there is said now
+        if not self._sent(
+            "comment", key, {"body": body, "attach": [row["path"] for row in files], "comment_id": comment_id}
+        ):
+            self._load(key)  # a dry run still reads: a ticket that is not there is said now
             return self.browse_url(key), "would be " + out, {}
         with self._change(key) as ticket:
             if comment_id:
                 row = next((row for row in ticket["comments"] if str(row["id"]) == comment_id), None)
                 if row is None:
                     raise CockpitError(f"local tracker: {key} has no comment {comment_id}")
-                row.update(body=body, updated=self._now(), attach=sorted(set(row.get("attach") or []) | {item["path"] for item in files}))
+                row.update(
+                    body=body,
+                    updated=self._now(),
+                    attach=sorted(set(row.get("attach") or []) | {item["path"] for item in files}),
+                )
                 made = comment_id
             else:
                 made = self._append(ticket, body, [row["path"] for row in files], ME)
@@ -179,7 +220,11 @@ class LocalTracker(Tracker):
         back = next((row for row in self.comments(key) if row["id"] == made), None)
         if back is None or back["text"] != body.strip():
             raise CockpitError("read-back: the comment is not readable after the post")
-        return self.browse_url(key), f"{out} (comment {made}, read back)" + (f" · attached {', '.join(names)}" if names else ""), {"comment": made}
+        return (
+            self.browse_url(key),
+            f"{out} (comment {made}, read back)" + (f" · attached {', '.join(names)}" if names else ""),
+            {"comment": made},
+        )
 
     def create(self, intent, steps):
         payload = intent["payload"]
@@ -189,15 +234,32 @@ class LocalTracker(Tracker):
         project = str(payload.get("project") or self.config.get("project") or "")
         if not project:
             raise CockpitError("local tracker: a new ticket needs a project (the intent's, or tracker.project)")
-        ticket = {"summary": payload["summary"], "body": self._text(payload) if (payload.get("body_file") or payload.get("body")) else "",
-                  "status": next(iter(self.moves)), "labels": list(payload.get("labels") or []),
-                  "assignee": (ME if payload["assignee"] == "me" else str(payload["assignee"])) if payload.get("assignee") else "",
-                  "comments": [], "attachments": [], "created": self._now()}
-        if not self._sent("create", "", {"project": project, **{name: ticket[name] for name in ("summary", "body", "labels", "assignee")}}):
+        ticket = {
+            "summary": payload["summary"],
+            "body": self._text(payload) if (payload.get("body_file") or payload.get("body")) else "",
+            "status": next(iter(self.moves)),
+            "labels": list(payload.get("labels") or []),
+            "assignee": (ME if payload["assignee"] == "me" else str(payload["assignee"]))
+            if payload.get("assignee")
+            else "",
+            "comments": [],
+            "attachments": [],
+            "created": self._now(),
+        }
+        if not self._sent(
+            "create",
+            "",
+            {"project": project, **{name: ticket[name] for name in ("summary", "body", "labels", "assignee")}},
+        ):
             return "", f"would create {project} {payload['summary']!r}", {}
         with self._locked():
-            numbers = [int(name[len(project) + 1:-len(".json")]) for name in os.listdir(self.root())
-                       if name.startswith(project + "-") and name.endswith(".json") and name[len(project) + 1:-len(".json")].isdigit()]
+            numbers = [
+                int(name[len(project) + 1 : -len(".json")])
+                for name in os.listdir(self.root())
+                if name.startswith(project + "-")
+                and name.endswith(".json")
+                and name[len(project) + 1 : -len(".json")].isdigit()
+            ]
             key = f"{project}-{1 + max(numbers or [0])}"
             self._save({"key": key, **ticket})
         if self.summary(key) != payload["summary"]:

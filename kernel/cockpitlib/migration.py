@@ -9,6 +9,7 @@ apply    gateway stopped and board drained; a snapshot first; then each action, 
 verify   the cutover gate: every line with its evidence
 rollback the snapshot back, record moves reversed
 """
+
 import datetime
 import json
 import os
@@ -29,6 +30,7 @@ RECORD_KINDS = ("dir", "file", "intents")
 
 # --- the spec ---------------------------------------------------------------------------------------------------
 
+
 def spec_path(pack) -> str:
     return os.path.join(pack["_dir"], "migrate.yaml")
 
@@ -44,14 +46,24 @@ def load_spec(pack) -> dict:
     legacy = raw.get("legacy") or {}
     if not isinstance(legacy, dict) or set(legacy) - LEGACY_KEYS:
         raise PackError(f"migrate.yaml legacy takes {', '.join(sorted(LEGACY_KEYS))}")
-    for group, fields in (("profiles", ("replace", "remove")), ("plugins", ("disable", "keep")), ("crons", ("retire", "replace"))):
+    for group, fields in (
+        ("profiles", ("replace", "remove")),
+        ("plugins", ("disable", "keep")),
+        ("crons", ("retire", "replace")),
+    ):
         block = legacy.get(group) or {}
-        if not isinstance(block, dict) or set(block) - set(fields) or not all(_names(block.get(field)) for field in fields):
+        if (
+            not isinstance(block, dict)
+            or set(block) - set(fields)
+            or not all(_names(block.get(field)) for field in fields)
+        ):
             raise PackError(f"migrate.yaml legacy.{group} takes {' and '.join(fields)}, each a list of names")
     keep = (legacy.get("plugins") or {}).get("keep") or []
     extra = {plugin.get("name") for plugin in pack.get("extra_plugins") or [] if isinstance(plugin, dict)}
     if set(keep) - extra:
-        raise PackError(f"migrate.yaml keeps plugin {sorted(set(keep) - extra)[0]}, which extra_plugins does not attach")
+        raise PackError(
+            f"migrate.yaml keeps plugin {sorted(set(keep) - extra)[0]}, which extra_plugins does not attach"
+        )
     for hook in legacy.get("shell_hooks") or []:
         if not isinstance(hook, dict) or set(hook) != {"event", "command"}:
             raise PackError("migrate.yaml legacy.shell_hooks lists {event, command}")
@@ -63,15 +75,25 @@ def load_spec(pack) -> dict:
             raise PackError("migrate.yaml legacy.root.soul_blocks lists {start, end}")
     records = raw.get("records") or {}
     from .prwatch import ID_KINDS
+
     prefixes = records.get("watch_id_prefixes")
-    if prefixes is not None and (not isinstance(prefixes, dict)
-                                 or not all(isinstance(old, str) and old.isalpha() and ours in ID_KINDS for old, ours in prefixes.items())):
-        raise PackError(f"migrate.yaml records.watch_id_prefixes maps a prefix of letters to one of {', '.join(ID_KINDS)}")
+    if prefixes is not None and (
+        not isinstance(prefixes, dict)
+        or not all(isinstance(old, str) and old.isalpha() and ours in ID_KINDS for old, ours in prefixes.items())
+    ):
+        raise PackError(
+            f"migrate.yaml records.watch_id_prefixes maps a prefix of letters to one of {', '.join(ID_KINDS)}"
+        )
     for row in records.get("map") or []:
         if not isinstance(row, dict) or set(row) - {"from", "to", "kind"} or row.get("kind", "dir") not in RECORD_KINDS:
             raise PackError(f"migrate.yaml records.map lists {{from, to, kind: {'|'.join(RECORD_KINDS)}}}")
         for side in ("from", "to"):
-            if not isinstance(row.get(side), str) or not row[side] or os.path.isabs(row[side]) or ".." in row[side].split("/"):
+            if (
+                not isinstance(row.get(side), str)
+                or not row[side]
+                or os.path.isabs(row[side])
+                or ".." in row[side].split("/")
+            ):
                 raise PackError("migrate.yaml records.map paths are relative to the workspace and stay inside it")
     for group, keys in (("flows", {"pattern", "flow"}), ("rewrite", {"pattern", "replace"})):
         for row in (raw.get("board") or {}).get(group) or []:
@@ -82,11 +104,21 @@ def load_spec(pack) -> dict:
             except re.error as exc:
                 raise PackError(f"migrate.yaml board.{group} {row['pattern']}: {exc}") from exc
     for row in (raw.get("slots") or {}).get("bindings") or []:
-        if not isinstance(row, dict) or set(row) != {"from", "to", "format"} or row["to"] not in ("ticket", "owner") or "{n}" not in row["from"]:
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"from", "to", "format"}
+            or row["to"] not in ("ticket", "owner")
+            or "{n}" not in row["from"]
+        ):
             raise PackError("migrate.yaml slots.bindings lists {from (with {n}), to: ticket|owner, format}")
     exporters = raw.get("exporters") or {}
     vault = exporters.get("vault")
-    if vault is not None and (not isinstance(vault, dict) or set(vault) != {"argv", "count_argv"} or not _argv(vault["argv"]) or not _argv(vault["count_argv"])):
+    if vault is not None and (
+        not isinstance(vault, dict)
+        or set(vault) != {"argv", "count_argv"}
+        or not _argv(vault["argv"])
+        or not _argv(vault["count_argv"])
+    ):
         raise PackError("migrate.yaml exporters.vault is {argv, count_argv}")
     for row in exporters.get("extra") or []:
         if not isinstance(row, dict) or set(row) != {"name", "argv"} or not _argv(row["argv"]):
@@ -111,6 +143,7 @@ def _command(pack, argv) -> list:
 
 # --- what is there ----------------------------------------------------------------------------------------------
 
+
 def _config(home: str) -> dict:
     path = os.path.join(home, "config.yaml")
     try:
@@ -122,6 +155,7 @@ def _config(home: str) -> dict:
 
 def _jobs(home: str) -> list:
     from .setup import _cron_jobs
+
     return [job for job in _cron_jobs(home) if isinstance(job, dict)]
 
 
@@ -138,7 +172,11 @@ def _soul_text() -> str:
 def _env_keys(path: str) -> list:
     if not os.path.isfile(path):
         return []
-    return [line.split("=", 1)[0].strip() for line in open(path, encoding="utf-8") if "=" in line and not line.lstrip().startswith("#")]
+    return [
+        line.split("=", 1)[0].strip()
+        for line in open(path, encoding="utf-8")
+        if "=" in line and not line.lstrip().startswith("#")
+    ]
 
 
 def _dotted(config: dict, dotted: str):
@@ -152,6 +190,7 @@ def _dotted(config: dict, dotted: str):
 
 def _open_cards(pack) -> list:
     from .kanban import OPEN_STATUSES, board_cards
+
     return [card for card in board_cards(pack["board"]) if card.get("status") in OPEN_STATUSES]
 
 
@@ -174,15 +213,32 @@ def scan(pack, spec=None) -> dict:
         "profiles_remove": sorted(present & set((legacy.get("profiles") or {}).get("remove") or [])),
         "profiles_replace": sorted(present & set((legacy.get("profiles") or {}).get("replace") or [])),
         "plugins": sorted(enabled & set((legacy.get("plugins") or {}).get("disable") or [])),
-        "crons": sorted({str(job.get("name")) for job in _jobs(home)
-                         if job.get("name") in retire or (job.get("name") in replace and not _cockpits_job(job))}),
-        "shell_hooks": [hook for hook in legacy.get("shell_hooks") or [] if hook["command"] in _hook_commands(config, hook["event"])],
+        "crons": sorted(
+            {
+                str(job.get("name"))
+                for job in _jobs(home)
+                if job.get("name") in retire or (job.get("name") in replace and not _cockpits_job(job))
+            }
+        ),
+        "shell_hooks": [
+            hook for hook in legacy.get("shell_hooks") or [] if hook["command"] in _hook_commands(config, hook["event"])
+        ],
         "soul_blocks": [block for block in root.get("soul_blocks") or [] if block["start"] in soul],
         "env": sorted(env_keys & set(root.get("env_drop") or [])),
         "config": [key for key in root.get("config_drop") or [] if _dotted(config, key) is not None],
-        "editor_hooks": [path for path in legacy.get("editor_hooks") or [] if os.path.exists(os.path.join(workspace(), path))],
-        "records": [row for row in (spec.get("records") or {}).get("map") or [] if os.path.exists(os.path.join(workspace(), row["from"]))],
-        "cards": [card["id"] for card in _open_cards(pack) if any(re.search(row["pattern"], card.get("body") or "") for row in rewrites)],
+        "editor_hooks": [
+            path for path in legacy.get("editor_hooks") or [] if os.path.exists(os.path.join(workspace(), path))
+        ],
+        "records": [
+            row
+            for row in (spec.get("records") or {}).get("map") or []
+            if os.path.exists(os.path.join(workspace(), row["from"]))
+        ],
+        "cards": [
+            card["id"]
+            for card in _open_cards(pack)
+            if any(re.search(row["pattern"], card.get("body") or "") for row in rewrites)
+        ],
         "bindings": [row for row in (spec.get("slots") or {}).get("bindings") or [] if _binding_files(row)],
     }
 
@@ -190,6 +246,7 @@ def scan(pack, spec=None) -> dict:
 def _cockpits_job(job) -> bool:
     """A job cockpit registered under that name: its own script for it (a replaced legacy job shares only the name)."""
     from .setup import CRON_JOBS
+
     scripts = {name: script for name, _default, script in CRON_JOBS}
     return job.get("name") in scripts and str(job.get("script") or "") == scripts[job["name"]]
 
@@ -226,6 +283,7 @@ def plan(pack) -> dict:
 
 
 # --- apply ------------------------------------------------------------------------------------------------------
+
 
 def _gateway_running() -> bool:
     """Hermes's gateway serves this home: its gateway.pid here names a live process. (cockpit's own gateway.state is
@@ -269,6 +327,7 @@ def _snapshot(pack, spec, stamp: str) -> str:
     """config, SOUL, .env, cron jobs, binding, profiles (without Hermes's own checkout) and the board (through SQLite's
     backup API, so a live write-ahead log is consistent)."""
     from .kanban import db_path
+
     home = hermes_home()
     folder = os.path.join(snapshots_dir(), stamp)
     os.makedirs(folder)
@@ -279,8 +338,12 @@ def _snapshot(pack, spec, stamp: str) -> str:
             shutil.copy2(source, os.path.join(folder, name))
     profiles = os.path.join(home, "profiles")
     if os.path.isdir(profiles):
-        shutil.copytree(profiles, os.path.join(folder, "profiles"), symlinks=True,
-                        ignore=shutil.ignore_patterns("hermes-agent", "*.db-wal", "*.db-shm"))
+        shutil.copytree(
+            profiles,
+            os.path.join(folder, "profiles"),
+            symlinks=True,
+            ignore=shutil.ignore_patterns("hermes-agent", "*.db-wal", "*.db-shm"),
+        )
     board = db_path(pack["board"])
     if os.path.isfile(board):
         target = os.path.join(folder, "board.db")
@@ -317,18 +380,24 @@ def _write_config(home: str, config: dict) -> None:
 
 def _same_repo(source: str, target: str) -> str:
     """The git top level both paths sit in, or empty."""
+
     def top(path):
         probe = path if os.path.isdir(path) else os.path.dirname(path)
         while probe and not os.path.isdir(probe):
             probe = os.path.dirname(probe)
-        done = subprocess.run(["git", "-C", probe, "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
+        done = subprocess.run(
+            ["git", "-C", probe, "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False
+        )
         return done.stdout.strip() if done.returncode == 0 else ""
+
     first = top(source)
     return first if first and first == top(os.path.dirname(target)) else ""
 
 
 def _tracked(repo: str, path: str) -> bool:
-    done = subprocess.run(["git", "-C", repo, "ls-files", "--error-unmatch", path], capture_output=True, text=True, check=False)
+    done = subprocess.run(
+        ["git", "-C", repo, "ls-files", "--error-unmatch", path], capture_output=True, text=True, check=False
+    )
     return done.returncode == 0
 
 
@@ -343,7 +412,10 @@ def _move(source: str, target: str, journal: Journal) -> None:
     journal.add("move", source=source, target=target, git="")
 
 
-LEGACY_FIELDS = {"risk_hint": "risk", "agent_summary": "summary"}   # an earlier pipeline's names for fields the page reads
+LEGACY_FIELDS = {
+    "risk_hint": "risk",
+    "agent_summary": "summary",
+}  # an earlier pipeline's names for fields the page reads
 
 
 def _convert_intents(folder: str, journal: Journal) -> int:
@@ -353,8 +425,29 @@ def _convert_intents(folder: str, journal: Journal) -> int:
     an infra-note under its own file name, so the lister sees it: an open one is held for the human with the reason, a closed
     one (published, dropped) keeps its status, because history is not a decision."""
     from .intents import FIELDS, OPEN_STATUSES, SCHEMAS
-    known_top = {"id", "ticket", "type", "status", "summary", "payload", "card_id", "created_by", "created_at", "endorsement", "hold",
-                 "returned", "human", "receipt", "history", "risk", "evidence", "review", "skills_deferred", "legacy"}
+
+    known_top = {
+        "id",
+        "ticket",
+        "type",
+        "status",
+        "summary",
+        "payload",
+        "card_id",
+        "created_by",
+        "created_at",
+        "endorsement",
+        "hold",
+        "returned",
+        "human",
+        "receipt",
+        "history",
+        "risk",
+        "evidence",
+        "review",
+        "skills_deferred",
+        "legacy",
+    }
     converted = skipped = 0
     for dirpath, _dirs, names in os.walk(folder):
         for name in sorted(names):
@@ -384,7 +477,10 @@ def _convert_intents(folder: str, journal: Journal) -> int:
                 data["id"] = re.sub(r"/(\d{3})-[^/]+$", r"/\1-infra-note", data["id"])
                 if data.get("status") in OPEN_STATUSES or not data.get("status"):
                     data["status"] = "held"
-                    data["hold"] = {"reason": f"migrated: legacy type {extra['type']} has no cockpit type", "waits": "human"}
+                    data["hold"] = {
+                        "reason": f"migrated: legacy type {extra['type']} has no cockpit type",
+                        "waits": "human",
+                    }
                 renamed = os.path.join(dirpath, re.sub(r"^(\d{3})-.+\.json$", r"\1-infra-note.json", name))
                 if renamed != path and not os.path.exists(renamed):
                     os.remove(path)
@@ -407,6 +503,7 @@ def _import_vault(pack, spec, journal: Journal) -> dict:
     if done.returncode != 0:
         raise CockpitError("vault exporter failed (its output is not kept)")
     from .vault import import_logins
+
     result = import_logins(done.stdout, pack)
     journal.add("vault", imported=result["imported"], kept=result["kept"])
     return result
@@ -436,8 +533,11 @@ def apply(pack) -> dict:
         journal.add("plugins-disabled", names=found["plugins"])
     for hook in found["shell_hooks"]:
         entries = config["hooks"][hook["event"]]
-        config["hooks"][hook["event"]] = [entry for entry in entries
-                                          if str(entry.get("command") if isinstance(entry, dict) else entry) != hook["command"]]
+        config["hooks"][hook["event"]] = [
+            entry
+            for entry in entries
+            if str(entry.get("command") if isinstance(entry, dict) else entry) != hook["command"]
+        ]
         journal.add("hook-removed", event=hook["event"], command=hook["command"])
     for dotted in found["config"]:
         *parents, last = dotted.split(".")
@@ -452,7 +552,11 @@ def apply(pack) -> dict:
     if found["crons"]:
         data = json.load(open(jobs_path, encoding="utf-8"))
         jobs = data.get("jobs") if isinstance(data, dict) else data
-        kept = [job for job in jobs if not (isinstance(job, dict) and job.get("name") in found["crons"] and not _cockpits_job(job))]
+        kept = [
+            job
+            for job in jobs
+            if not (isinstance(job, dict) and job.get("name") in found["crons"] and not _cockpits_job(job))
+        ]
         json.dump({"jobs": kept} if isinstance(data, dict) else kept, open(jobs_path, "w", encoding="utf-8"), indent=2)
         journal.add("crons-removed", names=found["crons"])
     if found["soul_blocks"]:
@@ -485,6 +589,7 @@ def apply(pack) -> dict:
     _map_flows(pack, spec, journal)
     for row in found["bindings"]:
         from .slots import write_owner, write_ticket
+
         for number, path in _binding_files(row):
             value = open(path, encoding="utf-8").read().strip()
             value = row["format"].replace("{value}", value) if row["format"] else value
@@ -495,15 +600,24 @@ def apply(pack) -> dict:
         done = subprocess.run(_command(pack, row["argv"]), capture_output=True, text=True, timeout=600, check=False)
         journal.add("exporter", name=row["name"], exit=done.returncode)
         if done.returncode != 0:
-            raise CockpitError(f"exporter {row['name']} failed (exit {done.returncode}); snapshot {stamp} restores everything")
-    return {"ok": True, "snapshot": stamp, "journal": journal.path, "actions": len(journal.rows), "vault": vault,
-            "replace_profiles": found["profiles_replace"]}
+            raise CockpitError(
+                f"exporter {row['name']} failed (exit {done.returncode}); snapshot {stamp} restores everything"
+            )
+    return {
+        "ok": True,
+        "snapshot": stamp,
+        "journal": journal.path,
+        "actions": len(journal.rows),
+        "vault": vault,
+        "replace_profiles": found["profiles_replace"],
+    }
 
 
 def _rewrite_cards(pack, spec, cards, journal) -> None:
     if not cards:
         return
     from .kanban import BoardWrites, board_cards
+
     bodies = {card["id"]: card.get("body") or "" for card in board_cards(pack["board"])}
     writes = BoardWrites(pack["board"])
     for card in cards:
@@ -518,6 +632,7 @@ def _rewrite_cards(pack, spec, cards, journal) -> None:
 def _map_flows(pack, spec, journal) -> None:
     """Open cards cockpit did not make get a flow, from their titles."""
     from .kanban import _index, remember_card
+
     rows = (spec.get("board") or {}).get("flows") or []
     if not rows:
         return
@@ -534,6 +649,7 @@ def _map_flows(pack, spec, journal) -> None:
 
 # --- verify -----------------------------------------------------------------------------------------------------
 
+
 def verify(pack, expected_logins=None) -> list:
     """[(ok, line, evidence)] — the cutover gate."""
     spec = load_spec(pack)
@@ -545,31 +661,48 @@ def verify(pack, expected_logins=None) -> list:
 
     check(not found["crons"], "no legacy cron is registered", ", ".join(found["crons"]) or "none")
     check(not found["plugins"], "no legacy plugin is enabled", ", ".join(found["plugins"]) or "none")
-    check(not found["shell_hooks"], "no legacy shell hook is registered", ", ".join(hook["command"] for hook in found["shell_hooks"]) or "none")
+    check(
+        not found["shell_hooks"],
+        "no legacy shell hook is registered",
+        ", ".join(hook["command"] for hook in found["shell_hooks"]) or "none",
+    )
     check(not found["profiles_remove"], "no legacy profile remains", ", ".join(found["profiles_remove"]) or "none")
     from .setup import seat_drift
+
     drift = [item for item in seat_drift(pack) if any(f" {name}" in item for name in found["profiles_replace"])]
     check(not drift, "every replaced profile is cockpit's seat", "; ".join(drift) or "none drifted")
-    check(not found["soul_blocks"] and not found["env"] and not found["config"], "the root holds no legacy soul block, env key or config key",
-          ", ".join([*found["env"], *found["config"]]) or "none")
-    check(not found["records"], "the old record locations are empty", ", ".join(row["from"] for row in found["records"]) or "none")
+    check(
+        not found["soul_blocks"] and not found["env"] and not found["config"],
+        "the root holds no legacy soul block, env key or config key",
+        ", ".join([*found["env"], *found["config"]]) or "none",
+    )
+    check(
+        not found["records"],
+        "the old record locations are empty",
+        ", ".join(row["from"] for row in found["records"]) or "none",
+    )
     check(not found["cards"], "no open card body calls a legacy command", ", ".join(found["cards"]) or "none")
     from .intents import SCHEMAS, all_intents
+
     broken = [row["id"] for row in all_intents() if row.get("type") not in SCHEMAS]
     check(not broken, "every intent loads with a cockpit type", ", ".join(broken) or f"{len(all_intents())} intents")
     from .kanban import FLOWS, _index
+
     known = _index().get(str(pack["board"])) or {}
 
     def by_title(title):
         rest = re.sub(r"^\s*[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+\s*", "", title or "")
         return any(re.search(pattern, rest) for pattern, _name in FLOWS)
+
     unmapped = [card["id"] for card in _open_cards(pack) if card["id"] not in known and not by_title(card.get("title"))]
     check(not unmapped, "every open card maps to a flow", ", ".join(unmapped) or "all mapped")
     from .doctor import run as doctor_run
+
     problems = doctor_run(pack)
     check(not problems, "doctor is empty", "; ".join(problems[:5]) or "empty")
     if (spec.get("exporters") or {}).get("vault"):
         from .lanevault import items, seats as seat_lanes
+
         want = _count(pack, spec) if expected_logins is None else expected_logins
         have = sum(len(items(lane)) for lane in seat_lanes(pack))
         check(have >= want, "the seat stores hold every exported login", f"{have} of {want}")
@@ -578,9 +711,11 @@ def verify(pack, expected_logins=None) -> list:
 
 # --- rollback ---------------------------------------------------------------------------------------------------
 
+
 def rollback(pack, stamp: str) -> list:
     """The snapshot back in place, and every record move of its journal reversed (newest first)."""
     from .kanban import db_path
+
     folder = os.path.join(snapshots_dir(), stamp)
     if not stamp or not os.path.isdir(folder):
         raise CockpitError(f"no snapshot {stamp}; refusing to guess")
@@ -593,7 +728,9 @@ def rollback(pack, stamp: str) -> list:
             continue
         os.makedirs(os.path.dirname(row["source"]), exist_ok=True)
         if row["git"]:
-            subprocess.run(["git", "-C", row["git"], "mv", row["target"], row["source"]], check=True, capture_output=True)
+            subprocess.run(
+                ["git", "-C", row["git"], "mv", row["target"], row["source"]], check=True, capture_output=True
+            )
         else:
             shutil.move(row["target"], row["source"])
         restored.append(row["source"])

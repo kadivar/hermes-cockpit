@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Outside an automated editor session, slots and vaults stay closed."""
+
 import os
 
 from .paths import PLUGIN_ROOT, wt
@@ -41,7 +42,12 @@ GUARDED = (
 def _lane_accounts(pack) -> list:
     """The identifiers the lanes log in with: shared logins and the accounts manifest."""
     from .accounts import manifest
-    found = [str(row.get("email") or "") for row in ((pack or {}).get("logins") or {}).get("shared") or [] if isinstance(row, dict)]
+
+    found = [
+        str(row.get("email") or "")
+        for row in ((pack or {}).get("logins") or {}).get("shared") or []
+        if isinstance(row, dict)
+    ]
     found += [row["identifier"] for row in manifest(pack)["accounts"]]
     return [item for item in found if item]
 
@@ -51,6 +57,7 @@ def guard_reason(command: str, pack=None) -> str:
     import re
     from .egress import _secret_read
     from .paths import volumes
+
     text = str(command or "")
     if not text.strip():
         return ""
@@ -68,5 +75,6 @@ def guard_reason(command: str, pack=None) -> str:
 def refuse_outside() -> None:
     """The vault's entry points refuse an editor session outside the lanes."""
     from .errors import CockpitError
+
     if outside():
         raise CockpitError("outside the lanes: the vaults stay closed")

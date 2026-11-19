@@ -3,12 +3,13 @@
 """The kernel's denies for a changed remote and for the git settings that redirect or disguise a push read git's argv,
 as the push deny does: an option between `git` and the verb, a wrapper or an inner shell line carries none of them past
 the fence. Listing remotes and reading settings behind the same options stays a read."""
+
 import pytest
 
 from cockpitlib import egress
 from tests.both_packs import PACKS
 
-SEATS = ("worker-1", "reviewer", "")   # a seat that writes, a seat that only reads, the human
+SEATS = ("worker-1", "reviewer", "")  # a seat that writes, a seat that only reads, the human
 
 REMOTE_CHANGES = (
     "git -C /work/api remote add mirror https://forge.example.test/x.git",
@@ -49,7 +50,7 @@ CONFIG_WRITES = (
     "git -C /work/api config --edit",
     "git config -e",
     "sudo git -C /work/api config alias.p push",
-    "bash -lc \"git -C /work/api config alias.p push\"",
+    'bash -lc "git -C /work/api config alias.p push"',
 )
 ON_THE_COMMAND_LINE = (
     "git -c alias.p=push p origin main",
@@ -147,5 +148,9 @@ def test_every_seat_and_the_human_get_the_refusal(env, pack_file, monkeypatch, l
         monkeypatch.delenv("COCKPIT_LANE", raising=False)
     for command in REMOTE_CHANGES + CONFIG_WRITES + ON_THE_COMMAND_LINE:
         assert egress.check_bound(command) == "blocked", command
-    for command in ("git -C /work/api remote -v", "git -C /work/api config --get remote.origin.url", "git -C /work/api config --list"):
+    for command in (
+        "git -C /work/api remote -v",
+        "git -C /work/api config --get remote.origin.url",
+        "git -C /work/api config --list",
+    ):
         assert egress.check_bound(command) == egress.check_bound("git status"), command

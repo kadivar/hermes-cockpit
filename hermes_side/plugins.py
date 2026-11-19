@@ -5,30 +5,34 @@ revision after cockpit updated itself (and its source after the checkout moved t
 and the live activation nudge after an update; whether a provider plugin's requirements are installed; what a provider name resolves to.
 stdin: {"ops": [{"op": name, ...}]}. stdout: {"results": [...]}, one result per op, in order.
 """
+
 import json
 import sys
 
 
 def _record_revision(op):
     from hermes_cli.plugins_cmd_git import _update_install_record
+
     revision = str(op.get("revision") or "")
     if len(revision) != 40:
         raise ValueError("revision must be a 40-character commit")
 
     def update(record):
         if record is None:
-            return None   # a plugin Hermes never installed keeps no record: nothing to say
+            return None  # a plugin Hermes never installed keeps no record: nothing to say
         return {**record, "revision": revision}
+
     _update_install_record(str(op["name"]), update)
     return True
 
 
-SNAPSHOT = ".before-rehome"   # the sidecar as it was before the checkout moved to another repository, beside itself
+SNAPSHOT = ".before-rehome"  # the sidecar as it was before the checkout moved to another repository, beside itself
 
 
 def _without_credentials(url):
     """A URL as a record may keep it: no user and password part."""
     import re
+
     return re.sub(r"^([a-z][a-z0-9+.-]*://)[^/@]*@", r"\1", str(url), flags=re.IGNORECASE)
 
 
@@ -37,6 +41,7 @@ def _rehome(op):
     beside itself, which is the way back; a plugin Hermes never installed keeps no record and gets none."""
     import shutil
     from hermes_cli.plugins_cmd_git import _install_metadata_path, _update_install_record
+
     revision, source = str(op.get("revision") or ""), _without_credentials(op.get("source") or "")
     if len(revision) != 40 or not source:
         raise ValueError("a source and a 40-character commit are both required")
@@ -46,10 +51,11 @@ def _rehome(op):
     def update(record):
         if record is None:
             return None
-        shutil.copy2(path, path + SNAPSHOT)   # under the sidecar's own lock, of what was just read
+        shutil.copy2(path, path + SNAPSHOT)  # under the sidecar's own lock, of what was just read
         kept["snapshot"] = path + SNAPSHOT
         old = str(record.get("source") or "")
         return {**record, "source": source + ("#" + old.split("#", 1)[1] if "#" in old else ""), "revision": revision}
+
     _update_install_record(str(op["name"]), update)
     return {"recorded": bool(kept), "snapshot": kept.get("snapshot", "")}
 
@@ -58,6 +64,7 @@ def _restore_record(op):
     """The plugin's record as the snapshot has it: only that plugin's, since the others may have changed since."""
     import os
     from hermes_cli.plugins_cmd_git import _install_metadata_path, _update_install_record
+
     snapshot = str(_install_metadata_path()) + SNAPSHOT
     if not os.path.isfile(snapshot):
         return {"restored": False}
@@ -70,6 +77,7 @@ def _restore_record(op):
 
 def _activate(op):
     from hermes_cli.plugins_activation import activate_plugin_now
+
     return activate_plugin_now(str(op["name"]), in_process=False)
 
 
@@ -79,6 +87,7 @@ def _installed(op):
     to say. A requirement whose environment marker does not apply here answers None."""
     import re
     from importlib.metadata import PackageNotFoundError, version
+
     try:
         from packaging.requirements import Requirement
     except ImportError:
@@ -90,7 +99,7 @@ def _installed(op):
             name, specifier, marker = requirement.name, requirement.specifier, requirement.marker
         else:
             name, specifier, marker = re.split(r"[\s<>=!~;\[@(]", str(text).strip(), maxsplit=1)[0], None, None
-            if ";" in str(text):   # an environment marker this interpreter cannot read without packaging
+            if ";" in str(text):  # an environment marker this interpreter cannot read without packaging
                 found[text] = None
                 continue
         if marker is not None and not marker.evaluate():
@@ -108,8 +117,10 @@ def _installed(op):
 def _canonical(op):
     """Each provider name as Hermes resolves it: an alias (and a plugin provider's alias) to the canonical id."""
     from hermes_cli.providers import normalize_provider
+
     try:
         from hermes_cli.auth import _plugin_aliases
+
         plugin = _plugin_aliases()
     except Exception:
         plugin = {}

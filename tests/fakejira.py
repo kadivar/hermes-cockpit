@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A Jira REST stand-in for tests: the calls cockpit's tracker makes, served from memory on a local port."""
+
 import json
 import re
 import threading
@@ -8,8 +9,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 # status: [(transition name, target status)]
-WORKFLOW = {"Backlog": [("Start", "In Progress")], "In Progress": [("Ask for review", "In Review"), ("Park", "Backlog")],
-            "In Review": [("Close", "Done")], "Done": []}
+WORKFLOW = {
+    "Backlog": [("Start", "In Progress")],
+    "In Progress": [("Ask for review", "In Review"), ("Park", "Backlog")],
+    "In Review": [("Close", "Done")],
+    "Done": [],
+}
 
 
 class Jira:
@@ -17,13 +22,17 @@ class Jira:
         self.account = account
         self.components = list(components)
         self.sprint = sprint
-        self.drop_on_create = set(drop_on_create)   # fields the create silently ignores, as a real tracker sometimes does
+        self.drop_on_create = set(
+            drop_on_create
+        )  # fields the create silently ignores, as a real tracker sometimes does
         self.issues = {}
         self.requests = []
         self.next_id = 100
         self.flatten = False
         self.fail = {}
-        self.stamps = False   # with it, a comment carries its writer and when it was written and edited, as the real tracker's do
+        self.stamps = (
+            False  # with it, a comment carries its writer and when it was written and edited, as the real tracker's do
+        )
         self.ticks = 0
 
     def _stamp(self) -> dict:
@@ -50,8 +59,12 @@ class Jira:
         if match:
             if not match.group(2):
                 return 200, {"issueTypes": [{"id": "10", "name": "Task"}, {"id": "11", "name": "Chore"}]}
-            return 200, {"fields": [{"fieldId": "components", "allowedValues": [{"name": name} for name in self.components]},
-                                    {"fieldId": "customfield_200", "schema": {"custom": "com.pyxis.greenhopper.jira:gh-sprint"}}]}
+            return 200, {
+                "fields": [
+                    {"fieldId": "components", "allowedValues": [{"name": name} for name in self.components]},
+                    {"fieldId": "customfield_200", "schema": {"custom": "com.pyxis.greenhopper.jira:gh-sprint"}},
+                ]
+            }
         if route == "/rest/api/3/search/jql":
             return 200, {"issues": [{"fields": {"customfield_200": [{"id": self.sprint, "state": "active"}]}}]}
         match = re.fullmatch(r"/rest/api/(2|3)/issue", route)
@@ -84,8 +97,12 @@ class Jira:
             issue["attachments"].append(made)
             return 200, [made]
         if tail == "/transitions" and method == "GET":
-            return 200, {"transitions": [{"id": f"{issue['status']}>{target}", "name": name, "to": {"name": target}}
-                                         for name, target in WORKFLOW[issue["status"]]]}
+            return 200, {
+                "transitions": [
+                    {"id": f"{issue['status']}>{target}", "name": name, "to": {"name": target}}
+                    for name, target in WORKFLOW[issue["status"]]
+                ]
+            }
         if tail == "/transitions":
             move = body["transition"]["id"]
             if not str(move).startswith(issue["status"] + ">"):
@@ -99,7 +116,9 @@ class Jira:
             issue["comments"][made] = {"id": made, "body": body["body"]}
             if self.stamps:
                 now = self._stamp()["updated"]
-                issue["comments"][made].update(author={"accountId": self.account, "displayName": "The human"}, created=now, updated=now)
+                issue["comments"][made].update(
+                    author={"accountId": self.account, "displayName": "The human"}, created=now, updated=now
+                )
             return 201, {"id": made}
         match = re.fullmatch(r"/comment/(\d+)", tail)
         if match and match.group(1) in issue["comments"]:
@@ -119,9 +138,11 @@ class Jira:
 def _transcript(method, path, body, raw, headers) -> None:
     """When a transcript is being recorded (tests/forge_transcript.py), every request is kept there, answered or not."""
     import os
+
     if not os.environ.get("COCKPIT_FORGE_TRANSCRIPT"):
         return
     from tests.forge_transcript import tracker_request
+
     tracker_request(method, path, body, raw, headers)
 
 
@@ -135,9 +156,22 @@ def serve(jira: Jira):
             body = None
             if raw and "json" in (self.headers.get("Content-Type") or ""):
                 body = json.loads(raw)
-            jira.requests.append({"method": method, "path": self.path, "body": body, "auth": self.headers.get("Authorization"),
-                                  "token_check": self.headers.get("X-Atlassian-Token")})
-            _transcript(method, self.path, body, raw, {"auth": self.headers.get("Authorization"), "token_check": self.headers.get("X-Atlassian-Token")})
+            jira.requests.append(
+                {
+                    "method": method,
+                    "path": self.path,
+                    "body": body,
+                    "auth": self.headers.get("Authorization"),
+                    "token_check": self.headers.get("X-Atlassian-Token"),
+                }
+            )
+            _transcript(
+                method,
+                self.path,
+                body,
+                raw,
+                {"auth": self.headers.get("Authorization"), "token_check": self.headers.get("X-Atlassian-Token")},
+            )
             code, answer = jira.handle(method, self.path, body, raw)
             data = json.dumps(answer).encode()
             self.send_response(code)

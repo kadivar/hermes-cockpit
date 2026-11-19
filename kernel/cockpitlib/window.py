@@ -1,12 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """When a standup note starts. The pack sets the hour and the working days."""
+
 import datetime
 
 
 def clock(value) -> tuple:
     """(hour, minute) of a pack time: a whole hour, or "HH:MM"."""
     from .errors import PackError
+
     text = str(value).strip()
     if isinstance(value, int) or text.isdigit():
         hour, minute = int(text), 0
@@ -22,6 +24,7 @@ def clock(value) -> tuple:
 def pack_standup(pack) -> tuple:
     """The start of the standup window (hours.standup_window, else the standup time) and the working days."""
     from .errors import CockpitError
+
     hours = (pack or {}).get("hours") or {}
     value = hours.get("standup_window")
     if value is None:

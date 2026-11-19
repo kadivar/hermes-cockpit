@@ -15,6 +15,7 @@ status labels off and opens or closes the issue; a move to Open or Closed takes 
 The forge has no upload for a file on an issue, so this tracker has no attachments; nor sprints, components or a
 workflow to move through. Every write is read back. In a dry run the forge keeps the writes and sends none.
 """
+
 import datetime
 import os
 import re
@@ -25,34 +26,55 @@ from .base import Tracker
 
 OPEN, CLOSED = "Open", "Closed"
 STATES = {OPEN: "open", CLOSED: "closed"}
-NUMBER = r"[1-9][0-9]*"   # an issue's number as a key spells it: no sign, no leading zero
+NUMBER = r"[1-9][0-9]*"  # an issue's number as a key spells it: no sign, no leading zero
 
 
 class GitHubIssuesTracker(Tracker):
     kind = "github-issues"
     noun = "issue"
     over_forge = True
-    HAS = (base.SUMMARY, base.STATUS, base.COMMENTS, base.IDENTITY, base.COMMENT, base.EDIT_COMMENT, base.CREATE, base.TRANSITION,
-           base.ASSIGNEE)
+    HAS = (
+        base.SUMMARY,
+        base.STATUS,
+        base.COMMENTS,
+        base.IDENTITY,
+        base.COMMENT,
+        base.EDIT_COMMENT,
+        base.CREATE,
+        base.TRANSITION,
+        base.ASSIGNEE,
+    )
 
     def __init__(self, config, dry_run: bool = False, pack=None, forge=None):
         super().__init__(config, dry_run)
         pack = pack or {}
         if forge is None:
             from .. import forges
+
             forge = forges.make(pack, dry_run=dry_run)
         from ..forges import base as forge_base
+
         if forge_base.ISSUES not in forge.capabilities():
-            raise CockpitError(f"the pack's forge ({forge.kind}) has no {forge_base.ISSUES}: tracker.kind {self.kind} needs a forge that has them")
+            raise CockpitError(
+                f"the pack's forge ({forge.kind}) has no {forge_base.ISSUES}: tracker.kind {self.kind} needs a forge that has them"
+            )
         self.forge = forge
-        self.writes = forge.writes   # one journal: what this tracker writes, the forge writes
+        self.writes = forge.writes  # one journal: what this tracker writes, the forge writes
         self.project = str(self.config.get("project") or "")
         if not self.project:
-            raise CockpitError(f"tracker.kind {self.kind} needs tracker.project: the prefix of its tickets, e.g. GH for GH-12")
-        known = [str(row.get("name")) for row in (pack.get("repos") or {}).get("repos") or [] if isinstance(row, dict) and row.get("name")]
+            raise CockpitError(
+                f"tracker.kind {self.kind} needs tracker.project: the prefix of its tickets, e.g. GH for GH-12"
+            )
+        known = [
+            str(row.get("name"))
+            for row in (pack.get("repos") or {}).get("repos") or []
+            if isinstance(row, dict) and row.get("name")
+        ]
         self.repo = str(self.config.get("repo") or (known[0] if known else ""))
         if not self.repo or (known and self.repo not in known):
-            raise CockpitError(f"tracker.repo names the repo whose issues are the tickets, one of repos.yaml ({', '.join(known) or 'none listed'})")
+            raise CockpitError(
+                f"tracker.repo names the repo whose issues are the tickets, one of repos.yaml ({', '.join(known) or 'none listed'})"
+            )
         self.labels = {str(name): str(label) for name, label in (self.config.get("status_labels") or {}).items()}
         self.closed = [str(name) for name in self.config.get("closed_statuses") or []]
 
@@ -61,8 +83,10 @@ class GitHubIssuesTracker(Tracker):
         """The issue number a ticket key means; a key of another project, or one whose number is not a plain positive one, is refused."""
         prefix, dash, digits = str(key).rpartition("-")
         if not dash or prefix != self.project or not re.fullmatch(NUMBER, digits):
-            raise CockpitError(f"{key} is not a ticket of the {self.kind} tracker: its tickets are {self.project}-<n>, "
-                               f"issue n of {self.forge.repo(self.repo)}")
+            raise CockpitError(
+                f"{key} is not a ticket of the {self.kind} tracker: its tickets are {self.project}-<n>, "
+                f"issue n of {self.forge.repo(self.repo)}"
+            )
         return int(digits)
 
     def key(self, number) -> str:
@@ -100,6 +124,7 @@ class GitHubIssuesTracker(Tracker):
         """The intent's draft, Markdown as it is: a file in the workspace, or the text itself."""
         if payload.get("body_file"):
             from ..paths import workspace
+
             return open(os.path.join(workspace(), payload["body_file"]), encoding="utf-8").read()
         return str(payload.get("body") or "")
 
@@ -128,10 +153,22 @@ class GitHubIssuesTracker(Tracker):
     def comments(self, key: str, since=None) -> list:
         floor = base.moment(since)
         # the forge is asked from the whole second before: a moment it rounds is never one it leaves out
-        asked = datetime.datetime.fromtimestamp(int(floor), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if floor is not None else None
-        rows = [{"id": str(row["id"]), "account": str(row.get("author") or ""), "author": str(row.get("author") or "someone"),
-                 "created": str(row.get("created") or ""), "updated": str(row.get("updated") or row.get("created") or ""),
-                 "text": str(row.get("body") or "").strip()} for row in self.forge.issue_comments(self.repo, self.number(key), since=asked)]
+        asked = (
+            datetime.datetime.fromtimestamp(int(floor), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            if floor is not None
+            else None
+        )
+        rows = [
+            {
+                "id": str(row["id"]),
+                "account": str(row.get("author") or ""),
+                "author": str(row.get("author") or "someone"),
+                "created": str(row.get("created") or ""),
+                "updated": str(row.get("updated") or row.get("created") or ""),
+                "text": str(row.get("body") or "").strip(),
+            }
+            for row in self.forge.issue_comments(self.repo, self.number(key), since=asked)
+        ]
         return base.since_then(rows, since)
 
     def find_comment(self, key: str, title: str) -> str:
@@ -149,13 +186,17 @@ class GitHubIssuesTracker(Tracker):
         number = self.number(key)
         body = self._text(payload)
         comment_id = str(payload.get("comment_id") or steps.get("from_comment") or "")
-        self._issue(key)   # a ticket that is not there, or is a pull request, is said before anything is written
+        self._issue(key)  # a ticket that is not there, or is a pull request, is said before anything is written
         before = self.comments(key) if comment_id or payload.get("probe_title") else []
         if payload.get("probe_title") and not comment_id:
-            found = next((row["id"] for row in before if row["text"].lower().startswith(str(payload["probe_title"]).lower())), "")
+            found = next(
+                (row["id"] for row in before if row["text"].lower().startswith(str(payload["probe_title"]).lower())), ""
+            )
             if found:
-                raise CockpitError(f"{key} already has a comment starting with '{payload['probe_title']}' (id {found}): "
-                                   f"amend the intent with --comment-id {found} so this updates it")
+                raise CockpitError(
+                    f"{key} already has a comment starting with '{payload['probe_title']}' (id {found}): "
+                    f"amend the intent with --comment-id {found} so this updates it"
+                )
         if comment_id and comment_id not in [row["id"] for row in before]:
             raise CockpitError(f"{self.kind} tracker: {key} has no comment {comment_id}")
         out = f"{'updated' if comment_id else 'posted'} on {key}"
@@ -178,8 +219,10 @@ class GitHubIssuesTracker(Tracker):
                 self._no(capability)
         project = str(payload.get("project") or self.project)
         if project != self.project:
-            raise CockpitError(f"{self.kind} tracker: a new ticket is an issue of {self.forge.repo(self.repo)}, {self.project}-<n>; "
-                               f"it has no project {project}")
+            raise CockpitError(
+                f"{self.kind} tracker: a new ticket is an issue of {self.forge.repo(self.repo)}, {self.project}-<n>; "
+                f"it has no project {project}"
+            )
         summary = payload["summary"]
         body = self._text(payload) if (payload.get("body_file") or payload.get("body")) else ""
         labels = [str(label) for label in payload.get("labels") or []]
@@ -191,9 +234,19 @@ class GitHubIssuesTracker(Tracker):
             raise CockpitError("the forge made no issue number")
         key = self.key(made["number"])
         back = self._issue(key)
-        lacking = [what for what, wrong in (("summary", back.get("title") != summary),
-                                            ("labels", not {label.lower() for label in labels} <= {str(label).lower() for label in back.get("labels") or []}),
-                                            ("assignee", not set(people) <= set(back.get("assignees") or []))) if wrong]
+        lacking = [
+            what
+            for what, wrong in (
+                ("summary", back.get("title") != summary),
+                (
+                    "labels",
+                    not {label.lower() for label in labels}
+                    <= {str(label).lower() for label in back.get("labels") or []},
+                ),
+                ("assignee", not set(people) <= set(back.get("assignees") or [])),
+            )
+            if wrong
+        ]
         if lacking:
             raise CockpitError(f"read-back: {key} does not carry the {', '.join(lacking)} it was made with")
         steps["key"] = key
@@ -209,8 +262,10 @@ class GitHubIssuesTracker(Tracker):
         start = self._status(issue)
         state = self._state(target)
         ours = {label.lower() for label in self.labels.values()}
-        wanted = sorted([label for label in issue.get("labels") or [] if str(label).lower() not in ours]
-                        + ([self.labels[target]] if target in self.labels else []))
+        wanted = sorted(
+            [label for label in issue.get("labels") or [] if str(label).lower() not in ours]
+            + ([self.labels[target]] if target in self.labels else [])
+        )
         relabel = wanted != sorted(issue.get("labels") or [])
         if start == target and not relabel and issue.get("state") == state:
             return f"{key} is already {start}"

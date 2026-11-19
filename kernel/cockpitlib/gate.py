@@ -3,6 +3,7 @@
 """The gate between the lanes' intents and the human's publish: the gatekeeper's sweep, holds that wait on the lanes,
 intents sent back to their lane, the digest the human answers by number, and the ready-for-review announcement.
 """
+
 import json
 import os
 import re
@@ -42,11 +43,13 @@ def request_sweep(ticket: str = "") -> None:
 
 def _platform_ticket(pack, what: str) -> str:
     from .pack import batch_project
+
     return f"{batch_project(pack)}-{what}"
 
 
 def _card_status(pack, card: str) -> str:
     from .kanban import board_cards
+
     return next((row["status"] for row in board_cards(pack["board"], pack) if row["id"] == card), "")
 
 
@@ -54,13 +57,16 @@ def sweep(pack) -> str:
     """One gatekeeper card at a time serves the sweep requests. A request it did not serve (the card did not finish)
     comes back for the next card."""
     from .kanban import card_title, open_twin, place_card
+
     requested, serving = _outbox_file("_sweep.requested"), _outbox_file("_sweep.serving")
     ticket = _platform_ticket(pack, "OUTBOX")
     if open_twin(pack["board"], SWEEP_KIND, ticket, title=card_title(SWEEP_KIND, ticket, pack=pack)):
         return "running"
     if os.path.exists(serving):
-        card, *listed = [line.strip() for line in open(serving, encoding="utf-8").read().splitlines() if line.strip()] or [""]
-        if _card_status(pack, card) != "done":   # not finished (archived by hand, failed): the request is still open
+        card, *listed = [
+            line.strip() for line in open(serving, encoding="utf-8").read().splitlines() if line.strip()
+        ] or [""]
+        if _card_status(pack, card) != "done":  # not finished (archived by hand, failed): the request is still open
             os.replace(serving, requested)
         else:
             os.remove(serving)
@@ -75,12 +81,23 @@ def sweep(pack) -> str:
     os.replace(requested, serving)
     body = SWEEP_BODY + "".join(f"- {row['id']} ({row['type']}, by {row.get('created_by')})\n" for row in pending)
     try:
-        card = place_card(pack["board"], card_title(SWEEP_KIND, ticket, pack=pack), "gatekeeper", "ready", body=body,
-                          kind=SWEEP_KIND, ticket=ticket, pack=pack, skills=["cockpit:outbox"])
+        card = place_card(
+            pack["board"],
+            card_title(SWEEP_KIND, ticket, pack=pack),
+            "gatekeeper",
+            "ready",
+            body=body,
+            kind=SWEEP_KIND,
+            ticket=ticket,
+            pack=pack,
+            skills=["cockpit:outbox"],
+        )
     except CockpitError:
         os.replace(serving, requested)
         raise
-    write_text(serving, "".join(line + "\n" for line in (card, *(row["id"] for row in pending))))   # the card, then the intents it was asked to decide
+    write_text(
+        serving, "".join(line + "\n" for line in (card, *(row["id"] for row in pending)))
+    )  # the card, then the intents it was asked to decide
     log(f"SWEEP {card} for {len(pending)} pending")
     return "1"
 
@@ -141,6 +158,7 @@ def _stranded_rows(pack) -> None:
     from .halt import halted
     from .inbox import row_id
     from .owners import owner_of
+
     state = _passes()
     if not state and not ownrows.ids(STRANDED_ROW):
         return
@@ -160,19 +178,48 @@ def _stranded_rows(pack) -> None:
         ident = STRANDED_ROW + row_id(iid)
         keep.add(ident)
         why = f"{count} gatekeeper sweep(s) ended without endorsing or holding it"
-        ownrows.raise_row({
-            "id": ident, "icon": "⏳", "tone": "warn", "ticket": ticket, "action_label": "decide",
-            "what": f"{iid} ({intent.get('type')}) is still pending: {why}. Nothing asks for another sweep, and it keeps {ticket} from being done",
-            "detail": {"title": f"Pending with no decision: {iid}", "status": {"text": "pending · no decision", "color": "warn"},
-                       "fields": [{"label": "intent", "text": iid}, {"label": "what", "text": str(intent.get("agent_summary") or "")},
-                                  {"label": "written by", "text": str(intent.get("created_by") or "")},
-                                  {"label": "why it is here", "text": why}],
-                       "actions": [{"label": "Sweep now", "hint": "one more gatekeeper sweep for it", "act": {"do": "sweep", "intent": iid}},
-                                   {"label": "Send back", "hint": "a rework card for the lane that wrote it",
-                                    "act": {"do": "send-back", "intent": iid,
-                                            "instruction": "The gatekeeper did not decide on this intent. Check it against the ticket and amend it."}},
-                                   {"label": "Drop", "danger": True, "hint": "nothing leaves",
-                                    "act": {"do": "drop", "intent": iid, "note": "dropped: no sweep decided it"}}]}})
+        ownrows.raise_row(
+            {
+                "id": ident,
+                "icon": "⏳",
+                "tone": "warn",
+                "ticket": ticket,
+                "action_label": "decide",
+                "what": f"{iid} ({intent.get('type')}) is still pending: {why}. Nothing asks for another sweep, and it keeps {ticket} from being done",
+                "detail": {
+                    "title": f"Pending with no decision: {iid}",
+                    "status": {"text": "pending · no decision", "color": "warn"},
+                    "fields": [
+                        {"label": "intent", "text": iid},
+                        {"label": "what", "text": str(intent.get("agent_summary") or "")},
+                        {"label": "written by", "text": str(intent.get("created_by") or "")},
+                        {"label": "why it is here", "text": why},
+                    ],
+                    "actions": [
+                        {
+                            "label": "Sweep now",
+                            "hint": "one more gatekeeper sweep for it",
+                            "act": {"do": "sweep", "intent": iid},
+                        },
+                        {
+                            "label": "Send back",
+                            "hint": "a rework card for the lane that wrote it",
+                            "act": {
+                                "do": "send-back",
+                                "intent": iid,
+                                "instruction": "The gatekeeper did not decide on this intent. Check it against the ticket and amend it.",
+                            },
+                        },
+                        {
+                            "label": "Drop",
+                            "danger": True,
+                            "hint": "nothing leaves",
+                            "act": {"do": "drop", "intent": iid, "note": "dropped: no sweep decided it"},
+                        },
+                    ],
+                },
+            }
+        )
     _save_passes(state)
     ownrows.keep_only(STRANDED_ROW, keep)
 
@@ -189,6 +236,7 @@ def sweep_again(iid: str) -> str:
 
 def _since(stamp: str) -> float:
     import datetime
+
     try:
         return datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
     except ValueError:
@@ -199,6 +247,7 @@ def _ticket_cards(pack, ticket: str) -> list:
     """(id, status, completed_at) of the ticket's cards."""
     import sqlite3
     from .kanban import db_path, ticket_of
+
     path = db_path(pack["board"])
     if not os.path.isfile(path):
         return []
@@ -212,18 +261,20 @@ def _ticket_cards(pack, ticket: str) -> list:
     return [(card, status, float(done or 0)) for card, title, status, done in rows if ticket_of(title or "") == ticket]
 
 
-PROBE_RETRY_S = 600   # a hold over a probe error: git is read again this far apart,
-PROBE_RETRIES = 6     # this many times; after that the human's Re-probe is what is left
+PROBE_RETRY_S = 600  # a hold over a probe error: git is read again this far apart,
+PROBE_RETRIES = 6  # this many times; after that the human's Re-probe is what is left
 
 
 def _now() -> float:
     import time
+
     return time.time()
 
 
 def _retry_probe(pack, intent) -> bool:
     """A held push whose git could not be read when it was written: read it again. True when it went back to pending."""
     from .outbox import reprobe
+
     tried = (intent.get("hold") or {}).get("probe_retry") or {}
     if int(tried.get("n") or 0) >= PROBE_RETRIES or _now() - float(tried.get("at") or 0) < PROBE_RETRY_S:
         return False
@@ -247,19 +298,32 @@ def publish_wait(reason: str, card: str, intents=None) -> dict:
     if not card or "publish" not in str(reason or "").lower():
         return found
     from .intents import PUBLISHED
+
     rows = all_intents() if intents is None else intents
-    mine = [row for row in rows if row.get("type") == "push-branch" and row.get("status") == "returned"
-            and (row.get("returned") or {}).get("card") == card]
+    mine = [
+        row
+        for row in rows
+        if row.get("type") == "push-branch"
+        and row.get("status") == "returned"
+        and (row.get("returned") or {}).get("card") == card
+    ]
     for push in mine:
         repo = (push.get("payload") or {}).get("repo")
-        earlier = [row for row in rows if row.get("type") == "push-branch" and row.get("ticket") == push.get("ticket")
-                   and (row.get("payload") or {}).get("repo") == repo and row["id"] < push["id"] and row.get("status") != "dropped"]
+        earlier = [
+            row
+            for row in rows
+            if row.get("type") == "push-branch"
+            and row.get("ticket") == push.get("ticket")
+            and (row.get("payload") or {}).get("repo") == repo
+            and row["id"] < push["id"]
+            and row.get("status") != "dropped"
+        ]
         for row in sorted(earlier, key=lambda row: row["id"], reverse=True):
             found["out" if row.get("status") in PUBLISHED else "open"].append(row["id"])
     return found
 
 
-FOREIGN_HOLD = "the pushed range has commits by "   # outbox._probe's words for a push with another author's commits
+FOREIGN_HOLD = "the pushed range has commits by "  # outbox._probe's words for a push with another author's commits
 
 
 def _foreign_declared(pack, intent) -> bool:
@@ -267,14 +331,21 @@ def _foreign_declared(pack, intent) -> bool:
     hold = intent.get("hold") or {}
     foreign = (intent.get("payload") or {}).get("foreign") or []
     mine = set((((pack or {}).get("forge") or {}).get("human_emails")) or [])
-    return bool(intent.get("type") == "push-branch" and hold.get("waits") == "human" and not hold.get("ask")
-                and str(hold.get("reason") or "").startswith(FOREIGN_HOLD) and foreign and set(foreign) <= mine)
+    return bool(
+        intent.get("type") == "push-branch"
+        and hold.get("waits") == "human"
+        and not hold.get("ask")
+        and str(hold.get("reason") or "").startswith(FOREIGN_HOLD)
+        and foreign
+        and set(foreign) <= mine
+    )
 
 
 def resweep_held(pack) -> str:
     """A hold that waits on the lanes goes back to pending once a card of its ticket completes after it; with no card
     left to deliver it becomes the human's. A hold over a probe error has its git read again (_retry_probe)."""
     from .kanban import OPEN
+
     moved = []
     for intent in all_intents():
         hold = intent.get("hold") or {}
@@ -285,8 +356,13 @@ def resweep_held(pack) -> str:
         if intent.get("status") == "held" and _foreign_declared(pack, intent):
             # held only for commits by someone the pack has since named as the human's own (forge.human_emails): the
             # hold asks nothing any more, so the intent is the gatekeeper's again instead of a row the human confirms
-            intent.setdefault("history", []).append({"time": iso(), "event": "hold re-checked: the pack names those authors as the human's",
-                                                     "previous_hold": hold})
+            intent.setdefault("history", []).append(
+                {
+                    "time": iso(),
+                    "event": "hold re-checked: the pack names those authors as the human's",
+                    "previous_hold": hold,
+                }
+            )
             intent.pop("hold", None)
             intent["payload"]["foreign"] = []
             advance(intent, "pending", "resweep")
@@ -297,10 +373,18 @@ def resweep_held(pack) -> str:
             continue
         since = _since(hold.get("time"))
         cards = _ticket_cards(pack, intent["ticket"])
-        delivered = [card for card, status, done in cards if status == "done" and done >= since]   # both in whole seconds
+        delivered = [
+            card for card, status, done in cards if status == "done" and done >= since
+        ]  # both in whole seconds
         if delivered:
-            intent.setdefault("history", []).append({"time": iso(), "event": "hold re-checked: a card of the ticket completed",
-                                                     "card": delivered[0], "previous_hold": hold})
+            intent.setdefault("history", []).append(
+                {
+                    "time": iso(),
+                    "event": "hold re-checked: a card of the ticket completed",
+                    "card": delivered[0],
+                    "previous_hold": hold,
+                }
+            )
             intent.pop("hold", None)
             advance(intent, "pending", "resweep")
             save(intent)
@@ -308,7 +392,9 @@ def resweep_held(pack) -> str:
             continue
         if not any(status in OPEN for _card, status, _done in cards):
             intent["hold"]["waits"] = "human"
-            intent.setdefault("history", []).append({"time": iso(), "event": "hold handed to the human: no card left to deliver"})
+            intent.setdefault("history", []).append(
+                {"time": iso(), "event": "hold handed to the human: no card left to deliver"}
+            )
             save(intent)
     if moved:
         request_sweep()
@@ -350,16 +436,28 @@ def _rework_card(pack, intent, lane: str, body: str, extra_skills=(), stamp: str
     """(card, "") or ("", why): the card that carries a returned intent back to its lane, in the scope of the card that
     wrote it. An open card already carrying the intent gets the instruction as a comment instead of a second owner."""
     from .kanban import card_scope, card_title, place_card
+
     payload = intent.get("payload") or {}
     skills = list(dict.fromkeys(["cockpit:outbox", *_required_skills(pack, intent["type"]), *extra_skills]))
     try:
         holder = add_to_holder(pack["board"], intent["id"], "cockpit", body)
         if holder:
             return holder, ""
-        card = place_card(pack["board"], card_title("rework", intent["ticket"], pack=pack), lane, "ready", body=body, skills=skills,
-                          kind="rework", ticket=intent["ticket"], pack=pack, repos=[payload["repo"]] if payload.get("repo") else [],
-                          idempotency_key=f"return-{intent['id']}-{stamp}", scope=card_scope(pack["board"], intent.get("card_id") or ""),
-                          intent=intent["id"])
+        card = place_card(
+            pack["board"],
+            card_title("rework", intent["ticket"], pack=pack),
+            lane,
+            "ready",
+            body=body,
+            skills=skills,
+            kind="rework",
+            ticket=intent["ticket"],
+            pack=pack,
+            repos=[payload["repo"]] if payload.get("repo") else [],
+            idempotency_key=f"return-{intent['id']}-{stamp}",
+            scope=card_scope(pack["board"], intent.get("card_id") or ""),
+            intent=intent["id"],
+        )
     except CockpitError as exc:
         return "", str(exc)
     return card, ""
@@ -369,6 +467,7 @@ def add_to_holder(board: str, iid: str, author: str, body: str) -> str:
     """The open card already carrying this intent, with the new instruction commented on it (and unblocked when it was
     waiting), or empty when no card holds it."""
     from .kanban import BoardWrites, board_cards, open_holder
+
     holder = open_holder(board, iid)
     if not holder:
         return ""
@@ -386,38 +485,62 @@ def _chain(pack, intent, after: str, instruction: str) -> list:
     """A rework that changes code is tested and reviewed like the first delivery: a tester card, then a reviewer card."""
     from .kanban import card_scope, card_title, open_cards, place_card
     from .lanes import free_lane
+
     ticket = intent["ticket"]
     repo = (intent.get("payload") or {}).get("repo") or ""
     scope = card_scope(pack["board"], after)
     made = []
     parent = after
     # `tester`, the chain's own kind: a tester card that follows a worker runs the plan's rows (a Test kickoff is `test`)
-    for kind, role, text in (("tester", "tester", "Test what the rework card {after} changed, and what its instruction adds:"),
-                             ("review", "reviewer", "Review the change the rework card {after} made, against the plan and its instruction:")):
+    for kind, role, text in (
+        ("tester", "tester", "Test what the rework card {after} changed, and what its instruction adds:"),
+        ("review", "reviewer", "Review the change the rework card {after} made, against the plan and its instruction:"),
+    ):
         lane = free_lane(role, pack, open_cards(pack["board"]), ticket=ticket)
         body = text.format(after=after) + f"\n\n{instruction}\n"
         try:
-            parent = place_card(pack["board"], card_title(kind, ticket, pack=pack), lane, "ready", body=body, parents=[parent],
-                                kind=kind, ticket=ticket, pack=pack, repos=[repo] if repo else [], idempotency_key=f"chain-{after}-{kind}",
-                                scope=scope)
+            parent = place_card(
+                pack["board"],
+                card_title(kind, ticket, pack=pack),
+                lane,
+                "ready",
+                body=body,
+                parents=[parent],
+                kind=kind,
+                ticket=ticket,
+                pack=pack,
+                repos=[repo] if repo else [],
+                idempotency_key=f"chain-{after}-{kind}",
+                scope=scope,
+            )
         except CockpitError:
             break
         made.append([lane, parent])
     return made
 
 
-def return_intent(pack, iid: str, instruction: str, assignee: str = "", evidence=(), chain: bool = True, actor: str = "human",
-                  extra_skills=()) -> dict:
+def return_intent(
+    pack,
+    iid: str,
+    instruction: str,
+    assignee: str = "",
+    evidence=(),
+    chain: bool = True,
+    actor: str = "human",
+    extra_skills=(),
+) -> dict:
     """Send an intent back to the lane that wrote it: it is `returned` (the gatekeeper skips it, publish refuses it) and a
     card carries the instruction. A push or a pull request that changes code also gets a tester and a reviewer behind it.
     A card that could not be made now is made by the housekeeping step recard."""
     from .halt import refuse
+
     intent = load(iid)
     refuse(intent["ticket"])
     if intent["status"] == "posted":
         if actor != "human":
             raise CockpitError(f"{iid} is a pending review on the forge: only the human discards it")
         from .publish import discard_pending, forge_for
+
         discard_pending(intent, forge_for(pack))
     if intent["status"] not in ("pending", "endorsed", "held", "returned"):
         raise CockpitError(f"{iid} is {intent['status']}; only an open intent is sent back")
@@ -428,40 +551,67 @@ def return_intent(pack, iid: str, instruction: str, assignee: str = "", evidence
     if not lane or lane == "human" or to_worker:
         from .kanban import open_cards
         from .lanes import free_lane
+
         lane = free_lane("worker", pack, open_cards(pack["board"]), ticket=intent.get("ticket") or "")
     shown = "".join(f"\nEvidence: {path}\n" for path in evidence or [])
-    body = (CODE_BODY if to_worker else RETURN_BODY).format(id=iid, type=intent["type"], instruction=instruction, evidence=shown,
-                                                            writer=intent.get("created_by") or "its lane")
+    body = (CODE_BODY if to_worker else RETURN_BODY).format(
+        id=iid,
+        type=intent["type"],
+        instruction=instruction,
+        evidence=shown,
+        writer=intent.get("created_by") or "its lane",
+    )
     seq = iid.split("/", 1)[1][:3]
     path = outbox_of(intent["ticket"], f"{seq}-return.md")
     write_text(path, body)
     stamp = iso()
     card, why = _rework_card(pack, intent, lane, body, extra_skills, stamp)
-    chained = _chain(pack, intent, card, instruction) if card and chain and intent["type"] in (*PUSHES, "open-pr") else []
+    chained = (
+        _chain(pack, intent, card, instruction) if card and chain and intent["type"] in (*PUSHES, "open-pr") else []
+    )
     from .paths import workspace
-    intent["returned"] = {"time": stamp, "instruction": instruction, "lane": lane, "card": card, "previous_status": intent["status"],
-                          "chain": chained, "body_file": os.path.relpath(path, workspace()), "extra_skills": list(extra_skills),
-                          "no_chain": not chain, "by": actor, **({"card_error": why} if why else {})}
+
+    intent["returned"] = {
+        "time": stamp,
+        "instruction": instruction,
+        "lane": lane,
+        "card": card,
+        "previous_status": intent["status"],
+        "chain": chained,
+        "body_file": os.path.relpath(path, workspace()),
+        "extra_skills": list(extra_skills),
+        "no_chain": not chain,
+        "by": actor,
+        **({"card_error": why} if why else {}),
+    }
     advance(intent, "returned", actor)
     intent.pop("endorsement", None)
     save(intent)
     log(f"RETURN {iid} → {lane} card={card or '-'}: {instruction}")
     if (pack.get("outbox") or {}).get("comment_card") and intent.get("card_id"):
         from .acts import note_card
-        note_card(pack, intent["card_id"], "cockpit", f"{iid} was sent back to {lane}"
-                  + (f" (card {card})" if card else "") + f": {instruction[:600]}")
+
+        note_card(
+            pack,
+            intent["card_id"],
+            "cockpit",
+            f"{iid} was sent back to {lane}" + (f" (card {card})" if card else "") + f": {instruction[:600]}",
+        )
     return intent
 
 
-BASE_GONE = ("{base} is no longer on the remote: the PR this one was stacked on has landed (or its branch was removed), so a pull "
-             "request into it cannot be opened. Rebase {branch} onto origin/{own} so that only this ticket's commits remain "
-             "(a commit of the landed PR is dropped: {own} has it), then amend the push with the new commit and the pull request "
-             "with base {own}, taking any line about the stack out of its body. Say in the amend whether the change against "
-             "{own} is the same files and lines as before: if it is, no new test or review is needed.")
+BASE_GONE = (
+    "{base} is no longer on the remote: the PR this one was stacked on has landed (or its branch was removed), so a pull "
+    "request into it cannot be opened. Rebase {branch} onto origin/{own} so that only this ticket's commits remain "
+    "(a commit of the landed PR is dropped: {own} has it), then amend the push with the new commit and the pull request "
+    "with base {own}, taking any line about the stack out of its body. Say in the amend whether the change against "
+    "{own} is the same files and lines as before: if it is, no new test or review is needed."
+)
 
 
 def _base_gone_seen() -> str:
     from .paths import watch_dir
+
     return os.path.join(watch_dir(), "base-gone.json")
 
 
@@ -475,16 +625,31 @@ def base_gone(pack) -> str:
     A base that an open push of the pack is still to send is not gone: it is not there yet."""
     from .gitpush import checkout, publish_name, remote_tip, repo_branch
     from .store import read_json, write_json
+
     rows = all_intents()
-    coming = {(str((row.get("payload") or {}).get("repo")), publish_name(pack, (row.get("payload") or {}).get("repo") or "",
-                                                                         str((row.get("payload") or {}).get("publish_as") or (row.get("payload") or {}).get("branch") or "")))
-              for row in rows if row.get("type") in PUSHES and row.get("status") in OPEN_STATUSES and (row.get("payload") or {}).get("repo")}
+    coming = {
+        (
+            str((row.get("payload") or {}).get("repo")),
+            publish_name(
+                pack,
+                (row.get("payload") or {}).get("repo") or "",
+                str((row.get("payload") or {}).get("publish_as") or (row.get("payload") or {}).get("branch") or ""),
+            ),
+        )
+        for row in rows
+        if row.get("type") in PUSHES and row.get("status") in OPEN_STATUSES and (row.get("payload") or {}).get("repo")
+    }
     seen = set(read_json(_base_gone_seen()) or [])
     sent = 0
     for intent in rows:
         payload = intent.get("payload") or {}
         repo, base = str(payload.get("repo") or ""), str(payload.get("base") or "")
-        if intent.get("type") != "open-pr" or intent.get("status") not in ("pending", "held", "endorsed") or not repo or not base:
+        if (
+            intent.get("type") != "open-pr"
+            or intent.get("status") not in ("pending", "held", "endorsed")
+            or not repo
+            or not base
+        ):
             continue
         own = repo_branch(pack, repo)
         mark = f"{intent['id']}|{base}"
@@ -496,9 +661,16 @@ def base_gone(pack) -> str:
             first = load(payload["after"]) if payload.get("after") else None
             target = first if first and first.get("status") in ("pending", "held", "endorsed") else intent
             if first and first.get("status") == "returned":
-                continue   # its push is already back with a lane: looked at again when that is over
-            return_intent(pack, target["id"], BASE_GONE.format(base=base, own=own, branch=payload.get("head") or payload.get("branch") or "the branch"),
-                          chain=False, actor="cockpit")
+                continue  # its push is already back with a lane: looked at again when that is over
+            return_intent(
+                pack,
+                target["id"],
+                BASE_GONE.format(
+                    base=base, own=own, branch=payload.get("head") or payload.get("branch") or "the branch"
+                ),
+                chain=False,
+                actor="cockpit",
+            )
         except (CockpitError, FileNotFoundError, OSError) as exc:
             log(f"BASE-GONE? {intent['id']} :: {str(exc)[-200:]}")
             continue
@@ -513,6 +685,7 @@ def base_gone(pack) -> str:
 def recard(pack) -> str:
     """A returned intent whose rework card was never made gets it now, from the instruction the return kept."""
     from .paths import workspace
+
     made = 0
     for intent in all_intents():
         returned = intent.get("returned") or {}
@@ -521,8 +694,14 @@ def recard(pack) -> str:
         path = os.path.join(workspace(), returned.get("body_file") or "")
         if not os.path.isfile(path):
             continue
-        card, why = _rework_card(pack, intent, returned.get("lane") or "worker-1", open(path, encoding="utf-8").read(),
-                                 returned.get("extra_skills") or [], returned.get("time") or "")
+        card, why = _rework_card(
+            pack,
+            intent,
+            returned.get("lane") or "worker-1",
+            open(path, encoding="utf-8").read(),
+            returned.get("extra_skills") or [],
+            returned.get("time") or "",
+        )
         if not card:
             returned["card_error"] = why
             save(intent)
@@ -555,6 +734,7 @@ def closeout_returned(pack) -> str:
     from .kanban import OPEN_STATUSES, board_cards, card_scope, card_title, open_cards, open_holder, place_card
     from .lanes import free_lane
     from .owners import owner_of
+
     board = pack["board"]
     cards = {card["id"]: card for card in board_cards(board)}
     owned = _owned_cards(pack)
@@ -562,7 +742,12 @@ def closeout_returned(pack) -> str:
     made = 0
     for intent in all_intents():
         returned = intent.get("returned") or {}
-        if intent.get("status") != "returned" or not returned.get("card") or returned.get("resolved") or returned.get("closeout"):
+        if (
+            intent.get("status") != "returned"
+            or not returned.get("card")
+            or returned.get("resolved")
+            or returned.get("closeout")
+        ):
             continue
         ticket = intent["ticket"]
         chain = [pair[1] for pair in returned.get("chain") or [] if isinstance(pair, (list, tuple)) and len(pair) > 1]
@@ -578,13 +763,33 @@ def closeout_returned(pack) -> str:
         payload = intent.get("payload") or {}
         try:
             seat = free_lane(role if role in kind_of else "worker", pack, open_cards(board), ticket=ticket)
-            body = CLOSEOUT_BODY.format(id=intent["id"], type=intent["type"], card=returned["card"], chain=", ".join(chain) or "none",
-                                        instruction=returned.get("instruction") or "")
-            skills = list(dict.fromkeys(["cockpit:outbox", *_required_skills(pack, intent["type"]), *(returned.get("extra_skills") or [])]))
-            card = place_card(board, card_title(kind, ticket, pack=pack), seat, "ready", body=body, skills=skills, kind=kind, ticket=ticket,
-                              pack=pack, repos=[payload["repo"]] if payload.get("repo") else [],
-                              idempotency_key=f"closeout-{intent['id']}-{returned.get('time') or ''}", scope=card_scope(board, returned["card"]),
-                              intent=intent["id"])
+            body = CLOSEOUT_BODY.format(
+                id=intent["id"],
+                type=intent["type"],
+                card=returned["card"],
+                chain=", ".join(chain) or "none",
+                instruction=returned.get("instruction") or "",
+            )
+            skills = list(
+                dict.fromkeys(
+                    ["cockpit:outbox", *_required_skills(pack, intent["type"]), *(returned.get("extra_skills") or [])]
+                )
+            )
+            card = place_card(
+                board,
+                card_title(kind, ticket, pack=pack),
+                seat,
+                "ready",
+                body=body,
+                skills=skills,
+                kind=kind,
+                ticket=ticket,
+                pack=pack,
+                repos=[payload["repo"]] if payload.get("repo") else [],
+                idempotency_key=f"closeout-{intent['id']}-{returned.get('time') or ''}",
+                scope=card_scope(board, returned["card"]),
+                intent=intent["id"],
+            )
         except CockpitError as exc:
             returned["closeout_error"] = str(exc)
             save(intent)
@@ -596,7 +801,13 @@ def closeout_returned(pack) -> str:
         log(f"CLOSEOUT {intent['id']} → {card}")
         if (pack.get("outbox") or {}).get("comment_card") and intent.get("card_id"):
             from .acts import note_card
-            note_card(pack, intent["card_id"], "cockpit", f"{intent['id']} is still returned: its cards ended without an amend; close-out card {card}")
+
+            note_card(
+                pack,
+                intent["card_id"],
+                "cockpit",
+                f"{intent['id']} is still returned: its cards ended without an amend; close-out card {card}",
+            )
     _return_rows(pack)
     return str(made)
 
@@ -615,8 +826,9 @@ def _return_rows(pack) -> None:
     from .kanban import OPEN_STATUSES as OPEN_CARDS, board_cards, open_holder
     from .owners import owner_of
     from .paths import workspace
+
     keep = set()
-    cards = {card["id"]: card for card in board_cards(pack["board"])}   # read now: this pass's close-out cards are on it
+    cards = {card["id"]: card for card in board_cards(pack["board"])}  # read now: this pass's close-out cards are on it
     for intent in all_intents():
         returned = intent.get("returned") or {}
         if intent.get("status") != "returned" or returned.get("resolved"):
@@ -625,7 +837,7 @@ def _return_rows(pack) -> None:
         closeout = (returned.get("closeout") or {}).get("card") or ""
         if not returned.get("card"):
             if os.path.isfile(os.path.join(workspace(), returned.get("body_file") or "-")):
-                continue   # recard makes its card on this pass or the next
+                continue  # recard makes its card on this pass or the next
             why = "the file that kept its instruction is gone, so no rework card can be made for it"
         elif closeout and (cards.get(closeout) or {}).get("status") not in OPEN_CARDS:
             why = f"its rework card {returned['card']} and its close-out card {closeout} ended without `cockpit outbox amend`"
@@ -639,18 +851,43 @@ def _return_rows(pack) -> None:
         ident = RETURN_ROW + row_id(iid)
         keep.add(ident)
         instruction = str(returned.get("instruction") or "")
-        ownrows.raise_row({
-            "id": ident, "icon": "↩", "tone": "warn", "ticket": ticket, "action_label": "decide",
-            "what": f"{iid} ({intent.get('type')}) was sent back and nobody owns it: {why}",
-            "detail": {"title": f"Sent back, never amended: {iid}", "status": {"text": "returned · no owner", "color": "warn"},
-                       "fields": [{"label": "intent", "text": iid}, {"label": "sent back to", "text": str(returned.get("lane") or "")},
-                                  {"label": "the instruction", "text": instruction or "(not kept)"},
-                                  {"label": "why it is here", "text": why}],
-                       "actions": [{"label": "Send back again", "hint": "a new rework card with the same instruction",
-                                    "act": {"do": "send-back", "intent": iid,
-                                            "instruction": instruction or "Redo this intent and amend it."}},
-                                   {"label": "Drop", "danger": True, "hint": "nothing leaves",
-                                    "act": {"do": "drop", "intent": iid, "note": "dropped: sent back and never amended"}}]}})
+        ownrows.raise_row(
+            {
+                "id": ident,
+                "icon": "↩",
+                "tone": "warn",
+                "ticket": ticket,
+                "action_label": "decide",
+                "what": f"{iid} ({intent.get('type')}) was sent back and nobody owns it: {why}",
+                "detail": {
+                    "title": f"Sent back, never amended: {iid}",
+                    "status": {"text": "returned · no owner", "color": "warn"},
+                    "fields": [
+                        {"label": "intent", "text": iid},
+                        {"label": "sent back to", "text": str(returned.get("lane") or "")},
+                        {"label": "the instruction", "text": instruction or "(not kept)"},
+                        {"label": "why it is here", "text": why},
+                    ],
+                    "actions": [
+                        {
+                            "label": "Send back again",
+                            "hint": "a new rework card with the same instruction",
+                            "act": {
+                                "do": "send-back",
+                                "intent": iid,
+                                "instruction": instruction or "Redo this intent and amend it.",
+                            },
+                        },
+                        {
+                            "label": "Drop",
+                            "danger": True,
+                            "hint": "nothing leaves",
+                            "act": {"do": "drop", "intent": iid, "note": "dropped: sent back and never amended"},
+                        },
+                    ],
+                },
+            }
+        )
     ownrows.keep_only(RETURN_ROW, keep)
 
 
@@ -665,12 +902,22 @@ def digest(pack=None) -> list:
     push follows publishes with it and gets no number of its own; an endorsed stage whose stage before is not out yet is
     not numbered (one reply never sends two stages of one sequence)."""
     from .sequence import waits
+
     rows = [row for row in all_intents() if row.get("status") in OPEN_STATUSES]
-    rows = [row for row in rows if not (row["status"] == "endorsed" and waits(row, pack))]   # a later stage is not offered yet
+    rows = [
+        row for row in rows if not (row["status"] == "endorsed" and waits(row, pack))
+    ]  # a later stage is not offered yet
     followed = {(row.get("payload") or {}).get("after") for row in rows}
     rows = [row for row in rows if not ((row.get("payload") or {}).get("rebase_only") and row["id"] in followed)]
-    rows.sort(key=lambda row: (STATUS_ORDER.get(row["status"], 9), row["ticket"], ORDER.get(row["type"], 99),
-                               RISK_ORDER.get((row.get("endorsement") or {}).get("risk") or row.get("risk_hint"), 1), row["id"]))
+    rows.sort(
+        key=lambda row: (
+            STATUS_ORDER.get(row["status"], 9),
+            row["ticket"],
+            ORDER.get(row["type"], 99),
+            RISK_ORDER.get((row.get("endorsement") or {}).get("risk") or row.get("risk_hint"), 1),
+            row["id"],
+        )
+    )
     numbered = {str(index): row["id"] for index, row in enumerate(rows, 1)}
     path = _outbox_file("_digest.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -711,6 +958,7 @@ def _numbered(spec: str, mapping: dict) -> list:
 def reply(pack, text: str) -> list:
     """The human's answer to the digest: publish all | publish 1-3,5 | hold 4: <why> | drop 5 | open 2."""
     from .outbox import drop, hold
+
     mapping = {str(number): iid for iid, number in numbers().items()}
     if not mapping:
         raise CockpitError("no digest numbering yet: run `cockpit outbox digest` first")
@@ -733,11 +981,13 @@ def reply(pack, text: str) -> list:
         drop(iid, why.strip())
         return [f"dropped {iid}"]
     from .intents import path_of
+
     return [path_of(iid)]
 
 
 def _publish_numbers(pack, chosen) -> list:
     from .publish import backfill_related, execute, forge_for, submit_review
+
     forge = forge_for(pack)
     lines = []
     tickets = []
@@ -769,13 +1019,20 @@ def reconcile(pack, ticket: str = "") -> list:
     from .forges import seam
     from .gitpush import remote_tip, source
     from .publish import forge_for
+
     forge = seam(forge_for(pack))
     lines = []
     for intent in all_intents(ticket or None):
         payload = intent.get("payload") or {}
-        if intent.get("status") in ("pending", "endorsed") and intent.get("type") == "push-branch" and payload.get("sha"):
+        if (
+            intent.get("status") in ("pending", "endorsed")
+            and intent.get("type") == "push-branch"
+            and payload.get("sha")
+        ):
             try:
-                tip = remote_tip(source(pack, payload["repo"]), payload.get("publish_as") or payload.get("branch") or "")
+                tip = remote_tip(
+                    source(pack, payload["repo"]), payload.get("publish_as") or payload.get("branch") or ""
+                )
             except CockpitError as exc:
                 lines.append(f"{intent['id']}: {exc}")
                 continue
@@ -786,7 +1043,11 @@ def reconcile(pack, ticket: str = "") -> list:
             found = forge.pr_for_head(payload["repo"], payload.get("head") or "", payload.get("base") or "")
             if found:
                 payload["number"] = found.get("number")
-                _manual(intent, found.get("html_url") or forge.url(payload["repo"], found.get("number")), "the PR is already open")
+                _manual(
+                    intent,
+                    found.get("html_url") or forge.url(payload["repo"], found.get("number")),
+                    "the PR is already open",
+                )
                 lines.append(f"{intent['id']}: published-manually")
         elif intent.get("status") == "posted" and (intent.get("review") or {}).get("id"):
             state = forge.review(payload["repo"], payload["number"], intent["review"]["id"]).get("state")
@@ -799,7 +1060,13 @@ def reconcile(pack, ticket: str = "") -> list:
 
 def _manual(intent, url: str, why: str) -> None:
     advance(intent, "published-manually", "reconcile")
-    intent["receipt"] = {"ok": True, "url": url, "sha": (intent.get("payload") or {}).get("sha", ""), "output": why, "time": iso()}
+    intent["receipt"] = {
+        "ok": True,
+        "url": url,
+        "sha": (intent.get("payload") or {}).get("sha", ""),
+        "output": why,
+        "time": iso(),
+    }
     save(intent)
     log(f"RECONCILE {intent['id']} published-manually: {why}")
 
@@ -812,10 +1079,22 @@ PR_WORK = ("open-pr", "push-branch", "pr-edit", "pr-patch-apply")
 def ready_state(pack, ticket: str) -> dict:
     """{ready, prs, waiting}: at least one PR out, no PR work still open, and no open card of the ticket."""
     from .kanban import OPEN
+
     intents = all_intents(ticket)
-    prs = sorted({(row.get("receipt") or {}).get("url") for row in intents
-                  if row["type"] == "open-pr" and str(row["status"]).startswith("published") and "/pull/" in str((row.get("receipt") or {}).get("url"))})
-    waiting = [f"{row['id']} is {row['status']}" for row in intents if row["type"] in PR_WORK and row["status"] in OPEN_STATUSES]
+    prs = sorted(
+        {
+            (row.get("receipt") or {}).get("url")
+            for row in intents
+            if row["type"] == "open-pr"
+            and str(row["status"]).startswith("published")
+            and "/pull/" in str((row.get("receipt") or {}).get("url"))
+        }
+    )
+    waiting = [
+        f"{row['id']} is {row['status']}"
+        for row in intents
+        if row["type"] in PR_WORK and row["status"] in OPEN_STATUSES
+    ]
     waiting += [f"card {card} is still open" for card, status, _done in _ticket_cards(pack, ticket) if status in OPEN]
     if not prs:
         waiting.insert(0, "no published PR yet")
@@ -826,10 +1105,17 @@ def announce(pack, ticket: str) -> str:
     """The ticket's PRs are all out: one message, once per set of PRs."""
     from .notify import notify
     from .tracker import browse
+
     state = ready_state(pack, ticket)
     if not state["ready"]:
         return f"{ticket}: not ready ({'; '.join(state['waiting'][:3])})"
-    body = "The ticket's pull requests are ready for review\n" + browse(pack, ticket) + "\n\n" + "\n".join(state["prs"]) + "\n"
+    body = (
+        "The ticket's pull requests are ready for review\n"
+        + browse(pack, ticket)
+        + "\n\n"
+        + "\n".join(state["prs"])
+        + "\n"
+    )
     sent = notify(pack, "ready_for_review", f"{ticket} " + " ".join(state["prs"]), body, ticket=ticket)
     if sent.get("sent"):
         path = qa_of(ticket, "ready-for-review.json")
@@ -842,16 +1128,22 @@ def updated(pack, ticket: str, url: str, sha: str) -> str:
     """A PR moved after review (a patch apply went out): the reviewers hear it once per PR and commit."""
     from .notify import notify
     from .tracker import browse
+
     body = "The pull request was updated after review\n" + browse(pack, ticket) + "\n\n" + url + "\n"
     return notify(pack, "updated_after_review", f"{url}@{sha}", body, ticket=ticket)["out"]
 
 
 def ticket_ready(pack) -> str:
     """The housekeeping step: announce each ticket whose PRs went out, for what a publish did not see."""
-    tickets = sorted({row["ticket"] for row in all_intents() if row.get("type") == "open-pr" and str(row.get("status")).startswith("published")})
+    tickets = sorted(
+        {
+            row["ticket"]
+            for row in all_intents()
+            if row.get("type") == "open-pr" and str(row.get("status")).startswith("published")
+        }
+    )
     lines = [announce(pack, ticket) for ticket in tickets]
     return str(sum(1 for line in lines if " sent " in line))
-
 
 
 # ---- auto-publish, the pack's explicit opt-in ----
@@ -867,21 +1159,25 @@ def _auto_refusal(pack, intent) -> str:
     if intent["type"] == "pr-review-submit" and (payload.get("event") == "APPROVE" or intent.get("status") == "posted"):
         return "an approval or a review's verdict is the human's"
     from .sequence import said, waits
+
     wait = waits(intent, pack)
     if wait:
         return said(intent, wait)
     if intent["type"] in PUSHES:
         from .gitpush import protected
+
         target = payload.get("publish_as") or payload.get("branch") or ""
         if target in protected(pack, payload["repo"]):
             return f"{target} is a protected branch: only the human pushes it"
     if intent["type"] in ("open-pr", "pr-edit") and payload.get("base"):
         from .gitpush import repo_branch
+
         own = repo_branch(pack, payload.get("repo") or "")
         if payload["base"] != own:
             return f"a PR into {payload['base']} is the human's: {payload.get('repo')} works on {own}"
     from .outbox import _body_text, _payload_text
     from .scrub import holds_secret
+
     if holds_secret([_payload_text(payload), _body_text(payload)]):
         return "it holds a secret"
     return ""
@@ -893,6 +1189,7 @@ def auto_publish(pack) -> str:
     from .kanban import card_scope, ticket_scope
     from .outbox import OWNER, endorse
     from .publish import execute
+
     if os.environ.get("COCKPIT_LANE"):
         return "skipped: a lane does not publish"
     rules = ((pack.get("outbox") or {}).get("auto")) or []
@@ -903,10 +1200,12 @@ def auto_publish(pack) -> str:
         if intent.get("status") not in ("pending", "endorsed") or intent.get("type") in NEVER_AUTO:
             continue
         if (intent.get("endorsement") or {}).get("by") == OWNER:
-            continue   # held for the human and confirmed by them: they publish it themselves
+            continue  # held for the human and confirmed by them: they publish it themselves
         # An intent no card filed (a CI rerun raised from a failing check) takes its ticket's scope: a release
         # ticket's rerun publishes like its cards' intents do.
-        scope = card_scope(pack["board"], intent.get("card_id") or "") or ticket_scope(pack["board"], intent.get("ticket") or "")
+        scope = card_scope(pack["board"], intent.get("card_id") or "") or ticket_scope(
+            pack["board"], intent.get("ticket") or ""
+        )
         if not any(rule["scope"] == scope and intent["type"] in rule["types"] for rule in rules):
             continue
         why = _auto_refusal(pack, intent)
@@ -921,7 +1220,12 @@ def auto_publish(pack) -> str:
         except CockpitError as exc:
             receipt = {"ok": False, "error": str(exc)}
         shown = load(intent["id"])
-        shown["auto"] = {"time": iso(), "scope": scope, "ok": bool(receipt.get("ok")), "error": receipt.get("error") or ""}
+        shown["auto"] = {
+            "time": iso(),
+            "scope": scope,
+            "ok": bool(receipt.get("ok")),
+            "error": receipt.get("error") or "",
+        }
         save(shown)
         error = receipt.get("error") or ""
         if not receipt.get("ok") and any(said in error for said in GONE.get(intent["type"], ())):

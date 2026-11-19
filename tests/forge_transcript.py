@@ -27,6 +27,7 @@ tests/test_starter_pack.py tests/test_kernel.py tests/test_missing_files_and_sil
 tests/test_an_intent_type_is_accepted_under_its_tracker_name.py
 tests/test_the_rest_tracker_is_named_jira_and_still_answers_to_rest.py
 """
+
 import hashlib
 import json
 import os
@@ -35,12 +36,12 @@ import sys
 import time
 import urllib.parse
 
-DIR = "FORGE_TRANSCRIPT_DIR"     # set by the person recording: the folder a run writes into
-FILE = "COCKPIT_FORGE_TRANSCRIPT"   # set per test by the fixture: the file the stand-in appends to
-RECORDED = ("watch", "platform")    # folders of the records folder kept whole
-PER_TICKET = ("pr", "ci")           # folders of qa/<ticket>/ kept whole
+DIR = "FORGE_TRANSCRIPT_DIR"  # set by the person recording: the folder a run writes into
+FILE = "COCKPIT_FORGE_TRANSCRIPT"  # set per test by the fixture: the file the stand-in appends to
+RECORDED = ("watch", "platform")  # folders of the records folder kept whole
+PER_TICKET = ("pr", "ci")  # folders of qa/<ticket>/ kept whole
 SUFFIXES = (".calls.jsonl", ".tracker.jsonl", ".records.json")
-TRACKER_ACTION = "COCKPIT_TRACKER_ACTION"   # what a pack's tracker command is run with: the mark of such a run
+TRACKER_ACTION = "COCKPIT_TRACKER_ACTION"  # what a pack's tracker command is run with: the mark of such a run
 
 
 def node_file(node_id: str) -> str:
@@ -67,7 +68,7 @@ def _tracker_line(row: dict) -> None:
     path = os.environ.get(FILE)
     if not path:
         return
-    with open(path[:-len(".calls.jsonl")] + ".tracker.jsonl", "a", encoding="utf-8") as handle:
+    with open(path[: -len(".calls.jsonl")] + ".tracker.jsonl", "a", encoding="utf-8") as handle:
         handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
 
 
@@ -79,15 +80,29 @@ def tracker_request(method: str, path: str, body, raw: bytes, headers: dict) -> 
     if body is None and raw:
         name = re.search(rb'filename="([^"]+)"', raw)
         content = raw.split(b"\r\n\r\n", 1)[-1].rsplit(b"\r\n--", 1)[0]
-        body = {"<upload>": {"filename": name.group(1).decode() if name else "", "size": len(content),
-                             "sha256": "sha256:" + hashlib.sha256(content).hexdigest()[:32]}}
-    _tracker_line({"via": "rest", "method": method, "path": parts.path, "query": urllib.parse.parse_qsl(parts.query, keep_blank_values=True),
-                   "body": body, "headers": headers})
+        body = {
+            "<upload>": {
+                "filename": name.group(1).decode() if name else "",
+                "size": len(content),
+                "sha256": "sha256:" + hashlib.sha256(content).hexdigest()[:32],
+            }
+        }
+    _tracker_line(
+        {
+            "via": "rest",
+            "method": method,
+            "path": parts.path,
+            "query": urllib.parse.parse_qsl(parts.query, keep_blank_values=True),
+            "body": body,
+            "headers": headers,
+        }
+    )
 
 
 def watch_commands(setattr_) -> None:
     """The fixture's side: every run of a pack's tracker command (a child given COCKPIT_TRACKER_ACTION) is kept too."""
     import subprocess
+
     real = subprocess.run
 
     def run(*args, **kwargs):
@@ -152,8 +167,13 @@ def end(stem: str, started: float) -> None:
     kept = records(workspace) if workspace and os.path.isdir(workspace) else {}
     if not kept and not os.path.exists(stem + ".calls.jsonl") and not os.path.exists(stem + ".tracker.jsonl"):
         return
-    meta = {"tmp": os.path.dirname(workspace) if workspace else "", "root": root, "started": started, "ended": time.time(),
-            "plugin": os.path.dirname(os.path.dirname(os.path.abspath(__file__)))}
+    meta = {
+        "tmp": os.path.dirname(workspace) if workspace else "",
+        "root": root,
+        "started": started,
+        "ended": time.time(),
+        "plugin": os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    }
     with open(stem + ".records.json", "w", encoding="utf-8") as handle:
         json.dump({"meta": meta, "records": kept}, handle, sort_keys=True, indent=1)
 
@@ -169,7 +189,9 @@ DIGEST = re.compile(r"\b[0-9a-f]{64}\b")
 MAILDATE = re.compile(r"\b[A-Z][a-z]{2}, \d\d [A-Z][a-z]{2} 20\d\d \d\d:\d\d:\d\d [+-]\d{4}")
 PORT = re.compile(r"\b(127\.0\.0\.1|localhost):\d{2,5}\b")
 CLOCK = re.compile(r"\b\d\d:\d\d(?::\d\d)?\b")
-TMPDIRS = re.compile(r"(?:/private)?(?:/tmp|/var/folders/[^/\s\"]+/[^/\s\"]+/T)/pytest-of-[^/\s\"]+/pytest-\d+/[A-Za-z0-9_-]+?\d+")
+TMPDIRS = re.compile(
+    r"(?:/private)?(?:/tmp|/var/folders/[^/\s\"]+/[^/\s\"]+/T)/pytest-of-[^/\s\"]+/pytest-\d+/[A-Za-z0-9_-]+?\d+"
+)
 TMPFILE = re.compile(r"(?:/private)?(?:/tmp|/var/folders/[^/\s\"]+/[^/\s\"]+/T)/tmp[A-Za-z0-9_]{6,12}(\.[a-z]+)?")
 
 
@@ -178,14 +200,23 @@ class Canon:
 
     def __init__(self, meta: dict, numbered: bool = True):
         self.meta = meta or {}
-        self.numbered = numbered   # calls come in one order, so a commit keeps its number; records are keyed by what changes
+        self.numbered = (
+            numbered  # calls come in one order, so a commit keeps its number; records are keyed by what changes
+        )
         self.shas = {}
         self.cards = {}
         started = float(self.meta.get("started") or 0)
         ended = float(self.meta.get("ended") or started)
         self.window = (started - 172800, ended + 172800)
-        days = {time.strftime("%Y-%m-%d", moment(at)) for at in (started - 86400, started, ended, ended + 86400)
-                for moment in (time.gmtime, time.localtime)} if started else set()
+        days = (
+            {
+                time.strftime("%Y-%m-%d", moment(at))
+                for at in (started - 86400, started, ended, ended + 86400)
+                for moment in (time.gmtime, time.localtime)
+            }
+            if started
+            else set()
+        )
         self.days = days
         self.seconds = (started - 5, ended + 5)
 
@@ -213,7 +244,9 @@ class Canon:
             return match.group(0)
         of_day = int(match.group(4)) * 3600 + int(match.group(5)) * 60 + int(match.group(6))
         for zone in (time.gmtime, time.localtime):
-            first, last = (moment.tm_hour * 3600 + moment.tm_min * 60 + moment.tm_sec for moment in map(zone, self.seconds))
+            first, last = (
+                moment.tm_hour * 3600 + moment.tm_min * 60 + moment.tm_sec for moment in map(zone, self.seconds)
+            )
             if first <= of_day <= last or (first > last and (of_day >= first or of_day <= last)):
                 return "<now>"
         return match.group(0)
@@ -298,7 +331,7 @@ def load(folder: str) -> dict:
     for name in sorted(os.listdir(folder)):
         for suffix in SUFFIXES:
             if name.endswith(suffix):
-                tests.setdefault(name[:-len(suffix)], {})
+                tests.setdefault(name[: -len(suffix)], {})
     for stem, held in tests.items():
         meta, kept = {}, {}
         path = os.path.join(folder, stem + ".records.json")
@@ -316,7 +349,9 @@ def load(folder: str) -> dict:
     return tests
 
 
-def compare(before: dict, after: dict, calls: bool = True, kept: bool = True, limit: int = 20, tracker: bool = True) -> list:
+def compare(
+    before: dict, after: dict, calls: bool = True, kept: bool = True, limit: int = 20, tracker: bool = True
+) -> list:
     """Every difference between two runs, as lines a person can read: an empty list is the proof."""
     said = []
     for stem in sorted(set(before) | set(after)):
@@ -326,37 +361,60 @@ def compare(before: dict, after: dict, calls: bool = True, kept: bool = True, li
                 continue
             first, second = (one or {}).get(channel) or [], (two or {}).get(channel) or []
             if first != second:
-                at = next((index for index, (left, right) in enumerate(zip(first, second)) if left != right), min(len(first), len(second)))
-                said.append(f"{label} {stem}: {len(first)} before, {len(second)} after; first difference at call {at + 1}\n"
-                            f"  before: {first[at] if at < len(first) else '(none)'}\n  after:  {second[at] if at < len(second) else '(none)'}")
+                at = next(
+                    (index for index, (left, right) in enumerate(zip(first, second)) if left != right),
+                    min(len(first), len(second)),
+                )
+                said.append(
+                    f"{label} {stem}: {len(first)} before, {len(second)} after; first difference at call {at + 1}\n"
+                    f"  before: {first[at] if at < len(first) else '(none)'}\n  after:  {second[at] if at < len(second) else '(none)'}"
+                )
         if kept:
             first, second = (one or {}).get("records") or [], (two or {}).get("records") or []
             for index in range(max(len(first), len(second))):
-                mine, theirs = (first[index] if index < len(first) else ["(none)", "(none)"]), (second[index] if index < len(second) else ["(none)", "(none)"])
+                mine, theirs = (
+                    (first[index] if index < len(first) else ["(none)", "(none)"]),
+                    (second[index] if index < len(second) else ["(none)", "(none)"]),
+                )
                 name = mine[0] if mine[0] == theirs[0] else f"{mine[0]} / {theirs[0]}"
                 if mine != theirs:
                     left, right = mine[1].splitlines(), theirs[1].splitlines()
-                    at = next((index for index, (a, b) in enumerate(zip(left, right)) if a != b), min(len(left), len(right)))
-                    said.append(f"RECORD {stem}: {name} line {at + 1}\n  before: {left[at] if at < len(left) else '(none)'}\n"
-                                f"  after:  {right[at] if at < len(right) else '(none)'}")
+                    at = next(
+                        (index for index, (a, b) in enumerate(zip(left, right)) if a != b), min(len(left), len(right))
+                    )
+                    said.append(
+                        f"RECORD {stem}: {name} line {at + 1}\n  before: {left[at] if at < len(left) else '(none)'}\n"
+                        f"  after:  {right[at] if at < len(right) else '(none)'}"
+                    )
     return said[:limit] + ([f"... and {len(said) - limit} more"] if len(said) > limit else [])
 
 
 def main(argv: list) -> int:
     if len(argv) < 3 or argv[0] != "compare":
-        print("usage: forge_transcript.py compare <before folder> <after folder> [--calls|--tracker|--records]", file=sys.stderr)
+        print(
+            "usage: forge_transcript.py compare <before folder> <after folder> [--calls|--tracker|--records]",
+            file=sys.stderr,
+        )
         return 2
     before, after = load(argv[1]), load(argv[2])
     only = [flag for flag in ("--calls", "--tracker", "--records") if flag in argv]
-    differences = compare(before, after, calls=not only or "--calls" in only, kept=not only or "--records" in only,
-                          tracker=not only or "--tracker" in only, limit=10 ** 6 if "--all" in argv else 20)
+    differences = compare(
+        before,
+        after,
+        calls=not only or "--calls" in only,
+        kept=not only or "--records" in only,
+        tracker=not only or "--tracker" in only,
+        limit=10**6 if "--all" in argv else 20,
+    )
     tests = len(set(before) | set(after))
     count = sum(len(held["calls"]) for held in before.values())
     asked = sum(len(held["tracker"]) for held in before.values())
     files = sum(len(held["records"]) for held in before.values())
     if differences:
         print("\n".join(differences))
-        print(f"DIFFERENT: {len(differences)} difference(s) over {tests} tests ({count} calls, {asked} tracker requests, {files} record files before)")
+        print(
+            f"DIFFERENT: {len(differences)} difference(s) over {tests} tests ({count} calls, {asked} tracker requests, {files} record files before)"
+        )
         return 1
     print(f"identical: {tests} tests, {count} calls, {asked} tracker requests, {files} record files")
     return 0

@@ -12,13 +12,14 @@ What cockpit knows about a card comes from what it recorded when it made the car
 scope, browser, run_card) and from the body the kickoff wrote ("browser lent for", "browser: external"). A comment never
 counts: a lane can write one.
 """
+
 import os
 import re
 
 # A Chrome DevTools MCP server's tools, whatever the pack named the server (chrome, chrome-devtools, chrome_mcp):
 # Hermes names an MCP tool mcp__<server>__<tool> with every character outside [A-Za-z0-9_] turned into "_".
 CHROME_MCP = re.compile(r"^mcp__chrome(?:_[A-Za-z0-9]+)*__")
-TEST_KINDS = ("test", "test-kickoff")     # a test kickoff's own cards: the run, and the plan card it posts
+TEST_KINDS = ("test", "test-kickoff")  # a test kickoff's own cards: the run, and the plan card it posts
 EXTERNAL = "external"
 
 
@@ -30,6 +31,7 @@ def _lend_phrase(text: str) -> bool:
     """What the kickoff writes on the card it makes (cockpitlib.kickoff): "browser lent for <n>h" and "browser: external".
     A comment never counts: a lane can write one. Neither does text the card quotes from outside."""
     from .quoted import without
+
     lowered = without(text).lower()
     return "browser lent for" in lowered or "browser: external" in lowered
 
@@ -37,6 +39,7 @@ def _lend_phrase(text: str) -> bool:
 def _test_kinds(pack) -> tuple:
     try:
         from .registry import kickoff_modes
+
         kind = str((kickoff_modes(pack).get("test") or {}).get("title_kind") or "test")
     except Exception:
         kind = "test"
@@ -48,12 +51,14 @@ def facts(pack, card: str) -> dict:
     on this test kickoff (recorded in watch/cards.json, or written by the kickoff into the card's body). The plan card a
     test kickoff posts is external only while the run card it was posted from (run_card) is open and external."""
     from .kanban import _index, board_cards
+
     slug = str((pack or {}).get("board") or "")
     entry = ((_index().get(slug) or {}).get(card) or {}) if slug and card else {}
     entry = entry if isinstance(entry, dict) else {}
     row = next((item for item in board_cards(slug) if item["id"] == card), {}) if slug and card else {}
     from .quoted import without
-    body = without(str(row.get("body") or ""))   # the kickoff's own lines: never what the card quotes from outside
+
+    body = without(str(row.get("body") or ""))  # the kickoff's own lines: never what the card quotes from outside
     kind = str(entry.get("kind") or "")
     if not kind and row:
         title = str(row.get("title") or "")
@@ -64,8 +69,14 @@ def facts(pack, card: str) -> dict:
     ticket = str(entry.get("ticket") or row.get("ticket") or "")
     if test_kickoff and not said and kind == "test-kickoff" and entry.get("run_card"):
         said = _run_card_external(pack, slug, str(entry["run_card"]), ticket, card)
-    return {"card": card, "ticket": ticket, "kind": kind, "release": release, "test_kickoff": test_kickoff,
-            "external": test_kickoff and said}
+    return {
+        "card": card,
+        "ticket": ticket,
+        "kind": kind,
+        "release": release,
+        "test_kickoff": test_kickoff,
+        "external": test_kickoff and said,
+    }
 
 
 def _run_card_external(pack, slug: str, run_card: str, ticket: str, card: str) -> bool:
@@ -73,6 +84,7 @@ def _run_card_external(pack, slug: str, run_card: str, ticket: str, card: str) -
     if not run_card or run_card == card:
         return False
     from .kanban import OPEN, board_cards
+
     row = next((item for item in board_cards(slug) if item["id"] == run_card), {})
     if not row or str(row.get("status") or "") not in OPEN:
         return False
@@ -102,6 +114,7 @@ def _lane_card(pack) -> str:
     if not lane or not slug:
         return ""
     from .kanban import board_cards
+
     mine = [row["id"] for row in board_cards(slug) if row.get("assignee") == lane and row.get("status") in RUNNING]
     return mine[0] if len(mine) == 1 else ""
 
@@ -110,6 +123,7 @@ def current(pack) -> dict:
     """facts() of the card this process runs, or {} outside a card: the one Hermes names in the environment, else
     the one the board says this lane is running."""
     from .skilllog import current_card
+
     try:
         _board, card = current_card()
     except Exception:
@@ -127,11 +141,15 @@ def external_refusal(pack, what: str = "Chrome MCP") -> str:
     here = current(pack)
     ticket = here.get("ticket") or ""
     if here.get("release"):
-        return (f"{what} is the external browser and a supervisor card never uses it: use the built-in browser "
-                f"(browser_exec with session \"{lane}-{ticket or '<ticket>'}\")")
+        return (
+            f"{what} is the external browser and a supervisor card never uses it: use the built-in browser "
+            f'(browser_exec with session "{lane}-{ticket or "<ticket>"}")'
+        )
     if not here.get("external"):
-        return (f"{what} is the external browser, an option of a test kickoff only (the human ticks it when he starts "
-                f"the test); this card runs on the built-in browser: browser_exec with session \"{lane}-{ticket or '<ticket>'}\"")
+        return (
+            f"{what} is the external browser, an option of a test kickoff only (the human ticks it when he starts "
+            f'the test); this card runs on the built-in browser: browser_exec with session "{lane}-{ticket or "<ticket>"}"'
+        )
     loan = loan_refusal(pack, ticket)
     return f"{what}: {loan}" if loan else ""
 
@@ -140,6 +158,7 @@ def loan_refusal(pack, ticket: str) -> str:
     """The loan record the kickoff wrote (watch/shared-chrome.json) must name this ticket and still run."""
     import json
     from .paths import watch_dir
+
     path = os.path.join(watch_dir(), "shared-chrome.json")
     try:
         record = json.load(open(path, encoding="utf-8"))
@@ -150,6 +169,7 @@ def loan_refusal(pack, ticket: str) -> str:
     if record.get("ticket") != ticket:
         return "the external browser is lent to another ticket"
     from .egress import _loan_expired
+
     if _loan_expired(record, pack):
         return "the loan of the external browser has expired"
     return ""

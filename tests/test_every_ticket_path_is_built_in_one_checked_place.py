@@ -4,6 +4,7 @@
 paths.qa_of, paths.outbox_of and paths.worktree_of, which check the key as one path segment and that nothing leaves the
 root. No other file joins one of those roots with a name it was given: this test reads the source and fails when one
 does. A valid key gives the path it always gave."""
+
 import ast
 import os
 
@@ -24,7 +25,13 @@ def _root_call(node) -> str:
     """qa(), outbox() or wt(), bare or as paths.qa(): the name of the root, else ""."""
     if not isinstance(node, ast.Call) or node.args or node.keywords:
         return ""
-    name = node.func.id if isinstance(node.func, ast.Name) else node.func.attr if isinstance(node.func, ast.Attribute) else ""
+    name = (
+        node.func.id
+        if isinstance(node.func, ast.Name)
+        else node.func.attr
+        if isinstance(node.func, ast.Attribute)
+        else ""
+    )
     return name if name in ROOTS else ""
 
 
@@ -41,19 +48,37 @@ def hand_built(source: str) -> list:
     scopes = [tree] + [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
     for scope in scopes:
         named = {}
-        for node in ([] if scope is tree else ast.walk(scope)):   # a name stands for a root only inside the function that set it
-            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) and _root_call(node.value):
+        for node in (
+            [] if scope is tree else ast.walk(scope)
+        ):  # a name stands for a root only inside the function that set it
+            if (
+                isinstance(node, ast.Assign)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name)
+                and _root_call(node.value)
+            ):
                 named[node.targets[0].id] = _root_call(node.value)
-            if isinstance(node, ast.For) and isinstance(node.target, ast.Name) and isinstance(node.iter, (ast.Tuple, ast.List)) \
-                    and any(_root_call(item) for item in node.iter.elts):
+            if (
+                isinstance(node, ast.For)
+                and isinstance(node.target, ast.Name)
+                and isinstance(node.iter, (ast.Tuple, ast.List))
+                and any(_root_call(item) for item in node.iter.elts)
+            ):
                 named[node.target.id] = "a root"
         for node in ast.walk(scope):
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "join" and len(node.args) >= 2:
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "join"
+                and len(node.args) >= 2
+            ):
                 first = node.args[0]
                 rooted = _root_call(first) or (isinstance(first, ast.Name) and named.get(first.id))
                 if rooted and not _literal(node.args[1]):
                     found.append((node.lineno, ast.unparse(node)[:120]))
-            if isinstance(node, ast.JoinedStr) and any(isinstance(part, ast.FormattedValue) and _root_call(part.value) for part in node.values):
+            if isinstance(node, ast.JoinedStr) and any(
+                isinstance(part, ast.FormattedValue) and _root_call(part.value) for part in node.values
+            ):
                 found.append((node.lineno, ast.unparse(node)[:120]))
     return sorted(set(found))
 
@@ -66,7 +91,10 @@ def test_no_file_but_paths_joins_a_root_with_a_name_it_was_given():
                 path = os.path.join(folder, name)
                 if not name.endswith(".py") or path == os.path.join(SOURCES[0], "paths.py"):
                     continue
-                offenders += [f"{os.path.relpath(path, ROOT)}:{line}: {text}" for line, text in hand_built(open(path, encoding="utf-8").read())]
+                offenders += [
+                    f"{os.path.relpath(path, ROOT)}:{line}: {text}"
+                    for line, text in hand_built(open(path, encoding="utf-8").read())
+                ]
     assert offenders == [], "build the path with paths.qa_of, outbox_of or worktree_of:\n" + "\n".join(offenders)
 
 
@@ -126,4 +154,6 @@ def test_a_ticket_folder_that_is_a_link_out_of_the_root_is_refused(bare, tmp_pat
         paths.qa_of("TASK-100", "plan.md")
     os.makedirs(os.path.join(paths.qa(), "TASK-200"))
     os.symlink(os.path.join(paths.qa(), "TASK-200"), os.path.join(paths.qa(), "TASK-300"))
-    assert paths.qa_of("TASK-300", "plan.md").endswith(os.path.join("TASK-300", "plan.md")), "a link that stays inside is a folder"
+    assert paths.qa_of("TASK-300", "plan.md").endswith(os.path.join("TASK-300", "plan.md")), (
+        "a link that stays inside is a folder"
+    )

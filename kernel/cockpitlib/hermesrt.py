@@ -6,6 +6,7 @@ Hermes publishes the command that starts its interpreter with its bootstrap (`he
 Cockpit keeps its own interpreter and dependencies; a helper in the plugin's hermes_side/ uses only the standard library and
 Hermes's modules, takes JSON on stdin, and answers JSON on stdout.
 """
+
 import json
 import os
 import shutil
@@ -29,7 +30,10 @@ def runtime_argv(script: str) -> list:
     if base is None:
         done = subprocess.run(
             [hermes, "--print-runtime-command", "--module", ENTRY],
-            capture_output=True, text=True, timeout=60, check=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
         )
         try:
             base = json.loads(done.stdout)
@@ -49,8 +53,13 @@ def run_helper(name: str, request: dict) -> dict:
     env = os.environ.copy()
     env["HERMES_HOME"] = hermes_home()
     done = subprocess.run(
-        runtime_argv(script), input=json.dumps(request), capture_output=True, text=True,
-        timeout=120, env=env, check=False,
+        runtime_argv(script),
+        input=json.dumps(request),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=env,
+        check=False,
     )
     if done.returncode != 0:
         detail = (done.stderr or done.stdout or "").strip()[-300:]

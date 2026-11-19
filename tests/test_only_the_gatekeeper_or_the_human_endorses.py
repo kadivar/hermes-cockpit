@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit outbox endorse` is the gatekeeper's or the human's: another lane is refused, and the endorsement names who
 really gave it."""
+
 import os
 
 import pytest
@@ -22,7 +23,9 @@ def _pending(pack, number: int) -> str:
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-@pytest.mark.parametrize("lane", ("worker-1", "tester-1", "reviewer", "intake", "analyst", "advisor", "gatekeeper-2", "Gatekeeper", "human"))
+@pytest.mark.parametrize(
+    "lane", ("worker-1", "tester-1", "reviewer", "intake", "analyst", "advisor", "gatekeeper-2", "Gatekeeper", "human")
+)
 def test_a_lane_that_is_not_the_gatekeeper_cannot_endorse(env, pack_file, monkeypatch, capsys, lane):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     iid = _pending(load(pack_file), 4101)
@@ -44,7 +47,11 @@ def test_the_gatekeepers_endorsement_names_the_gatekeeper_and_its_model(env, pac
     provider = pack["providers"][pack["roles"]["gatekeeper"]]
     endorsement = load_intent(iid)["endorsement"]
     assert load_intent(iid)["status"] == "endorsed"
-    assert (endorsement["by"], endorsement["provider"], endorsement["model"]) == ("gatekeeper", provider["hermes_provider"], provider["model"])
+    assert (endorsement["by"], endorsement["provider"], endorsement["model"]) == (
+        "gatekeeper",
+        provider["hermes_provider"],
+        provider["model"],
+    )
     assert (endorsement["risk"], endorsement["notes"]) == ("low", "checked")
 
 
@@ -57,4 +64,9 @@ def test_the_humans_endorsement_names_the_human_and_no_model(env, pack_file, mon
     assert capsys.readouterr().out.strip() == "endorsed"
     endorsement = load_intent(iid)["endorsement"]
     assert load_intent(iid)["status"] == "endorsed"
-    assert (endorsement["by"], endorsement["provider"], endorsement["model"], endorsement["notes"]) == ("human", "", "", "")
+    assert (endorsement["by"], endorsement["provider"], endorsement["model"], endorsement["notes"]) == (
+        "human",
+        "",
+        "",
+        "",
+    )

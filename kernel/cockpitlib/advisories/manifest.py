@@ -4,6 +4,7 @@
 {name, globs, parse(text, repo, rel) -> [component]}; the walk, the production rule, the dedupe and the fingerprint are
 shared. A component: {kind: runtime|package|image|os, ecosystem, name, version, repo, where: "path:line", production,
 dev}."""
+
 import fnmatch
 import hashlib
 import json
@@ -16,7 +17,7 @@ from ..timeutil import iso
 SKIP_DIRS = {".git", "node_modules", "vendor", "dist", "build", "storage", "coverage", ".venv", "__pycache__", "public"}
 MAX_DEPTH = 4
 OS_SUFFIXES = {"bookworm": "debian", "bullseye": "debian", "buster": "debian", "trixie": "debian", "alpine": "alpine"}
-RUNTIME_IMAGES = {"php": "php", "node": "node"}   # a base image that names its runtime line: php:8.4-fpm is php 8.4
+RUNTIME_IMAGES = {"php": "php", "node": "node"}  # a base image that names its runtime line: php:8.4-fpm is php 8.4
 DEV_PATH_MARKERS = (".github/workflows/", "/ci/", "tests/", "test/", ".example")
 
 
@@ -24,6 +25,7 @@ def repos(pack) -> list:
     """(name, checkout) of every shipped repo whose checkout is on disk."""
     from ..pack import shipped
     from ..worktree import repo_source
+
     found = []
     for repo in pack["repos"]["repos"]:
         if not repo.get("name") or not shipped(repo):
@@ -40,8 +42,16 @@ def is_production(rel: str, dev=False) -> bool:
 
 
 def component(kind, ecosystem, name, version, repo, where, dev=False) -> dict:
-    return {"kind": kind, "ecosystem": ecosystem, "name": name, "version": str(version), "repo": repo, "where": where,
-            "production": is_production(where.split(":")[0], dev), "dev": bool(dev)}
+    return {
+        "kind": kind,
+        "ecosystem": ecosystem,
+        "name": name,
+        "version": str(version),
+        "repo": repo,
+        "where": where,
+        "production": is_production(where.split(":")[0], dev),
+        "dev": bool(dev),
+    }
 
 
 def _line_of(text: str, needle: str) -> int:
@@ -62,8 +72,19 @@ def _tag_version(tag: str) -> str:
 
 def composer_lock(text, repo, rel) -> list:
     data = json.loads(text)
-    return [component("package", "composer", item["name"], _clean(item.get("version")), repo, f"{rel}:{_line_of(text, json.dumps(item['name']))}", dev)
-            for key, dev in (("packages", False), ("packages-dev", True)) for item in data.get(key) or []]
+    return [
+        component(
+            "package",
+            "composer",
+            item["name"],
+            _clean(item.get("version")),
+            repo,
+            f"{rel}:{_line_of(text, json.dumps(item['name']))}",
+            dev,
+        )
+        for key, dev in (("packages", False), ("packages-dev", True))
+        for item in data.get(key) or []
+    ]
 
 
 def composer_json(text, repo, rel) -> list:
@@ -72,10 +93,16 @@ def composer_json(text, repo, rel) -> list:
     wanted = (data.get("require") or {}).get("php")
     version = re.search(r"\d+(?:\.\d+)*", wanted or "")
     if version:
-        found.append(component("runtime", "php", "php", version.group(0), repo, f"{rel}:{_line_of(text, json.dumps('php'))}"))
+        found.append(
+            component("runtime", "php", "php", version.group(0), repo, f"{rel}:{_line_of(text, json.dumps('php'))}")
+        )
     platform = ((data.get("config") or {}).get("platform") or {}).get("php")
     if platform:
-        found.append(component("runtime", "php", "php", _clean(platform), repo, f"{rel}:{_line_of(text, json.dumps('platform'))}"))
+        found.append(
+            component(
+                "runtime", "php", "php", _clean(platform), repo, f"{rel}:{_line_of(text, json.dumps('platform'))}"
+            )
+        )
     return found
 
 
@@ -87,14 +114,33 @@ def package_lock(text, repo, rel) -> list:
         for key, item in packages.items():
             if "node_modules/" not in key or not isinstance(item, dict) or not item.get("version"):
                 continue
-            found.append(component("package", "npm", key.rsplit("node_modules/", 1)[1], _clean(item["version"]), repo,
-                                   f"{rel}:{_line_of(text, json.dumps(key))}", bool(item.get("dev"))))
+            found.append(
+                component(
+                    "package",
+                    "npm",
+                    key.rsplit("node_modules/", 1)[1],
+                    _clean(item["version"]),
+                    repo,
+                    f"{rel}:{_line_of(text, json.dumps(key))}",
+                    bool(item.get("dev")),
+                )
+            )
         return found
 
-    def walk(deps):   # lockfile v1
+    def walk(deps):  # lockfile v1
         for name, item in (deps or {}).items():
             if isinstance(item, dict) and item.get("version"):
-                found.append(component("package", "npm", name, _clean(item["version"]), repo, f"{rel}:{_line_of(text, json.dumps(name))}", bool(item.get("dev"))))
+                found.append(
+                    component(
+                        "package",
+                        "npm",
+                        name,
+                        _clean(item["version"]),
+                        repo,
+                        f"{rel}:{_line_of(text, json.dumps(name))}",
+                        bool(item.get("dev")),
+                    )
+                )
                 walk(item.get("dependencies"))
 
     walk(data.get("dependencies"))
@@ -120,6 +166,7 @@ def yarn_lock(text, repo, rel) -> list:
 def pnpm_lock(text, repo, rel) -> list:
     """pnpm: `packages:` keys `/name@version` (v6) or `name@version` (v9), scoped names included."""
     import yaml
+
     data = yaml.safe_load(text) or {}
     found = []
     for key, item in (data.get("packages") or {}).items():
@@ -127,8 +174,17 @@ def pnpm_lock(text, repo, rel) -> list:
         at = spec.rfind("@")
         if at <= 0:
             continue
-        found.append(component("package", "npm", spec[:at], _clean(spec[at + 1:]), repo, f"{rel}:{_line_of(text, str(key))}",
-                               bool((item or {}).get("dev")) if isinstance(item, dict) else False))
+        found.append(
+            component(
+                "package",
+                "npm",
+                spec[:at],
+                _clean(spec[at + 1 :]),
+                repo,
+                f"{rel}:{_line_of(text, str(key))}",
+                bool((item or {}).get("dev")) if isinstance(item, dict) else False,
+            )
+        )
     return found
 
 
@@ -137,7 +193,7 @@ def _images(image: str, repo: str, where: str) -> list:
     image = image.split("@")[0]
     name, _, tag = image.rpartition(":") if re.search(r":[^/]+$", image) else (image, "", "")
     for prefix in ("docker.io/", "library/"):
-        name = name[len(prefix):] if name.startswith(prefix) else name
+        name = name[len(prefix) :] if name.startswith(prefix) else name
     tag = tag or "latest"
     found = [component("image", "docker", name, tag, repo, where)]
     if name in RUNTIME_IMAGES and tag != "latest":
@@ -180,7 +236,10 @@ def workflow(text, repo, rel) -> list:
     for number, row in enumerate(text.splitlines(), 1):
         node = re.match(r"^\s*node-version:\s*(.+?)\s*(#.*)?$", row)
         if node:
-            found.extend(component("runtime", "node", "node", version, repo, f"{rel}:{number}") for version in re.findall(r"\d+(?:\.\d+)*", node.group(1)))
+            found.extend(
+                component("runtime", "node", "node", version, repo, f"{rel}:{number}")
+                for version in re.findall(r"\d+(?:\.\d+)*", node.group(1))
+            )
         image = re.match(r"^\s*(?:image|container):\s*[\"']?([a-z0-9][^\"'\s#{}]*:[^\"'\s#{}]+)", row)
         if image:
             found.extend(_images(image.group(1), repo, f"{rel}:{number}"))
@@ -194,8 +253,16 @@ READERS = [
     {"name": "package-lock.json", "globs": ["package-lock.json"], "parse": package_lock},
     {"name": "yarn.lock", "globs": ["yarn.lock"], "parse": yarn_lock},
     {"name": "pnpm-lock.yaml", "globs": ["pnpm-lock.yaml"], "parse": pnpm_lock},
-    {"name": "dockerfile", "globs": ["Dockerfile", "Dockerfile.*", "Dockerfile-*", "*.Dockerfile"], "parse": dockerfile},
-    {"name": "compose", "globs": ["docker-compose*.yml", "docker-compose*.yaml", "compose.yml", "compose.yaml"], "parse": compose},
+    {
+        "name": "dockerfile",
+        "globs": ["Dockerfile", "Dockerfile.*", "Dockerfile-*", "*.Dockerfile"],
+        "parse": dockerfile,
+    },
+    {
+        "name": "compose",
+        "globs": ["docker-compose*.yml", "docker-compose*.yaml", "compose.yml", "compose.yaml"],
+        "parse": compose,
+    },
     {"name": "workflow", "globs": [".github/workflows/*.yml", ".github/workflows/*.yaml"], "parse": workflow},
 ]
 
@@ -211,7 +278,13 @@ def input_files(pack) -> list:
     for repo, top in repos(pack):
         for folder, dirs, files in os.walk(top):
             depth = 0 if folder == top else os.path.relpath(folder, top).count(os.sep) + 1
-            dirs[:] = sorted(name for name in dirs if name not in SKIP_DIRS and (not name.startswith(".") or name == ".github")) if depth < MAX_DEPTH else []
+            dirs[:] = (
+                sorted(
+                    name for name in dirs if name not in SKIP_DIRS and (not name.startswith(".") or name == ".github")
+                )
+                if depth < MAX_DEPTH
+                else []
+            )
             for name in sorted(files):
                 rel = os.path.relpath(os.path.join(folder, name), top)
                 reader = next((reader for reader in READERS if _claims(rel, reader["globs"])), None)
@@ -239,19 +312,24 @@ def build(pack, files=None) -> dict:
         text = open(os.path.join(top, rel), encoding="utf-8", errors="replace").read()
         try:
             parsed = reader["parse"](text, repo, rel)
-        except Exception as exc:   # one unreadable file is reported, never the end of the manifest
+        except Exception as exc:  # one unreadable file is reported, never the end of the manifest
             errors.append(f"{repo}/{rel}: {type(exc).__name__}: {exc}"[:300])
             continue
         for item in parsed:
             key = (item["kind"], item["name"], item["version"], item["repo"])
-            if key in seen:   # the same thing twice in a repo: the production mention wins over a dev one
+            if key in seen:  # the same thing twice in a repo: the production mention wins over a dev one
                 if item["production"] and not seen[key]["production"]:
                     seen[key].update(where=item["where"], production=True, dev=item["dev"])
                 continue
             seen[key] = item
             components.append(item)
-    return {"time": iso(), "fingerprint": fingerprint(files), "repos": [name for name, _top in repos(pack)], "components": components,
-            "errors": errors}
+    return {
+        "time": iso(),
+        "fingerprint": fingerprint(files),
+        "repos": [name for name, _top in repos(pack)],
+        "components": components,
+        "errors": errors,
+    }
 
 
 def load_or_build(pack, path) -> tuple:

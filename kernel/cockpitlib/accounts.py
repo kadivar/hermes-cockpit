@@ -16,6 +16,7 @@ pack.yaml logins.accounts names a manifest beside the pack:
 The command runs with COCKPIT_ACCOUNT_ACTION, _ORIGIN, _IDENTIFIER, and _OWNER set. Its output is a secret: it is
 stored and placed, never printed or logged.
 """
+
 import json
 import os
 import subprocess
@@ -42,6 +43,7 @@ def manifest(pack) -> dict:
     if not path:
         return {"command": [], "accounts": []}
     from .pack import consulted
+
     consulted(path)
     if not os.path.isfile(path):
         raise PackError(f"logins.accounts: missing {path}")
@@ -53,7 +55,9 @@ def manifest(pack) -> dict:
     if not isinstance(rows, list):
         raise PackError("accounts manifest: accounts must be a list")
     if data.get("verify_command") is not None and not isinstance(data["verify_command"], bool):
-        raise PackError("accounts manifest: verify_command is true or false (true: verify also asks the command to check each account)")
+        raise PackError(
+            "accounts manifest: verify_command is true or false (true: verify also asks the command to check each account)"
+        )
     seen = set()
     for row in rows:
         if not isinstance(row, dict) or set(row) - KEYS or not row.get("origin") or not row.get("identifier"):
@@ -64,12 +68,18 @@ def manifest(pack) -> dict:
         if key in seen:
             raise PackError(f"accounts manifest: {row['identifier']} is listed twice")
         seen.add(key)
-    return {"command": command, "accounts": rows, "verify_command": bool(data.get("verify_command")), "_dir": os.path.dirname(path)}
+    return {
+        "command": command,
+        "accounts": rows,
+        "verify_command": bool(data.get("verify_command")),
+        "_dir": os.path.dirname(path),
+    }
 
 
 def readers(pack, origin: str, identifier: str) -> list:
     """The reader names a manifest account gives, for placement."""
     from .lanevault import _origin_of
+
     for row in manifest(pack)["accounts"]:
         if _origin_of(row["origin"]) == _origin_of(origin) and row["identifier"] == identifier:
             return list(row.get("readers") or [])
@@ -78,6 +88,7 @@ def readers(pack, origin: str, identifier: str) -> list:
 
 def _state_path() -> str:
     from .paths import watch_dir
+
     return os.path.join(watch_dir(), "accounts.json")
 
 
@@ -101,6 +112,7 @@ def _key(row) -> str:
 def _expected_seats(pack, row) -> list:
     from .lanevault import seats
     from .lanes import seats_from
+
     if row.get("owner"):
         return [row["owner"]]
     kinds = seats_from(pack)
@@ -115,6 +127,7 @@ def _expected_seats(pack, row) -> list:
 def _held(pack) -> dict:
     """(origin, identifier) -> the seats whose store holds a cockpit placement of it."""
     from .lanevault import MARK, _origin_of, items_of, seats
+
     held = {}
     for lane, listed in items_of(seats(pack)).items():
         for item in listed:
@@ -126,6 +139,7 @@ def _held(pack) -> dict:
 def rows(pack, now=None) -> list:
     """Each manifest account with what is true now: stored, where it is placed, and whether renewal is due."""
     from .lanevault import _origin_of
+
     moment = int(now or time.time())
     state = _state()
     held = _held(pack)
@@ -134,13 +148,15 @@ def rows(pack, now=None) -> list:
         record = state.get(_key(row)) or {}
         stamp = int(record.get("renewed") or record.get("created") or 0)
         days = int(row.get("renew_days") or 0)
-        found.append({
-            **row,
-            "stored": bool(stamp),
-            "seats": sorted(held.get((_origin_of(row["origin"]), row["identifier"])) or []),
-            "expected": sorted(_expected_seats(pack, row)),
-            "due": bool(stamp and days and moment - stamp > days * 86400),
-        })
+        found.append(
+            {
+                **row,
+                "stored": bool(stamp),
+                "seats": sorted(held.get((_origin_of(row["origin"]), row["identifier"])) or []),
+                "expected": sorted(_expected_seats(pack, row)),
+                "due": bool(stamp and days and moment - stamp > days * 86400),
+            }
+        )
     return found
 
 
@@ -165,12 +181,19 @@ def _run_command(pack, action: str, row) -> dict:
         raise CockpitError("accounts manifest names no command")
     if "/" in command[0] and not os.path.isabs(command[0]):
         command[0] = os.path.join(data["_dir"], command[0])
-    env = {**os.environ, "COCKPIT_ACCOUNT_ACTION": action, "COCKPIT_ACCOUNT_ORIGIN": row["origin"],
-           "COCKPIT_ACCOUNT_IDENTIFIER": row["identifier"], "COCKPIT_ACCOUNT_OWNER": row.get("owner") or ""}
+    env = {
+        **os.environ,
+        "COCKPIT_ACCOUNT_ACTION": action,
+        "COCKPIT_ACCOUNT_ORIGIN": row["origin"],
+        "COCKPIT_ACCOUNT_IDENTIFIER": row["identifier"],
+        "COCKPIT_ACCOUNT_OWNER": row.get("owner") or "",
+    }
     done = subprocess.run(command, capture_output=True, text=True, env=env, check=False, timeout=300)
     if done.returncode != 0:
         # The command's own words, without its output: stdout may hold the secret.
-        raise CockpitError(f"accounts {action} {row['identifier']} failed: exit {done.returncode} {(done.stderr or '').strip()[-200:]}")
+        raise CockpitError(
+            f"accounts {action} {row['identifier']} failed: exit {done.returncode} {(done.stderr or '').strip()[-200:]}"
+        )
     try:
         answer = json.loads(done.stdout)
     except ValueError as exc:
@@ -178,14 +201,23 @@ def _run_command(pack, action: str, row) -> dict:
     if not isinstance(answer, dict) or not answer.get("password"):
         raise CockpitError(f"accounts {action} {row['identifier']}: the command printed no password")
     if row.get("totp") and not answer.get("otp_secret"):
-        raise CockpitError(f"accounts {action} {row['identifier']}: the account has an authenticator and the command printed no seed")
+        raise CockpitError(
+            f"accounts {action} {row['identifier']}: the account has an authenticator and the command printed no seed"
+        )
     return answer
 
 
 def _store(pack, row, answer) -> None:
     from .vault import store_login
-    store_login(row["origin"], row["identifier"], answer["password"], otp=answer.get("otp_secret") or None,
-                lane=row.get("owner") or "", pack=pack)
+
+    store_login(
+        row["origin"],
+        row["identifier"],
+        answer["password"],
+        otp=answer.get("otp_secret") or None,
+        lane=row.get("owner") or "",
+        pack=pack,
+    )
 
 
 def apply(pack, now=None) -> list:
@@ -200,6 +232,7 @@ def apply(pack, now=None) -> list:
             continue
         if row["seats"] != row["expected"]:
             from .lanevault import audit
+
             audit(pack, fix=True)
             done.append(f"placed {row['identifier']}")
     _save_state(state)
@@ -229,7 +262,9 @@ def verify(pack) -> list:
         found = [f"missing on {lane}: {row['identifier']}" for lane in sorted(set(row["expected"]) - set(row["seats"]))]
         found += [f"extra on {lane}: {row['identifier']}" for lane in sorted(set(row["seats"]) - set(row["expected"]))]
         findings.extend(found)
-        if manifest(pack).get("verify_command") and not found:   # placed right: the manifest's command checks the account itself
+        if (
+            manifest(pack).get("verify_command") and not found
+        ):  # placed right: the manifest's command checks the account itself
             try:
                 _run_command(pack, "verify", row)
             except CockpitError as exc:

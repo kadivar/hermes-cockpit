@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Hermes plugin entry. Registers the bundled migrate skill and the egress hook."""
+
 import os
 import sys
 
@@ -13,6 +14,7 @@ def register(ctx):
     # A cockpit process outside Hermes (a cron job, the CLI) calls Hermes's connectors on Hermes's interpreter.
     try:
         from cockpitlib.connector import record_runtime
+
         record_runtime()
     except Exception:
         pass
@@ -22,18 +24,20 @@ def register(ctx):
     # Hermes calls hooks by keyword (tool_name=, args=, ...) and keeps a block only when it carries a message.
     def on_tool(tool_name=None, args=None, **_kwargs):
         from cockpitlib.egress import DELEGATE_TOOLS, check_delegate, check_tool, explained
+
         if tool_name in DELEGATE_TOOLS:
             reason = check_delegate(args if isinstance(args, dict) else {})
             if reason:
                 return {"action": "block", "message": reason}
             return None
-        reason = check_tool(tool_name or "", args, payload=_kwargs)   # the keywords may name the running card
+        reason = check_tool(tool_name or "", args, payload=_kwargs)  # the keywords may name the running card
         if reason:
             return {"action": "block", "message": explained(reason)}
         return None
 
     def _scrubbed(text):
         from cockpitlib.vault import scrub_result
+
         if not isinstance(text, str) or not text:
             return None
         cleaned = scrub_result(text)
@@ -46,6 +50,7 @@ def register(ctx):
             # Recording never changes or breaks the result the lane sees.
             try:
                 from cockpitlib.skilllog import record_view
+
                 record_view(args, result)
             except Exception:
                 pass

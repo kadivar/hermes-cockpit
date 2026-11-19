@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Intent types, status table, and files. The registry is the source of truth."""
+
 import contextlib
 import functools
 import json
@@ -26,11 +27,25 @@ TYPES = [
     "ci-rerun",
     "ticket-done",
 ]
-ORDER = {name: index for index, name in enumerate([
-    "push-branch", "pr-edit", "open-pr", "pr-patch-apply", "pr-comment",
-    "pr-review-submit", "jira-create", "jira-comment", "jira-transition",
-    "ci-rerun", "infra-note", "ticket-done",
-])}
+ORDER = {
+    name: index
+    for index, name in enumerate(
+        [
+            "push-branch",
+            "pr-edit",
+            "open-pr",
+            "pr-patch-apply",
+            "pr-comment",
+            "pr-review-submit",
+            "jira-create",
+            "jira-comment",
+            "jira-transition",
+            "ci-rerun",
+            "infra-note",
+            "ticket-done",
+        ]
+    )
+}
 # Other names a type is accepted under, wherever a type comes in from outside (the command line, a pack, a plugin).
 # The type itself, in memory and in every file name, id and `type` field written, is the one named on the right.
 ALIASES = {"tracker-comment": "jira-comment", "tracker-create": "jira-create", "tracker-transition": "jira-transition"}
@@ -52,31 +67,116 @@ TRANSITIONS = {
 }
 # Each payload field an intent may carry, by the shape a flag gives it. Files are copied beside the intent.
 FIELDS = {
-    "repo": "text", "branch": "text", "publish_as": "text", "head": "text", "sha": "text", "base": "text", "title": "text",
-    "number": "int", "issue": "text", "event": "event", "to": "text", "workflow": "text", "run_id": "int", "project": "text",
-    "in_reply_to": "int", "thread": "text", "comment_id": "text", "comment_from": "intent", "probe_title": "text",
-    "review_id": "int", "title_append": "text", "assignee": "text", "component": "text", "sprint": "text", "transition": "text",
-    "issue_from": "intent", "issue_type": "text", "summary": "text", "labels": "list", "add_labels": "list",
-    "remove_labels": "list", "related": "list", "body": "text", "body_file": "file", "threads_file": "file",
-    "patch_file": "file", "patch_comments": "file", "review_body_update": "file", "attach": "files", "after": "intent",
-    "rebase_only": "bool", "react": "bool", "resolve": "bool", "ready": "bool", "url": "text", "merged_at": "text",
-    "waits_for": "intent", "numbers": "list", "run": "text",
+    "repo": "text",
+    "branch": "text",
+    "publish_as": "text",
+    "head": "text",
+    "sha": "text",
+    "base": "text",
+    "title": "text",
+    "number": "int",
+    "issue": "text",
+    "event": "event",
+    "to": "text",
+    "workflow": "text",
+    "run_id": "int",
+    "project": "text",
+    "in_reply_to": "int",
+    "thread": "text",
+    "comment_id": "text",
+    "comment_from": "intent",
+    "probe_title": "text",
+    "review_id": "int",
+    "title_append": "text",
+    "assignee": "text",
+    "component": "text",
+    "sprint": "text",
+    "transition": "text",
+    "issue_from": "intent",
+    "issue_type": "text",
+    "summary": "text",
+    "labels": "list",
+    "add_labels": "list",
+    "remove_labels": "list",
+    "related": "list",
+    "body": "text",
+    "body_file": "file",
+    "threads_file": "file",
+    "patch_file": "file",
+    "patch_comments": "file",
+    "review_body_update": "file",
+    "attach": "files",
+    "after": "intent",
+    "rebase_only": "bool",
+    "react": "bool",
+    "resolve": "bool",
+    "ready": "bool",
+    "url": "text",
+    "merged_at": "text",
+    "waits_for": "intent",
+    "numbers": "list",
+    "run": "text",
 }
 EVENTS = ("REQUEST_CHANGES", "COMMENT", "APPROVE")
 # type: (required fields, optional fields, one of these must be given). A body is a file, or inline text from cockpit itself.
 SCHEMAS = {
     "push-branch": (("repo", "branch"), ("publish_as", "sha", "base", "rebase_only", "after"), ()),
-    "open-pr": (("repo", "title"), ("branch", "publish_as", "head", "base", "body", "body_file", "labels", "related", "after", "ready", "sha"),
-                ("branch", "head", "publish_as")),
-    "pr-edit": (("repo", "number"), ("base", "title", "title_append", "body", "body_file", "labels", "add_labels", "remove_labels",
-                                     "assignee", "after", "sha", "ready", "issue_from"),
-                ("base", "title", "title_append", "body", "body_file", "labels", "add_labels", "remove_labels", "assignee", "ready")),
+    "open-pr": (
+        ("repo", "title"),
+        ("branch", "publish_as", "head", "base", "body", "body_file", "labels", "related", "after", "ready", "sha"),
+        ("branch", "head", "publish_as"),
+    ),
+    "pr-edit": (
+        ("repo", "number"),
+        (
+            "base",
+            "title",
+            "title_append",
+            "body",
+            "body_file",
+            "labels",
+            "add_labels",
+            "remove_labels",
+            "assignee",
+            "after",
+            "sha",
+            "ready",
+            "issue_from",
+        ),
+        (
+            "base",
+            "title",
+            "title_append",
+            "body",
+            "body_file",
+            "labels",
+            "add_labels",
+            "remove_labels",
+            "assignee",
+            "ready",
+        ),
+    ),
     "pr-patch-apply": (("repo", "number", "branch", "threads_file"), ("publish_as", "sha", "base"), ()),
-    "pr-comment": (("repo", "number"), ("body", "body_file", "in_reply_to", "thread", "react", "resolve", "after", "sha"), ()),
-    "pr-review-submit": (("repo", "number", "sha"), ("event", "body", "body_file", "threads_file", "review_id", "patch_comments",
-                                                    "review_body_update", "after"), ()),
-    "jira-comment": ((), ("issue", "body", "body_file", "comment_id", "comment_from", "probe_title", "attach", "run"), ("body", "body_file")),
-    "jira-create": (("summary",), ("project", "issue_type", "body", "body_file", "labels", "component", "sprint", "assignee", "transition"), ()),
+    "pr-comment": (
+        ("repo", "number"),
+        ("body", "body_file", "in_reply_to", "thread", "react", "resolve", "after", "sha"),
+        (),
+    ),
+    "pr-review-submit": (
+        ("repo", "number", "sha"),
+        ("event", "body", "body_file", "threads_file", "review_id", "patch_comments", "review_body_update", "after"),
+        (),
+    ),
+    "jira-comment": (
+        (),
+        ("issue", "body", "body_file", "comment_id", "comment_from", "probe_title", "attach", "run"),
+        ("body", "body_file"),
+    ),
+    "jira-create": (
+        ("summary",),
+        ("project", "issue_type", "body", "body_file", "labels", "component", "sprint", "assignee", "transition"),
+        (),
+    ),
     "jira-transition": (("to",), ("issue", "issue_from", "assignee", "after"), ()),
     # with repo, branch and patch_file the note is a change the human applies (cockpitlib.infranote)
     "infra-note": ((), ("repo", "body", "body_file", "branch", "patch_file", "number"), ()),
@@ -115,6 +215,7 @@ def path_of(iid: str) -> str:
     """The intent's file: <ticket>/<name>, each one path segment. An id that names another place is no intent."""
     from .errors import CockpitError
     from .paths import segment
+
     ticket, name = iid.split("/", 1)
     try:
         return outbox_of(segment(ticket), segment(name) + ".json")
@@ -159,8 +260,10 @@ def load(iid: str):
 
 def _changed(iid: str, path: str) -> Conflict:
     now = (read_json(path) or {}).get("status") or "gone"
-    return Conflict(f"{iid} was changed by someone else while this was being decided (it is {now} now): nothing was "
-                    "written, read it again and decide on what it says")
+    return Conflict(
+        f"{iid} was changed by someone else while this was being decided (it is {now} now): nothing was "
+        "written, read it again and decide on what it says"
+    )
 
 
 def save(data) -> None:
@@ -200,6 +303,7 @@ def publishing(intent):
 def claimed(execute):
     """A publisher that holds its intent's claim for as long as it runs. A dry run changes nothing and claims nothing."""
     import inspect
+
     shape = inspect.signature(execute)
 
     @functools.wraps(execute)
@@ -208,6 +312,7 @@ def claimed(execute):
             return execute(intent, *args, **kwargs)
         with publishing(intent):
             return execute(intent, *args, **kwargs)
+
     return run
 
 
@@ -307,6 +412,7 @@ def ticket_folder(root: str, ticket: str, pack=None) -> str:
     """The ticket's folder under that root. The key is checked as the outbox checks it and the folder cannot lie
     outside the root: a path, a dot name or an empty key never names a folder to write or remove."""
     from .paths import inside
+
     return inside(root, check_ticket(ticket, (pack or {}).get("ticket_pattern")), what="ticket")
 
 
@@ -316,7 +422,7 @@ def check_payload(kind: str, payload) -> dict:
     if kind not in SCHEMAS:
         raise CockpitError(f"unknown type {kind}")
     required, optional, one_of = SCHEMAS[kind]
-    optional = (*optional, "waits_for")   # any intent may be a stage of a sequence
+    optional = (*optional, "waits_for")  # any intent may be a stage of a sequence
     payload = dict(payload or {})
     example = f"cockpit outbox new <ticket> {kind} --card <card> --summary <text> {EXAMPLES[kind]}".rstrip()
     missing = [field for field in required if payload.get(field) in (None, "", [])]
@@ -342,11 +448,15 @@ def check_payload(kind: str, payload) -> dict:
             payload[field] = str(value).upper()
         elif shape == "intent":
             if not ID_RE.match(str(value)):
-                raise UsageError(f"--{field.replace('_', '-')} names an intent like TASK-1/001-push-branch, not {value!r}")
+                raise UsageError(
+                    f"--{field.replace('_', '-')} names an intent like TASK-1/001-push-branch, not {value!r}"
+                )
         else:
             payload[field] = str(value)
     if one_of and not any(payload.get(field) not in (None, "", []) for field in one_of):
-        raise UsageError(f"{kind} needs one of {', '.join('--' + field.replace('_', '-') for field in one_of)} (e.g. {example})")
+        raise UsageError(
+            f"{kind} needs one of {', '.join('--' + field.replace('_', '-') for field in one_of)} (e.g. {example})"
+        )
     return payload
 
 

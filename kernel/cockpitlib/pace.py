@@ -22,6 +22,7 @@ Three parts, each replaceable on its own:
 known to cockpit), the share of runs that failed or were retried, the Opus share of tokens, the cache-read share of
 input. `pace(pack, ...)` puts it together for `cockpit pace --json` and the Usage page.
 """
+
 import datetime
 import time
 from abc import ABC, abstractmethod
@@ -42,12 +43,13 @@ WASTED = ("crashed", "timed_out", "spawn_failed", "failed", "rate_limited", "rec
 
 # ---------- the data ----------
 
+
 @dataclass(frozen=True)
 class PlanWindow:
     name: str
     used: float
-    resets_at: float          # epoch seconds
-    length: float             # seconds
+    resets_at: float  # epoch seconds
+    length: float  # seconds
     scope: str = "account"
 
 
@@ -78,6 +80,7 @@ def _local_zone():
 @dataclass(frozen=True)
 class Schedule:
     """Active hours: on `days` (0 = Monday) from `start` to `end` in `tz`; start == end is the whole day."""
+
     days: frozenset = ALL_DAYS
     start: datetime.time = datetime.time(0)
     end: datetime.time = datetime.time(0)
@@ -129,6 +132,7 @@ def _overlap(left: list, right: list) -> float:
 
 # ---------- the calculator ----------
 
+
 class PaceCalculator:
     """Pure: windows, the target %, the schedule, now in; the pace per window out."""
 
@@ -144,6 +148,7 @@ class PaceCalculator:
         if not self.peak or not active:
             return spent
         from zoneinfo import ZoneInfo
+
         peak = _daily(PEAK_DAYS, PEAK_START, PEAK_END, ZoneInfo(PEAK_ZONE), begin, end)
         return max(0.0, spent - _overlap(active, peak))
 
@@ -160,14 +165,25 @@ class PaceCalculator:
         projected = used + (used / passed) * left if passed else used
         hours_left = left / HOUR
         budget = max(0.0, self.target - used) / hours_left if hours_left else 0.0
-        return WindowPace(name=window.name, used=used, resets_at=window.resets_at, scope=window.scope, ideal=ideal,
-                          verdict=verdict, projected=projected, budget_per_hour=budget, active_hours_left=hours_left)
+        return WindowPace(
+            name=window.name,
+            used=used,
+            resets_at=window.resets_at,
+            scope=window.scope,
+            ideal=ideal,
+            verdict=verdict,
+            projected=projected,
+            budget_per_hour=budget,
+            active_hours_left=hours_left,
+        )
 
     def report(self, windows, now: float) -> PaceReport:
         paced = [self.window(window, now) for window in windows]
         candidates = [item for item in paced if item.scope == "account"] or paced
         binding = max(candidates, key=lambda item: item.used - item.ideal, default=None)
-        return PaceReport(windows=paced, binding=binding.name if binding else "", verdict=binding.verdict if binding else "on")
+        return PaceReport(
+            windows=paced, binding=binding.name if binding else "", verdict=binding.verdict if binding else "on"
+        )
 
 
 # ---------- the sources ----------
@@ -220,10 +236,12 @@ class MaxPlanSource(PlanPaceSource):
     @classmethod
     def handles(cls, provider: str) -> bool:
         from .usage import subscription_provider
+
         return subscription_provider(provider)
 
     def windows(self, pack, provider: str, now: float, fresh: bool = False) -> dict:
         from .usage import plan_windows
+
         read = plan_windows(pack, now, fresh=fresh)
         mine = [window for window in read.get("windows") or [] if window.get("provider") == provider]
         found, stale, read_at = [], False, now
@@ -231,8 +249,15 @@ class MaxPlanSource(PlanPaceSource):
             reset = _epoch(window.get("resets_at"))
             if reset is None:
                 continue
-            found.append(PlanWindow(name=str(window.get("name")), used=float(window.get("used") or 0), resets_at=reset,
-                                    length=window_length(window.get("name")), scope=str(window.get("scope") or "account")))
+            found.append(
+                PlanWindow(
+                    name=str(window.get("name")),
+                    used=float(window.get("used") or 0),
+                    resets_at=reset,
+                    length=window_length(window.get("name")),
+                    scope=str(window.get("scope") or "account"),
+                )
+            )
             if window.get("stale"):
                 stale = True
                 read_at = min(read_at, float(window.get("read_at") or now))
@@ -240,6 +265,7 @@ class MaxPlanSource(PlanPaceSource):
             from .paths import watch_dir
             import json
             import os
+
             try:
                 kept = json.load(open(os.path.join(watch_dir(), "plan-windows.json"), encoding="utf-8"))
                 read_at = float(kept.get("at") or now)
@@ -251,14 +277,16 @@ class MaxPlanSource(PlanPaceSource):
 
 # ---------- efficiency ----------
 
+
 def _card_runs(pack, since: float) -> dict:
     """{runs, wasted}: the board's card runs that ended since then; zeros without a board."""
     import os
     import sqlite3
     from .kanban import db_path
+
     try:
         path = db_path((pack or {}).get("board") or "")
-    except Exception:   # noqa: BLE001 - no board is no runs
+    except Exception:  # noqa: BLE001 - no board is no runs
         return {"runs": 0, "wasted": 0}
     if not path or not os.path.isfile(path):
         return {"runs": 0, "wasted": 0}
@@ -268,7 +296,9 @@ def _card_runs(pack, since: float) -> dict:
             tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
             if "task_runs" not in tables:
                 return {"runs": 0, "wasted": 0}
-            rows = connection.execute("select outcome from task_runs where ended_at is not null and ended_at >= ?", (int(since),)).fetchall()
+            rows = connection.execute(
+                "select outcome from task_runs where ended_at is not null and ended_at >= ?", (int(since),)
+            ).fetchall()
         finally:
             connection.close()
     except sqlite3.Error:
@@ -279,23 +309,36 @@ def _card_runs(pack, since: float) -> dict:
 def efficiency(pack, now: float) -> dict:
     """This week's seat sessions (the Usage page's week) and card runs, as plain figures; None where nothing to divide."""
     from .usage import periods, seat_rows
+
     since = periods(now)["week"]
     rows = [row for row in seat_rows() if float(row.get("epoch") or 0) >= since]
     tokens = sum(int(row.get(key) or 0) for row in rows for key in ("input", "output", "cache_read", "cache_write"))
-    opus = sum(int(row.get(key) or 0) for row in rows if "opus" in str(row.get("model") or "").lower()
-               for key in ("input", "output", "cache_read", "cache_write"))
+    opus = sum(
+        int(row.get(key) or 0)
+        for row in rows
+        if "opus" in str(row.get("model") or "").lower()
+        for key in ("input", "output", "cache_read", "cache_write")
+    )
     entered = sum(int(row.get(key) or 0) for row in rows for key in ("input", "cache_read", "cache_write"))
     cached = sum(int(row.get("cache_read") or 0) for row in rows)
     runs = _card_runs(pack, since)
-    share = lambda part, whole: round(part / whole, 4) if whole else None   # noqa: E731
-    return {"basis": "card run", "since": datetime.datetime.fromtimestamp(since, datetime.timezone.utc).isoformat(),
-            "tokens": tokens, "sessions": len(rows), "card_runs": runs["runs"], "wasted_runs": runs["wasted"],
-            "tokens_per_run": round(tokens / runs["runs"]) if runs["runs"] else None,
-            "wasted_share": share(runs["wasted"], runs["runs"]), "opus_share": share(opus, tokens),
-            "cache_read_share": share(cached, entered)}
+    share = lambda part, whole: round(part / whole, 4) if whole else None  # noqa: E731
+    return {
+        "basis": "card run",
+        "since": datetime.datetime.fromtimestamp(since, datetime.timezone.utc).isoformat(),
+        "tokens": tokens,
+        "sessions": len(rows),
+        "card_runs": runs["runs"],
+        "wasted_runs": runs["wasted"],
+        "tokens_per_run": round(tokens / runs["runs"]) if runs["runs"] else None,
+        "wasted_share": share(runs["wasted"], runs["runs"]),
+        "opus_share": share(opus, tokens),
+        "cache_read_share": share(cached, entered),
+    }
 
 
 # ---------- the whole answer ----------
+
 
 def parse_schedule(days=None, start=None, end=None, tz=None) -> Schedule:
     """Schedule from the CLI/route words ('0,1,2', '09:00', '19:00'); ValueError naming the flag when one is wrong."""
@@ -327,6 +370,7 @@ def _provider(pack) -> str:
     """The lane provider whose plan the pace reads: the worker's when it has a source, else the first that has one."""
     from .quota import kind_provider
     from .usage import providers_in_use
+
     worker = kind_provider(pack, "worker")
     ordered = ([worker] if worker else []) + sorted(providers_in_use(pack) - {worker})
     return next((provider for provider in ordered if source_for(provider)), worker or "")
@@ -334,11 +378,15 @@ def _provider(pack) -> str:
 
 def _sentence(item: WindowPace, target: float) -> str:
     if item.verdict == "ahead":
-        return (f"{item.name}: {item.used:.0f}% used, ahead of the {item.ideal:.0f}% ideal by now; at this pace "
-                f"{item.projected:.0f}% by the reset against a {target:.0f}% target.")
+        return (
+            f"{item.name}: {item.used:.0f}% used, ahead of the {item.ideal:.0f}% ideal by now; at this pace "
+            f"{item.projected:.0f}% by the reset against a {target:.0f}% target."
+        )
     if item.verdict == "behind":
-        return (f"{item.name}: {item.used:.0f}% used, behind the {item.ideal:.0f}% ideal by now; "
-                f"{item.budget_per_hour:.1f}% per active hour is left to spend before the reset.")
+        return (
+            f"{item.name}: {item.used:.0f}% used, behind the {item.ideal:.0f}% ideal by now; "
+            f"{item.budget_per_hour:.1f}% per active hour is left to spend before the reset."
+        )
     return f"{item.name}: {item.used:.0f}% used, on pace with the {item.ideal:.0f}% ideal by now."
 
 
@@ -347,22 +395,33 @@ def blank(pack, error: str, now=None) -> dict:
     target = 0
     try:
         from .settings import load
+
         target = int(load(pack)["budget"]["plan_window_max_pct"]) if pack else 0
-    except Exception:   # noqa: BLE001 - a broken pack still gets its answer
+    except Exception:  # noqa: BLE001 - a broken pack still gets its answer
         target = 0
-    return {"provider": "", "target_pct": target, "read_at": _iso(time.time() if now is None else now), "stale": False,
-            "error": error, "windows": [], "binding": "", "verdict": "on", "efficiency": {}}
+    return {
+        "provider": "",
+        "target_pct": target,
+        "read_at": _iso(time.time() if now is None else now),
+        "stale": False,
+        "error": error,
+        "windows": [],
+        "binding": "",
+        "verdict": "on",
+        "efficiency": {},
+    }
 
 
 def pace(pack, days=None, start=None, end=None, peak=False, fresh=False, now=None, detail=False) -> dict:
     """The contract `cockpit pace --json` prints; never raises: what could not be read or parsed is in `error`.
     `detail` adds what the Usage page shows beyond the contract (inputs, scope, one sentence per window)."""
     from .settings import load
+
     moment = time.time() if now is None else now
     out = blank(pack, "", moment)
     try:
         target = int(load(pack)["budget"]["plan_window_max_pct"])
-    except Exception as exc:   # noqa: BLE001 - an unreadable quota limit is an error in the answer, not a crash
+    except Exception as exc:  # noqa: BLE001 - an unreadable quota limit is an error in the answer, not a crash
         out["error"] = f"quota limit unreadable: {exc}"[:200]
         return out
     try:
@@ -374,30 +433,46 @@ def pace(pack, days=None, start=None, end=None, peak=False, fresh=False, now=Non
     out["provider"] = provider
     try:
         out["efficiency"] = efficiency(pack, moment)
-    except Exception as exc:   # noqa: BLE001 - efficiency is a side figure, never the reason pace fails
+    except Exception as exc:  # noqa: BLE001 - efficiency is a side figure, never the reason pace fails
         out["efficiency"] = {"error": str(exc)[:200]}
     if detail:
-        out["inputs"] = {"target_pct": target, "schedule": schedule.describe(), "peak": bool(peak),
-                         "peak_hours": f"weekdays {PEAK_START.strftime('%H:%M')}-{PEAK_END.strftime('%H:%M')} {PEAK_ZONE}, "
-                                       "left out of the spendable hours" if peak else "not counted",
-                         "band": BAND, "now": _iso(moment)}
+        out["inputs"] = {
+            "target_pct": target,
+            "schedule": schedule.describe(),
+            "peak": bool(peak),
+            "peak_hours": f"weekdays {PEAK_START.strftime('%H:%M')}-{PEAK_END.strftime('%H:%M')} {PEAK_ZONE}, "
+            "left out of the spendable hours"
+            if peak
+            else "not counted",
+            "band": BAND,
+            "now": _iso(moment),
+        }
     source = source_for(provider)
     if source is None:
         out["error"] = f"no plan pace source for provider {provider or '(none)'}"
         return out
     try:
         read = source.windows(pack, provider, moment, fresh=fresh)
-    except Exception as exc:   # noqa: BLE001 - exit 0 with the error, the supervisor's contract
+    except Exception as exc:  # noqa: BLE001 - exit 0 with the error, the supervisor's contract
         out["error"] = f"plan usage read failed: {str(exc)[:200]}"
         return out
-    out.update(read_at=_iso(read.get("read_at") or moment), stale=bool(read.get("stale")), error=str(read.get("error") or ""))
+    out.update(
+        read_at=_iso(read.get("read_at") or moment), stale=bool(read.get("stale")), error=str(read.get("error") or "")
+    )
     if not read["windows"] and not out["error"]:
         out["error"] = f"no plan window read for {provider}"
     report = PaceCalculator(target, schedule, peak).report(read["windows"], moment)
     for item in report.windows:
-        row = {"name": item.name, "used": int(round(item.used)), "resets_at": _iso(item.resets_at), "ideal": round(item.ideal, 1),
-               "verdict": item.verdict, "projected": round(item.projected, 1), "budget_per_hour": round(item.budget_per_hour, 2),
-               "active_hours_left": round(item.active_hours_left, 1)}
+        row = {
+            "name": item.name,
+            "used": int(round(item.used)),
+            "resets_at": _iso(item.resets_at),
+            "ideal": round(item.ideal, 1),
+            "verdict": item.verdict,
+            "projected": round(item.projected, 1),
+            "budget_per_hour": round(item.budget_per_hour, 2),
+            "active_hours_left": round(item.active_hours_left, 1),
+        }
         if detail:
             row.update(scope=item.scope, sentence=_sentence(item, target))
         out["windows"].append(row)

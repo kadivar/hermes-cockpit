@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """scripts/test never falls back to one slow process by itself: without pytest and pytest-xdist it stops and names the
 install command. TEST_WORKERS=0 is one process on purpose."""
+
 import os
 import shutil
 import subprocess
@@ -26,7 +27,9 @@ def _run(tree, workers=None, *args):
     env = {key: value for key, value in os.environ.items() if key != "TEST_WORKERS"}
     if workers is not None:
         env["TEST_WORKERS"] = workers
-    return subprocess.run(["bash", str(tree / "scripts" / "test"), *args], capture_output=True, text=True, env=env, check=False)
+    return subprocess.run(
+        ["bash", str(tree / "scripts" / "test"), *args], capture_output=True, text=True, env=env, check=False
+    )
 
 
 def test_without_the_test_tools_it_stops_and_names_the_install_command(tmp_path):
@@ -34,7 +37,7 @@ def test_without_the_test_tools_it_stops_and_names_the_install_command(tmp_path)
     done = _run(tree)
     assert done.returncode == 2 and "ran:" not in done.stdout
     assert "uv venv .venv && uv pip install --python .venv/bin/python -e '.[test]'" in done.stderr
-    one = _run(tree, "0", "tests/x.py")   # one process, asked for: no check, no -n
+    one = _run(tree, "0", "tests/x.py")  # one process, asked for: no check, no -n
     assert one.returncode == 0 and one.stdout.strip() == "ran: -m pytest tests/x.py"
 
 
@@ -43,4 +46,4 @@ def test_with_the_test_tools_it_runs_on_workers_and_a_given_n_wins(tmp_path):
     assert _run(tree).stdout.strip() == "ran: -m pytest -n 6 --dist worksteal"
     assert _run(tree, "8", "tests/x.py").stdout.strip() == "ran: -m pytest -n 8 --dist worksteal tests/x.py"
     assert _run(tree, "8", "-n", "2").stdout.strip() == "ran: -m pytest -n 2"
-    assert sys.executable   # the real interpreter is not used by these runs
+    assert sys.executable  # the real interpreter is not used by these runs

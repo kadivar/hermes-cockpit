@@ -13,6 +13,7 @@ can refuse. This module asks the same endpoint itself, read-only:
 - the answer maps to the windows Hermes's readers give: {label, used_percent, resets_at, scope}, the 5-hour session and
   the week account-scoped, a model's own weekly limit model-scoped.
 """
+
 import datetime
 import json
 import math
@@ -31,8 +32,12 @@ URL = TOOL["url"]
 BETA = "oauth-2025-04-20"
 TIMEOUT = 15.0
 LIMIT_LABELS = {"session": "Current session", "weekly_all": "Current week"}
-LEGACY = (("five_hour", "Current session", "account"), ("seven_day", "Current week", "account"),
-          ("seven_day_opus", "Opus week", "model"), ("seven_day_sonnet", "Sonnet week", "model"))
+LEGACY = (
+    ("five_hour", "Current session", "account"),
+    ("seven_day", "Current week", "account"),
+    ("seven_day_opus", "Opus week", "model"),
+    ("seven_day_sonnet", "Sonnet week", "model"),
+)
 
 
 class ReadError(Exception):
@@ -64,14 +69,17 @@ def _token(now: float):
 def _fetch(url: str, headers: dict, timeout: float) -> dict:
     import urllib.error
     import urllib.request
+
     request = urllib.request.Request(url, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as answer:   # noqa: S310 - a fixed https URL
+        with urllib.request.urlopen(request, timeout=timeout) as answer:  # noqa: S310 - a fixed https URL
             return json.loads(answer.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         raise ReadError(f"HTTP {exc.code}") from None
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        raise ReadError(type(exc).__name__ + (f": {exc.reason}" if isinstance(exc, urllib.error.URLError) else "")) from None
+        raise ReadError(
+            type(exc).__name__ + (f": {exc.reason}" if isinstance(exc, urllib.error.URLError) else "")
+        ) from None
 
 
 def _percent(value, fraction=False):
@@ -106,14 +114,22 @@ def windows_of(payload) -> list:
             model = scope.get("model") if isinstance(scope.get("model"), dict) else {}
             name = model.get("display_name") if isinstance(model.get("display_name"), str) else ""
             label = LIMIT_LABELS.get(kind) or (f"{name} week" if name else kind or "unknown")
-            found.append({"label": label, "used_percent": used, "resets_at": _stamp(entry.get("resets_at")),
-                          "scope": "model" if name else "account"})
+            found.append(
+                {
+                    "label": label,
+                    "used_percent": used,
+                    "resets_at": _stamp(entry.get("resets_at")),
+                    "scope": "model" if name else "account",
+                }
+            )
         return found
     for key, label, scope in LEGACY:
         window = payload.get(key)
         used = _percent(window.get("utilization"), fraction=True) if isinstance(window, dict) else None
         if used is not None:
-            found.append({"label": label, "used_percent": used, "resets_at": _stamp(window.get("resets_at")), "scope": scope})
+            found.append(
+                {"label": label, "used_percent": used, "resets_at": _stamp(window.get("resets_at")), "scope": scope}
+            )
     return found
 
 
@@ -123,8 +139,13 @@ def read(fetch=None, now=None) -> dict:
     token, why = _token(moment)
     if not token:
         return {"windows": [], "error": why}
-    headers = {"Authorization": f"Bearer {token}", TOOL["version_header"]: BETA, "Accept": "application/json",
-               "Content-Type": "application/json", "User-Agent": "hermes-cockpit"}
+    headers = {
+        "Authorization": f"Bearer {token}",
+        TOOL["version_header"]: BETA,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": "hermes-cockpit",
+    }
     try:
         payload = (fetch or _fetch)(URL, headers, TIMEOUT)
     except ReadError as exc:

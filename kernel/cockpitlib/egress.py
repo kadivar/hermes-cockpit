@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Fail-closed command check. Pack denies are appended. Kernel denies cannot be removed."""
+
 import contextlib
 import contextvars
 import json
@@ -43,6 +44,7 @@ _AFTER_FORGE_CLI = (
 
 def _kernel_deny() -> tuple:
     from .forges import cli_deny
+
     return _BEFORE_FORGE_CLI + cli_deny() + _AFTER_FORGE_CLI
 
 
@@ -74,8 +76,14 @@ def _wide_search(command: str) -> bool:
         if tool == "cd":
             here = words[1] if len(words) > 1 else "~"
             continue
-        listing = tool == "ls" and any(word.startswith("-") and not word.startswith("--") and "R" in word for word in words[1:])
-        recursive = listing or tool in SEARCHERS or (tool == "grep" and any(word.startswith("-") and "r" in word for word in words[1:]))
+        listing = tool == "ls" and any(
+            word.startswith("-") and not word.startswith("--") and "R" in word for word in words[1:]
+        )
+        recursive = (
+            listing
+            or tool in SEARCHERS
+            or (tool == "grep" and any(word.startswith("-") and "r" in word for word in words[1:]))
+        )
         if not recursive:
             continue
         roots = [word for word in words[1:] if not word.startswith("-")]
@@ -89,7 +97,18 @@ def _wide_search(command: str) -> bool:
 
 
 # Writes to the forge or the tracker that skip the outbox: a write verb or a body, aimed at their host.
-HTTP_WRITE_FLAGS = ("-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "--json", "-F", "--form", "-T", "--upload-file")
+HTTP_WRITE_FLAGS = (
+    "-d",
+    "--data",
+    "--data-raw",
+    "--data-binary",
+    "--data-urlencode",
+    "--json",
+    "-F",
+    "--form",
+    "-T",
+    "--upload-file",
+)
 
 
 def _http_write(text: str, hosts) -> bool:
@@ -105,9 +124,13 @@ def _http_write(text: str, hosts) -> bool:
             continue
         if tool == "curl":
             method = re.search(r"(?:-X|--request)\s*=?\s*['\"]?(POST|PUT|PATCH|DELETE)\b", segment, re.IGNORECASE)
-            if method or any(word == flag or word.startswith(flag + "=") for word in words for flag in HTTP_WRITE_FLAGS):
+            if method or any(
+                word == flag or word.startswith(flag + "=") for word in words for flag in HTTP_WRITE_FLAGS
+            ):
                 return True
-        if tool == "wget" and any(word.startswith(("--post-data", "--post-file", "--method", "--body-data", "--body-file")) for word in words):
+        if tool == "wget" and any(
+            word.startswith(("--post-data", "--post-file", "--method", "--body-data", "--body-file")) for word in words
+        ):
             return True
         if tool in ("http", "https", "xh", "xhs"):
             verbs = [word for word in words[1:] if not word.startswith("-")]
@@ -120,9 +143,14 @@ def _http_write(text: str, hosts) -> bool:
 
 # A write to a staging origin, as a shell line or as script code: (method, literal URL or "").
 CODE_FETCH = re.compile(r"fetch\(\s*(['\"`])([^'\"`]+)\1\s*,\s*\{[^}]*?method\s*:\s*['\"`](\w+)['\"`]", re.IGNORECASE)
-CODE_CLIENT = re.compile(r"\b(?:requests|httpx|axios|session|client)\.(post|put|patch|delete)\(\s*(['\"`])([^'\"`]+)\2", re.IGNORECASE)
-CODE_LOOSE = re.compile(r"\b(?:requests|httpx|axios|session|client)\.(post|put|patch|delete)\(\s*(?!['\"`])|"
-                        r"method\s*:\s*['\"`](POST|PUT|PATCH|DELETE)['\"`]", re.IGNORECASE)
+CODE_CLIENT = re.compile(
+    r"\b(?:requests|httpx|axios|session|client)\.(post|put|patch|delete)\(\s*(['\"`])([^'\"`]+)\2", re.IGNORECASE
+)
+CODE_LOOSE = re.compile(
+    r"\b(?:requests|httpx|axios|session|client)\.(post|put|patch|delete)\(\s*(?!['\"`])|"
+    r"method\s*:\s*['\"`](POST|PUT|PATCH|DELETE)['\"`]",
+    re.IGNORECASE,
+)
 # Never written by a lane, plan or no plan. The pack adds testflow.never_write.
 KERNEL_NEVER_WRITE = (r"(?i)^DELETE\b", r"(?i)/(drop|truncate|purge|wipe)(/|\b)", r"(?i)\bbulk\b")
 
@@ -139,11 +167,15 @@ def http_writes(text: str) -> list:
         if tool == "curl":
             given = re.search(r"(?:-X|--request)\s*=?\s*['\"]?([A-Za-z]+)", segment)
             method = given.group(1).upper() if given else ""
-            if not method and any(word == flag or word.startswith(flag + "=") for word in words for flag in HTTP_WRITE_FLAGS):
+            if not method and any(
+                word == flag or word.startswith(flag + "=") for word in words for flag in HTTP_WRITE_FLAGS
+            ):
                 method = "POST"
         if tool == "wget":
             given = next((word.split("=", 1)[1] for word in words if word.startswith("--method=")), "")
-            method = given.upper() or ("POST" if any(word.startswith(("--post-data", "--post-file")) for word in words) else "")
+            method = given.upper() or (
+                "POST" if any(word.startswith(("--post-data", "--post-file")) for word in words) else ""
+            )
         if tool in ("http", "https", "xh", "xhs"):
             rest = [word for word in words[1:] if not word.startswith("-")]
             if rest and rest[0].upper() in ("POST", "PUT", "PATCH", "DELETE"):
@@ -189,6 +221,7 @@ def _staging_write(texts, pack) -> str:
     from .acts import run_listed
     from .errors import CockpitError
     from .skilllog import current_ticket
+
     try:
         run_listed(current_ticket(), line, pack)
     except CockpitError as exc:
@@ -202,11 +235,16 @@ def forge_hosts(pack) -> list:
     from urllib.parse import urlsplit
     from .pack import tracker_url
     from . import forges
+
     hosts = forges.default_hosts()
     try:
         chosen = forges.make(pack or {}).hosts()
-    except Exception:   # noqa: BLE001 - a pack that names no forge the kernel has: the built-in hosts stay fenced
-        chosen = [str(((pack or {}).get("forge") or {}).get("host") or "")] if isinstance((pack or {}).get("forge"), dict) else []
+    except Exception:  # noqa: BLE001 - a pack that names no forge the kernel has: the built-in hosts stay fenced
+        chosen = (
+            [str(((pack or {}).get("forge") or {}).get("host") or "")]
+            if isinstance((pack or {}).get("forge"), dict)
+            else []
+        )
     hosts += [host for host in chosen if host and host not in hosts]
     tracker = urlsplit(str(tracker_url(pack) or "")).hostname
     if tracker:
@@ -214,13 +252,31 @@ def forge_hosts(pack) -> list:
     return hosts
 
 
-COMMIT_VALUE_FLAGS = ("-m", "-F", "-C", "-c", "-t", "--message", "--file", "--author", "--date", "--template", "--reuse-message",
-                      "--reedit-message", "--fixup", "--squash", "--cleanup", "--trailer", "--pathspec-from-file")
+COMMIT_VALUE_FLAGS = (
+    "-m",
+    "-F",
+    "-C",
+    "-c",
+    "-t",
+    "--message",
+    "--file",
+    "--author",
+    "--date",
+    "--template",
+    "--reuse-message",
+    "--reedit-message",
+    "--fixup",
+    "--squash",
+    "--cleanup",
+    "--trailer",
+    "--pathspec-from-file",
+)
 
 
 def _commit_skips_hooks(text: str) -> bool:
     """git commit -n (alone or in a cluster such as -anm): the hooks that guard a commit do not run."""
     import shlex
+
     for segment in re.split(r"&&|\|\||;|\|", text):
         try:
             words = shlex.split(segment)
@@ -228,7 +284,7 @@ def _commit_skips_hooks(text: str) -> bool:
             words = segment.split()
         if "git" not in [os.path.basename(word) for word in words[:1]] or "commit" not in words:
             continue
-        rest = words[words.index("commit") + 1:]
+        rest = words[words.index("commit") + 1 :]
         skip = False
         for word in rest:
             if skip:
@@ -238,7 +294,9 @@ def _commit_skips_hooks(text: str) -> bool:
                 skip = word in COMMIT_VALUE_FLAGS
                 continue
             if word.startswith("-") and len(word) > 1:
-                if "n" in word[1:].split("m", 1)[0] or ("n" in word[1:] and not any(flag in word[1:] for flag in "mFCct")):
+                if "n" in word[1:].split("m", 1)[0] or (
+                    "n" in word[1:] and not any(flag in word[1:] for flag in "mFCct")
+                ):
                     return True
                 skip = word[-1] in "mFCct"
     return False
@@ -324,6 +382,7 @@ def pack_rules():
     try:
         from .pack import load
         from .paths import pack_path
+
         egress = load(pack_path()).get("egress") or {}
     except Exception:
         return [], [], [], []
@@ -394,7 +453,20 @@ def _editor_target(words: list) -> str:
 UNRESOLVED = "\0unresolved:"
 _OPERATORS = {";", "&&", "||", "|", "&", "|&", ";;"}
 _REDIRECTS = {">", ">>", "&>", "&>>", ">|", "<>"}
-_WRAPPERS = {"sudo", "xargs", "env", "timeout", "nice", "ionice", "stdbuf", "command", "builtin", "exec", "time", "nohup"}
+_WRAPPERS = {
+    "sudo",
+    "xargs",
+    "env",
+    "timeout",
+    "nice",
+    "ionice",
+    "stdbuf",
+    "command",
+    "builtin",
+    "exec",
+    "time",
+    "nohup",
+}
 _SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 _RUNNERS = _SHELLS | {"tee", "eval"}
 _SUBSTITUTION = re.compile(r"\$\(((?:[^()]|\([^()]*\))*)\)|`([^`]*)`")
@@ -403,13 +475,15 @@ _SUBSTITUTION = re.compile(r"\$\(((?:[^()]|\([^()]*\))*)\)|`([^`]*)`")
 _MASKED = {char: chr(0xE000 + index) for index, char in enumerate(";&|<>()#")}
 _LITERAL = {char: chr(0xE010 + index) for index, char in enumerate("$`")}
 _UNMASK = {masked: char for table in (_MASKED, _LITERAL) for char, masked in table.items()}
-_HARMLESS = re.compile(r"/dev/(?:null|stdout|stderr|fd/\d+)")   # a write there changes no file
-_DEPTH = 8   # inner shell lines read inside one another before the line is refused as unreadable
+_HARMLESS = re.compile(r"/dev/(?:null|stdout|stderr|fd/\d+)")  # a write there changes no file
+_DEPTH = 8  # inner shell lines read inside one another before the line is refused as unreadable
 
 
 # In code most `>` are arrows, comparisons and markup. A target counts unless it reads as code: a number or bare name
 # (`> 0`, `ul > li`). `>` in the lookbehind keeps `=>>` from matching at its second `>`.
-CODE_REDIRECT = re.compile(r"""(?<![=>-])>>?\s+((?!\S*</?\w+[^<\s]*>)(?=\\*['"~/]|\$(?!\()|\{\w|\.\w|\S*/|[\w-]+(?:\.[\w-]+)*\.[A-Za-z0-9]{1,5}(?:[\s;&|'"]|$))\S+)""")
+CODE_REDIRECT = re.compile(
+    r"""(?<![=>-])>>?\s+((?!\S*</?\w+[^<\s]*>)(?=\\*['"~/]|\$(?!\()|\{\w|\.\w|\S*/|[\w-]+(?:\.[\w-]+)*\.[A-Za-z0-9]{1,5}(?:[\s;&|'"]|$))\S+)"""
+)
 
 
 def _legacy_targets(command: str, code: bool = False) -> list:
@@ -443,7 +517,9 @@ def _legacy_targets(command: str, code: bool = False) -> list:
 def _mask(line: str) -> str:
     """The line with every shell operator character inside quotes (or escaped) replaced by a private stand-in."""
     # an arithmetic $(( )) or (( )) holds no redirection or here-document: 1<<2 is a shift
-    line = re.sub(r"\(\((.*?)\)\)", lambda match: "((" + "".join(_MASKED.get(char, char) for char in match.group(1)) + "))", line)
+    line = re.sub(
+        r"\(\((.*?)\)\)", lambda match: "((" + "".join(_MASKED.get(char, char) for char in match.group(1)) + "))", line
+    )
     out, quote, escaped = [], "", False
     for char in line:
         if escaped:
@@ -464,7 +540,7 @@ def _mask(line: str) -> str:
         if char in ("'", '"'):
             quote = char
         if char == "#" and out and not out[-1].isspace() and out[-1] not in ";&|<>(":
-            char = _MASKED[char]   # a # inside a word (a#b, $#, ${#x}, $(x)#y) is part of it, not a comment
+            char = _MASKED[char]  # a # inside a word (a#b, $#, ${#x}, $(x)#y) is part of it, not a comment
         out.append(char)
     return "".join(out)
 
@@ -491,7 +567,9 @@ def _after_wrappers(words: list) -> int:
         if tool in _RUNNERS:
             return index
         option_value = index > 0 and words[index - 1].startswith("-") and "=" not in words[index - 1]
-        if not (tool in _WRAPPERS or word.startswith("-") or option_value or re.fullmatch(r"[\w.]+=.*|\d+[smhd]?", word)):
+        if not (
+            tool in _WRAPPERS or word.startswith("-") or option_value or re.fullmatch(r"[\w.]+=.*|\d+[smhd]?", word)
+        ):
             return index
     return -1
 
@@ -501,7 +579,7 @@ def _tee_targets(words: list) -> list:
     index = _after_wrappers(words)
     if index < 0 or os.path.basename(words[index]) != "tee":
         return []
-    return [arg for arg in words[index + 1:] if not arg.startswith("-")]
+    return [arg for arg in words[index + 1 :] if not arg.startswith("-")]
 
 
 def _inner_lines(words: list, literal: list) -> list:
@@ -562,8 +640,11 @@ def _read_lines(text: str, lenient: bool = False) -> list:
             entries.append((None, line, inner))
             return
         entries.append((tokens, line, inner))
-        pending.extend((_plain(tokens[index + 1]), token == "<<-") for index, token in enumerate(tokens[:-1])
-                       if token in ("<<", "<<-"))
+        pending.extend(
+            (_plain(tokens[index + 1]), token == "<<-")
+            for index, token in enumerate(tokens[:-1])
+            if token in ("<<", "<<-")
+        )
 
     for line in text.split("\n"):
         if pending:
@@ -601,9 +682,9 @@ def _command_words(items: list) -> tuple:
         if token in _REDIRECTS or token in ("<", "<<", "<<-", "<<<", ">&", "<&"):
             target = items[index + 1] if index + 1 < len(items) else ""
             if target and (token in _REDIRECTS or (token == ">&" and not re.fullmatch(r"\d+-?|-", target))):
-                targets.append(_plain(target))   # >&2 duplicates a descriptor; >& file writes the file
+                targets.append(_plain(target))  # >&2 duplicates a descriptor; >& file writes the file
             if words and re.fullmatch(r"\d+", words[-1]):
-                words.pop()   # the descriptor of 2>, not an argument
+                words.pop()  # the descriptor of 2>, not an argument
             index += 2
             continue
         if token not in ("(", ")"):
@@ -613,7 +694,24 @@ def _command_words(items: list) -> tuple:
 
 
 # Words the shell reads before a command, not as its name: `{ git push; }`, `if git push; then`, `! git push`.
-_KEYWORDS = {"{", "}", "!", "if", "then", "else", "elif", "fi", "while", "until", "do", "done", "case", "esac", "coproc", "time"}
+_KEYWORDS = {
+    "{",
+    "}",
+    "!",
+    "if",
+    "then",
+    "else",
+    "elif",
+    "fi",
+    "while",
+    "until",
+    "do",
+    "done",
+    "case",
+    "esac",
+    "coproc",
+    "time",
+}
 UNREADABLE = "\0unreadable"
 
 
@@ -653,27 +751,88 @@ def _argvs(text: str, depth: int = 0) -> list:
 
 
 # git's own options before the verb: these take a value (attached, after `=`, or the next word); any other -x/--x is a flag.
-_GIT_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--attr-source",
-                      "--super-prefix", "--list-cmds")
+_GIT_VALUE_OPTIONS = (
+    "-C",
+    "-c",
+    "--git-dir",
+    "--work-tree",
+    "--namespace",
+    "--exec-path",
+    "--config-env",
+    "--attr-source",
+    "--super-prefix",
+    "--list-cmds",
+)
 # `git tag` / `git branch` with only these read; with a name or one of the moving options they change the repository.
 # Only these put tag/branch in list mode with a name beside them; -v, --sort, --format, --abbrev … still create the ref.
 _GIT_READ_OPTIONS = {
     "tag": {"-l", "--list", "-n", "--contains", "--no-contains", "--points-at", "--merged", "--no-merged"},
-    "branch": {"-l", "--list", "-a", "--all", "-r", "--remotes", "--contains", "--no-contains", "--merged", "--no-merged",
-               "--points-at", "--show-current"},
+    "branch": {
+        "-l",
+        "--list",
+        "-a",
+        "--all",
+        "-r",
+        "--remotes",
+        "--contains",
+        "--no-contains",
+        "--merged",
+        "--no-merged",
+        "--points-at",
+        "--show-current",
+    },
 }
 _GIT_MOVE_OPTIONS = {
-    "tag": {"-a", "--annotate", "-s", "--sign", "-u", "--local-user", "-m", "--message", "-F", "--file", "-e", "--edit",
-            "-d", "--delete", "-f", "--force", "--cleanup", "--create-reflog"},
-    "branch": {"-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy", "-f", "--force", "-u",
-               "--set-upstream-to", "--unset-upstream", "-t", "--track", "--no-track", "--edit-description",
-               "--create-reflog", "--recurse-submodules"},
+    "tag": {
+        "-a",
+        "--annotate",
+        "-s",
+        "--sign",
+        "-u",
+        "--local-user",
+        "-m",
+        "--message",
+        "-F",
+        "--file",
+        "-e",
+        "--edit",
+        "-d",
+        "--delete",
+        "-f",
+        "--force",
+        "--cleanup",
+        "--create-reflog",
+    },
+    "branch": {
+        "-d",
+        "-D",
+        "--delete",
+        "-m",
+        "-M",
+        "--move",
+        "-c",
+        "-C",
+        "--copy",
+        "-f",
+        "--force",
+        "-u",
+        "--set-upstream-to",
+        "--unset-upstream",
+        "-t",
+        "--track",
+        "--no-track",
+        "--edit-description",
+        "--create-reflog",
+        "--recurse-submodules",
+    },
 }
 
 
 def _git_argv(argv: list) -> list:
     """The argv from `git` on, or [] for any other command."""
-    while argv and os.path.basename(argv[0]) in _WRAPPERS:   # a wrapper that stayed in front (`exec git …` behind another)
+    while (
+        argv and os.path.basename(argv[0]) in _WRAPPERS
+    ):  # a wrapper that stayed in front (`exec git …` behind another)
         argv = argv[1:]
     return argv if argv and os.path.basename(argv[0]) == "git" else []
 
@@ -685,10 +844,12 @@ def _git_verb(argv: list) -> tuple:
         return "", []
     index = 1
     while index < len(argv) and argv[index].startswith("-"):
-        index += 2 if argv[index] in _GIT_VALUE_OPTIONS else 1   # `-C dir` takes the next word; -Cdir, --git-dir=x, -p do not
+        index += (
+            2 if argv[index] in _GIT_VALUE_OPTIONS else 1
+        )  # `-C dir` takes the next word; -Cdir, --git-dir=x, -p do not
     if index >= len(argv):
         return "", []
-    return argv[index], argv[index + 1:]
+    return argv[index], argv[index + 1 :]
 
 
 def _git_push(text: str) -> bool:
@@ -705,21 +866,45 @@ def _git_push(text: str) -> bool:
     return False
 
 
-_GIT_PUSH_VERBS = ("push", "send-pack")   # send-pack is the push itself, without the porcelain
+_GIT_PUSH_VERBS = ("push", "send-pack")  # send-pack is the push itself, without the porcelain
 _REMOTE_CHANGES = ("add", "set-url", "rename", "remove", "rm")
-_CONFIG_VERBS = {"get": "read", "list": "read", "set": "write", "unset": "write", "rename-section": "section",
-                 "remove-section": "section", "edit": "edit"}
-_CONFIG_OPTIONS = {"--get": "read", "--get-all": "read", "--get-regexp": "read", "--get-urlmatch": "read", "--get-color": "read",
-                   "--get-colorbool": "read", "--list": "read", "-l": "read", "--add": "write", "--replace-all": "write",
-                   "--unset": "write", "--unset-all": "write", "--rename-section": "section", "--remove-section": "section",
-                   "-e": "edit", "--edit": "edit"}
+_CONFIG_VERBS = {
+    "get": "read",
+    "list": "read",
+    "set": "write",
+    "unset": "write",
+    "rename-section": "section",
+    "remove-section": "section",
+    "edit": "edit",
+}
+_CONFIG_OPTIONS = {
+    "--get": "read",
+    "--get-all": "read",
+    "--get-regexp": "read",
+    "--get-urlmatch": "read",
+    "--get-color": "read",
+    "--get-colorbool": "read",
+    "--list": "read",
+    "-l": "read",
+    "--add": "write",
+    "--replace-all": "write",
+    "--unset": "write",
+    "--unset-all": "write",
+    "--rename-section": "section",
+    "--remove-section": "section",
+    "-e": "edit",
+    "--edit": "edit",
+}
 _CONFIG_VALUE_OPTIONS = ("-f", "--file", "--blob", "-t", "--type", "--default", "--comment")
 # The settings that send a push somewhere else, run another program for it, or give it another name; and their sections.
-_PUSH_SETTING = re.compile(r"(?i)^(alias\..+|core\.(sshcommand|hookspath)|url\..+\.(insteadof|pushinsteadof)|remote\..+\.(url|pushurl))$")
+_PUSH_SETTING = re.compile(
+    r"(?i)^(alias\..+|core\.(sshcommand|hookspath)|url\..+\.(insteadof|pushinsteadof)|remote\..+\.(url|pushurl))$"
+)
 _PUSH_SECTION = re.compile(r"(?i)^(alias|url\..+|remote\..+)$")
 _UNREADABLE_CHANGE = re.compile(
     r"(?i)(?<![\w/.-])git(?![\w-])[\s\S]*(\bremote\b[\s\S]*(?<![\w.-])(add|set-url|rename|remove|rm)(?![\w.-])|"
-    r"\bconfig\b[\s\S]*(\balias\.|sshcommand|hookspath|insteadof|pushurl|\bremote\.\S+\.url\b|--edit\b|-section\b))")
+    r"\bconfig\b[\s\S]*(\balias\.|sshcommand|hookspath|insteadof|pushurl|\bremote\.\S+\.url\b|--edit\b|-section\b))"
+)
 
 
 def _git_settings(argv: list) -> list:
@@ -802,7 +987,7 @@ def _option_name(arg: str) -> str:
 def _has_flag(args: list, flag: str) -> bool:
     """`-b` as its own word, attached (-bname) or clustered (-qb); `--orphan` as a word or `--orphan=x`."""
     for arg in args:
-        if arg == "--":   # what follows are paths and names, whatever they look like
+        if arg == "--":  # what follows are paths and names, whatever they look like
             return False
         if arg == flag or (flag.startswith("--") and arg.startswith(flag + "=")):
             return True
@@ -826,7 +1011,7 @@ def git_moves(command: str, entries) -> str:
     a move (`checkout -b`): the verb is compared exactly (merge-base is not merge), options between `git` and the verb are
     skipped, and `tag`/`branch` alone mean their moving forms. Aliases (`git co`) are not resolved."""
     for argv in _argvs(command):
-        if argv[0] == UNREADABLE:   # a line the shell may still run: refused when it names git at all
+        if argv[0] == UNREADABLE:  # a line the shell may still run: refused when it names git at all
             if entries and re.search(r"(?<![\w/.-])git(?![\w-])", argv[1]):
                 return UNREADABLE
             continue
@@ -862,24 +1047,26 @@ def _write_targets(command: str, shell: bool = True, depth: int = 0) -> list:
         return [UNRESOLVED + "shell lines nested too deep to read"]
     try:
         lines = _lines(text)
-    except ValueError:   # an unbalanced quote: the kernel's earlier reading, and any absolute target the line names
+    except ValueError:  # an unbalanced quote: the kernel's earlier reading, and any absolute target the line names
         floor = [match.group(1) for match in re.finditer(r"(?:\d*|&)>>?\s*(/[^\s'\";&|<>]+|~[^\s'\";&|<>]*)", text)]
         return _legacy_targets(text) + floor
     flat = [token for tokens in lines for token in tokens]
     redefined = set(re.findall(r"(?:^|[\s;&|(])(?:export\s+|local\s+|declare\s+(?:-\S+\s+)*)?([A-Za-z_]\w*)=", text))
     # a directory change inside ( ), $( ) or backticks happens in another shell: the line's folder cannot be followed
-    moved_inside = bool(re.search(r"(?:\(|`)[^)`]*\b(?:cd|pushd|popd)\b", text)) and any(t in ("cd", "pushd", "popd") for t in flat)
-    cwd = None if moved_inside else ""   # "" = the hook's own folder; None = unknown
-    certain = True        # the folder holds for every later command, not only along an && chain
-    conditional = False   # this command runs only if an earlier one succeeded or failed
-    made = set()          # folders this line makes before it moves there
+    moved_inside = bool(re.search(r"(?:\(|`)[^)`]*\b(?:cd|pushd|popd)\b", text)) and any(
+        t in ("cd", "pushd", "popd") for t in flat
+    )
+    cwd = None if moved_inside else ""  # "" = the hook's own folder; None = unknown
+    certain = True  # the folder holds for every later command, not only along an && chain
+    conditional = False  # this command runs only if an earlier one succeeded or failed
+    made = set()  # folders this line makes before it moves there
     found = []
     for tokens in lines:
         for items, after in _simple_commands(tokens):
             words, targets = _command_words(items)
             start = _after_wrappers([_plain(word) for word in words])
             literal = [_plain(word, literal=True) for word in words]
-            words = [_plain(word) for word in words][max(start, 0):]   # the command behind sudo, env, X=1 ...
+            words = [_plain(word) for word in words][max(start, 0) :]  # the command behind sudo, env, X=1 ...
             if not words and not targets:
                 continue
             tool = os.path.basename(words[0]) if words else ""
@@ -893,17 +1080,25 @@ def _write_targets(command: str, shell: bool = True, depth: int = 0) -> list:
             for target in targets:
                 if not _HARMLESS.fullmatch(target):
                     found.append(_resolve(cwd, target, redefined))
-            for inner in _inner_lines(words, literal):   # what an inner shell line writes, from this folder
+            for inner in _inner_lines(words, literal):  # what an inner shell line writes, from this folder
                 for target in _write_targets(inner, depth=depth + 1):
                     found.append(target if target.startswith(UNRESOLVED) else _resolve(cwd, target, redefined))
             if tool == "mkdir" and cwd is not None:
-                for arg in [word for word in words[1:] if not word.startswith("-")]:   # with -p, every folder above it too
+                for arg in [
+                    word for word in words[1:] if not word.startswith("-")
+                ]:  # with -p, every folder above it too
                     folder = os.path.normpath(_expand(_from(cwd, arg), redefined))
                     while folder not in made and folder not in (os.sep, "."):
                         made.add(folder)
                         folder = os.path.dirname(folder)
             if tool in ("cd", "pushd", "popd", "chdir"):
-                plain = tool == "cd" and len(words) == 2 and not words[1].startswith("-") and not targets and not moved_inside
+                plain = (
+                    tool == "cd"
+                    and len(words) == 2
+                    and not words[1].startswith("-")
+                    and not targets
+                    and not moved_inside
+                )
                 folder = _from(cwd, words[1]) if plain and cwd is not None else None
                 real = os.path.normpath(_expand(folder, redefined)) if folder is not None else ""
                 exists = bool(real) and (os.path.isdir(real) or real in made)
@@ -951,14 +1146,18 @@ def _resolve(cwd, path: str, redefined=()) -> str:
 
 # Where each seat kind may write besides its pack's egress.write_roots. A worker writes in its ticket checkouts.
 WRITE_ROOTS = {
-    "intake": ("qa", "outbox"), "analyst": ("qa", "outbox"), "reviewer": ("qa", "outbox"),
-    "tester": ("qa", "outbox"), "gatekeeper": ("outbox",),
+    "intake": ("qa", "outbox"),
+    "analyst": ("qa", "outbox"),
+    "reviewer": ("qa", "outbox"),
+    "tester": ("qa", "outbox"),
+    "gatekeeper": ("outbox",),
 }
 
 
 def pack_write_roots(pack, kind: str) -> list:
     """egress.write_roots.<kind>: absolute, or starting at {workspace} or {root}."""
     from .paths import root, workspace
+
     listed = (((pack or {}).get("egress") or {}).get("write_roots") or {}).get(kind) or []
     return [os.path.normpath(str(item).format(workspace=workspace(), root=root())) for item in listed]
 
@@ -981,16 +1180,20 @@ def _readonly_write(command: str, pack, targets=None, shell: bool = True) -> str
     if kind not in WRITE_ROOTS:
         return ""
     from . import paths
+
     roots = [getattr(paths, name)() for name in WRITE_ROOTS[kind]] + pack_write_roots(pack, kind)
     if pack:
         from .pack import policy
+
         scratch = policy(pack)["scratch"]
         if scratch:
             roots.append(scratch)
-    for target in (_write_targets(command, shell) if targets is None else targets):
+    for target in _write_targets(command, shell) if targets is None else targets:
         if target.startswith(UNRESOLVED):
-            return _blocked(f"a write whose folder or variable this line changes ({target[len(UNRESOLVED):]}); write to a "
-                            f"full path under: {', '.join(roots)}")
+            return _blocked(
+                f"a write whose folder or variable this line changes ({target[len(UNRESOLVED) :]}); write to a "
+                f"full path under: {', '.join(roots)}"
+            )
         if not _inside(target, roots):
             return _blocked(f"a write outside your roots ({target}); a {kind} writes under: {', '.join(roots)}")
     return ""
@@ -1024,7 +1227,9 @@ MCP_PREFIX = "mcp__"
 MCP_WRITE_VERBS = re.compile(
     r"(^|_)(create|update|upsert|delete|remove|add|edit|write|post|put|patch|set|send|comment|reply|transition|assign|"
     r"merge|close|reopen|move|upload|publish|submit|approve|archive|link|attach|insert|drop|execute|exec|run|push|"
-    r"deploy|trigger|invite|grant|revoke|rename|import)(_|$)", re.IGNORECASE)
+    r"deploy|trigger|invite|grant|revoke|rename|import)(_|$)",
+    re.IGNORECASE,
+)
 
 
 CONNECTOR_PREFIX = "connectors__"
@@ -1032,6 +1237,7 @@ CONNECTOR_PREFIX = "connectors__"
 
 def _mcp_write(name: str, pack) -> str:
     import fnmatch
+
     if name.startswith(CONNECTOR_PREFIX):
         # A hosted connector is an MCP server by another name. Only the one the pack's tracker publishes through is
         # the outbox's to guard, and only for a card: a card writing to Jira through it would skip the endorsement,
@@ -1039,15 +1245,16 @@ def _mcp_write(name: str, pack) -> str:
         if not os.environ.get("COCKPIT_LANE"):
             return ""
         from .tracker import _config, tracker_kind
+
         config = _config(pack)
-        parts = name[len(CONNECTOR_PREFIX):].split("__", 1)
+        parts = name[len(CONNECTOR_PREFIX) :].split("__", 1)
         if len(parts) != 2 or tracker_kind(config) != "connector" or parts[0] != str(config.get("connector") or "jira"):
             return ""
         tool = parts[1]
-    elif not name.startswith(MCP_PREFIX) or "__" not in name[len(MCP_PREFIX):]:
+    elif not name.startswith(MCP_PREFIX) or "__" not in name[len(MCP_PREFIX) :]:
         return ""
     else:
-        tool = name[len(MCP_PREFIX):].split("__", 1)[1]
+        tool = name[len(MCP_PREFIX) :].split("__", 1)[1]
     if not MCP_WRITE_VERBS.search(tool):
         return ""
     allowed = ((pack or {}).get("egress") or {}).get("mcp_allow") or []
@@ -1059,6 +1266,7 @@ def _mcp_write(name: str, pack) -> str:
 def protected(real: str) -> bool:
     """Files no tool may touch: every vault (root and seat), Hermes's credentials, and the board database."""
     from .paths import hermes_home, volumes
+
     home = os.path.realpath(hermes_home())
     slots = os.path.realpath(volumes())
     if real == home or not real.startswith(home + os.sep):
@@ -1098,6 +1306,7 @@ def check_bound(command: str, shell: bool = True) -> str:
     try:
         from .pack import load, policy
         from .paths import pack_path
+
         pack = load(pack_path())
         rules = policy(pack)
     except Exception:
@@ -1128,6 +1337,7 @@ def check_bound(command: str, shell: bool = True) -> str:
 
 def _worktree_roots() -> list:
     from .paths import wt
+
     found = []
     base = wt()
     if os.path.isdir(base):
@@ -1146,7 +1356,10 @@ def _worktree_roots() -> list:
 # arguments. Per call and per thread of execution; nothing is kept between calls.
 _HOOK_INPUT = contextvars.ContextVar("cockpit_hook_input", default=None)
 _SEEN_SOURCES = set()
-CARD_KEYS = ("kanban_task_id", "kanban_task")   # Hermes names the card `extra.kanban_task_id` in a command hook's payload
+CARD_KEYS = (
+    "kanban_task_id",
+    "kanban_task",
+)  # Hermes names the card `extra.kanban_task_id` in a command hook's payload
 
 
 @contextlib.contextmanager
@@ -1175,8 +1388,9 @@ def _card_from_hook(given: dict, board: str) -> tuple:
 def _known_card(board: str, card: str) -> bool:
     try:
         from .kanban import card_entry
+
         return bool(card_entry(board, card))
-    except Exception:   # noqa: BLE001 - an unreadable index knows no card
+    except Exception:  # noqa: BLE001 - an unreadable index knows no card
         return False
 
 
@@ -1184,13 +1398,14 @@ def _card_from_hermes() -> str:
     """Inside Hermes (the plugin hook): the card this execution owns, as Hermes itself answers. Never imported here:
     a command hook is its own process and has no Hermes loaded."""
     import sys
+
     module = sys.modules.get("agent.delegation_context")
     owned = getattr(module, "owned_kanban_task", None)
     if not callable(owned):
         return ""
     try:
         return str(owned() or "").strip()
-    except Exception:   # noqa: BLE001 - Hermes's answer is a help, never a reason to fail a call
+    except Exception:  # noqa: BLE001 - Hermes's answer is a help, never a reason to fail a call
         return ""
 
 
@@ -1211,12 +1426,13 @@ def running_card(pack=None) -> tuple:
         card, source = (os.environ.get("HERMES_KANBAN_TASK") or "").strip(), "env HERMES_KANBAN_TASK"
     if not card:
         return "", ""
-    if source not in _SEEN_SOURCES:   # once per process: an install can be checked from its log
+    if source not in _SEEN_SOURCES:  # once per process: an install can be checked from its log
         _SEEN_SOURCES.add(source)
         try:
             from .store import log
+
             log(f"FENCE the running card comes from {source}")
-        except Exception:   # noqa: BLE001 - a log line never refuses a call
+        except Exception:  # noqa: BLE001 - a log line never refuses a call
             pass
     return card, source
 
@@ -1232,7 +1448,12 @@ def _edit_path(name: str, tool_input) -> str:
     if (name or "").lower() in READ_TOOLS:
         return ""
     writing = (name or "").lower() in WRITE_TOOLS
-    if not writing and tool_input.get("contents") is None and tool_input.get("new_string") is None and tool_input.get("old_string") is None:
+    if (
+        not writing
+        and tool_input.get("contents") is None
+        and tool_input.get("new_string") is None
+        and tool_input.get("old_string") is None
+    ):
         return ""
     for key in ("path", "file_path", "file"):
         value = tool_input.get(key)
@@ -1247,6 +1468,7 @@ def _note_review_read(name, tool_input) -> None:
     if not lane.startswith("reviewer") or not isinstance(tool_input, dict):
         return
     from .skilllog import current_ticket
+
     ticket = current_ticket()
     if not ticket:
         return
@@ -1262,6 +1484,7 @@ def _note_review_read(name, tool_input) -> None:
     if line in (None, "") or not path:
         return
     from .outbox import note_read
+
     note_read(ticket, f"{path}:{line}")
 
 
@@ -1269,11 +1492,21 @@ def _note_review_read(name, tool_input) -> None:
 # left core in 0.23 and live on in the camofox plugin, so their inputs stay checked). What runs is checked like a shell line; what is
 # fetched is checked for refused hosts; any other tool's string leaves are checked for refused hosts too.
 EXEC_INPUTS = {
-    "terminal": ("command",), "execute_code": ("code",), "browser_exec": ("code",), "browser_console": ("expression",),
-    "process_manage": ("data",), "browser_cdp": ("method", "params"),
+    "terminal": ("command",),
+    "execute_code": ("code",),
+    "browser_exec": ("code",),
+    "browser_console": ("expression",),
+    "process_manage": ("data",),
+    "browser_cdp": ("method", "params"),
 }
 PATH_KEYS = ("path", "file_path", "file")
-CODE_TOOLS = ("execute_code", "browser_exec", "browser_console", "process_manage", "browser_cdp")   # code, not shell lines
+CODE_TOOLS = (
+    "execute_code",
+    "browser_exec",
+    "browser_console",
+    "process_manage",
+    "browser_cdp",
+)  # code, not shell lines
 LANE_REFUSED_TOOLS = {"cronjob_manage": "a lane does not schedule jobs"}
 
 
@@ -1299,6 +1532,7 @@ def _exec_texts(name: str, tool_input) -> list:
 def _refused_host(texts, pack) -> str:
     """A production or refused host anywhere in a fetched URL or another tool's arguments."""
     from .pack import policy
+
     hosts = list(pack_rules()[1])
     if pack:
         hosts += [re.escape(str(item)) for item in policy(pack).get("hosts") or [] if str(item)]
@@ -1315,6 +1549,7 @@ def _touch_slot(pack) -> None:
         return
     from .skilllog import current_ticket
     from .slots import touch_ticket
+
     ticket = current_ticket()
     if ticket:
         touch_ticket(ticket)
@@ -1324,6 +1559,7 @@ def _bound_pack() -> dict:
     try:
         from .pack import load
         from .paths import pack_path
+
         return load(pack_path())
     except Exception:
         return {}
@@ -1339,14 +1575,18 @@ def _browser_session(name: str, tool_input, pack) -> str:
     if isinstance(tool_input, dict) and str(tool_input.get("session") or "").strip():
         return ""
     from .skilllog import current_ticket
-    return ("browser_exec needs a session: a lane's browser runs in its own session, never the default one shared by every "
-            f"lane; pass session \"{lane}-{current_ticket() or '<ticket>'}\" on every call of this card")
+
+    return (
+        "browser_exec needs a session: a lane's browser runs in its own session, never the default one shared by every "
+        f'lane; pass session "{lane}-{current_ticket() or "<ticket>"}" on every call of this card'
+    )
 
 
 def _external_browser_tool(name: str, pack) -> str:
     """A Chrome DevTools MCP tool drives the external browser: only a test kickoff card the human started with it may
     call one (cockpitlib.browsercard). Every other card, a supervisor card above all, runs on the built-in browser."""
     from .browsercard import chrome_mcp, external_refusal
+
     if not chrome_mcp(name):
         return ""
     return external_refusal(pack)
@@ -1362,6 +1602,7 @@ def pack_down(name: str) -> str:
     leaves the kernel's own checks."""
     try:
         from .paths import load_binding
+
         bound = bool(os.environ.get("COCKPIT_PACK") or load_binding().get("pack"))
     except Exception:
         bound = True
@@ -1370,6 +1611,7 @@ def pack_down(name: str) -> str:
     try:
         from .pack import load
         from .paths import pack_path
+
         load(pack_path())
     except Exception:
         return "pack unreadable: cockpit refuses this tool until `cockpit pack check` passes"
@@ -1397,6 +1639,7 @@ def _check_tool(name: str, tool_input) -> str:
             return LANE_REFUSED_TOOLS[name]
     # Hermes's browser_vault is how a secret is used; it takes handles. Any other input holding one is refused.
     from .scrub import holds_secret
+
     if name != "browser_vault" and holds_secret(_leaves(tool_input)):
         return "a secret may not leave in a tool call"
     # A tool off the map that takes a command (a shell MCP server, say) is checked as a shell line too.
@@ -1419,8 +1662,12 @@ def _check_tool(name: str, tool_input) -> str:
     if os.environ.get("COCKPIT_LANE") and name in ((pack.get("egress") or {}).get("deny_tools") or []):
         return _blocked(f"a tool the pack refuses on lanes ({name})")
     _touch_slot(pack)
-    reason = _staging_write(runs, pack) or _shared_browser_leaves(name, tool_input, pack) or _browser_session(name, tool_input, pack) \
+    reason = (
+        _staging_write(runs, pack)
+        or _shared_browser_leaves(name, tool_input, pack)
+        or _browser_session(name, tool_input, pack)
         or _external_browser_tool(name, pack)
+    )
     if reason:
         return reason
     reason = _mcp_write(name, pack) or _advisor_report(name, tool_input, pack) or _failure_videos(name, pack)
@@ -1452,13 +1699,15 @@ def _advisor_report(name: str, tool_input, pack) -> str:
     if not advisor.get("in_tool"):
         return ""
     kinds = advisor.get("report_on")
-    if kinds is not None:   # only the card kinds the pack names (a packaging-only rework runs no advisor)
+    if kinds is not None:  # only the card kinds the pack names (a packaging-only rework runs no advisor)
         from .kanban import _index
+
         entry = (_index().get(str(pack.get("board") or "")) or {}).get(running_card(pack)[0]) or {}
         kind = entry.get("kind") if isinstance(entry, dict) else ""
         if kind and kind not in kinds:
             return ""
     from .advise import report_refusal
+
     fields = tool_input if isinstance(tool_input, dict) else {}
     return report_refusal(pack, "\n".join(str(fields.get(key) or "") for key in ("summary", "result")))
 
@@ -1468,6 +1717,7 @@ def _failure_videos(name: str, pack) -> str:
     if name != "kanban_complete" or not os.environ.get("COCKPIT_LANE"):
         return ""
     from .testflow import video_refusal
+
     return video_refusal(pack)
 
 
@@ -1482,8 +1732,10 @@ def _worker_write(command: str, pack, targets=None, shell: bool = True) -> str:
     roots = _worktree_roots() + pack_write_roots(pack, "worker")
     for target in targets:
         if target.startswith(UNRESOLVED):
-            return _blocked(f"a write whose folder or variable this line changes ({target[len(UNRESOLVED):]}); write to a "
-                            "full path in your ticket checkout")
+            return _blocked(
+                f"a write whose folder or variable this line changes ({target[len(UNRESOLVED) :]}); write to a "
+                "full path in your ticket checkout"
+            )
         if _inside(target, roots):
             continue
         return _blocked(f"a write outside your ticket checkouts ({target}); records change through cockpit verbs")
@@ -1493,6 +1745,7 @@ def _worker_write(command: str, pack, targets=None, shell: bool = True) -> str:
 def _lend_phrase(text: str) -> bool:
     """The loan a kickoff or the human wrote on a card. Text the card quotes from outside never lends."""
     from .quoted import without
+
     lowered = without(text).lower()
     return "browser lent" in lowered or "chrome: shared" in lowered
 
@@ -1500,6 +1753,7 @@ def _lend_phrase(text: str) -> bool:
 def _card_says_lent(pack, ticket: str) -> bool:
     """The human browser stays closed until a card for this ticket says it was lent."""
     from .kanban import board_cards, db_path
+
     slug = str((pack or {}).get("board") or "")
     if not slug or not ticket:
         return False
@@ -1516,6 +1770,7 @@ def _card_says_lent(pack, ticket: str) -> bool:
     if not os.path.isfile(path):
         return False
     import sqlite3
+
     connection = read_db(path)
     try:
         columns = {row[1] for row in connection.execute("pragma table_info(task_comments)")}
@@ -1542,6 +1797,7 @@ def _loan_expired(record, pack) -> bool:
         return bool(deadline and now > deadline)
     try:
         from .settings import load
+
         hours = float(load(pack)["shared_chrome_hours"])
     except (TypeError, ValueError, KeyError):
         hours = float((record or {}).get("hours") or 0)
@@ -1583,6 +1839,7 @@ def _shared_browser(command: str, pack) -> str:
     import json
     import time
     from .paths import watch_dir
+
     path = os.path.join(watch_dir(), "shared-chrome.json")
     record = {}
     if os.path.isfile(path):
@@ -1593,14 +1850,17 @@ def _shared_browser(command: str, pack) -> str:
     if not isinstance(record, dict) or not record.get("ticket"):
         return _blocked("the human's Chrome is not lent to a ticket")
     from .skilllog import current_ticket
+
     if current_ticket() != record.get("ticket"):
         return "the browser is lent to another ticket"
     if _loan_expired(record, pack):
         return _blocked("the loan of the human's Chrome has expired")
     from .skilllog import current_card
+
     if current_card()[1]:
         # a card's run: only the test kickoff card the human started with the external browser drives it
         from .browsercard import current
+
         if not current(pack).get("external"):
             return _blocked("the external browser is a test kickoff's option: this card runs on the built-in browser")
     elif not _card_says_lent(pack, str(record.get("ticket") or "")):
@@ -1664,6 +1924,7 @@ def fence_explain(pack, card: str, path: str, lane: str = "worker-1") -> dict:
     resolved and the ticket's worktrees. Reads only; the lane named here is in force only for the check."""
     from . import worktree
     from .kanban import card_entry
+
     board = str((pack or {}).get("board") or "")
     entry = card_entry(board, card)
     ticket = str(entry.get("ticket") or "")
@@ -1677,10 +1938,15 @@ def fence_explain(pack, card: str, path: str, lane: str = "worker-1") -> dict:
             _WHY.text = ""
             verdict = _worker_write("", pack, targets=[path])
             why = getattr(_WHY, "text", "")
-        lines.append(f"card {card}: ticket {ticket}, repos {', '.join(entry.get('repos') or []) or 'none named'}; lane {lane}; resolved from {source}"
-                     if entry else f"card {card}: not a card cockpit made on this board ({board}); lane {lane}")
+        lines.append(
+            f"card {card}: ticket {ticket}, repos {', '.join(entry.get('repos') or []) or 'none named'}; lane {lane}; resolved from {source}"
+            if entry
+            else f"card {card}: not a card cockpit made on this board ({board}); lane {lane}"
+        )
         if lane.split("-")[0] != "worker":
-            lines.append("the worker write fence applies to worker lanes only: other lanes are fenced by their own rules")
+            lines.append(
+                "the worker write fence applies to worker lanes only: other lanes are fenced by their own rules"
+            )
         for folder in worktree.list_worktrees(ticket) if ticket else []:
             lines.append(f"{os.path.basename(folder)}: worktree {folder}")
     finally:

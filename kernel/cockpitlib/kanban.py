@@ -4,6 +4,7 @@
 
 A ticket token does not match a longer key.
 """
+
 import json
 import os
 import re
@@ -65,6 +66,7 @@ def card_title(kind: str, ticket: str = "", pack=None, **fields) -> str:
     """The pack's wording for a card kind (skills.yaml cards.titles), else the kernel's. A kind with neither is named
     by its kind."""
     from .registry import card_kinds
+
     known = card_kinds(pack).get(kind) or {}
     template = (_cards(pack).get("titles") or {}).get(kind) or known.get("title") or "{ticket}: " + kind
     return template.format(ticket=ticket, **fields)
@@ -83,6 +85,7 @@ def card_skills(pack, kind: str, repos=(), base=()) -> list:
 
 def _index_path() -> str:
     from .paths import watch_dir
+
     return os.path.join(watch_dir(), "cards.json")
 
 
@@ -100,18 +103,26 @@ def _write_index(path: str, index: dict) -> None:
     dump_json(path, index, mode=0o600)
 
 
-def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = "", scope: str = "", repos=(), intent: str = "") -> None:
+def remember_card(
+    slug: str, card: str, kind: str, ticket: str = "", key: str = "", scope: str = "", repos=(), intent: str = ""
+) -> None:
     """Record what cockpit made this card for, so a reworded title never changes its flow or its twin. A card started
     in a scope (a release) records it: the intents its lane writes are in that scope. Its repos say whose pull
     requests are its own. A card that carries an intent back to its lane records the intent: a second instruction for
     the same intent goes onto that card while it is open (open_holder)."""
     path = _index_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with locked_file(path):   # read, add, write as one step: two writers never drop each other's card
+    with locked_file(path):  # read, add, write as one step: two writers never drop each other's card
         index = _index()
         board = index.get(slug) if isinstance(index.get(slug), dict) else {}
-        board[card] = {"kind": kind, "ticket": ticket, "key": key, **({"scope": scope} if scope else {}), **({"repos": list(repos)} if repos else {}),
-                       **({"intent": intent} if intent else {})}
+        board[card] = {
+            "kind": kind,
+            "ticket": ticket,
+            "key": key,
+            **({"scope": scope} if scope else {}),
+            **({"repos": list(repos)} if repos else {}),
+            **({"intent": intent} if intent else {}),
+        }
         index[slug] = board
         _write_index(path, index)
 
@@ -147,9 +158,13 @@ def ticket_scope(slug: str, ticket: str, days: int = 14) -> str:
     if not ticket:
         return ""
     import time
-    entries = (_index().get(slug) or {})
-    released = {card for card, entry in entries.items()
-                if isinstance(entry, dict) and entry.get("ticket") == ticket and entry.get("scope") == "release"}
+
+    entries = _index().get(slug) or {}
+    released = {
+        card
+        for card, entry in entries.items()
+        if isinstance(entry, dict) and entry.get("ticket") == ticket and entry.get("scope") == "release"
+    }
     if not released:
         return ""
     since = time.time() - days * 86400
@@ -177,7 +192,7 @@ def _created_at(slug: str, card: str):
 def open_twin(slug: str, kind: str, ticket: str = "", key: str = "", title: str = "") -> str:
     """The open card already made for this ticket, kind, and key. A card made before the index is matched by title."""
     statuses = {card["id"]: card["status"] for card in board_cards(slug)}
-    for card, entry in ((_index().get(slug) or {}).items()):
+    for card, entry in (_index().get(slug) or {}).items():
         if not isinstance(entry, dict):
             continue
         if (entry.get("kind"), entry.get("ticket") or "", entry.get("key") or "") != (kind, ticket, key):
@@ -198,7 +213,7 @@ def open_holder(slug: str, intent: str) -> str:
         return ""
     cards = {card["id"]: card for card in board_cards(slug)}
     found = []
-    for card, entry in ((_index().get(slug) or {}).items()):
+    for card, entry in (_index().get(slug) or {}).items():
         if not isinstance(entry, dict) or intent not in (entry.get("intent"), entry.get("key")):
             continue
         if (cards.get(card) or {}).get("status") in OPEN_STATUSES:
@@ -227,7 +242,8 @@ def board_cards(slug: str, pack=None) -> list:
     found = []
     kinds = _index().get(slug) or {}
     from .registry import card_kinds
-    known = card_kinds(pack)   # once for the board, not once per card
+
+    known = card_kinds(pack)  # once for the board, not once per card
     for row in rows:
         title = row["title"] or ""
         ticket = ticket_of(title)
@@ -235,21 +251,23 @@ def board_cards(slug: str, pack=None) -> list:
             continue
         entry = kinds.get(row["id"]) if isinstance(kinds.get(row["id"]), dict) else {}
         kind = entry.get("kind")
-        found.append({
-            "id": row["id"],
-            "title": title,
-            "status": row["status"] if "status" in columns else "",
-            # Who ended it, when it was not its lane: cockpit sets "owner" when it closes a card for the
-            # human (a `stop` reply, a halt). A plugin watching its own cards reads this rather than
-            # guessing from the closing text, which says different things for different ways of ending.
-            "ended_by": entry.get("ended_by") or "",
-            "assignee": row["assignee"] if "assignee" in columns else "",
-            "ticket": ticket,
-            "flow": _flow_of(kind, title, pack, known),
-            "created_at": row["created_at"] if "created_at" in columns else "",
-            "body": row["body"] if "body" in columns else "",
-            "skills": skills_of(row["skills"]) if "skills" in columns else [],
-        })
+        found.append(
+            {
+                "id": row["id"],
+                "title": title,
+                "status": row["status"] if "status" in columns else "",
+                # Who ended it, when it was not its lane: cockpit sets "owner" when it closes a card for the
+                # human (a `stop` reply, a halt). A plugin watching its own cards reads this rather than
+                # guessing from the closing text, which says different things for different ways of ending.
+                "ended_by": entry.get("ended_by") or "",
+                "assignee": row["assignee"] if "assignee" in columns else "",
+                "ticket": ticket,
+                "flow": _flow_of(kind, title, pack, known),
+                "created_at": row["created_at"] if "created_at" in columns else "",
+                "body": row["body"] if "body" in columns else "",
+                "skills": skills_of(row["skills"]) if "skills" in columns else [],
+            }
+        )
     return found
 
 
@@ -261,6 +279,7 @@ def _flow_of(kind, title, pack=None, known=None) -> str:
         return card_flow(title)
     if known is None:
         from .registry import card_kinds
+
         known = card_kinds(pack)
     return (known.get(kind) or {}).get("flow") or kind
 
@@ -294,7 +313,11 @@ def _ticket_cards(slug: str, ticket: str, skip=()) -> list:
         columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
         ids = _ticket_ids(connection, ticket)
         if "status" in columns and skip:
-            ids = [card for card in ids if connection.execute("select status from tasks where id = ?", (card,)).fetchone()[0] not in skip]
+            ids = [
+                card
+                for card in ids
+                if connection.execute("select status from tasks where id = ?", (card,)).fetchone()[0] not in skip
+            ]
         return ids
     finally:
         connection.close()
@@ -349,7 +372,8 @@ def open_card_rows(slug: str, pack=None) -> list:
     if not os.path.isfile(path):
         return []
     from .registry import card_kinds
-    known = card_kinds(pack)   # once for the list, as in board_cards
+
+    known = card_kinds(pack)  # once for the list, as in board_cards
     owners = {name: entry["owner"] for name, entry in known.items() if entry.get("owner")}
     kinds = _index().get(slug) or {}
     connection = read_db(path)
@@ -365,11 +389,19 @@ def open_card_rows(slug: str, pack=None) -> list:
             entry = kinds.get(row["id"]) if isinstance(kinds.get(row["id"]), dict) else {}
             kind = entry.get("kind") or ""
             title = row["title"] or ""
-            card = {"id": row["id"], "title": title, "status": row["status"],
-                    "assignee": row["assignee"] if "assignee" in columns else "",
-                    "ticket": entry.get("ticket") or ticket_of(title), "kind": kind, "flow": _flow_of(kind or None, title, pack, known),
-                    "owner": owners.get(kind, ""), "created_at": row["created_at"] if "created_at" in columns else None,
-                    "block_reason": "", "blocked_at": None}
+            card = {
+                "id": row["id"],
+                "title": title,
+                "status": row["status"],
+                "assignee": row["assignee"] if "assignee" in columns else "",
+                "ticket": entry.get("ticket") or ticket_of(title),
+                "kind": kind,
+                "flow": _flow_of(kind or None, title, pack, known),
+                "owner": owners.get(kind, ""),
+                "created_at": row["created_at"] if "created_at" in columns else None,
+                "block_reason": "",
+                "blocked_at": None,
+            }
             if row["status"] in ("blocked", "triage"):
                 card["block_reason"] = block_reason(connection, row["id"])
                 card["question"] = card["block_reason"]
@@ -377,6 +409,7 @@ def open_card_rows(slug: str, pack=None) -> list:
                 # Inbox showed the source of it. The card body beside it has always been rendered;
                 # the question is the part the human has to read to answer, so it is rendered too.
                 from .render import markdown
+
                 card["question_html"] = markdown(card["question"] or "")
                 # What the lane asks, and the document it is asking about, whichever of them it put in the block
                 # and whichever it posted as a comment: one analyst blocks with its whole report and asks in a
@@ -384,10 +417,11 @@ def open_card_rows(slug: str, pack=None) -> list:
                 ask, report = ask_and_report(connection, row["id"], card["assignee"], card["block_reason"])
                 card["ask"], card["ask_html"] = ask, markdown(ask)
                 card["report"], card["report_html"] = report, markdown(report) if report else ""
-                card["parked"] = row["status"] == "triage"   # Hermes's loop guard parked it: it still waits on the human
+                card["parked"] = row["status"] == "triage"  # Hermes's loop guard parked it: it still waits on the human
                 # blocked until the human publishes an intent that has not left yet: that intent's Publish row is the
                 # act, and the card is unblocked when it is out, so the Inbox makes no second row of the card
                 from .gate import publish_wait
+
                 card["waits_publish"] = ""
                 if row["status"] == "blocked":
                     wait = publish_wait(card["block_reason"], row["id"])
@@ -396,18 +430,24 @@ def open_card_rows(slug: str, pack=None) -> list:
                         # everything it waited for is out: the housekeeping's next pass unblocks it (once per block),
                         # so it is no row for that minute either
                         from .housekeeping import _block_key, published_seen
+
                         if _block_key(connection, row["id"]) not in published_seen():
                             card["waits_publish"] = wait["out"][0]
                 from .asks import row as ask_row
-                card["pack_ask"] = ask_row(pack, card["question"])   # one of the pack's own approvals (pack.yaml asks)
+
+                card["pack_ask"] = ask_row(pack, card["question"])  # one of the pack's own approvals (pack.yaml asks)
                 # A tester asking for the review of a run that is not finished: the Inbox offers Send back, not go.
                 card["not_ready"] = []
                 if str(card["assignee"] or "").startswith("tester") and card["ticket"]:
                     from .testflow import run_not_ready
+
                     card["not_ready"] = run_not_ready(pack, card["ticket"], card["question"], card=row["id"])
                 if "task_events" in tables:
-                    at = connection.execute("select max(created_at) from task_events where task_id = ? and kind in "
-                                            "('blocked', 'block_loop_detected')", (row["id"],)).fetchone()
+                    at = connection.execute(
+                        "select max(created_at) from task_events where task_id = ? and kind in "
+                        "('blocked', 'block_loop_detected')",
+                        (row["id"],),
+                    ).fetchone()
                     card["blocked_at"] = at[0] if at else None
             found.append(card)
     except sqlite3.Error:
@@ -434,7 +474,7 @@ def open_same(slug: str, title: str) -> str:
     return row[0] if row else ""
 
 
-SHORT_ASK = 600   # past this a block reason is a document, not a question
+SHORT_ASK = 600  # past this a block reason is a document, not a question
 
 
 def ask_and_report(connection, card_id: str, lane: str, reason: str) -> tuple:
@@ -445,11 +485,16 @@ def ask_and_report(connection, card_id: str, lane: str, reason: str) -> tuple:
     comments = []
     tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
     if "task_comments" in tables:
-        comments = [(str(author or ""), str(body or "")) for author, body in connection.execute(
-            "select author, body from task_comments where task_id = ? order by created_at, id", (card_id,))]
-    last_human = max((i for i, (author, body) in enumerate(comments)
-                      if author == "human" or body.startswith("Human:")), default=-1)
-    mine = [body.strip() for author, body in comments[last_human + 1:] if author == lane and body.strip()]
+        comments = [
+            (str(author or ""), str(body or ""))
+            for author, body in connection.execute(
+                "select author, body from task_comments where task_id = ? order by created_at, id", (card_id,)
+            )
+        ]
+    last_human = max(
+        (i for i, (author, body) in enumerate(comments) if author == "human" or body.startswith("Human:")), default=-1
+    )
+    mine = [body.strip() for author, body in comments[last_human + 1 :] if author == lane and body.strip()]
     blocked = [body for body in mine if body.upper().startswith("BLOCKED:")]
     reason = str(reason or "").strip()
     if blocked:
@@ -463,7 +508,9 @@ def ask_and_report(connection, card_id: str, lane: str, reason: str) -> tuple:
     if len(reason) > SHORT_ASK:
         report = reason
     else:
-        report = next((body for body in reversed(mine) if len(body) > SHORT_ASK and not body.upper().startswith("BLOCKED:")), "")
+        report = next(
+            (body for body in reversed(mine) if len(body) > SHORT_ASK and not body.upper().startswith("BLOCKED:")), ""
+        )
     return ask, ("" if report.strip() == ask.strip() else report)
 
 
@@ -476,7 +523,8 @@ def block_reason(connection, card_id: str) -> str:
     if "task_events" in tables:
         row = connection.execute(
             "select payload from task_events where task_id = ? and kind in ('blocked', 'block_loop_detected') "
-            "order by id desc limit 1", (card_id,)
+            "order by id desc limit 1",
+            (card_id,),
         ).fetchone()
         try:
             payload = json.loads(row[0]) if row and row[0] else {}
@@ -501,8 +549,11 @@ def block_reason(connection, card_id: str) -> str:
         order = "created_at desc" if "created_at" in found else "rowid desc"
         # the lane's last word, never the human's own answer read back as the lane's question
         mine = " and coalesce(author, '') != 'human'" if "author" in found else ""
-        row = connection.execute(f"select body from task_comments where task_id = ?{mine} and body not like 'Human:%' "
-                                 f"order by {order} limit 1", (card_id,)).fetchone()
+        row = connection.execute(
+            f"select body from task_comments where task_id = ?{mine} and body not like 'Human:%' "
+            f"order by {order} limit 1",
+            (card_id,),
+        ).fetchone()
         if row and row[0]:
             return str(row[0])
     return ""
@@ -520,8 +571,9 @@ def completion_summary(connection, card_id: str) -> str:
     tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
     if "task_events" not in tables:
         return ""
-    row = connection.execute("select payload from task_events where task_id = ? and kind = 'completed' order by id desc limit 1",
-                             (card_id,)).fetchone()
+    row = connection.execute(
+        "select payload from task_events where task_id = ? and kind = 'completed' order by id desc limit 1", (card_id,)
+    ).fetchone()
     try:
         payload = json.loads(row[0]) if row and row[0] else {}
     except json.JSONDecodeError:
@@ -553,12 +605,14 @@ def pr_url_pattern(pack=None):
     names (forge.host), and the file-backed forge's local:// links. With no pack given, the bound pack's host is read; a
     pack that cannot be read leaves the built-in hosts."""
     from . import forges
+
     if pack is None:
         try:
             from .pack import load
             from .paths import pack_path
+
             pack = load(pack_path())
-        except Exception:   # noqa: BLE001 - a comment is still written while the pack is down
+        except Exception:  # noqa: BLE001 - a comment is still written while the pack is down
             pack = {}
     forge = (pack or {}).get("forge")
     named = str(forge.get("host") or "").strip() if isinstance(forge, dict) else ""
@@ -570,9 +624,11 @@ def defuse_pr_links(text: str, pack=None) -> str:
     """A forge's PR link in a card comment holds the card for good: Hermes's respawn guard (`active_pr`) reads it as a
     worker who already opened a PR. On the card it becomes `repo#n` (with its anchor); the forge link stays elsewhere.
     A link to any forge counts (pr_url_pattern), so a card reads the same whichever forge the pack publishes to."""
+
     def one(match):
         anchor = match.group(3) or ""
         return f"{match.group(1)}#{match.group(2)}" + (f" ({anchor.lstrip('#')})" if anchor else "")
+
     return pr_url_pattern(pack).sub(one, text or "")
 
 
@@ -588,7 +644,13 @@ class BoardWrites:
 
     def block(self, card: str, reason: str, kind=None, guard: bool = False) -> None:
         """`guard`: block only a ready card no dispatcher has claimed (after an unblock, a claim in between wins)."""
-        self._add("block", id=card, reason=reason, kind=kind or block_kind(reason), require_ready_unclaimed=True if guard else None)
+        self._add(
+            "block",
+            id=card,
+            reason=reason,
+            kind=kind or block_kind(reason),
+            require_ready_unclaimed=True if guard else None,
+        )
 
     def unblock(self, card: str) -> None:
         """blocked or scheduled -> ready (todo under an open parent)."""
@@ -631,6 +693,7 @@ class BoardWrites:
     def flush(self) -> list:
         """One answer per queued write, in order. Nothing queued sends nothing."""
         from .hermesrt import run_helper
+
         if not self.ops:
             return []
         ops, self.ops = self.ops, []
@@ -655,9 +718,26 @@ def model_and_effort(pack, lane: str, model: str) -> tuple:
     return name, effort
 
 
-def place_card(slug: str, title: str, lane: str, status: str = "ready", body=None, skills=None, parents=(), reason="",
-               kind: str = "", ticket: str = "", key: str = "", pack=None, repos=(), idempotency_key: str = "",
-               model_override: str = "", max_runtime_seconds: int = 0, scope: str = "", intent: str = "") -> str:
+def place_card(
+    slug: str,
+    title: str,
+    lane: str,
+    status: str = "ready",
+    body=None,
+    skills=None,
+    parents=(),
+    reason="",
+    kind: str = "",
+    ticket: str = "",
+    key: str = "",
+    pack=None,
+    repos=(),
+    idempotency_key: str = "",
+    model_override: str = "",
+    max_runtime_seconds: int = 0,
+    scope: str = "",
+    intent: str = "",
+) -> str:
     """Create one card with Hermes's own create_task. A new card is ready (todo under an open parent) or blocked.
 
     A blocked card with a reason is created and then blocked with that reason and its kind, so the reason is readable.
@@ -665,6 +745,7 @@ def place_card(slug: str, title: str, lane: str, status: str = "ready", body=Non
     intent the card carries back to its lane (open_holder).
     """
     from .hermesrt import run_helper
+
     if status not in ("ready", "blocked"):
         raise ValueError(f"a new card is ready or blocked, not {status}")
     if pack is not None and kind:
@@ -682,8 +763,12 @@ def place_card(slug: str, title: str, lane: str, status: str = "ready", body=Non
         op["parents"] = list(parents)
     # Hermes returns the live card already made with this key instead of a second one.
     model_override, reasoning_effort = model_and_effort(pack, lane, model_override)
-    for field, value in (("idempotency_key", idempotency_key), ("model_override", model_override), ("max_runtime_seconds", max_runtime_seconds),
-                         ("reasoning_effort", reasoning_effort)):
+    for field, value in (
+        ("idempotency_key", idempotency_key),
+        ("model_override", model_override),
+        ("max_runtime_seconds", max_runtime_seconds),
+        ("reasoning_effort", reasoning_effort),
+    ):
         if value:
             op[field] = value
     card = run_helper("board", {"board": slug, "ops": [op]})["results"][0]
@@ -700,7 +785,9 @@ def task_runs(slug: str, card: str) -> list:
     connection = read_db(path)
     connection.row_factory = sqlite3.Row
     try:
-        if "task_runs" not in {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}:
+        if "task_runs" not in {
+            row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")
+        }:
             return []
         rows = connection.execute("select * from task_runs where task_id = ? order by id", (card,)).fetchall()
     finally:
@@ -712,8 +799,17 @@ def task_runs(slug: str, card: str) -> list:
             metadata = json.loads(row["metadata"]) if "metadata" in keys and row["metadata"] else {}
         except (TypeError, ValueError):
             metadata = {}
-        found.append({"id": row["id"], "status": row["status"] if "status" in keys else "", "outcome": row["outcome"] if "outcome" in keys else None,
-                      "summary": row["summary"] if "summary" in keys else None, "metadata": metadata if isinstance(metadata, dict) else {},
-                      "profile": row["profile"] if "profile" in keys else "", "started_at": row["started_at"] if "started_at" in keys else None,
-                      "ended_at": row["ended_at"] if "ended_at" in keys else None, "error": row["error"] if "error" in keys else None})
+        found.append(
+            {
+                "id": row["id"],
+                "status": row["status"] if "status" in keys else "",
+                "outcome": row["outcome"] if "outcome" in keys else None,
+                "summary": row["summary"] if "summary" in keys else None,
+                "metadata": metadata if isinstance(metadata, dict) else {},
+                "profile": row["profile"] if "profile" in keys else "",
+                "started_at": row["started_at"] if "started_at" in keys else None,
+                "ended_at": row["ended_at"] if "ended_at" in keys else None,
+                "error": row["error"] if "error" in keys else None,
+            }
+        )
     return found

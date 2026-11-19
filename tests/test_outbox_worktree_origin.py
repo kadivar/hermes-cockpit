@@ -8,6 +8,7 @@ defaults to the worktree's, a different --branch keeps the old path (no new refu
 With --sha, or with no ticket worktree, nothing changed. Both fixture packs run cockpit alone (no supervisor
 plugin), which is how a cockpit-only install runs, so every case here is also that install's scenario.
 """
+
 import json
 import os
 import subprocess
@@ -44,6 +45,7 @@ def _setup(env, pack_file, monkeypatch, ticket_no):
     name = pack["repos"]["repos"][0]["name"]
     ticket = f"{pack['jira_project']}-{ticket_no}"
     from cockpitlib.ops import worktree_add
+
     worktree_add(pack, ticket, name)
     source = env["root"] / "repos" / name
     wt = env["root"] / "wt" / ticket / name
@@ -80,7 +82,10 @@ def test_a_worktree_ahead_of_the_primary_ref_is_refused_at_new(env, pack_file, m
     clone = _own_clone(env, source, ticket, name, branch)
     ahead = _commit(clone, "ahead.txt")
     assert head_of(ticket, name) == ahead != _git(source, "rev-parse", f"refs/heads/{branch}")
-    with pytest.raises(CockpitError, match=f"branch {branch} is at .* but the ticket worktree is at {ahead[:10]}: check the worktree out at .*, or move {branch} to {ahead[:10]}, then file again"):
+    with pytest.raises(
+        CockpitError,
+        match=f"branch {branch} is at .* but the ticket worktree is at {ahead[:10]}: check the worktree out at .*, or move {branch} to {ahead[:10]}, then file again",
+    ):
         create(pack, ticket, "push-branch", "c", "ship", {"repo": name, "branch": branch})
 
 
@@ -148,10 +153,23 @@ def test_a_cockpit_only_install_refuses_early_only_what_verify_would_refuse_late
 def test_a_queued_press_carries_via_and_when_and_a_consumer_can_ignore_them(bare, pack_file, monkeypatch):
     from cockpitlib import api
     from cockpitlib.inbox import acts_dir, queue_act
-    ident = api.inbox_row("supervisor", {
-        "id": "stuck:U1/check", "what": "check is stuck on U1", "tone": "danger",
-        "detail": {"title": "t", "brief": "b", "actions": [{"label": "Requeue", "act": {"release": "V1-0-0", "action": "requeue"}},
-                                                           {"label": "Waive", "act": {"release": "V1-0-0", "action": "waive"}}]}})
+
+    ident = api.inbox_row(
+        "supervisor",
+        {
+            "id": "stuck:U1/check",
+            "what": "check is stuck on U1",
+            "tone": "danger",
+            "detail": {
+                "title": "t",
+                "brief": "b",
+                "actions": [
+                    {"label": "Requeue", "act": {"release": "V1-0-0", "action": "requeue"}},
+                    {"label": "Waive", "act": {"release": "V1-0-0", "action": "waive"}},
+                ],
+            },
+        },
+    )
     done = queue_act("supervisor", ident, 0)
     assert set(done) == {"queued", "plugin", "label"}, "the answer to the page is unchanged"
     queued = json.load(open(os.path.join(acts_dir("supervisor"), os.listdir(acts_dir("supervisor"))[0])))
@@ -162,18 +180,25 @@ def test_a_queued_press_carries_via_and_when_and_a_consumer_can_ignore_them(bare
     with_client = queue_act("supervisor", ident, 1, {"host": "127.0.0.1", "ua": "pytest", "empty": ""})
     names = [n for n in os.listdir(acts_dir("supervisor")) if n.endswith("-1.json")]
     second = json.load(open(os.path.join(acts_dir("supervisor"), names[0])))
-    assert second["client"] == {"host": "127.0.0.1", "ua": "pytest"} and second["via"] == "pane" and with_client["queued"]
+    assert (
+        second["client"] == {"host": "127.0.0.1", "ua": "pytest"} and second["via"] == "pane" and with_client["queued"]
+    )
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_worktree_branch_the_primary_does_not_have_keeps_the_old_path(env, pack_file, monkeypatch):
     from cockpitlib.gitpush import _worktree_facts
+
     pack, name, ticket, source, wt, branch = _setup(env, pack_file, monkeypatch, 2007)
     clone = _own_clone(env, source, ticket, name, branch)
     _git(clone, "checkout", "-q", "-b", "only-in-the-clone")
-    assert _worktree_facts(pack, ticket, name, "") == ("only-in-the-clone", "")   # no primary ref to compare with: as before
+    assert _worktree_facts(pack, ticket, name, "") == (
+        "only-in-the-clone",
+        "",
+    )  # no primary ref to compare with: as before
     from cockpitlib.errors import CockpitError
     from cockpitlib.gitpush import _git as checked
-    with pytest.raises(CockpitError, match="^git rev-parse no-such-ref"):   # a git that fails says which call
+
+    with pytest.raises(CockpitError, match="^git rev-parse no-such-ref"):  # a git that fails says which call
         checked(str(clone), "rev-parse", "no-such-ref")
     assert checked(str(clone), "rev-parse", "no-such-ref", check=False) == ""

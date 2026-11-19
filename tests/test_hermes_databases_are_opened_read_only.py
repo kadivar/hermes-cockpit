@@ -6,6 +6,7 @@ Cockpit reads them with SQL and writes them only through Hermes's own functions.
 connection is made: read-only, with a busy timeout, and told not to write. The only other connect in the kernel is the
 migration's snapshot, which copies a board with sqlite's own backup.
 """
+
 import glob
 import os
 import re
@@ -18,8 +19,8 @@ from cockpitlib import store
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # file -> how many connects it may make itself, and why
 OWN_CONNECTS = {
-    "kernel/cockpitlib/store.py": 1,       # read_db itself
-    "kernel/cockpitlib/migration.py": 2,   # the snapshot: sqlite's backup from the board into a new file
+    "kernel/cockpitlib/store.py": 1,  # read_db itself
+    "kernel/cockpitlib/migration.py": 2,  # the snapshot: sqlite's backup from the board into a new file
 }
 
 
@@ -38,13 +39,17 @@ def test_a_board_is_read_and_cannot_be_written_through_the_helper(tmp_path):
     try:
         assert connection.execute("select id, status from tasks").fetchall() == [("t_1", "ready")]
         assert connection.execute("PRAGMA query_only").fetchone() == (1,)
-        for statement in ("update tasks set status = 'done'", "insert into tasks values ('t_2', 'ready')", "create table more (id text)"):
+        for statement in (
+            "update tasks set status = 'done'",
+            "insert into tasks values ('t_2', 'ready')",
+            "create table more (id text)",
+        ):
             with pytest.raises(sqlite3.OperationalError):
                 connection.execute(statement)
     finally:
         connection.close()
     with pytest.raises(sqlite3.OperationalError):
-        store.read_db(str(tmp_path / "missing.db"))   # reading never makes a database
+        store.read_db(str(tmp_path / "missing.db"))  # reading never makes a database
 
 
 def test_the_wait_for_a_writer_is_the_callers_or_sqlites_own(tmp_path, monkeypatch):
@@ -64,7 +69,10 @@ def test_the_wait_for_a_writer_is_the_callers_or_sqlites_own(tmp_path, monkeypat
     monkeypatch.setattr(sqlite3, "connect", connect)
     store.read_db(path).close()
     store.read_db(path, timeout=2).close()
-    assert asked == [((f"file:{path}?mode=ro",), {"uri": True}), ((f"file:{path}?mode=ro",), {"uri": True, "timeout": 2})]
+    assert asked == [
+        ((f"file:{path}?mode=ro",), {"uri": True}),
+        ((f"file:{path}?mode=ro",), {"uri": True, "timeout": 2}),
+    ]
     assert isinstance(store.read_db(path), _Plain)
 
 

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Seats and which one receives the next card."""
+
 import os
 import re
 
@@ -41,12 +42,14 @@ def live_order(pack) -> list:
     """The pack's seats in the order the Live page lists them: by kind (LIVE_KINDS), each kind's seats by number. The
     counts are the ones in force (the Settings page's over the pack's); a pack without seats has none."""
     from .errors import CockpitError
+
     if not (pack or {}).get("seats"):
         return []
     try:
         from .settings import load
+
         seats = load(pack)["seats"]
-    except (CockpitError, OSError):   # no workspace to read the settings from: the pack's own counts
+    except (CockpitError, OSError):  # no workspace to read the settings from: the pack's own counts
         seats = pack["seats"]
     found = seats_from(pack, seats)
     return [lane for kind in LIVE_KINDS for lane in found.get(kind) or []]
@@ -65,6 +68,7 @@ def free_lane(kind: str, pack, open_cards: dict, ticket: str = "") -> str:
     once the slot is released, to the seat that last worked the ticket (its worktree and memory are there)."""
     from .errors import CockpitError
     from .settings import frozen, load
+
     per_slot = kind in ("worker", "tester")
     seats = load(pack)["seats"]
     count = seats["slots"] if per_slot else seats[kind]
@@ -74,6 +78,7 @@ def free_lane(kind: str, pack, open_cards: dict, ticket: str = "") -> str:
         raise CockpitError(f"no seat for {kind}")
     if per_slot and ticket and ((pack or {}).get("lanes") or {}).get("by_slot"):
         from .slots import slot_of
+
         own = slot_of(ticket, count)
         if own and f"{kind}-{own}" in names:
             return f"{kind}-{own}"
@@ -86,8 +91,12 @@ def free_lane(kind: str, pack, open_cards: dict, ticket: str = "") -> str:
 def _sticky_lane(pack, kind: str, ticket: str, names: list) -> str:
     """The seat of this kind that most recently had a card of the ticket, any status, when it is still one of `names`."""
     from .kanban import board_cards
-    cards = [card for card in board_cards(pack["board"], pack) if card["ticket"] == ticket
-             and re.fullmatch(rf"{re.escape(kind)}(-\d+)?", str(card.get("assignee") or ""))]
+
+    cards = [
+        card
+        for card in board_cards(pack["board"], pack)
+        if card["ticket"] == ticket and re.fullmatch(rf"{re.escape(kind)}(-\d+)?", str(card.get("assignee") or ""))
+    ]
     for card in sorted(cards, key=lambda card: str(card.get("created_at") or ""), reverse=True):
         if card["assignee"] in names:
             return card["assignee"]

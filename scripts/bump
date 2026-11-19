@@ -12,6 +12,7 @@ reads); the other files state the version literally because their tools require 
 
 Standard library only.
 """
+
 import datetime
 import os
 import re
@@ -38,7 +39,7 @@ def stated(root: str, name: str, pattern: str):
     except OSError:
         return None
     match = re.search(pattern, text)
-    return text[match.end(1):match.start(2)] if match else ""
+    return text[match.end(1) : match.start(2)] if match else ""
 
 
 def source(root: str) -> str:
@@ -83,8 +84,12 @@ def notes(root: str, version: str) -> str:
     except OSError:
         text = ""
     match = re.search(r"(?m)^## \[" + re.escape(version) + r"\][^\n]*\n", text)
-    following = re.search(r"(?m)^## ", text[match.end():]) if match else None
-    body = (text[match.end():match.end() + following.start()] if following else text[match.end():]).strip() if match else ""
+    following = re.search(r"(?m)^## ", text[match.end() :]) if match else None
+    body = (
+        (text[match.end() : match.end() + following.start()] if following else text[match.end() :]).strip()
+        if match
+        else ""
+    )
     if not body:
         raise SystemExit(f"{CHANGELOG} has no section for {version}: scripts/bump {version} cuts one from Unreleased")
     return body
@@ -125,7 +130,10 @@ def main(argv, root: str = ROOT) -> int:
         found = differing(root)
         for line in found:
             print(line, file=sys.stderr)
-        print(f"version {source(root)}: " + ("the literals differ: scripts/bump <version> writes them all" if found else "every literal agrees"))
+        print(
+            f"version {source(root)}: "
+            + ("the literals differ: scripts/bump <version> writes them all" if found else "every literal agrees")
+        )
         return 1 if found else 0
     changed = write(root, argv[0], datetime.date.today().isoformat())
     print(f"version {argv[0]}: " + (", ".join(changed) if changed else "nothing to change"))

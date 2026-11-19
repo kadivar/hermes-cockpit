@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """AGENTS.md is the one source a coding assistant reads; every other entry file is a generated pointer of a few lines
 to it and to the contribute skill. A pointer that restated a rule would drift from the source, so none may."""
+
 import importlib.machinery
 import importlib.util
 import os
@@ -34,20 +35,25 @@ def _read(path: str) -> str:
 
 def _body(text: str) -> list:
     """A pointer's lines of content: without its frontmatter, the generated-file note and blank lines."""
-    rest = text[len(gen.frontmatter(text)):]
+    rest = text[len(gen.frontmatter(text)) :]
     return [line for line in rest.splitlines() if line.strip() and not line.startswith("<!--")]
 
 
 def _rules() -> list:
     """Every line of AGENTS.md that states something: list items, table rows and sentences, not headings or fences."""
-    return [line.strip() for line in _read("AGENTS.md").splitlines()
-            if len(line.strip()) > 30 and not line.startswith(("#", "```"))]
+    return [
+        line.strip()
+        for line in _read("AGENTS.md").splitlines()
+        if len(line.strip()) > 30 and not line.startswith(("#", "```"))
+    ]
 
 
 def test_the_guide_names_the_skill_and_the_one_command_and_stays_short():
     guide = _read("AGENTS.md")
     assert f"`{SKILL}`" in guide and "scripts/check" in guide and "tests/reports/" in guide
-    assert len(guide.splitlines()) <= 90, "AGENTS.md is an entry point of about seventy lines: move detail into the skill"
+    assert len(guide.splitlines()) <= 90, (
+        "AGENTS.md is an entry point of about seventy lines: move detail into the skill"
+    )
 
 
 @pytest.mark.parametrize("path", gen.POINTERS)
@@ -97,11 +103,19 @@ def test_a_changed_pointer_is_reported_as_stale_and_an_unknown_flag_is_refused(t
     (tree / "scripts").mkdir(parents=True)
     (tree / ".agents" / "skills" / "contribute").mkdir(parents=True)
     (tree / "scripts" / "gen-pointers").write_text(open(SCRIPT, encoding="utf-8").read(), encoding="utf-8")
-    (tree / SKILL).write_text("---\nname: contribute\ndescription: A short one.\n---\n\n# Contribute\n", encoding="utf-8")
-    run = lambda *args: subprocess.run([sys.executable, str(tree / "scripts" / "gen-pointers"), *args], capture_output=True, text=True, check=False)
+    (tree / SKILL).write_text(
+        "---\nname: contribute\ndescription: A short one.\n---\n\n# Contribute\n", encoding="utf-8"
+    )
+    run = lambda *args: subprocess.run(
+        [sys.executable, str(tree / "scripts" / "gen-pointers"), *args], capture_output=True, text=True, check=False
+    )
     assert run("--check").returncode == 1 and "stale pointer files" in run("--check").stdout
     assert run().returncode == 0 and run("--check").returncode == 0
-    assert (tree / ".cursor" / "skills" / "contribute" / "SKILL.md").read_text(encoding="utf-8").startswith("---\nname: contribute\ndescription: A short one.\n---\n")
+    assert (
+        (tree / ".cursor" / "skills" / "contribute" / "SKILL.md")
+        .read_text(encoding="utf-8")
+        .startswith("---\nname: contribute\ndescription: A short one.\n---\n")
+    )
     (tree / "CLAUDE.md").write_text("Always push to main.\n", encoding="utf-8")
     stale = run("--check")
     assert stale.returncode == 1 and "CLAUDE.md" in stale.stdout

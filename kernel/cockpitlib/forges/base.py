@@ -28,6 +28,7 @@ Shapes (each a plain dict or list; a forge may carry more keys, the kernel reads
 - issue comment (`issue_comments`, `add_issue_comment`, `edit_issue_comment`): {id, author, body, url, created, updated},
   oldest first
 """
+
 from ..errors import CockpitError
 
 # what a forge may or may not have; an intent type names the ones it needs (NEEDS)
@@ -46,8 +47,21 @@ LISTING = "listing"                      # a repo's PRs by state, for the bump a
 DIFF = "diff"                            # a PR's diff and the diff between two commits
 ISSUES = "issues"                        # a repo's issues: read, made, edited, commented on; a tracker may be made of them
 # fmt: on
-CAPABILITIES = (PULL_REQUESTS, DRAFT, REVIEW_THREADS, PENDING_REVIEWS, REACTIONS, CHECKS, RUNS, RERUN, CONDITIONAL_READS, SEARCH,
-                LISTING, DIFF, ISSUES)
+CAPABILITIES = (
+    PULL_REQUESTS,
+    DRAFT,
+    REVIEW_THREADS,
+    PENDING_REVIEWS,
+    REACTIONS,
+    CHECKS,
+    RUNS,
+    RERUN,
+    CONDITIONAL_READS,
+    SEARCH,
+    LISTING,
+    DIFF,
+    ISSUES,
+)
 
 
 class Unsupported(CockpitError):
@@ -84,7 +98,7 @@ class Forge:
     """One forge, as the human: reads at once, writes kept in `writes` and, in a dry run, not sent."""
 
     kind = ""
-    default_hosts = ()   # where this kind of forge lives when a pack names no host
+    default_hosts = ()  # where this kind of forge lives when a pack names no host
     org = ""
     human_login = ""
     dry_run = False

@@ -11,6 +11,7 @@ Sections, a line per ticket under each, the ticket as a link:
     Waiting on colleagues: our PRs without an approval, PRs we sent back for changes, merged tickets the tracker does
                          not call finished yet (the testing after the merge)
 """
+
 import datetime
 import glob
 import json
@@ -20,8 +21,12 @@ from .paths import outbox_of, qa_of
 
 TICKET = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$")
 RELEASED = ("ready for release", "released", "archive", "archived", "done", "closed")
-MINE = ("intake", "dev", "worker")   # the flows that make a ticket ours; a test or review flow alone is a colleague's ticket
-BUMPS = "BUMPS-"   # the prefix the note has always read as a bump batch, whatever the pack's batch template
+MINE = (
+    "intake",
+    "dev",
+    "worker",
+)  # the flows that make a ticket ours; a test or review flow alone is a colleague's ticket
+BUMPS = "BUMPS-"  # the prefix the note has always read as a bump batch, whatever the pack's batch template
 
 
 def is_bumps(pack, ticket: str) -> bool:
@@ -30,12 +35,24 @@ def is_bumps(pack, ticket: str) -> bool:
     if str(ticket or "").startswith(BUMPS):
         return True
     from .sequence import is_batch
+
     return is_batch(pack, ticket)
+
+
 # The note's headings by section id, the order of its sections, and the file its chat-formatted twin is written to: each
 # the default of a key of the pack's standup block. `opened` and `merged` are the two halves of `developments`.
-LABELS = {"testings": "Testings:", "developments": "Developments:", "opened": "Opened PRs:", "merged": "Merged:", "reviews": "PR reviews:",
-          "bumps": "Dependency bumps:", "created": "Tickets created:", "closed": "Closed:", "also": "Also:",
-          "waiting": "Waiting on colleagues:"}
+LABELS = {
+    "testings": "Testings:",
+    "developments": "Developments:",
+    "opened": "Opened PRs:",
+    "merged": "Merged:",
+    "reviews": "PR reviews:",
+    "bumps": "Dependency bumps:",
+    "created": "Tickets created:",
+    "closed": "Closed:",
+    "also": "Also:",
+    "waiting": "Waiting on colleagues:",
+}
 ORDER = ("testings", "developments", "reviews", "bumps", "created", "closed", "also", "waiting")
 CHAT_FILE = "standup.slack"
 
@@ -73,6 +90,7 @@ def _epoch(value) -> float:
 def tickets() -> list:
     """Every ticket key with an outbox or qa folder."""
     from .paths import outbox, qa
+
     keys = set()
     for base, folder_of in ((outbox(), outbox_of), (qa(), qa_of)):
         for name in os.listdir(base) if os.path.isdir(base) else []:
@@ -85,7 +103,11 @@ def _pr_of(intent: dict) -> dict:
     payload = intent.get("payload") or {}
     url = (intent.get("receipt") or {}).get("url") or payload.get("url") or ""
     match = re.search(r"/pull/(\d+)", str(url))
-    return {"repo": payload.get("repo") or "", "number": str(payload.get("number") or (match.group(1) if match else "")), "url": url if "/pull/" in str(url) else ""}
+    return {
+        "repo": payload.get("repo") or "",
+        "number": str(payload.get("number") or (match.group(1) if match else "")),
+        "url": url if "/pull/" in str(url) else "",
+    }
 
 
 def _read_json(path):
@@ -100,6 +122,7 @@ def _runs(pack, ticket: str, *inner) -> list:
     """A ticket's run folders (or a file inside each): the legacy test_run_* glob as before, then the pack's run_dir
     folders it did not already find."""
     from .testflow import shown_runs
+
     folder = qa_of(ticket)
     found = glob.glob(os.path.join(folder, "test_run_*", *inner))
     for run in shown_runs(pack, folder):
@@ -114,11 +137,13 @@ def collect(since: float, until: float, pack=None) -> dict:
     one dict per act (what, url, at)."""
     from .intents import all_intents
     from .testflow import results_file
+
     results_name = results_file(pack)
     out = {}
 
     def add(ticket, kind, what, url="", at=0.0):
         out.setdefault(ticket, {}).setdefault(kind, []).append({"what": what, "url": url, "at": at})
+
     for ticket in tickets():
         batch = is_bumps(pack, ticket)
         for intent in all_intents(ticket):
@@ -136,24 +161,51 @@ def collect(since: float, until: float, pack=None) -> dict:
                 if kind in ("push-branch", "pr-edit", "pr-review-submit", "jira-create", "jira-transition"):
                     add(ticket, "bumps", f"{pr['repo']}#{pr['number']}" if pr["number"] else kind, pr["url"], at)
             elif kind in ("push-branch", "open-pr", "pr-patch-apply"):
-                what = {"push-branch": "branch pushed", "open-pr": "PR opened", "pr-patch-apply": "review answered with a patch"}[kind]
-                add(ticket, "developed", what + (f" ({pr['repo']}#{pr['number']})" if pr["number"] else ""), pr["url"], at)
+                what = {
+                    "push-branch": "branch pushed",
+                    "open-pr": "PR opened",
+                    "pr-patch-apply": "review answered with a patch",
+                }[kind]
+                add(
+                    ticket,
+                    "developed",
+                    what + (f" ({pr['repo']}#{pr['number']})" if pr["number"] else ""),
+                    pr["url"],
+                    at,
+                )
             elif kind == "pr-review-submit":
                 event = (payload.get("event") or "").upper()
-                verdict = {"APPROVE": "approved", "REQUEST_CHANGES": "changes requested", "COMMENT": "commented"}.get(event, "reviewed")
+                verdict = {"APPROVE": "approved", "REQUEST_CHANGES": "changes requested", "COMMENT": "commented"}.get(
+                    event, "reviewed"
+                )
                 add(ticket, "reviewed", f"{pr['repo']}#{pr['number']} {verdict}".strip(), pr["url"], at)
-            elif kind == "jira-comment" and (payload.get("comment_from") or payload.get("comment_id")) and _runs(pack, ticket):
+            elif (
+                kind == "jira-comment"
+                and (payload.get("comment_from") or payload.get("comment_id"))
+                and _runs(pack, ticket)
+            ):
                 add(ticket, "tested", "test results posted on the tracker", receipt.get("url") or "", at)
             elif kind == "jira-create":
                 key = receipt.get("key") or str(receipt.get("url") or "").rsplit("/", 1)[-1]
-                add(ticket, "created", f"tracker ticket {key} ({(payload.get('summary') or '')[:60]})".strip(), receipt.get("url") or "", at)
+                add(
+                    ticket,
+                    "created",
+                    f"tracker ticket {key} ({(payload.get('summary') or '')[:60]})".strip(),
+                    receipt.get("url") or "",
+                    at,
+                )
             elif kind == "ticket-done":
                 add(ticket, "done", "ticket closed", "", at)
             elif kind in ("pr-comment", "jira-comment", "jira-transition", "pr-edit", "ci-rerun"):
-                what = {"pr-comment": "PR comment", "jira-comment": "tracker comment", "jira-transition": f"tracker moved to {payload.get('to') or payload.get('transition') or '…'}",
-                        "pr-edit": "PR edited", "ci-rerun": "CI rerun"}[kind]
+                what = {
+                    "pr-comment": "PR comment",
+                    "jira-comment": "tracker comment",
+                    "jira-transition": f"tracker moved to {payload.get('to') or payload.get('transition') or '…'}",
+                    "pr-edit": "PR edited",
+                    "ci-rerun": "CI rerun",
+                }[kind]
                 add(ticket, "other", what, pr["url"] or receipt.get("url") or "", at)
-        for path in glob.glob(qa_of(ticket, "pr", "*.json")):   # merges the watch saw
+        for path in glob.glob(qa_of(ticket, "pr", "*.json")):  # merges the watch saw
             state = _read_json(path)
             if not isinstance(state, dict):
                 continue
@@ -163,11 +215,25 @@ def collect(since: float, until: float, pack=None) -> dict:
                 if batch:
                     add(ticket, "bumps", name, state.get("url") or "", at)
                 else:
-                    add(ticket, "merged", name + (" (our PR)" if state.get("role") == "author" else " (reviewed by us)"), state.get("url") or "", at)
-        for path in _runs(pack, ticket, results_name):   # runs finished
+                    add(
+                        ticket,
+                        "merged",
+                        name + (" (our PR)" if state.get("role") == "author" else " (reviewed by us)"),
+                        state.get("url") or "",
+                        at,
+                    )
+        for path in _runs(pack, ticket, results_name):  # runs finished
             at = os.path.getmtime(path)
-            if since <= at < until and not any(x["what"] == "test results posted on the tracker" for x in out.get(ticket, {}).get("tested", [])):
-                add(ticket, "bumps" if batch else "tested", f"{os.path.basename(os.path.dirname(path))} finished", "", at)
+            if since <= at < until and not any(
+                x["what"] == "test results posted on the tracker" for x in out.get(ticket, {}).get("tested", [])
+            ):
+                add(
+                    ticket,
+                    "bumps" if batch else "tested",
+                    f"{os.path.basename(os.path.dirname(path))} finished",
+                    "",
+                    at,
+                )
     return out
 
 
@@ -176,8 +242,9 @@ def open_work(pack) -> list:
     batches left out."""
     from .kanban import board_cards
     from .prwatch import prs_of
+
     if not pack.get("board"):
-        return []   # a pack that names no board (an older one) has no open work to list
+        return []  # a pack that names no board (an older one) has no open work to list
     found = {}
     for card in board_cards(pack["board"], pack):
         ticket = card.get("ticket") or ""
@@ -200,7 +267,11 @@ def open_work(pack) -> list:
 
 def mine(acts: dict, open_: list) -> set:
     """The tickets that are ours: an intake or dev flow, a PR we authored, a push or PR of ours in the window."""
-    out = {ticket for ticket, act in acts.items() if act.get("developed") or any(x["what"].endswith("(our PR)") for x in act.get("merged") or [])}
+    out = {
+        ticket
+        for ticket, act in acts.items()
+        if act.get("developed") or any(x["what"].endswith("(our PR)") for x in act.get("merged") or [])
+    }
     for row in open_ or []:
         flows = {str(flow).split("·")[0] for flow in row.get("flows") or []}
         if flows & set(MINE) or any((pr.get("role") or "author") == "author" for pr in row.get("prs") or []):
@@ -233,12 +304,26 @@ def waiting(open_: list, statuses: dict, touched=None, ours=None) -> dict:
             if pr.get("state") not in (None, "", "open", "OPEN"):
                 continue
             if (pr.get("role") or "author") == "author" and not pr.get("approvals"):
-                whats.append({"kind": "Review", "what": f"{name} waiting for a review approval", "url": pr.get("url") or ""})
+                whats.append(
+                    {"kind": "Review", "what": f"{name} waiting for a review approval", "url": pr.get("url") or ""}
+                )
             elif pr.get("role") == "reviewer" and pr.get("my_review_state") == "CHANGES_REQUESTED":
-                whats.append({"kind": "Review", "what": f"{name} waiting for the author's changes after our review", "url": pr.get("url") or ""})
+                whats.append(
+                    {
+                        "kind": "Review",
+                        "what": f"{name} waiting for the author's changes after our review",
+                        "url": pr.get("url") or "",
+                    }
+                )
         status = (statuses.get(ticket) or "").strip()
         if merged and ticket in ours and status:
-            whats.append({"kind": "Test", "what": f"{', '.join(merged)} merged, tracker still '{status}': waiting for the testing after the merge", "url": ""})
+            whats.append(
+                {
+                    "kind": "Test",
+                    "what": f"{', '.join(merged)} merged, tracker still '{status}': waiting for the testing after the merge",
+                    "url": "",
+                }
+            )
         if whats:
             out[ticket] = whats
     return out
@@ -246,6 +331,7 @@ def waiting(open_: list, statuses: dict, touched=None, ours=None) -> dict:
 
 def _fmt(pack, fmt: str):
     from .tracker import browse
+
     if fmt == "slack":
         jira = lambda t: f"<{browse(pack, t)}|{t}>"
         plink = lambda a: f"<{a['url']}|{a['what']}>" if a.get("url") else a["what"]
@@ -276,7 +362,7 @@ def sections(pack, acts: dict, titles: dict, fmt: str = "md", open_=None, status
     out = []
 
     named = labels(pack)
-    made = {}   # section id -> its lines, built in the kernel's own order and printed in the pack's
+    made = {}  # section id -> its lines, built in the kernel's own order and printed in the pack's
 
     def block(name, rows):
         if rows and named[name]:
@@ -287,15 +373,44 @@ def sections(pack, acts: dict, titles: dict, fmt: str = "md", open_=None, status
 
     def per(kind, keep=lambda t, a: True):
         return [row(t, acts[t][kind]) for t in sorted(acts) if acts[t].get(kind) and keep(t, acts[t])]
+
     block("testings", per("tested", lambda t, a: t not in ours))
-    opened = [row(t, acts[t]["developed"] + _renamed(acts[t].get("tested") or [], "test results posted on the tracker", "tested, results on the tracker"))
-              for t in sorted(acts) if t in ours and acts[t].get("developed")]
-    merged = [row(t, _renamed([x for x in acts[t]["merged"] if x["what"].endswith("(our PR)")], " (our PR)", ""))
-              for t in sorted(acts) if t in ours and any(x["what"].endswith("(our PR)") for x in acts[t].get("merged") or [])]
-    halves = [line for name, rows in (("opened", opened), ("merged", merged)) if rows and named[name] for line in (named[name], *rows)]
+    opened = [
+        row(
+            t,
+            acts[t]["developed"]
+            + _renamed(
+                acts[t].get("tested") or [], "test results posted on the tracker", "tested, results on the tracker"
+            ),
+        )
+        for t in sorted(acts)
+        if t in ours and acts[t].get("developed")
+    ]
+    merged = [
+        row(t, _renamed([x for x in acts[t]["merged"] if x["what"].endswith("(our PR)")], " (our PR)", ""))
+        for t in sorted(acts)
+        if t in ours and any(x["what"].endswith("(our PR)") for x in acts[t].get("merged") or [])
+    ]
+    halves = [
+        line
+        for name, rows in (("opened", opened), ("merged", merged))
+        if rows and named[name]
+        for line in (named[name], *rows)
+    ]
     block("developments", halves)
-    reviews = [row(t, (acts[t].get("reviewed") or []) + _renamed([x for x in acts[t].get("merged") or [] if x["what"].endswith("(reviewed by us)")], "merged (reviewed by us)", "merged after our review"))
-               for t in sorted(acts) if acts[t].get("reviewed") or any(x["what"].endswith("(reviewed by us)") for x in acts[t].get("merged") or [])]
+    reviews = [
+        row(
+            t,
+            (acts[t].get("reviewed") or [])
+            + _renamed(
+                [x for x in acts[t].get("merged") or [] if x["what"].endswith("(reviewed by us)")],
+                "merged (reviewed by us)",
+                "merged after our review",
+            ),
+        )
+        for t in sorted(acts)
+        if acts[t].get("reviewed") or any(x["what"].endswith("(reviewed by us)") for x in acts[t].get("merged") or [])
+    ]
     block("reviews", reviews)
     block("bumps", per("bumps"))
     block("created", per("created"))
@@ -303,8 +418,15 @@ def sections(pack, acts: dict, titles: dict, fmt: str = "md", open_=None, status
     block("also", per("other", lambda t, a: not any(a.get(k) for k in ("tested", "developed", "reviewed", "merged"))))
     if open_:
         waits = waiting(open_, statuses or {}, touched, ours)
-        block("waiting", [f"- {kind}: " + row(t, [a for a in waits[t] if a["kind"] == kind])[2:]
-                                         for t in sorted(waits) for kind in ("Review", "Test") if any(a["kind"] == kind for a in waits[t])])
+        block(
+            "waiting",
+            [
+                f"- {kind}: " + row(t, [a for a in waits[t] if a["kind"] == kind])[2:]
+                for t in sorted(waits)
+                for kind in ("Review", "Test")
+                if any(a["kind"] == kind for a in waits[t])
+            ],
+        )
     for name in order(pack):
         out.extend(made.get(name) or [])
     while out and out[-1] == "":
@@ -318,15 +440,20 @@ def touched(acts: dict, open_: list, since: float, until: float) -> set:
 
 
 def note(pack, acts, titles, since: float, until: float, fmt: str = "md", open_=None, statuses=None) -> str:
-    head = (f"Standup {datetime.datetime.fromtimestamp(until).astimezone().strftime('%a %d %b %Y')} — "
-            f"since {datetime.datetime.fromtimestamp(since).astimezone().strftime('%a %H:%M')}")
-    body = sections(pack, acts, titles, fmt, open_, statuses, touched(acts, open_, since, until)) or ["- nothing left the machine in this window"]
+    head = (
+        f"Standup {datetime.datetime.fromtimestamp(until).astimezone().strftime('%a %d %b %Y')} — "
+        f"since {datetime.datetime.fromtimestamp(since).astimezone().strftime('%a %H:%M')}"
+    )
+    body = sections(pack, acts, titles, fmt, open_, statuses, touched(acts, open_, since, until)) or [
+        "- nothing left the machine in this window"
+    ]
     return (f"*{head}*" if fmt == "slack" else f"**{head}**") + "\n\n" + "\n".join(body) + "\n"
 
 
 def _statuses(pack, keys) -> dict:
     """The tracker's status per ticket, when the tracker answers; a tracker that cannot leaves every ticket open."""
     from . import tracker, trackers
+
     try:
         reader = trackers.seam(tracker.tracker_for(pack))
     except Exception:
@@ -339,6 +466,7 @@ def _statuses(pack, keys) -> dict:
 def draft(pack, since: float, until: float) -> dict:
     """Collect, name the tickets (tracker titles), build the note in both formats."""
     from .tracker import titles
+
     acts = collect(since, until, pack)
     open_ = open_work(pack)
     keys = sorted(touched(acts, open_, since, until))
@@ -351,7 +479,10 @@ def draft(pack, since: float, until: float) -> dict:
     return {
         "since": datetime.datetime.fromtimestamp(since).astimezone().isoformat(timespec="seconds"),
         "until": datetime.datetime.fromtimestamp(until).astimezone().isoformat(timespec="seconds"),
-        "acts": acts, "titles": named, "waiting": waits, "statuses": statuses,
+        "acts": acts,
+        "titles": named,
+        "waiting": waits,
+        "statuses": statuses,
         "markdown": note(pack, acts, named, since, until, "md", open_, statuses),
         "slack": note(pack, acts, named, since, until, "slack", open_, statuses),
         "items": sum(len(v) for a in acts.values() for v in a.values()) + sum(len(v) for v in waits.values()),

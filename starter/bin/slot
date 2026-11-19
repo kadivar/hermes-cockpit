@@ -21,13 +21,14 @@ Each verb answers with its exit code:  0 ok   1 failed   2 still working (ask ag
 Replace each branch with your own commands (compose, a process manager, a script). Keep them idempotent: cockpit may
 call a verb twice. SLOT_DEPENDENCY names a file that must exist for `up` to work, to show exit 3.
 """
+
 import json
 import os
 import sys
 import time
 
 VERBS = ("up", "down", "reset", "ready", "status")
-WARM_SECONDS = float(os.environ.get("SLOT_WARM_SECONDS", "0"))   # how long `up` takes before `ready` answers 0
+WARM_SECONDS = float(os.environ.get("SLOT_WARM_SECONDS", "0"))  # how long `up` takes before `ready` answers 0
 
 
 def main(argv) -> int:
@@ -35,7 +36,9 @@ def main(argv) -> int:
         print(f"usage: slot {'|'.join(VERBS)} N", file=sys.stderr)
         return 1
     verb, number = argv
-    folder = os.environ.get("COCKPIT_STARTER_STATE") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), os.pardir, ".cockpit-starter")
+    folder = os.environ.get("COCKPIT_STARTER_STATE") or os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), os.pardir, ".cockpit-starter"
+    )
     os.makedirs(folder, exist_ok=True)
     marker = os.path.join(folder, f"slot-{number}.up")
     data = os.path.join(folder, f"slot-{number}.data")
@@ -66,8 +69,16 @@ def main(argv) -> int:
             print(f"slot {number}: not up", file=sys.stderr)
             return 1
         return 2 if warming else 0
-    print(json.dumps({"slot": int(number), "state": "working" if warming else "running" if started else "stopped",
-                      "data": os.path.isfile(data), "since": int(started)}))
+    print(
+        json.dumps(
+            {
+                "slot": int(number),
+                "state": "working" if warming else "running" if started else "stopped",
+                "data": os.path.isfile(data),
+                "since": int(started),
+            }
+        )
+    )
     return 0
 
 

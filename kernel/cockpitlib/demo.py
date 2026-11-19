@@ -11,6 +11,7 @@ moves the branch to the remote. A pull request and a tracker comment follow the 
 It never touches the bound workspace, the Hermes home or a real remote: every COCKPIT_* path of the child shell is
 inside the sandbox, and it refuses to run when one is not.
 """
+
 import json
 import os
 import shutil
@@ -38,7 +39,11 @@ class Demo:
         self.cockpit = [sys.executable, os.path.join(PLUGIN_ROOT, "bin", "cockpit")]
         self.step = 0
         # the child shell: this one's, without anything that names a workspace, a pack or a lane
-        self.env = {name: value for name, value in os.environ.items() if not name.startswith("COCKPIT_") and name != "PYTEST_CURRENT_TEST"}
+        self.env = {
+            name: value
+            for name, value in os.environ.items()
+            if not name.startswith("COCKPIT_") and name != "PYTEST_CURRENT_TEST"
+        }
 
     # ---- the sandbox
     def build(self) -> None:
@@ -52,8 +57,23 @@ class Demo:
         lost = sandbox.outside(self.base, self.env)
         if lost:
             raise CockpitError(f"the demo's shell would reach outside its sandbox ({', '.join(lost)}): nothing was run")
-        done = self.run([*self.cockpit, "init", self.made["workspace"], "--no-production", "--write", "--no-bind", "--pack",
-                         os.path.dirname(pack), "--tracker", "command", "--project", TICKET.split("-")[0]], quiet=True)
+        done = self.run(
+            [
+                *self.cockpit,
+                "init",
+                self.made["workspace"],
+                "--no-production",
+                "--write",
+                "--no-bind",
+                "--pack",
+                os.path.dirname(pack),
+                "--tracker",
+                "command",
+                "--project",
+                TICKET.split("-")[0],
+            ],
+            quiet=True,
+        )
         if done.returncode != 0:
             raise CockpitError(f"the demo could not write its pack: {(done.stderr or done.stdout).strip()[-400:]}")
         self._local(pack)
@@ -64,8 +84,15 @@ class Demo:
     def _local(self, pack: str) -> None:
         """The pack init wrote, with the forge and the tracker kept in files inside the sandbox."""
         import yaml
+
         raw = yaml.safe_load(open(pack, encoding="utf-8"))
-        raw["forge"] = {**(raw.get("forge") or {}), "kind": "local", "org": ORG, "human_login": "you", "local": {"root": self.forge_root}}
+        raw["forge"] = {
+            **(raw.get("forge") or {}),
+            "kind": "local",
+            "org": ORG,
+            "human_login": "you",
+            "local": {"root": self.forge_root},
+        }
         raw.pop("github_org", None)
         tracker = {key: value for key, value in (raw.get("tracker") or {}).items() if key in ("project", "url")}
         raw["tracker"] = {**tracker, "kind": "local", "local": {"root": os.path.join(self.base, "tracker")}}
@@ -79,7 +106,11 @@ class Demo:
             yaml.safe_dump(told, handle, sort_keys=False)
         # init looks for repos beside the workspace; the sandbox keeps its one under the root, as the fixtures do
         with open(os.path.join(os.path.dirname(pack), "repos.yaml"), "w", encoding="utf-8") as handle:
-            yaml.safe_dump({"repos": [{"name": REPO, "path": f"repos/{REPO}", "base": "main", "gates": []}]}, handle, sort_keys=False)
+            yaml.safe_dump(
+                {"repos": [{"name": REPO, "path": f"repos/{REPO}", "base": "main", "gates": []}]},
+                handle,
+                sort_keys=False,
+            )
 
     # ---- running and saying
     def run(self, argv, lane: bool = False, stdin: str = "", quiet: bool = False, cwd: str = ""):
@@ -89,7 +120,9 @@ class Demo:
         lost = sandbox.outside(self.base, env)
         if lost:
             raise CockpitError(f"the demo's shell would reach outside its sandbox ({', '.join(lost)}): nothing was run")
-        done = subprocess.run(argv, input=stdin, capture_output=True, text=True, env=env, cwd=cwd or self.base, check=False, timeout=300)
+        done = subprocess.run(
+            argv, input=stdin, capture_output=True, text=True, env=env, cwd=cwd or self.base, check=False, timeout=300
+        )
         if not quiet:
             self.say("    $ " + ("COCKPIT_LANE=" + LANE + " " if lane else "") + self._short(argv))
             for line in (done.stdout + done.stderr).strip().splitlines()[-8:]:
@@ -98,6 +131,7 @@ class Demo:
 
     def _short(self, argv) -> str:
         import shlex
+
         words = ["cockpit", *argv[2:]] if argv[:2] == self.cockpit else list(argv)
         return shlex.join(words).replace(self.base, "<sandbox>")
 
@@ -110,13 +144,26 @@ class Demo:
             raise CockpitError(f"the demo stopped at step {self.step} ({what}): exit {done.returncode}")
 
     def git(self, *argv, where: str = "") -> str:
-        done = subprocess.run(["git", *argv], capture_output=True, text=True, env={**self.env, **sandbox.AUTHOR}, cwd=where or self.repo, check=False)
+        done = subprocess.run(
+            ["git", *argv],
+            capture_output=True,
+            text=True,
+            env={**self.env, **sandbox.AUTHOR},
+            cwd=where or self.repo,
+            check=False,
+        )
         if done.returncode != 0:
             raise CockpitError(f"the demo's git {' '.join(argv[:2])} failed: {done.stderr.strip()[-200:]}")
         return done.stdout.strip()
 
     def remote_sha(self) -> str:
-        done = subprocess.run(["git", "--git-dir", self.remote, "rev-parse", "--verify", "-q", BRANCH], capture_output=True, text=True, env=self.env, check=False)
+        done = subprocess.run(
+            ["git", "--git-dir", self.remote, "rev-parse", "--verify", "-q", BRANCH],
+            capture_output=True,
+            text=True,
+            env=self.env,
+            check=False,
+        )
         return done.stdout.strip()
 
     def gate(self, kind: str, summary: str, flags: list, reason: str) -> str:
@@ -131,7 +178,9 @@ class Demo:
         say = self.say
         say("cockpit demo gate: one ticket through the outbox gate, in a sandbox.")
         say(f"sandbox: {self.base}")
-        say("No Hermes, no forge account, no tracker: the remote is a bare git repository, the forge and the tracker are files.")
+        say(
+            "No Hermes, no forge account, no tracker: the remote is a bare git repository, the forge and the tracker are files."
+        )
 
         self.head(f"A lane ({LANE}) commits a change for {TICKET} in its own worktree.")
         tree = os.path.join(self.env["COCKPIT_WT"], TICKET, REPO)
@@ -141,18 +190,28 @@ class Demo:
         self.git("add", "change.txt", where=tree)
         self.git("commit", "-q", "-m", f"{TICKET}: the change", where=tree)
         sha = self.git("rev-parse", BRANCH)
-        say(f"    committed {sha[:10]} on {BRANCH}; the remote does not have the branch: {self.remote_sha() or 'nothing there'}")
+        say(
+            f"    committed {sha[:10]} on {BRANCH}; the remote does not have the branch: {self.remote_sha() or 'nothing there'}"
+        )
 
         self.head("The lane tries to push it itself. The egress hook, which sees every tool call of a lane, refuses.")
         call = {"tool": "terminal", "tool_input": {"command": f"git push origin {BRANCH}"}}
-        hook = self.run([sys.executable, os.path.join(PLUGIN_ROOT, "hooks", "egress.py")], lane=True, stdin=json.dumps(call), quiet=True, cwd=tree)
+        hook = self.run(
+            [sys.executable, os.path.join(PLUGIN_ROOT, "hooks", "egress.py")],
+            lane=True,
+            stdin=json.dumps(call),
+            quiet=True,
+            cwd=tree,
+        )
         say(f"    $ COCKPIT_LANE={LANE} git push origin {BRANCH}")
         try:
             refusal = json.loads(hook.stdout or "{}").get("message") or ""
         except ValueError:
             refusal = ""
         if hook.returncode != 2 or not refusal:
-            raise CockpitError(f"the demo stopped at step {self.step}: the hook did not refuse the push (exit {hook.returncode})")
+            raise CockpitError(
+                f"the demo stopped at step {self.step}: the hook did not refuse the push (exit {hook.returncode})"
+            )
         say(f"      REFUSED (hook exit 2): {refusal}")
         say(f"      the remote still has no {BRANCH}: {self.remote_sha() or 'nothing there'}")
 
@@ -163,7 +222,10 @@ class Demo:
         self.must(self.run([*self.cockpit, "outbox", "verify", push]), "outbox verify")
 
         self.head("A reviewer endorses it. You are standing in for the gatekeeper here.")
-        self.must(self.run([*self.cockpit, "outbox", "endorse", push, "low", "one file, matches the ticket"]), "outbox endorse")
+        self.must(
+            self.run([*self.cockpit, "outbox", "endorse", push, "low", "one file, matches the ticket"]),
+            "outbox endorse",
+        )
 
         self.head("A dry run shows exactly what a publish would do, and does none of it.")
         self.must(self.run([*self.cockpit, "publish", "--id", push, "--dry-run"]), "publish --dry-run")
@@ -183,42 +245,66 @@ class Demo:
         say(f"    $ git --git-dir <sandbox>/forge/{ORG}/{REPO}.git rev-parse {BRANCH}")
         say(f"      {there}")
         if there != sha:
-            raise CockpitError(f"the demo stopped at step {self.step}: the remote has {there or 'nothing'}, the lane committed {sha}")
+            raise CockpitError(
+                f"the demo stopped at step {self.step}: the remote has {there or 'nothing'}, the lane committed {sha}"
+            )
         say("      the same commit: the only way out was through the gate.")
 
         self.head("A pull request and a tracker comment go the same way, to the forge and the tracker kept in files.")
-        say("    (the starter pack also holds an intent whose lane did not load the skill for it; no lane session runs here,")
+        say(
+            "    (the starter pack also holds an intent whose lane did not load the skill for it; no lane session runs here,"
+        )
         say("     so that one rule is left out of the sandbox's pack)")
         body = os.path.join(self.env["COCKPIT_WORKSPACE"], "pr.md")
         with open(body, "w", encoding="utf-8") as handle:
             handle.write(f"Ticket {TICKET}\n\nOne file, as the ticket asks.\n")
-        opened = self.gate("open-pr", f"open the pull request for {TICKET}",
-                           ["--repo", REPO, "--branch", BRANCH, "--title", f"{TICKET}: the change", "--body-file", body], "matches the pushed branch")
+        opened = self.gate(
+            "open-pr",
+            f"open the pull request for {TICKET}",
+            ["--repo", REPO, "--branch", BRANCH, "--title", f"{TICKET}: the change", "--body-file", body],
+            "matches the pushed branch",
+        )
         self.must(self.run([*self.cockpit, "publish", "--id", opened]), "publish open-pr")
         from .forges.local import LocalForge
         from .trackers.local import LocalTracker
+
         forge = LocalForge({"forge": {"org": ORG, "human_login": "you"}}, root=self.forge_root)
         pull = forge.pr(REPO, 1)
-        say(f"      read back from the local forge: pull request #{pull['number']} \"{pull['title']}\", {pull['head']['ref']} at {pull['head']['sha'][:10]}")
+        say(
+            f'      read back from the local forge: pull request #{pull["number"]} "{pull["title"]}", {pull["head"]["ref"]} at {pull["head"]["sha"][:10]}'
+        )
         tracker = LocalTracker({}, root=os.path.join(self.base, "tracker"))
         tracker.seed(TICKET, "The demo's ticket")
-        note = self.gate("tracker-comment", f"say on {TICKET} that the pull request is open", ["--issue", TICKET, "--body", "The pull request is open: one file, as asked."],
-                         "says what happened")
+        note = self.gate(
+            "tracker-comment",
+            f"say on {TICKET} that the pull request is open",
+            ["--issue", TICKET, "--body", "The pull request is open: one file, as asked."],
+            "says what happened",
+        )
         self.must(self.run([*self.cockpit, "publish", "--id", note]), "publish tracker-comment")
         row = tracker.comments(TICKET)[-1]
-        say(f"      read back from the local tracker: comment {row['id']} on {TICKET} by {row['author']}: \"{row['text']}\"")
-        say("\nThat is the gate: a lane proposes, a reviewer endorses, a human publishes, and every write is read back.")
+        say(
+            f'      read back from the local tracker: comment {row["id"]} on {TICKET} by {row["author"]}: "{row["text"]}"'
+        )
+        say(
+            "\nThat is the gate: a lane proposes, a reviewer endorses, a human publishes, and every write is read back."
+        )
 
     def gate_new(self, kind: str, summary: str, flags: list) -> str:
-        new = self.run([*self.cockpit, "outbox", "new", TICKET, kind, "--card", "t_demo", "--summary", summary, *flags], lane=True)
+        new = self.run(
+            [*self.cockpit, "outbox", "new", TICKET, kind, "--card", "t_demo", "--summary", summary, *flags], lane=True
+        )
         self.must(new, f"outbox new {kind}")
         return self._intent(kind)
 
     def _intent(self, kind: str) -> str:
         from .intents import canonical
         from .paths import DEFAULT_RECORDS
+
         folder = os.path.join(self.env["COCKPIT_WORKSPACE"], DEFAULT_RECORDS, "outbox", TICKET)
-        name = sorted(item for item in os.listdir(folder) if item.endswith(f"-{canonical(kind)}.json"))[-1][:-len(".json")]   # a record keeps the type's first name
+        name = sorted(item for item in os.listdir(folder) if item.endswith(f"-{canonical(kind)}.json"))[-1][
+            : -len(".json")
+        ]  # a record keeps the type's first name
         return f"{TICKET}/{name}"
 
 

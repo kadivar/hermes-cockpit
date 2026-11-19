@@ -6,6 +6,7 @@ Runs inside Hermes's environment (see cockpitlib.hermesrt): the standard library
 stdin: {"providers": [slug, ...]}. stdout: {"results": [{"provider", "windows": [...], "unavailable"}]}, in order.
 A read-only fetch: it never rotates, refreshes or benches a credential.
 """
+
 import json
 import sys
 
@@ -15,13 +16,20 @@ from agent.account_usage import fetch_account_usage
 def _read(provider):
     try:
         snapshot = fetch_account_usage(provider, read_only=True)
-    except Exception as exc:   # one provider's reader failing leaves the others
+    except Exception as exc:  # one provider's reader failing leaves the others
         return {"provider": provider, "windows": [], "unavailable": str(exc)[:200]}
     if snapshot is None:
         return {"provider": provider, "windows": [], "unavailable": "no usage reader"}
-    windows = [{"label": window.label, "used_percent": float(window.used_percent),
-                "resets_at": window.reset_at.isoformat() if window.reset_at else None, "scope": window.scope}
-               for window in snapshot.windows if window.used_percent is not None]
+    windows = [
+        {
+            "label": window.label,
+            "used_percent": float(window.used_percent),
+            "resets_at": window.reset_at.isoformat() if window.reset_at else None,
+            "scope": window.scope,
+        }
+        for window in snapshot.windows
+        if window.used_percent is not None
+    ]
     return {"provider": provider, "windows": windows, "unavailable": snapshot.unavailable_reason or ""}
 
 

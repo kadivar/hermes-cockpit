@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Load a pack. Skill directories are absolute or {pack}/<folder>. The shipped fixture may use @anchors."""
+
 import copy
 import os
 import re
@@ -13,16 +14,73 @@ from .errors import PackError
 from .intents import TICKET_RE
 
 KNOWN = {
-    "name", "board", "github_org", "jira_url", "jira_project", "ticket_pattern",
-    "branch_prefix", "commit_trailer", "base_branch", "workspace_branch", "human_browser_port",
-    "seats", "budget", "shared_chrome_hours", "skills_dir", "providers", "roles",
-    "slot_provider", "finding_labels", "agent",
-    "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
-    "hours", "standup_hour", "standup_enabled", "standup", "grooming", "bump_sequence", "advisories", "runtime", "slot_browser", "dev_servers", "records_dir",
+    "name",
+    "board",
+    "github_org",
+    "jira_url",
+    "jira_project",
+    "ticket_pattern",
+    "branch_prefix",
+    "commit_trailer",
+    "base_branch",
+    "workspace_branch",
+    "human_browser_port",
+    "seats",
+    "budget",
+    "shared_chrome_hours",
+    "skills_dir",
+    "providers",
+    "roles",
+    "slot_provider",
+    "finding_labels",
+    "agent",
+    "refused",
+    "allowed",
+    "stores",
+    "privileged",
+    "logins",
+    "notify",
+    "working_days",
+    "scratch",
+    "hours",
+    "standup_hour",
+    "standup_enabled",
+    "standup",
+    "grooming",
+    "bump_sequence",
+    "advisories",
+    "runtime",
+    "slot_browser",
+    "dev_servers",
+    "records_dir",
     "seat_config",
-    "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
-    "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
-    "ide", "desktop", "board_done_days", "asks", "protected_branches", "lanes", "demo_login_origins", "worktree_gc",
+    "extra_plugins",
+    "board_workdir",
+    "testflow",
+    "mcp_servers",
+    "slots",
+    "plugins",
+    "kickoff",
+    "helpers",
+    "tracker",
+    "forge",
+    "outbox",
+    "watchers",
+    "perf",
+    "export",
+    "environments",
+    "capacity",
+    "prompts",
+    "advisor",
+    "awake",
+    "ide",
+    "desktop",
+    "board_done_days",
+    "asks",
+    "protected_branches",
+    "lanes",
+    "demo_login_origins",
+    "worktree_gc",
 }
 # Fixes to the Hermes Desktop a pack may opt into by name (desktop.overrides); what each one writes lives in the
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
@@ -32,19 +90,27 @@ DESKTOP_KEYS = ("overrides", "mermaid_url", "live_jobs", "done_recent_hours", "d
 # of each desktop.hints key. The page prints what the route sends, so a pack with other skills says so in its own words.
 DESKTOP_HINTS = {
     "bumps_tab": "Bumps → reviewer (organize-bumps on a repo)",
-    "review": ("The reviewer checks each PR head out in a worktree, runs your pr-review skill (review → judge → moderate) against the real "
-               "code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing "
-               "reaches the forge before that."),
-    "bumps": ("Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch "
-              "confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), "
-              "and the approval once CI is green — every write comes back here for you to publish. The weekday scan offers the candidates "
-              "in the Inbox by itself."),
-    "rereview": ("the reviewer lane runs your pr-review skill's open verify on your threads (sufficient / insufficient / deferred), reviews "
-                 "only the diff since your last review with local-review and finding-moderation, and writes one review intent for your "
-                 "publish"),
-    "bumps_start": ("Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget "
-                    "onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to "
-                    "publish. Dismiss what a colleague takes."),
+    "review": (
+        "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review → judge → moderate) against the real "
+        "code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing "
+        "reaches the forge before that."
+    ),
+    "bumps": (
+        "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch "
+        "confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), "
+        "and the approval once CI is green — every write comes back here for you to publish. The weekday scan offers the candidates "
+        "in the Inbox by itself."
+    ),
+    "rereview": (
+        "the reviewer lane runs your pr-review skill's open verify on your threads (sufficient / insufficient / deferred), reviews "
+        "only the diff since your last review with local-review and finding-moderation, and writes one review intent for your "
+        "publish"
+    ),
+    "bumps_start": (
+        "Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget "
+        "onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to "
+        "publish. Dismiss what a colleague takes."
+    ),
 }
 
 
@@ -52,13 +118,15 @@ def desktop_hints(pack) -> dict:
     """{id: text}: the Desktop's help texts in force, the pack's desktop.hints over the kernel's own."""
     raw = ((pack or {}).get("desktop") or {}).get("hints") or {}
     return {name: str(raw.get(name) or text) for name, text in DESKTOP_HINTS.items()}
+
+
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
 BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate", "platform-map")
 NAMESPACE = "cockpit:"
 DEFAULT_TICKET = r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$"
 LOOSE_SAMPLES = ("task-1", "TASK", "1-2", "not a ticket")
-PACK_ANCHOR = "{pack}/"   # skills_dir: a folder of the pack's own, written relative to it
+PACK_ANCHOR = "{pack}/"  # skills_dir: a folder of the pack's own, written relative to it
 
 
 def policy(pack) -> dict:
@@ -73,8 +141,11 @@ def policy(pack) -> dict:
     if not isinstance(logins, dict) or not isinstance(notify, dict):
         raise PackError("logins and notify must be mappings")
     if privileged.get("on_deny") not in (None, "block", "resume"):
-        raise PackError("privileged.on_deny is block (the row stays blocked) or resume (the lane carries on and records the row)")
+        raise PackError(
+            "privileged.on_deny is block (the row stays blocked) or resume (the lane carries on and records the row)"
+        )
     from .notify import EVENT
+
     for event, argv in notify.items():
         if not isinstance(event, str) or not EVENT.match(event):
             raise PackError(f"notify {event}: an event name is lowercase words")
@@ -110,12 +181,13 @@ def _policy(data) -> None:
 
 def plugin_root() -> str:
     from .paths import PLUGIN_ROOT
+
     return PLUGIN_ROOT
 
 
-_TRAIL = threading.local()   # .seen: {(path, how)} while a load runs in this thread, so the load knows what it read
-_LOADED = {}                 # pack path -> (stamp, trail, the loaded pack)
-TREE_LIMIT = 2000            # a pack folder with more entries than this is not stamped: its pack is loaded every time
+_TRAIL = threading.local()  # .seen: {(path, how)} while a load runs in this thread, so the load knows what it read
+_LOADED = {}  # pack path -> (stamp, trail, the loaded pack)
+TREE_LIMIT = 2000  # a pack folder with more entries than this is not stamped: its pack is loaded every time
 
 
 def _note(path, how) -> None:
@@ -155,7 +227,7 @@ def _state(path, how):
     except OSError:
         return None
     if how == "dir":
-        return stat.S_ISDIR(seen.st_mode)   # asked only whether it is a folder: what it holds may change freely
+        return stat.S_ISDIR(seen.st_mode)  # asked only whether it is a folder: what it holds may change freely
     return (seen.st_mtime_ns, seen.st_size, seen.st_ino)
 
 
@@ -181,9 +253,18 @@ def _stamp(path: str, trail):
         return None
     from . import registry
     from .paths import binding_file
-    places = tuple(sorted((key, value) for key, value in os.environ.items() if key.startswith("COCKPIT_") or key == "HOME"))
-    return (tree, tuple((item, how, _state(item, how)) for item, how in sorted(trail)), _state(binding_file(), "file"), places,
-            len(registry._kinds), len(registry._modes))
+
+    places = tuple(
+        sorted((key, value) for key, value in os.environ.items() if key.startswith("COCKPIT_") or key == "HOME")
+    )
+    return (
+        tree,
+        tuple((item, how, _state(item, how)) for item, how in sorted(trail)),
+        _state(binding_file(), "file"),
+        places,
+        len(registry._kinds),
+        len(registry._modes),
+    )
 
 
 def load(path: str) -> dict:
@@ -214,6 +295,7 @@ def _refusal(exc: Exception) -> Exception:
     """What a failed load raises: the kernel's own errors as they are; a file that is not YAML and a value whose shape no
     check expected as a PackError that names the file, or the check that met the value. A pack never crashes its reader."""
     from .errors import CockpitError
+
     if isinstance(exc, CockpitError):
         return exc
     if isinstance(exc, yaml.YAMLError):
@@ -222,13 +304,19 @@ def _refusal(exc: Exception) -> Exception:
         return PackError(f"{where}not valid YAML: {getattr(exc, 'problem', None) or ' '.join(str(exc).split())[:160]}")
     step = exc.__traceback__
     inner = None
-    while step is not None:   # the innermost check of this package that met the value
+    while step is not None:  # the innermost check of this package that met the value
         if os.path.dirname(step.tb_frame.f_code.co_filename) == os.path.dirname(os.path.abspath(__file__)):
             inner = step.tb_frame.f_code
         step = step.tb_next
-    place = f"{os.path.splitext(os.path.basename(inner.co_filename))[0]}.{inner.co_name.lstrip('_')}" if inner is not None else "the loader"
-    return PackError(f"a value in the pack has a shape {place} cannot read ({type(exc).__name__}: {' '.join(str(exc).split())[:160]}): "
-                     "`cockpit pack explain <key>` shows the shape a key takes")
+    place = (
+        f"{os.path.splitext(os.path.basename(inner.co_filename))[0]}.{inner.co_name.lstrip('_')}"
+        if inner is not None
+        else "the loader"
+    )
+    return PackError(
+        f"a value in the pack has a shape {place} cannot read ({type(exc).__name__}: {' '.join(str(exc).split())[:160]}): "
+        "`cockpit pack explain <key>` shows the shape a key takes"
+    )
 
 
 def _read_raw(path: str) -> dict:
@@ -296,7 +384,9 @@ def problems(path: str) -> list:
                 # a check that met what an earlier failed check left unsettled, with no dependency written for it
                 found.append(f"{name}: not checked: depends on {failed[-1]} ({type(exc).__name__})")
             else:
-                found.append(str(_refusal(exc)))   # with no failed check before it: the line a load raises, naming the check
+                found.append(
+                    str(_refusal(exc))
+                )  # with no failed check before it: the line a load raises, naming the check
             failed.append(name)
     return found
 
@@ -311,8 +401,11 @@ def _standup_enabled(data) -> None:
 
 
 def _board_done_days(data) -> None:
-    if data.get("board_done_days") is not None and (not isinstance(data["board_done_days"], int) or isinstance(data["board_done_days"], bool)
-                                                    or not 0 <= data["board_done_days"] <= 30):
+    if data.get("board_done_days") is not None and (
+        not isinstance(data["board_done_days"], int)
+        or isinstance(data["board_done_days"], bool)
+        or not 0 <= data["board_done_days"] <= 30
+    ):
         raise PackError("board_done_days is a whole number of days from 0 to 30")
 
 
@@ -325,31 +418,37 @@ def _awake(data) -> None:
 
 def _accounts(data) -> None:
     from .accounts import manifest
+
     manifest(data)
 
 
 def _helpers(data) -> None:
     from .helpers import check
+
     check(data)
 
 
 def _card_kinds(data) -> None:
     from .registry import card_kinds
+
     card_kinds(data)
 
 
 def _kickoff(data) -> None:
     from .registry import check_kickoff
+
     check_kickoff(data)
 
 
 def _kickoff_modes(data) -> None:
     from .registry import kickoff_modes
+
     kickoff_modes(data)
 
 
 def _plugin_pages(data) -> None:
     from .registry import plugin_pages
+
     plugin_pages(data)
 
 
@@ -357,27 +456,68 @@ def _steps() -> tuple:
     """The checks of a load, in the order a load runs them: (name, check). A check raises PackError and may settle a
     value in the pack it is given, which later checks read."""
     return (
-        ("spellings", _resolve_spellings), ("required", _require), ("ticket_pattern", _ticket_pattern),
-        ("protected_branches", _protected_branches), ("skills_dir", _skills_dir), ("grooming", _grooming),
-        ("bump_sequence", _bump_sequence), ("advisories", _advisories), ("hours", _hours), ("runtime", _runtime),
-        ("records_dir", _records_dir), ("mcp_servers", _mcp_servers), ("seat_config", _seat_config), ("extra_plugins", _extra_plugins),
-        ("board_workdir", _board_workdir), ("testflow", _testflow), ("lanes", _lanes), ("asks", _asks), ("slots", _slots),
-        ("providers", _providers), ("ide", _ide), ("desktop", _desktop), ("standup_enabled", _standup_enabled), ("standup", _standup),
-        ("board_done_days", _board_done_days), ("worktree_gc", _worktree_gc), ("seats", _seats), ("plugins", _plugin_blocks),
-        ("tracker", _tracker), ("demo_login_origins", _demo_login_origins), ("forge", _forge), ("outbox", _outbox_policy),
-        ("watchers", _watchers), ("perf_export", _perf_export), ("awake", _awake), ("environments", _environments), ("prompts", _prompts),
-        ("advisor", _advisor), ("companions", _companions), ("tracker_repo", _tracker_repo), ("policy", _policy), ("accounts", _accounts), ("helpers", _helpers),
-        ("card_kinds", _card_kinds), ("kickoff", _kickoff), ("kickoff_modes", _kickoff_modes), ("plugin_pages", _plugin_pages),
+        ("spellings", _resolve_spellings),
+        ("required", _require),
+        ("ticket_pattern", _ticket_pattern),
+        ("protected_branches", _protected_branches),
+        ("skills_dir", _skills_dir),
+        ("grooming", _grooming),
+        ("bump_sequence", _bump_sequence),
+        ("advisories", _advisories),
+        ("hours", _hours),
+        ("runtime", _runtime),
+        ("records_dir", _records_dir),
+        ("mcp_servers", _mcp_servers),
+        ("seat_config", _seat_config),
+        ("extra_plugins", _extra_plugins),
+        ("board_workdir", _board_workdir),
+        ("testflow", _testflow),
+        ("lanes", _lanes),
+        ("asks", _asks),
+        ("slots", _slots),
+        ("providers", _providers),
+        ("ide", _ide),
+        ("desktop", _desktop),
+        ("standup_enabled", _standup_enabled),
+        ("standup", _standup),
+        ("board_done_days", _board_done_days),
+        ("worktree_gc", _worktree_gc),
+        ("seats", _seats),
+        ("plugins", _plugin_blocks),
+        ("tracker", _tracker),
+        ("demo_login_origins", _demo_login_origins),
+        ("forge", _forge),
+        ("outbox", _outbox_policy),
+        ("watchers", _watchers),
+        ("perf_export", _perf_export),
+        ("awake", _awake),
+        ("environments", _environments),
+        ("prompts", _prompts),
+        ("advisor", _advisor),
+        ("companions", _companions),
+        ("tracker_repo", _tracker_repo),
+        ("policy", _policy),
+        ("accounts", _accounts),
+        ("helpers", _helpers),
+        ("card_kinds", _card_kinds),
+        ("kickoff", _kickoff),
+        ("kickoff_modes", _kickoff_modes),
+        ("plugin_pages", _plugin_pages),
     )
 
 
 # What a check reads that an earlier one settles, where it is more than the required keys: a failed check named here
 # leaves the one that waits for it unrun. Every check but the first two waits for the required keys.
 NEEDS = {
-    "spellings": (), "required": (),
-    "accounts": ("required", "companions"), "helpers": ("required", "companions"), "tracker_repo": ("required", "tracker", "companions"),
-    "card_kinds": ("required", "companions", "plugins"), "kickoff": ("required", "companions", "plugins"),
-    "kickoff_modes": ("required", "companions", "plugins"), "plugin_pages": ("required", "plugins"),
+    "spellings": (),
+    "required": (),
+    "accounts": ("required", "companions"),
+    "helpers": ("required", "companions"),
+    "tracker_repo": ("required", "tracker", "companions"),
+    "card_kinds": ("required", "companions", "plugins"),
+    "kickoff": ("required", "companions", "plugins"),
+    "kickoff_modes": ("required", "companions", "plugins"),
+    "plugin_pages": ("required", "plugins"),
 }
 
 
@@ -391,7 +531,7 @@ def _resolve_spellings(data) -> None:
     for old, block, field in SPELLINGS:
         inner = data.get(block)
         if inner is not None and not isinstance(inner, dict):
-            continue   # the block's own validator says what is wrong with it
+            continue  # the block's own validator says what is wrong with it
         if old in data and field not in (inner or {}):
             data[block] = {**(inner or {}), field: data[old]}
         elif old not in data and field in (inner or {}):
@@ -407,16 +547,18 @@ def spelling_conflicts(pack) -> list:
             continue
         first, second = pack[old], inner[field]
         if field == "org" and not second:
-            continue   # an empty forge.org has always meant the top-level one
+            continue  # an empty forge.org has always meant the top-level one
         if str(first or "").rstrip("/") != str(second or "").rstrip("/"):
-            found.append(f"{block}.{field} is given twice with different values ({first} as {old} and {second} as {block}.{field})")
+            found.append(
+                f"{block}.{field} is given twice with different values ({first} as {old} and {second} as {block}.{field})"
+            )
     return found
 
 
 def forge_org(pack):
     """The forge organisation the pack's repos live under, whichever spelling the pack gave it in."""
     pack = pack or {}
-    if pack.get("github_org"):   # an older key written with no value is an absent key
+    if pack.get("github_org"):  # an older key written with no value is an absent key
         return pack["github_org"]
     return (pack.get("forge") or {}).get("org") or ""
 
@@ -447,7 +589,7 @@ def _require(data) -> None:
     tracker = data.get("tracker")
     for key in ("name", "board", "github_org", "jira_url", "jira_project", "seats", "providers", "roles", "skills_dir"):
         if key == "jira_url" and isinstance(tracker, dict) and tracker.get("kind") in TRACKER_KINDS_ON_THE_FORGE:
-            continue   # its tickets are pages of the forge: there is no other URL to give
+            continue  # its tickets are pages of the forge: there is no other URL to give
         if key not in data:
             raise PackError(f"missing {newer[key]} (or its older spelling {key})" if key in newer else f"missing {key}")
 
@@ -492,9 +634,16 @@ SEAT_FIELDS = ("hermes", "soul", "memory_seed", "skills", "mcp", "env", "env_fil
 ROOT_FIELDS = ("soul",)
 # Settings cockpit owns on every seat (setup._seat_settings). An overlay may not set them.
 KERNEL_OWNED = (
-    ("model", "default"), ("model", "provider"), ("hooks_auto_accept",), ("kanban", "auto_decompose"),
-    ("kanban", "review_dispatch"), ("approvals", "unattended_mode"), ("approvals", "cron_mode"),
-    ("approvals", "single_query_mode"), ("delegation", "max_concurrent_children"), ("delegation", "inherit_mcp_toolsets"),
+    ("model", "default"),
+    ("model", "provider"),
+    ("hooks_auto_accept",),
+    ("kanban", "auto_decompose"),
+    ("kanban", "review_dispatch"),
+    ("approvals", "unattended_mode"),
+    ("approvals", "cron_mode"),
+    ("approvals", "single_query_mode"),
+    ("delegation", "max_concurrent_children"),
+    ("delegation", "inherit_mcp_toolsets"),
     ("mcp_servers",),
 )
 
@@ -548,8 +697,15 @@ def _mcp_servers(data) -> None:
         raise PackError("mcp_servers must be a mapping")
     for name, server in raw.items():
         label = f"mcp_servers {name}"
-        if not isinstance(name, str) or not PLUGIN_NAME.match(name) or not isinstance(server, dict) or set(server) - MCP_FIELDS:
-            raise PackError(f"{label}: a name and {{command | url, env_keys, headers_env, include_tools, exclude_tools}}")
+        if (
+            not isinstance(name, str)
+            or not PLUGIN_NAME.match(name)
+            or not isinstance(server, dict)
+            or set(server) - MCP_FIELDS
+        ):
+            raise PackError(
+                f"{label}: a name and {{command | url, env_keys, headers_env, include_tools, exclude_tools}}"
+            )
         if bool(server.get("command")) == bool(server.get("url")):
             raise PackError(f"{label}: a command or a url, not both")
         command = server.get("command") or []
@@ -562,7 +718,9 @@ def _mcp_servers(data) -> None:
         if any(not ENV_NAME.match(key) for key in server.get("env_keys") or []):
             raise PackError(f"{label}.env_keys are environment names")
         headers = server.get("headers_env") or {}
-        if not isinstance(headers, dict) or any(not isinstance(value, str) or not ENV_NAME.match(value) for value in headers.values()):
+        if not isinstance(headers, dict) or any(
+            not isinstance(value, str) or not ENV_NAME.match(value) for value in headers.values()
+        ):
             raise PackError(f"{label}.headers_env maps a header to an environment name")
 
 
@@ -573,7 +731,10 @@ def _seat_env(block, label) -> None:
     """env: plain values a seat's .env carries; env_files: absolute files (mode 600, outside any git tree) for the
     secrets. A name that reads like a secret belongs in an env file."""
     env = block.get("env") or {}
-    if not isinstance(env, dict) or any(not isinstance(key, str) or not ENV_NAME.match(key) or not isinstance(value, (str, int, float)) for key, value in env.items()):
+    if not isinstance(env, dict) or any(
+        not isinstance(key, str) or not ENV_NAME.match(key) or not isinstance(value, (str, int, float))
+        for key, value in env.items()
+    ):
         raise PackError(f"{label}.env maps environment names to plain values")
     secret = next((key for key in env if SECRET_NAME.search(key)), "")
     if secret:
@@ -604,13 +765,22 @@ def seat_env(data, kind: str) -> dict:
 
 def seat_env_files(data, kind: str) -> list:
     config = (data or {}).get("seat_config") or {}
-    return list(dict.fromkeys([*((config.get("_common") or {}).get("env_files") or []), *((config.get(kind) or {}).get("env_files") or [])]))
+    return list(
+        dict.fromkeys(
+            [
+                *((config.get("_common") or {}).get("env_files") or []),
+                *((config.get(kind) or {}).get("env_files") or []),
+            ]
+        )
+    )
 
 
 def mcp_config(data, kind: str) -> dict:
     """The Hermes mcp_servers block for a seat of this kind: _common's servers and the kind's own."""
     config = (data or {}).get("seat_config") or {}
-    names = list(dict.fromkeys([*((config.get("_common") or {}).get("mcp") or []), *((config.get(kind) or {}).get("mcp") or [])]))
+    names = list(
+        dict.fromkeys([*((config.get("_common") or {}).get("mcp") or []), *((config.get(kind) or {}).get("mcp") or [])])
+    )
     rendered = {}
     for name in names:
         server = data["mcp_servers"][name]
@@ -698,7 +868,11 @@ def seat_skills_for(data, kind) -> list:
     """The pack's skill links for a seat kind: _common's, then the kind's own, which win by name."""
     config = (data or {}).get("seat_config") or {}
     own = (config.get(kind) or {}).get("skills") or []
-    common = [skill for skill in (config.get("_common") or {}).get("skills") or [] if skill["name"] not in [s["name"] for s in own]]
+    common = [
+        skill
+        for skill in (config.get("_common") or {}).get("skills") or []
+        if skill["name"] not in [s["name"] for s in own]
+    ]
     return [*common, *own]
 
 
@@ -736,10 +910,40 @@ def _board_workdir(data) -> None:
 
 
 # Verbs the kernel gives a meaning; any other verb a pack names runs through `cockpit slot run`.
-SLOT_VERBS = ("up", "down", "reset", "warm", "ready", "status", "exec", "login", "frontend_start", "frontend_stop",
-              "browser_start", "browser_stop", "test", "gc_probe")
-SLOT_KEYS = {"provider", "max", "ports", "state_dir", "data_dir", "lock_wait_seconds", "idle_minutes", "gc_minutes", "commands",
-             "exec_refuse", "toggles", "session", "stores", "close", "start_repo", "session_card"}
+SLOT_VERBS = (
+    "up",
+    "down",
+    "reset",
+    "warm",
+    "ready",
+    "status",
+    "exec",
+    "login",
+    "frontend_start",
+    "frontend_stop",
+    "browser_start",
+    "browser_stop",
+    "test",
+    "gc_probe",
+)
+SLOT_KEYS = {
+    "provider",
+    "max",
+    "ports",
+    "state_dir",
+    "data_dir",
+    "lock_wait_seconds",
+    "idle_minutes",
+    "gc_minutes",
+    "commands",
+    "exec_refuse",
+    "toggles",
+    "session",
+    "stores",
+    "close",
+    "start_repo",
+    "session_card",
+}
 
 
 def _lanes(data) -> None:
@@ -749,8 +953,11 @@ def _lanes(data) -> None:
     raw = data.get("lanes")
     if raw is None:
         return
-    if not isinstance(raw, dict) or set(raw) - {"by_slot", "browser_session"} \
-            or not all(isinstance(raw.get(key, False), bool) for key in ("by_slot", "browser_session")):
+    if (
+        not isinstance(raw, dict)
+        or set(raw) - {"by_slot", "browser_session"}
+        or not all(isinstance(raw.get(key, False), bool) for key in ("by_slot", "browser_session"))
+    ):
         raise PackError("lanes takes by_slot and browser_session: true or false")
 
 
@@ -764,13 +971,19 @@ def _asks(data) -> None:
     if not isinstance(raw, dict):
         raise PackError("asks maps a name to {mark, label, command, deny}")
     for name, entry in raw.items():
-        if not isinstance(entry, dict) or set(entry) - {"mark", "label", "command", "deny"} or not str(entry.get("mark") or "").strip():
+        if (
+            not isinstance(entry, dict)
+            or set(entry) - {"mark", "label", "command", "deny"}
+            or not str(entry.get("mark") or "").strip()
+        ):
             raise PackError(f"asks.{name} is {{mark, label, command, deny}} with a mark")
         _argv(entry.get("command"), f"asks.{name}.command")
         try:
             [word.format(pack="", lane="", card="", ticket="") for word in entry["command"]]
         except (KeyError, IndexError, ValueError) as exc:
-            raise PackError(f"asks.{name}.command: {exc} (fields: pack, lane, card, ticket; a literal brace is {{{{ or }}}})") from exc
+            raise PackError(
+                f"asks.{name}.command: {exc} (fields: pack, lane, card, ticket; a literal brace is {{{{ or }}}})"
+            ) from exc
 
 
 def _argv(value, label) -> None:
@@ -788,8 +1001,10 @@ def _slots(data) -> None:
         raise PackError(f"slots takes {', '.join(sorted(SLOT_KEYS))}")
     if raw.get("provider", "command") not in ("none", "command"):
         raise PackError("slots.provider is none or command")
-    ports = ({} if raw.get("ports") is None else raw["ports"])
-    if not isinstance(ports, dict) or any(not PLUGIN_NAME.match(str(name)) or not isinstance(base, int) or base < 1 for name, base in ports.items()):
+    ports = {} if raw.get("ports") is None else raw["ports"]
+    if not isinstance(ports, dict) or any(
+        not PLUGIN_NAME.match(str(name)) or not isinstance(base, int) or base < 1 for name, base in ports.items()
+    ):
         raise PackError("slots.ports maps a name to a base port")
     for field in ("max", "lock_wait_seconds", "idle_minutes", "gc_minutes"):
         if field in raw and (not isinstance(raw[field], int) or raw[field] < 0):
@@ -799,11 +1014,15 @@ def _slots(data) -> None:
     for field in ("state_dir", "data_dir"):
         if field in raw and (not isinstance(raw[field], str) or "{slot}" not in raw[field]):
             raise PackError(f"slots.{field} must name {{slot}}")
-    commands = ({} if raw.get("commands") is None else raw["commands"])
+    commands = {} if raw.get("commands") is None else raw["commands"]
     if not isinstance(commands, dict):
         raise PackError("slots.commands maps a verb to {argv, who, passthrough}")
     for verb, entry in commands.items():
-        if not isinstance(entry, dict) or set(entry) - {"argv", "who", "passthrough"} or not PLUGIN_NAME.match(str(verb).replace("_", "-")):
+        if (
+            not isinstance(entry, dict)
+            or set(entry) - {"argv", "who", "passthrough"}
+            or not PLUGIN_NAME.match(str(verb).replace("_", "-"))
+        ):
             raise PackError(f"slots.commands.{verb} is {{argv, who, passthrough}}")
         _argv(entry.get("argv"), f"slots.commands.{verb}.argv")
         if entry.get("who", "both") not in ("human", "lane", "both"):
@@ -811,7 +1030,7 @@ def _slots(data) -> None:
         if "{args...}" in entry["argv"] and not entry.get("passthrough"):
             raise PackError(f"slots.commands.{verb}: {{args...}} needs passthrough: true")
     _patterns_list([] if raw.get("exec_refuse") is None else raw["exec_refuse"], "slots.exec_refuse")
-    toggles = ({} if raw.get("toggles") is None else raw["toggles"])
+    toggles = {} if raw.get("toggles") is None else raw["toggles"]
     if not isinstance(toggles, dict):
         raise PackError("slots.toggles maps a name to {on, off, status}")
     for name, entry in toggles.items():
@@ -824,22 +1043,34 @@ def _slots(data) -> None:
         for action, argv in entry.items():
             _argv(argv, f"slots.toggles.{name}.{action}")
     if raw.get("start_repo") is not None:
-        _argv(raw["start_repo"], "slots.start_repo")   # the Demo card's Start on one app: {slot}, {ticket} and {repo} are filled in
+        _argv(
+            raw["start_repo"], "slots.start_repo"
+        )  # the Demo card's Start on one app: {slot}, {ticket} and {repo} are filled in
     _session_card(raw.get("session_card"))
-    close = ({} if raw.get("close") is None else raw["close"])
-    if not isinstance(close, dict) or set(close) - {"human_only", "keep_stack", "keep_runs"} or any(not isinstance(value, bool) for value in close.values()):
-        raise PackError("slots.close takes human_only, keep_stack and keep_runs, each true or false (human_only: only a manual session closes; "
-                        "keep_stack: the slot's stack stays up for the cleanup; keep_runs: the tester runs of the ticket are not failed)")
-    session = ({} if raw.get("session") is None else raw["session"])
+    close = {} if raw.get("close") is None else raw["close"]
+    if (
+        not isinstance(close, dict)
+        or set(close) - {"human_only", "keep_stack", "keep_runs"}
+        or any(not isinstance(value, bool) for value in close.values())
+    ):
+        raise PackError(
+            "slots.close takes human_only, keep_stack and keep_runs, each true or false (human_only: only a manual session closes; "
+            "keep_stack: the slot's stack stays up for the cleanup; keep_runs: the tester runs of the ticket are not failed)"
+        )
+    session = {} if raw.get("session") is None else raw["session"]
     if not isinstance(session, dict) or set(session) - {"open", "close", "handoff"}:
         raise PackError("slots.session takes open and close (and handoff)")
     for action, argv in session.items():
         _argv(argv, f"slots.session.{action}")
-    stores = ([] if raw.get("stores") is None else raw["stores"])
+    stores = [] if raw.get("stores") is None else raw["stores"]
     if not isinstance(stores, list):
         raise PackError("slots.stores is a list")
     for store in stores:
-        if not isinstance(store, dict) or not store.get("name") or set(store) - {"name", "probe", "capacity", "minimum", "names"}:
+        if (
+            not isinstance(store, dict)
+            or not store.get("name")
+            or set(store) - {"name", "probe", "capacity", "minimum", "names"}
+        ):
             raise PackError("slots.stores entries are {name, probe, capacity, minimum, names}")
         _argv(store.get("probe"), f"slots.stores {store['name']}.probe")
         if "capacity" in store:
@@ -854,17 +1085,24 @@ def _session_card(card) -> None:
     if not isinstance(card, dict) or set(card) - {"apps", "logins", "default"}:
         raise PackError("slots.session_card takes apps, logins and default")
     apps = card.get("apps") or {}
+
     def app_ok(spec) -> bool:
         url = spec.get("url") if isinstance(spec, dict) else spec
-        if isinstance(spec, dict) and (set(spec) - {"url", "repo"} or (spec.get("repo") is not None and not isinstance(spec["repo"], str))):
+        if isinstance(spec, dict) and (
+            set(spec) - {"url", "repo"} or (spec.get("repo") is not None and not isinstance(spec["repo"], str))
+        ):
             return False
         return isinstance(url, str) and url.startswith(("http://", "https://"))
 
     if not isinstance(apps, dict) or not all(isinstance(name, str) and app_ok(spec) for name, spec in apps.items()):
         raise PackError("slots.session_card.apps maps a name to an http(s) URL template, or to {url, repo}")
     logins = card.get("logins") or []
-    if not isinstance(logins, list) or not all(isinstance(row, dict) and set(row) == {"label", "user"} and all(isinstance(value, str) and value for value in row.values())
-                                               for row in logins):
+    if not isinstance(logins, list) or not all(
+        isinstance(row, dict)
+        and set(row) == {"label", "user"}
+        and all(isinstance(value, str) and value for value in row.values())
+        for row in logins
+    ):
         raise PackError("slots.session_card.logins lists {label, user}")
     if card.get("default") is not None and card["default"] not in [row["label"] for row in logins]:
         raise PackError("slots.session_card.default is one of the logins' labels")
@@ -880,16 +1118,27 @@ def _patterns_list(value, label) -> None:
             raise PackError(f"{label}: {exc}") from exc
 
 
-TESTFLOW_KEYS = {"never_write", "run_dir", "review_mark", "send_back", "test_run_posts", "attach", "title", "banners", "evidence_dir",
-                 "plan_file", "results_file"}
+TESTFLOW_KEYS = {
+    "never_write",
+    "run_dir",
+    "review_mark",
+    "send_back",
+    "test_run_posts",
+    "attach",
+    "title",
+    "banners",
+    "evidence_dir",
+    "plan_file",
+    "results_file",
+}
 BANNER_KEYS = ("ok", "not_ok", "in_progress")
-FILE_NAME = re.compile(r"[\w-][\w.-]*")   # one name inside a folder: no separator, no leading dot
+FILE_NAME = re.compile(r"[\w-][\w.-]*")  # one name inside a folder: no separator, no leading dot
 
 
 def _testflow_words(raw) -> None:
     """testflow.title and testflow.banners {ok, not_ok, in_progress}: what a test report is called and the line it gives
     its verdict in. Each is one line of text; the banners differ, since a report is read back by them."""
-    line = (lambda value: isinstance(value, str) and bool(value.strip()) and "\n" not in value and value == value.strip())
+    line = lambda value: isinstance(value, str) and bool(value.strip()) and "\n" not in value and value == value.strip()
     if "title" in raw and raw["title"] is not None and not line(raw["title"]):
         raise PackError("testflow.title is the heading of a test report: one line of text")
     banners = raw.get("banners")
@@ -901,9 +1150,12 @@ def _testflow_words(raw) -> None:
     if not all(line(value) for value in given):
         raise PackError("testflow.banners: each of ok, not_ok and in_progress is one line of text")
     from .testflow import banners as in_force
+
     words = list(in_force({"testflow": {"banners": banners}}).values())
     if len(set(words)) != len(words):
-        raise PackError(f"testflow.banners: the three lines must differ ({', '.join(words)}): a report is read back by them")
+        raise PackError(
+            f"testflow.banners: the three lines must differ ({', '.join(words)}): a report is read back by them"
+        )
 
 
 def _testflow(data) -> None:
@@ -914,25 +1166,38 @@ def _testflow(data) -> None:
     if raw is None:
         return
     if not isinstance(raw, dict) or set(raw) - TESTFLOW_KEYS:
-        raise PackError("testflow takes never_write, run_dir and review_mark (and, optionally, send_back, test_run_posts, attach, title, "
-                        "banners, evidence_dir, plan_file and results_file)")
+        raise PackError(
+            "testflow takes never_write, run_dir and review_mark (and, optionally, send_back, test_run_posts, attach, title, "
+            "banners, evidence_dir, plan_file and results_file)"
+        )
     _testflow_words(raw)
     for key in ("evidence_dir", "plan_file", "results_file"):
         if raw.get(key) is not None and (not isinstance(raw[key], str) or not FILE_NAME.fullmatch(raw[key])):
-            raise PackError(f"testflow.{key} is one file or folder name inside a run's folder (letters, digits, dot, dash, underscore)")
+            raise PackError(
+                f"testflow.{key} is one file or folder name inside a run's folder (letters, digits, dot, dash, underscore)"
+            )
     from .testflow import evidence_dir, plan_file, results_file
+
     names = [reader({"testflow": raw}) for reader in (evidence_dir, plan_file, results_file)]
     if len(set(names)) != len(names):
         raise PackError(f"testflow.evidence_dir, plan_file and results_file must be three names ({', '.join(names)})")
     if raw.get("attach") not in (None, "failed"):
-        raise PackError("testflow.attach is failed (a Test Run results post attaches the failed rows' screenshots and videos, those only)")
+        raise PackError(
+            "testflow.attach is failed (a Test Run results post attaches the failed rows' screenshots and videos, those only)"
+        )
     if raw.get("test_run_posts") not in (None, "kickoff"):
-        raise PackError("testflow.test_run_posts is kickoff (a Test Run report needs a Test kickoff and the human's go)")
+        raise PackError(
+            "testflow.test_run_posts is kickoff (a Test Run report needs a Test kickoff and the human's go)"
+        )
     if "send_back" in raw and not isinstance(raw["send_back"], int):
-        raise PackError("testflow.send_back is the seconds a tester's review request of an unfinished run waits before housekeeping sends it back")
+        raise PackError(
+            "testflow.send_back is the seconds a tester's review request of an unfinished run waits before housekeeping sends it back"
+        )
     if "review_mark" in raw and (not isinstance(raw["review_mark"], str) or not raw["review_mark"].strip()):
         raise PackError("testflow.review_mark is the words of a tester's review request")
-    if "run_dir" in raw and (not isinstance(raw["run_dir"], str) or not re.fullmatch(r"[\w.-]*\{n(:0\d+d)?\}[\w.-]*", raw["run_dir"])):
+    if "run_dir" in raw and (
+        not isinstance(raw["run_dir"], str) or not re.fullmatch(r"[\w.-]*\{n(:0\d+d)?\}[\w.-]*", raw["run_dir"])
+    ):
         raise PackError("testflow.run_dir is a folder name with {n} (or {n:03d})")
     never = raw.get("never_write") or []
     if not isinstance(never, list) or not all(isinstance(item, str) and item for item in never):
@@ -947,6 +1212,7 @@ def _testflow(data) -> None:
 def board_workdir(data) -> str:
     """The pack's board_workdir as an absolute path, or empty."""
     from .paths import root, workspace
+
     raw = (data or {}).get("board_workdir") or ""
     return os.path.normpath(raw.format(workspace=workspace(), root=root())) if raw else ""
 
@@ -964,6 +1230,7 @@ def _records_dir(data) -> None:
 def _hours(data) -> None:
     """hours: each job's time, a whole hour or "HH:MM"; the *_minutes, *_hours and *_seconds keys are counts."""
     from .window import clock
+
     for name, value in (data.get("hours") or {}).items():
         if name.endswith(("_minutes", "_hours", "_seconds")):
             if not isinstance(value, (int, float)) or value <= 0:
@@ -980,6 +1247,7 @@ def _grooming(data) -> None:
     {name, intent, field, event}: done once an intent of that type for the PR is published (with that payload field,
     with that review event)."""
     from .intents import FIELDS, TYPES, canonical
+
     raw = data.get("grooming") or []
     if not isinstance(raw, list):
         raise PackError("grooming")
@@ -988,12 +1256,25 @@ def _grooming(data) -> None:
         if isinstance(item, str) and item.strip():
             names.append(item.strip())
             continue
-        if not isinstance(item, dict) or set(item) - {"name", "intent", "field", "event"} or not str(item.get("name") or "").strip() \
-                or canonical(item.get("intent")) not in TYPES or (item.get("field") and item["field"] not in FIELDS):
-            raise PackError("grooming lists act names, or {name, intent, field, event} with an intent type and a payload field")
+        if (
+            not isinstance(item, dict)
+            or set(item) - {"name", "intent", "field", "event"}
+            or not str(item.get("name") or "").strip()
+            or canonical(item.get("intent")) not in TYPES
+            or (item.get("field") and item["field"] not in FIELDS)
+        ):
+            raise PackError(
+                "grooming lists act names, or {name, intent, field, event} with an intent type and a payload field"
+            )
         names.append(item["name"].strip())
-        rules.append({"name": item["name"].strip(), "intent": canonical(item["intent"]), "field": item.get("field") or "",
-                      "event": item.get("event") or ""})
+        rules.append(
+            {
+                "name": item["name"].strip(),
+                "intent": canonical(item["intent"]),
+                "field": item.get("field") or "",
+                "event": item.get("event") or "",
+            }
+        )
     data["grooming"] = names
     data["grooming_rules"] = rules
 
@@ -1004,15 +1285,25 @@ def _bump_sequence(data) -> None:
     (a pr-edit stage names the payload fields that make it, an approval its review event); each stage waits for the one
     before it, or for one of `after`. The stages after the barrier wait until every PR of the repo's batch is through it."""
     from .intents import EVENTS, FIELDS, TYPES, canonical
+
     raw = data.get("bump_sequence")
     if raw is None:
         return
-    if not isinstance(raw, dict) or set(raw) - {"stages", "barrier"} or not isinstance(raw.get("stages"), list) or not raw["stages"]:
+    if (
+        not isinstance(raw, dict)
+        or set(raw) - {"stages", "barrier"}
+        or not isinstance(raw.get("stages"), list)
+        or not raw["stages"]
+    ):
         raise PackError("bump_sequence takes stages: [{name, intent, field, event, after}] and barrier: <stage>")
     stages = []
     for item in raw["stages"]:
-        if not isinstance(item, dict) or set(item) - {"name", "intent", "field", "event", "after"} or not str(item.get("name") or "").strip() \
-                or canonical(item.get("intent")) not in TYPES:
+        if (
+            not isinstance(item, dict)
+            or set(item) - {"name", "intent", "field", "event", "after"}
+            or not str(item.get("name") or "").strip()
+            or canonical(item.get("intent")) not in TYPES
+        ):
             raise PackError("bump_sequence stage: {name, intent, field, event, after} with an intent type")
         fields = item.get("field") or []
         fields = [fields] if isinstance(fields, str) else fields
@@ -1027,7 +1318,15 @@ def _bump_sequence(data) -> None:
             raise PackError(f"bump_sequence stage {item['name']}: after names earlier stages")
         if item["name"] in known:
             raise PackError(f"bump_sequence stage {item['name']} is named twice")
-        stages.append({"name": item["name"], "intent": canonical(item["intent"]), "fields": fields, "event": item.get("event") or "", "after": after})
+        stages.append(
+            {
+                "name": item["name"],
+                "intent": canonical(item["intent"]),
+                "fields": fields,
+                "event": item.get("event") or "",
+                "after": after,
+            }
+        )
     barrier = raw.get("barrier") or ""
     if barrier and barrier not in [stage["name"] for stage in stages]:
         raise PackError(f"bump_sequence barrier {barrier} is not a stage")
@@ -1039,6 +1338,7 @@ def _advisories(data) -> None:
     high_days}, minutes}. Without the block the watch is off."""
     from .advisories.match import ALERT
     from .advisories.sources import NAMES
+
     raw = data.get("advisories")
     if raw is None:
         return
@@ -1048,10 +1348,22 @@ def _advisories(data) -> None:
     if named is not None and (not isinstance(named, list) or not named or any(name not in NAMES for name in named)):
         raise PackError(f"advisories.sources names sources from {', '.join(NAMES)}")
     alert = raw.get("alert") or {}
-    if not isinstance(alert, dict) or set(alert) - set(ALERT) \
-            or any(not isinstance(alert[key], bool) for key in ("critical", "exploited", "patch_scheduled") if key in alert) \
-            or ("high_days" in alert and (isinstance(alert["high_days"], bool) or not isinstance(alert["high_days"], int) or alert["high_days"] < 0)):
-        raise PackError("advisories.alert takes critical, exploited, patch_scheduled (true or false) and high_days (days, 0 for never)")
+    if (
+        not isinstance(alert, dict)
+        or set(alert) - set(ALERT)
+        or any(not isinstance(alert[key], bool) for key in ("critical", "exploited", "patch_scheduled") if key in alert)
+        or (
+            "high_days" in alert
+            and (
+                isinstance(alert["high_days"], bool)
+                or not isinstance(alert["high_days"], int)
+                or alert["high_days"] < 0
+            )
+        )
+    ):
+        raise PackError(
+            "advisories.alert takes critical, exploited, patch_scheduled (true or false) and high_days (days, 0 for never)"
+        )
     minutes = raw.get("minutes")
     if minutes is not None and (isinstance(minutes, bool) or not isinstance(minutes, int) or not 5 <= minutes <= 1440):
         raise PackError("advisories.minutes is how often the watch runs, 5 to 1440")
@@ -1080,9 +1392,14 @@ def _skills(data) -> list:
             path = os.path.realpath(os.path.join(data["_dir"], name))
         elif item.startswith(PACK_ANCHOR):
             # a folder of the pack itself, so a pack names its own skills without this machine's path
-            inner = item[len(PACK_ANCHOR):]
+            inner = item[len(PACK_ANCHOR) :]
             path = os.path.realpath(os.path.join(data["_dir"], inner))
-            if not inner or os.path.isabs(inner) or ".." in inner.split("/") or not (path + os.sep).startswith(os.path.realpath(data["_dir"]) + os.sep):
+            if (
+                not inner
+                or os.path.isabs(inner)
+                or ".." in inner.split("/")
+                or not (path + os.sep).startswith(os.path.realpath(data["_dir"]) + os.sep)
+            ):
                 raise PackError(f"skills_dir {item}: {PACK_ANCHOR}<folder> names a folder inside the pack")
         else:
             if (not os.path.isabs(item)) or (".." in item.split(os.sep)):
@@ -1104,7 +1421,9 @@ def _providers(data) -> None:
         raise PackError("providers.coding.command required")
     coding.setdefault("display_name", "Chat")
     lane_glob = coding.get("lane_transcript_glob")
-    if lane_glob is not None and (not isinstance(lane_glob, str) or not ("{card}" in lane_glob or "{card_slug}" in lane_glob)):
+    if lane_glob is not None and (
+        not isinstance(lane_glob, str) or not ("{card}" in lane_glob or "{card_slug}" in lane_glob)
+    ):
         raise PackError("providers.coding.lane_transcript_glob must name {card} or {card_slug}")
     if "chat" in providers:
         chat = providers["chat"]
@@ -1119,14 +1438,20 @@ def _providers(data) -> None:
         glob_text = chat.get("session_glob")
         if glob_text is not None and (not isinstance(glob_text, str) or "{session}" not in glob_text):
             raise PackError("providers.chat.session_glob must name {session}")
-        unknown = [key for key in chat if key not in ("command", "resume", "fork", "session_glob", "display_name", "cwd", "env")]
+        unknown = [
+            key
+            for key in chat
+            if key not in ("command", "resume", "fork", "session_glob", "display_name", "cwd", "env")
+        ]
         if unknown:
             raise PackError(f"providers.chat: unknown key {unknown[0]}")
         if chat.get("cwd") is not None and (not isinstance(chat["cwd"], str) or not chat["cwd"]):
             raise PackError("providers.chat.cwd is a folder: {ticket}, {wt}, {workspace} and {root} are filled in")
         chat_env = chat.get("env")
-        if chat_env is not None and (not isinstance(chat_env, dict) or not all(isinstance(key, str) and key and isinstance(value, str)
-                                                                              for key, value in chat_env.items())):
+        if chat_env is not None and (
+            not isinstance(chat_env, dict)
+            or not all(isinstance(key, str) and key and isinstance(value, str) for key, value in chat_env.items())
+        ):
             raise PackError("providers.chat.env maps a variable to a text ({PATH} is the current PATH)")
     roles = data["roles"]
     if not isinstance(roles, dict):
@@ -1166,7 +1491,9 @@ def _desktop(data) -> None:
     "all" stream merges (none: every ticket)."""
     raw = data.get("desktop") or {}
     if not isinstance(raw, dict) or [key for key in raw if key not in DESKTOP_KEYS]:
-        raise PackError("desktop takes overrides (and mermaid_url, live_jobs, done_recent_hours, diff_held_suffix, hints)")
+        raise PackError(
+            "desktop takes overrides (and mermaid_url, live_jobs, done_recent_hours, diff_held_suffix, hints)"
+        )
     hints = raw.get("hints")
     if hints is not None:
         if not isinstance(hints, dict) or set(hints) - set(DESKTOP_HINTS):
@@ -1176,12 +1503,18 @@ def _desktop(data) -> None:
                 raise PackError(f"desktop.hints.{name} is one line of text of at most 600 characters")
     suffix = raw.get("diff_held_suffix")
     if suffix is not None and (not isinstance(suffix, str) or not re.fullmatch(r"[\w.-]*", suffix)):
-        raise PackError("desktop.diff_held_suffix is the end of a branch name (letters, digits, dot, dash, underscore), or empty for none")
+        raise PackError(
+            "desktop.diff_held_suffix is the end of a branch name (letters, digits, dot, dash, underscore), or empty for none"
+        )
     recent = raw.get("done_recent_hours")
     if recent is not None and (not isinstance(recent, int) or isinstance(recent, bool) or not 1 <= recent <= 24 * 30):
-        raise PackError("desktop.done_recent_hours is a whole number of hours from 1 to 720 (the Board's Done keeps a ticket in view this long)")
+        raise PackError(
+            "desktop.done_recent_hours is a whole number of hours from 1 to 720 (the Board's Done keeps a ticket in view this long)"
+        )
     url = raw.get("mermaid_url")
-    if url is not None and (not isinstance(url, str) or not url.startswith("https://") or any(ch in url for ch in "'\"<> ")):
+    if url is not None and (
+        not isinstance(url, str) or not url.startswith("https://") or any(ch in url for ch in "'\"<> ")
+    ):
         raise PackError("desktop.mermaid_url is an https URL of the mermaid ES module")
     jobs = raw.get("live_jobs")
     if jobs is not None and (not isinstance(jobs, int) or isinstance(jobs, bool) or jobs < 1):
@@ -1192,8 +1525,14 @@ def _desktop(data) -> None:
     unknown = [name for name in names if name not in DESKTOP_OVERRIDES]
     if unknown:
         raise PackError(f"desktop.overrides: no override {unknown[0]} (known: {', '.join(DESKTOP_OVERRIDES)})")
-    data["desktop"] = {"overrides": list(dict.fromkeys(names)), **({"mermaid_url": url} if url else {}), **({"live_jobs": jobs} if jobs else {}), **({"done_recent_hours": recent} if recent else {}),
-                       **({"diff_held_suffix": suffix} if suffix is not None else {}), **({"hints": dict(hints)} if hints else {})}
+    data["desktop"] = {
+        "overrides": list(dict.fromkeys(names)),
+        **({"mermaid_url": url} if url else {}),
+        **({"live_jobs": jobs} if jobs else {}),
+        **({"done_recent_hours": recent} if recent else {}),
+        **({"diff_held_suffix": suffix} if suffix is not None else {}),
+        **({"hints": dict(hints)} if hints else {}),
+    }
 
 
 def _standup(data) -> None:
@@ -1204,6 +1543,7 @@ def _standup(data) -> None:
     if raw is None:
         return
     from .standupnote import LABELS, ORDER
+
     if not isinstance(raw, dict) or set(raw) - {"sections", "order", "chat_file"}:
         raise PackError("standup takes sections, order and chat_file")
     sections = raw.get("sections")
@@ -1214,11 +1554,17 @@ def _standup(data) -> None:
             if text is not None and (not isinstance(text, str) or "\n" in text):
                 raise PackError(f"standup.sections.{name} is a heading: one line of text, or empty to hide the section")
     order = raw.get("order")
-    if order is not None and (not isinstance(order, list) or set(order) - set(ORDER) or len(set(order)) != len(order)
-                              or not all(isinstance(name, str) for name in order)):
+    if order is not None and (
+        not isinstance(order, list)
+        or set(order) - set(ORDER)
+        or len(set(order)) != len(order)
+        or not all(isinstance(name, str) for name in order)
+    ):
         raise PackError(f"standup.order lists sections of the note, each once ({', '.join(ORDER)})")
     name = raw.get("chat_file")
-    if name is not None and (not isinstance(name, str) or not FILE_NAME.fullmatch(name) or name in ("standup.md", "standup.json")):
+    if name is not None and (
+        not isinstance(name, str) or not FILE_NAME.fullmatch(name) or name in ("standup.md", "standup.json")
+    ):
         raise PackError("standup.chat_file is one file name beside standup.md (letters, digits, dot, dash, underscore)")
 
 
@@ -1279,16 +1625,26 @@ def _egress(egress) -> None:
     if not isinstance(denied, list) or not all(isinstance(item, str) and item for item in denied):
         raise PackError("egress.yaml deny_tools must list tool names")
     probes = egress.get("host_probes") or {}
-    if not isinstance(probes, dict) or set(probes) - {"refused", "allowed"} or not all(
-            isinstance(value, list) and all(isinstance(item, str) and item for item in value) for value in probes.values()):
+    if (
+        not isinstance(probes, dict)
+        or set(probes) - {"refused", "allowed"}
+        or not all(
+            isinstance(value, list) and all(isinstance(item, str) and item for item in value)
+            for value in probes.values()
+        )
+    ):
         raise PackError("egress.yaml host_probes is {refused: [commands], allowed: [commands]}")
     declared = egress.get("no_production_hosts")
     if declared is not None and not isinstance(declared, bool):
         raise PackError("egress.yaml no_production_hosts is true or false")
     if declared is True and egress.get("production_hosts"):
-        raise PackError("egress.yaml no_production_hosts: true says this project has no production, yet production_hosts lists hosts: keep one")
+        raise PackError(
+            "egress.yaml no_production_hosts: true says this project has no production, yet production_hosts lists hosts: keep one"
+        )
     if "card_repos_only" in egress:
-        raise PackError("egress.yaml: unknown key card_repos_only: it was removed; a worker writes only in its ticket's worktrees")
+        raise PackError(
+            "egress.yaml: unknown key card_repos_only: it was removed; a worker writes only in its ticket's worktrees"
+        )
     seats = [kind for kind in SEAT_KINDS if kind not in ("_common", "root")]
     for field in ("role_deny", "write_roots"):
         block = egress.get(field) or {}
@@ -1298,15 +1654,24 @@ def _egress(egress) -> None:
             if field == "role_deny":
                 _patterns(value, f"role_deny.{kind}")
                 continue
-            if not isinstance(value, list) or not all(isinstance(item, str) and (os.path.isabs(item) or item.startswith(("{workspace}", "{root}"))) for item in value):
-                raise PackError(f"egress.yaml write_roots.{kind}: each is absolute or starts at {{workspace}} or {{root}}")
+            if not isinstance(value, list) or not all(
+                isinstance(item, str) and (os.path.isabs(item) or item.startswith(("{workspace}", "{root}")))
+                for item in value
+            ):
+                raise PackError(
+                    f"egress.yaml write_roots.{kind}: each is absolute or starts at {{workspace}} or {{root}}"
+                )
     moves = egress.get("git_deny") or {}
     if not isinstance(moves, dict) or any(kind not in seats for kind in moves):
         raise PackError("egress.yaml git_deny is keyed by seat kind")
     for kind, value in moves.items():
         if not isinstance(value, list) or not all(
-                isinstance(item, str) and re.fullmatch(r"[a-z][a-z-]*(?:\s+--?[A-Za-z][\w-]*)*", item.strip()) for item in value):
-            raise PackError(f"egress.yaml git_deny.{kind} lists git verbs, each with the flags that make it a move (`commit`, `checkout -b`)")
+            isinstance(item, str) and re.fullmatch(r"[a-z][a-z-]*(?:\s+--?[A-Za-z][\w-]*)*", item.strip())
+            for item in value
+        ):
+            raise PackError(
+                f"egress.yaml git_deny.{kind} lists git verbs, each with the flags that make it a move (`commit`, `checkout -b`)"
+            )
 
 
 def _agent(data) -> None:
@@ -1324,7 +1689,12 @@ def _agent(data) -> None:
         raise PackError("agent.home must be a path")
     if not isinstance(raw.get("cursor_hooks", False), bool):
         raise PackError("agent.cursor_hooks is true or false")
-    data["agent"] = {"home": home, "add_dirs": list(add_dirs), "args": list(args), "cursor_hooks": bool(raw.get("cursor_hooks"))}
+    data["agent"] = {
+        "home": home,
+        "add_dirs": list(add_dirs),
+        "args": list(args),
+        "cursor_hooks": bool(raw.get("cursor_hooks")),
+    }
 
 
 def _router(data) -> None:
@@ -1339,6 +1709,7 @@ def agent_launch(pack) -> dict:
     home = agent.get("home") or ""
     if home and not os.path.isabs(home):
         from .paths import workspace
+
         home = os.path.join(workspace(), home)
     if home:
         home = os.path.realpath(home)
@@ -1389,11 +1760,15 @@ def _repo_setup(data, repo) -> None:
         return
     label = f"repos.yaml {repo.get('name')}"
     copied = [] if repo.get("copy") is None else repo["copy"]
-    if not isinstance(copied, list) or not all(isinstance(item, str) and item and not os.path.isabs(item) for item in copied):
+    if not isinstance(copied, list) or not all(
+        isinstance(item, str) and item and not os.path.isabs(item) for item in copied
+    ):
         raise PackError(f"{label}: copy lists paths inside the repo")
     if "hooks_path" in repo and (not isinstance(repo["hooks_path"], str) or not repo["hooks_path"]):
         raise PackError(f"{label}: hooks_path is a folder")
-    if "branch_suffix_when_held" in repo and (not isinstance(repo["branch_suffix_when_held"], str) or not repo["branch_suffix_when_held"]):
+    if "branch_suffix_when_held" in repo and (
+        not isinstance(repo["branch_suffix_when_held"], str) or not repo["branch_suffix_when_held"]
+    ):
         raise PackError(f"{label}: branch_suffix_when_held is a suffix")
     if "label" in repo and (not isinstance(repo["label"], str) or not repo["label"].strip()):
         raise PackError(f"{label}: label is the repo's short name (a plugin may name the repo by it)")
@@ -1420,7 +1795,9 @@ def _repo_setup(data, repo) -> None:
         _argv(argv, f"{label} after_add")
     checks = [] if repo.get("verify") is None else repo["verify"]
     if not isinstance(checks, list):
-        raise PackError(f"{label}: verify lists commands run on a pushed range ({{base}}, {{sha}}, {{files}}, {{worktree}}, {{pack}})")
+        raise PackError(
+            f"{label}: verify lists commands run on a pushed range ({{base}}, {{sha}}, {{files}}, {{worktree}}, {{pack}})"
+        )
     for argv in checks:
         _argv(argv, f"{label} verify")
 
@@ -1428,20 +1805,71 @@ def _repo_setup(data, repo) -> None:
 VALIDATOR = "cockpit_pack.py"
 
 
-TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max", "connector", "browse_url", "reads", "local",
-                "repo", "status_labels", "closed_statuses"}
-TRACKER_KINDS = ("connector", "rest", "jira", "command", "local", "github-issues")   # the trackers package's NAMES, spelled here so a load imports none
-TRACKER_KINDS_ON_THE_FORGE = ("github-issues",)   # the kinds whose tickets are the forge's issues
-TRACKER_ISSUE_KEYS = ("repo", "status_labels", "closed_statuses")   # the settings of those kinds alone
-TRACKER_ISSUE_STATES = ("open", "closed")   # the two statuses an issue has with no label: they take none
+TRACKER_KEYS = {
+    "kind",
+    "url",
+    "project",
+    "auth_env",
+    "issue_type",
+    "command",
+    "summary_max",
+    "connector",
+    "browse_url",
+    "reads",
+    "local",
+    "repo",
+    "status_labels",
+    "closed_statuses",
+}
+TRACKER_KINDS = (
+    "connector",
+    "rest",
+    "jira",
+    "command",
+    "local",
+    "github-issues",
+)  # the trackers package's NAMES, spelled here so a load imports none
+TRACKER_KINDS_ON_THE_FORGE = ("github-issues",)  # the kinds whose tickets are the forge's issues
+TRACKER_ISSUE_KEYS = ("repo", "status_labels", "closed_statuses")  # the settings of those kinds alone
+TRACKER_ISSUE_STATES = ("open", "closed")  # the two statuses an issue has with no label: they take none
 TRACKER_READS = ("comments", "me", "status")
 TRACKER_PAGE_FIELDS = ("url", "key", "project", "number")
-TRACKER_LOCAL_STATUSES = ("To Do", "In Progress", "In Review", "Done")   # the local tracker's STATUSES, for the same reason
-FORGE_KEYS = {"kind", "host", "local", "org", "human_login", "human_emails", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch",
-              "skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only", "bump_push_prefix", "rereview_job",
-              "tagged_comments_only"}
+TRACKER_LOCAL_STATUSES = (
+    "To Do",
+    "In Progress",
+    "In Review",
+    "Done",
+)  # the local tracker's STATUSES, for the same reason
+FORGE_KEYS = {
+    "kind",
+    "host",
+    "local",
+    "org",
+    "human_login",
+    "human_emails",
+    "bots",
+    "mention_tags",
+    "review_labels",
+    "ready_labels",
+    "bump_batch",
+    "skip_outdated",
+    "rereview_at_once",
+    "discover_prs",
+    "bumps_shipped_only",
+    "bump_push_prefix",
+    "rereview_job",
+    "tagged_comments_only",
+}
 FORGE_HOST = r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d{1,5})?"
-REREVIEW_FIELDS = {"ticket": "T-1", "repo": "api", "number": 1, "since": "abc", "head": "def", "head_ref": "work/x", "head_sha": "def0"}
+REREVIEW_FIELDS = {
+    "ticket": "T-1",
+    "repo": "api",
+    "number": 1,
+    "since": "abc",
+    "head": "def",
+    "head_ref": "work/x",
+    "head_sha": "def0",
+}
 
 
 def _tracker(data) -> None:
@@ -1461,7 +1889,9 @@ def _tracker(data) -> None:
     if connector is not None and not (isinstance(connector, str) and re.fullmatch(r"[a-z0-9_]+", connector)):
         raise PackError("tracker.connector names a Hermes connector, e.g. jira")
     names = raw.get("auth_env")
-    if names is not None and (not isinstance(names, list) or len(names) != 2 or not all(isinstance(name, str) and name for name in names)):
+    if names is not None and (
+        not isinstance(names, list) or len(names) != 2 or not all(isinstance(name, str) and name for name in names)
+    ):
         raise PackError("tracker.auth_env names two environment variables: the email and the API token")
     command = raw.get("command")
     if command is not None:
@@ -1474,32 +1904,62 @@ def _tracker(data) -> None:
         raise PackError("tracker.summary_max is a positive whole number")
     # browse_url: a ticket's page as a template, for a tracker whose pages are not <url>/browse/<key>
     page = raw.get("browse_url")
-    if page is not None and not (isinstance(page, str) and ("{key}" in page or "{number}" in page)
-                                 and set(re.findall(r"\{([^{}]*)\}", page)) <= set(TRACKER_PAGE_FIELDS)):
-        raise PackError("tracker.browse_url is a ticket's page with {key} in it (or {number}, the number the key ends with), and {url} or "
-                        "{project} where they go, e.g. '{url}/issues/{key}'")
+    if page is not None and not (
+        isinstance(page, str)
+        and ("{key}" in page or "{number}" in page)
+        and set(re.findall(r"\{([^{}]*)\}", page)) <= set(TRACKER_PAGE_FIELDS)
+    ):
+        raise PackError(
+            "tracker.browse_url is a ticket's page with {key} in it (or {number}, the number the key ends with), and {url} or "
+            "{project} where they go, e.g. '{url}/issues/{key}'"
+        )
     # reads: the read actions the pack's command answers besides summary; one it does not name is never run
     reads = raw.get("reads")
     if reads is not None:
-        if not isinstance(reads, list) or not reads or set(map(str, reads)) - set(TRACKER_READS) or not all(isinstance(name, str) for name in reads):
-            raise PackError(f"tracker.reads lists the read actions the tracker command answers: {', '.join(TRACKER_READS)}")
+        if (
+            not isinstance(reads, list)
+            or not reads
+            or set(map(str, reads)) - set(TRACKER_READS)
+            or not all(isinstance(name, str) for name in reads)
+        ):
+            raise PackError(
+                f"tracker.reads lists the read actions the tracker command answers: {', '.join(TRACKER_READS)}"
+            )
         if not raw.get("command") or raw.get("kind", "command") != "command":
             raise PackError("tracker.reads is for a tracker by command (tracker.command)")
     local = raw.get("local")
     if local is not None:
-        if not isinstance(local, dict) or set(local) - {"root", "statuses", "transitions"} or \
-                ("root" in local and not (isinstance(local["root"], str) and local["root"])):
-            raise PackError("tracker.local takes root (the folder the local tracker keeps its tickets in), statuses and transitions")
+        if (
+            not isinstance(local, dict)
+            or set(local) - {"root", "statuses", "transitions"}
+            or ("root" in local and not (isinstance(local["root"], str) and local["root"]))
+        ):
+            raise PackError(
+                "tracker.local takes root (the folder the local tracker keeps its tickets in), statuses and transitions"
+            )
         names = local.get("statuses")
-        if names is not None and (not isinstance(names, list) or not names or not all(isinstance(name, str) and name.strip() for name in names)
-                                  or len({name.lower() for name in names}) != len(names)):
-            raise PackError("tracker.local.statuses is a list of status names, the first a new ticket's, e.g. [To Do, Doing, Done]")
+        if names is not None and (
+            not isinstance(names, list)
+            or not names
+            or not all(isinstance(name, str) and name.strip() for name in names)
+            or len({name.lower() for name in names}) != len(names)
+        ):
+            raise PackError(
+                "tracker.local.statuses is a list of status names, the first a new ticket's, e.g. [To Do, Doing, Done]"
+            )
         moves = local.get("transitions")
         known = names or TRACKER_LOCAL_STATUSES
-        if moves is not None and (not isinstance(moves, dict) or not all(
-                name in known and isinstance(to, list) and all(item in known for item in to) for name, to in moves.items())):
-            raise PackError("tracker.local.transitions maps a status to the statuses it may move to, each one of tracker.local.statuses, "
-                            "e.g. {To Do: [Doing], Doing: [Done]}")
+        if moves is not None and (
+            not isinstance(moves, dict)
+            or not all(
+                name in known and isinstance(to, list) and all(item in known for item in to)
+                for name, to in moves.items()
+            )
+        ):
+            raise PackError(
+                "tracker.local.transitions maps a status to the statuses it may move to, each one of tracker.local.statuses, "
+                "e.g. {To Do: [Doing], Doing: [Done]}"
+            )
     # repo, status_labels, closed_statuses: the issues of the forge as tickets, and the labels that carry a status
     for key in TRACKER_ISSUE_KEYS:
         if key in raw and raw.get("kind") not in TRACKER_KINDS_ON_THE_FORGE:
@@ -1508,14 +1968,25 @@ def _tracker(data) -> None:
         raise PackError("tracker.repo names a repo of repos.yaml: the one whose issues are the tickets")
     labels = raw.get("status_labels")
     if "status_labels" in raw and not (
-            isinstance(labels, dict) and labels and all(isinstance(text, str) and text.strip() for pair in labels.items() for text in pair)
-            and len({name.strip().lower() for name in labels}) == len(labels) == len({label.strip().lower() for label in labels.values()})
-            and not {name.strip().lower() for name in labels} & set(TRACKER_ISSUE_STATES)):
-        raise PackError("tracker.status_labels maps a status name to the label that carries it, each name and each label once; Open and "
-                        "Closed are an issue's own and take none, e.g. {In Progress: in progress, Done: done}")
+        isinstance(labels, dict)
+        and labels
+        and all(isinstance(text, str) and text.strip() for pair in labels.items() for text in pair)
+        and len({name.strip().lower() for name in labels})
+        == len(labels)
+        == len({label.strip().lower() for label in labels.values()})
+        and not {name.strip().lower() for name in labels} & set(TRACKER_ISSUE_STATES)
+    ):
+        raise PackError(
+            "tracker.status_labels maps a status name to the label that carries it, each name and each label once; Open and "
+            "Closed are an issue's own and take none, e.g. {In Progress: in progress, Done: done}"
+        )
     closed = raw.get("closed_statuses")
-    if "closed_statuses" in raw and not (isinstance(closed, list) and all(isinstance(name, str) and name in (labels or {}) for name in closed)):
-        raise PackError("tracker.closed_statuses lists statuses of tracker.status_labels: the ones a closed issue has, e.g. [Done]")
+    if "closed_statuses" in raw and not (
+        isinstance(closed, list) and all(isinstance(name, str) and name in (labels or {}) for name in closed)
+    ):
+        raise PackError(
+            "tracker.closed_statuses lists statuses of tracker.status_labels: the ones a closed issue has, e.g. [Done]"
+        )
 
 
 def _tracker_repo(data) -> None:
@@ -1525,7 +1996,9 @@ def _tracker_repo(data) -> None:
         return
     known = [repo.get("name") for repo in data["repos"]["repos"] if isinstance(repo, dict)]
     if raw["repo"] not in known:
-        raise PackError(f"tracker.repo names a repo of repos.yaml ({', '.join(str(name) for name in known)}), not {raw['repo']}")
+        raise PackError(
+            f"tracker.repo names a repo of repos.yaml ({', '.join(str(name) for name in known)}), not {raw['repo']}"
+        )
 
 
 def _outbox_policy(data) -> None:
@@ -1535,30 +2008,68 @@ def _outbox_policy(data) -> None:
     if raw is None:
         return
     from .intents import TYPES, canonical
-    if not isinstance(raw, dict) or set(raw) - {"auto", "amend_on_treat", "ci_rework_chain", "comment_card", "missing_skill", "ci_override", "supersede_reviews",
-                                               "sweep_passes"} \
-            or not isinstance(raw.get("auto", []), list):
-        raise PackError("outbox takes auto: [{scope, types}], amend_on_treat, ci_rework_chain, comment_card, missing_skill, ci_override, "
-                        "supersede_reviews and sweep_passes")
+
+    if (
+        not isinstance(raw, dict)
+        or set(raw)
+        - {
+            "auto",
+            "amend_on_treat",
+            "ci_rework_chain",
+            "comment_card",
+            "missing_skill",
+            "ci_override",
+            "supersede_reviews",
+            "sweep_passes",
+        }
+        or not isinstance(raw.get("auto", []), list)
+    ):
+        raise PackError(
+            "outbox takes auto: [{scope, types}], amend_on_treat, ci_rework_chain, comment_card, missing_skill, ci_override, "
+            "supersede_reviews and sweep_passes"
+        )
     passes = raw.get("sweep_passes")
     if passes is not None and (not isinstance(passes, int) or isinstance(passes, bool) or not 1 <= passes <= 10):
-        raise PackError("outbox.sweep_passes is a whole number from 1 to 10 (default 2): the gatekeeper sweeps that may end without "
-                        "deciding an intent before it becomes an Inbox row")
-    for key, meaning in (("ci_rework_chain", "false: a CI rework card is not followed by a tester and a reviewer card"),
-                         ("comment_card", "true: a hold or a send back comments the card that wrote the intent"),
-                         ("supersede_reviews", "true: a lane's new review of a PR drops its older review of that PR that is not on the forge yet"),
-                         ("ci_override", "false: the human may not approve despite red or missing CI (default: may, with a reason, on one approval)")):
+        raise PackError(
+            "outbox.sweep_passes is a whole number from 1 to 10 (default 2): the gatekeeper sweeps that may end without "
+            "deciding an intent before it becomes an Inbox row"
+        )
+    for key, meaning in (
+        ("ci_rework_chain", "false: a CI rework card is not followed by a tester and a reviewer card"),
+        ("comment_card", "true: a hold or a send back comments the card that wrote the intent"),
+        (
+            "supersede_reviews",
+            "true: a lane's new review of a PR drops its older review of that PR that is not on the forge yet",
+        ),
+        (
+            "ci_override",
+            "false: the human may not approve despite red or missing CI (default: may, with a reason, on one approval)",
+        ),
+    ):
         if raw.get(key) is not None and not isinstance(raw[key], bool):
             raise PackError(f"outbox.{key} is true or false ({meaning})")
     if raw.get("missing_skill") not in (None, "hold", "rework"):
-        raise PackError("outbox.missing_skill is hold (the intent waits for the lane) or rework (it goes back to the lane with a card)")
+        raise PackError(
+            "outbox.missing_skill is hold (the intent waits for the lane) or rework (it goes back to the lane with a card)"
+        )
     if raw.get("amend_on_treat") is not None and not isinstance(raw["amend_on_treat"], bool):
-        raise PackError("outbox.amend_on_treat is true or false (false: new comments leave the open intents as they are, endorsements included)")
+        raise PackError(
+            "outbox.amend_on_treat is true or false (false: new comments leave the open intents as they are, endorsements included)"
+        )
     for rule in raw.get("auto") or []:
-        if not isinstance(rule, dict) or set(rule) != {"scope", "types"} or not isinstance(rule["scope"], str) or not rule["scope"]:
+        if (
+            not isinstance(rule, dict)
+            or set(rule) != {"scope", "types"}
+            or not isinstance(rule["scope"], str)
+            or not rule["scope"]
+        ):
             raise PackError("outbox.auto lists {scope, types}")
-        if not isinstance(rule["types"], list) or any(canonical(kind) not in TYPES or kind in ("ticket-done", "infra-note") for kind in rule["types"]):
-            raise PackError(f"outbox.auto types are intent types that publish ({', '.join(kind for kind in TYPES if kind not in ('ticket-done', 'infra-note'))})")
+        if not isinstance(rule["types"], list) or any(
+            canonical(kind) not in TYPES or kind in ("ticket-done", "infra-note") for kind in rule["types"]
+        ):
+            raise PackError(
+                f"outbox.auto types are intent types that publish ({', '.join(kind for kind in TYPES if kind not in ('ticket-done', 'infra-note'))})"
+            )
         rule["types"] = [canonical(kind) for kind in rule["types"]]
 
 
@@ -1570,11 +2081,18 @@ def _watchers(data) -> None:
     if not isinstance(raw, dict) or set(raw) - {"limits", "base", "ci"}:
         raise PackError("watchers takes limits, base and ci")
     for name, limit in (raw.get("limits") or {}).items():
-        if not isinstance(limit, dict) or set(limit) - {"stale_minutes"} or not isinstance(limit.get("stale_minutes"), int) or limit["stale_minutes"] < 1:
+        if (
+            not isinstance(limit, dict)
+            or set(limit) - {"stale_minutes"}
+            or not isinstance(limit.get("stale_minutes"), int)
+            or limit["stale_minutes"] < 1
+        ):
             raise PackError(f"watchers.limits.{name} is {{stale_minutes: whole minutes}}")
     ci = raw.get("ci") or {}
     if isinstance(ci, dict) and ci.get("card_per_attempt") is not None and not isinstance(ci["card_per_attempt"], bool):
-        raise PackError("watchers.ci.card_per_attempt is true or false (true: a rerun that fails after a finished diagnosis gets its own card)")
+        raise PackError(
+            "watchers.ci.card_per_attempt is true or false (true: a rerun that fails after a finished diagnosis gets its own card)"
+        )
     for field, key in (("base", "noise"), ("ci", "failed_states")):
         block = raw.get(field) or {}
         if not isinstance(block, dict) or set(block) - {key} - ({"card_per_attempt"} if field == "ci" else set()):
@@ -1596,16 +2114,26 @@ def _advisor(data) -> None:
     if not isinstance(raw, dict) or set(raw) - ADVISOR_KEYS - ADVISOR_OPTIONAL:
         raise PackError(f"advisor takes {', '.join(sorted(ADVISOR_KEYS))} (and report_on)")
     report_on = raw.get("report_on")
-    if report_on is not None and (not isinstance(report_on, list) or not all(isinstance(kind, str) and kind for kind in report_on)):
-        raise PackError("advisor.report_on lists the card kinds whose finishing report carries the advisor's line (work, rework, ...)")
+    if report_on is not None and (
+        not isinstance(report_on, list) or not all(isinstance(kind, str) and kind for kind in report_on)
+    ):
+        raise PackError(
+            "advisor.report_on lists the card kinds whose finishing report carries the advisor's line (work, rework, ...)"
+        )
     checkpoints = raw.get("checkpoints")
     if not isinstance(checkpoints, dict) or not checkpoints:
         raise PackError("advisor.checkpoints names each checkpoint and the answers it may give")
     for name, entry in checkpoints.items():
         answers = (entry or {}).get("answers") if isinstance(entry, dict) else None
-        if not isinstance(answers, list) or not answers or not all(isinstance(item, str) and re.fullmatch(r"[A-Z][A-Z_-]*", item) for item in answers):
+        if (
+            not isinstance(answers, list)
+            or not answers
+            or not all(isinstance(item, str) and re.fullmatch(r"[A-Z][A-Z_-]*", item) for item in answers)
+        ):
             raise PackError(f"advisor.checkpoints.{name}.answers is a list of upper-case words")
-        block_on = entry.get("block_on")   # the answers that hold the worker for the human (default: every answer but the first)
+        block_on = entry.get(
+            "block_on"
+        )  # the answers that hold the worker for the human (default: every answer but the first)
         if block_on is not None and (not isinstance(block_on, list) or not set(block_on) <= set(answers)):
             raise PackError(f"advisor.checkpoints.{name}.block_on lists some of its answers")
     if raw.get("command") is not None:
@@ -1614,12 +2142,16 @@ def _advisor(data) -> None:
         if not isinstance(raw["prompt"], str) or not raw["prompt"]:
             raise PackError("advisor.prompt is a file path")
         raw["prompt"] = raw["prompt"] if os.path.isabs(raw["prompt"]) else os.path.join(data["_dir"], raw["prompt"])
-    if raw.get("max_calls") is not None and (not isinstance(raw["max_calls"], int) or isinstance(raw["max_calls"], bool) or raw["max_calls"] < 1):
+    if raw.get("max_calls") is not None and (
+        not isinstance(raw["max_calls"], int) or isinstance(raw["max_calls"], bool) or raw["max_calls"] < 1
+    ):
         raise PackError("advisor.max_calls is a whole number above zero")
     if raw.get("in_tool") is not None and not isinstance(raw["in_tool"], bool):
         raise PackError("advisor.in_tool is true or false")
     if raw.get("in_tool") and not raw.get("report_line"):
-        raise PackError("an advisor inside the coding tool needs advisor.report_line, the line the worker's report must carry")
+        raise PackError(
+            "an advisor inside the coding tool needs advisor.report_line, the line the worker's report must carry"
+        )
     if raw.get("report_line") is not None:
         try:
             re.compile(str(raw["report_line"]))
@@ -1632,10 +2164,14 @@ def _prompts(data) -> None:
     raw = data.get("prompts")
     if raw is None:
         return
-    if not isinstance(raw, dict) or not all(isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name) and isinstance(path, str) and path
-                                            for name, path in raw.items()):
+    if not isinstance(raw, dict) or not all(
+        isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name) and isinstance(path, str) and path
+        for name, path in raw.items()
+    ):
         raise PackError("prompts maps a lowercase name to a file path")
-    data["prompts"] = {name: path if os.path.isabs(path) else os.path.join(data["_dir"], path) for name, path in raw.items()}
+    data["prompts"] = {
+        name: path if os.path.isabs(path) else os.path.join(data["_dir"], path) for name, path in raw.items()
+    }
 
 
 def _environments(data) -> None:
@@ -1647,21 +2183,30 @@ def _environments(data) -> None:
             raise PackError("environments is a list of {name, origins, slot}")
         names = set()
         for item in listed:
-            if not isinstance(item, dict) or set(item) - {"name", "origins", "slot"} or not re.fullmatch(r"[a-z][a-z0-9-]*", str(item.get("name") or "")):
+            if (
+                not isinstance(item, dict)
+                or set(item) - {"name", "origins", "slot"}
+                or not re.fullmatch(r"[a-z][a-z0-9-]*", str(item.get("name") or ""))
+            ):
                 raise PackError("each environment is {name (lowercase), origins, slot}")
             if item["name"] in names:
                 raise PackError(f"environment {item['name']} is listed twice")
             names.add(item["name"])
             origins = item.get("origins") or {}
-            if not isinstance(origins, dict) or not all(isinstance(value, str) and re.match(r"https?://", value) for value in origins.values()):
+            if not isinstance(origins, dict) or not all(
+                isinstance(value, str) and re.match(r"https?://", value) for value in origins.values()
+            ):
                 raise PackError(f"environments {item['name']}: origins map a name to an http(s) origin")
             if not isinstance(item.get("slot", False), bool):
                 raise PackError(f"environments {item['name']}: slot is true or false")
     capacity = data.get("capacity")
     if capacity is None:
         return
-    if not isinstance(capacity, dict) or set(capacity) - {"test_needs_slot", "audit_blocks_tests", "waiting_holds_seat"} or not all(
-            isinstance(value, bool) for value in capacity.values()):
+    if (
+        not isinstance(capacity, dict)
+        or set(capacity) - {"test_needs_slot", "audit_blocks_tests", "waiting_holds_seat"}
+        or not all(isinstance(value, bool) for value in capacity.values())
+    ):
         raise PackError("capacity takes test_needs_slot, audit_blocks_tests and waiting_holds_seat, each true or false")
 
 
@@ -1677,7 +2222,9 @@ def _perf_export(data) -> None:
         return
     if not isinstance(export, dict) or set(export) - {"commands", "keep"}:
         raise PackError("export takes commands and keep")
-    if export.get("keep") is not None and (not isinstance(export["keep"], int) or isinstance(export["keep"], bool) or export["keep"] < 1):
+    if export.get("keep") is not None and (
+        not isinstance(export["keep"], int) or isinstance(export["keep"], bool) or export["keep"] < 1
+    ):
         raise PackError("export.keep is a whole number of backups to keep")
     commands = export.get("commands", [])
     if not isinstance(commands, list):
@@ -1690,7 +2237,9 @@ def _demo_login_origins(data) -> None:
     """demo_login_origins: the staging.yaml origin names a demo login looks in for the account's password, in order (default:
     the app's, then every other origin, e.g. a portal account). A pack whose origins are different environments lists only its own."""
     raw = data.get("demo_login_origins")
-    if raw is not None and (not isinstance(raw, list) or not raw or not all(isinstance(name, str) and name for name in raw)):
+    if raw is not None and (
+        not isinstance(raw, list) or not raw or not all(isinstance(name, str) and name for name in raw)
+    ):
         raise PackError("demo_login_origins is a list of origin names from staging.yaml, such as [app]")
 
 
@@ -1703,17 +2252,24 @@ def _forge(data) -> None:
         raise PackError(f"forge takes {', '.join(sorted(FORGE_KEYS))}")
     # kind: which forge the pack publishes to (github when unset); host: that forge's own host, for a GitHub Enterprise server
     from .forges import KINDS
+
     if raw.get("kind") is not None and raw["kind"] not in KINDS:
         raise PackError(f"forge.kind is one of {', '.join(sorted(KINDS))}")
     if raw.get("host") is not None and not (isinstance(raw["host"], str) and re.fullmatch(FORGE_HOST, raw["host"])):
         raise PackError("forge.host is the forge's host name, e.g. github.example.test")
     local = raw.get("local")
-    if local is not None and (not isinstance(local, dict) or set(local) - {"root"} or ("root" in local and not (isinstance(local["root"], str) and local["root"]))):
+    if local is not None and (
+        not isinstance(local, dict)
+        or set(local) - {"root"}
+        or ("root" in local and not (isinstance(local["root"], str) and local["root"]))
+    ):
         raise PackError("forge.local takes root: the folder the local forge keeps its files in")
     # human_emails: the human's own author addresses besides the checkout's; a push with commits by them is not foreign
     for field in ("bots", "mention_tags", "ready_labels", "human_emails"):
         value = raw.get(field)
-        if value is not None and (not isinstance(value, list) or not all(isinstance(item, str) and item for item in value)):
+        if value is not None and (
+            not isinstance(value, list) or not all(isinstance(item, str) and item for item in value)
+        ):
             raise PackError(f"forge.{field} is a list of names")
     for field in ("skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only", "tagged_comments_only"):
         if raw.get(field) is not None and not isinstance(raw[field], bool):
@@ -1726,11 +2282,15 @@ def _forge(data) -> None:
             str(raw["rereview_job"]).format(**REREVIEW_FIELDS)
         except (KeyError, IndexError, ValueError) as exc:
             raise PackError(f"forge.rereview_job: {exc} (fields: {', '.join(sorted(REREVIEW_FIELDS))})") from exc
-    if raw.get("bump_push_prefix") is not None and (not isinstance(raw["bump_push_prefix"], str) or not raw["bump_push_prefix"]):
+    if raw.get("bump_push_prefix") is not None and (
+        not isinstance(raw["bump_push_prefix"], str) or not raw["bump_push_prefix"]
+    ):
         raise PackError("forge.bump_push_prefix is a branch prefix such as dependabot/")
     if raw.get("bump_batch") is not None:
         try:
-            sample = str(raw["bump_batch"]).format(project=batch_project(data), week="2026W01", month="202601", date="20260101")
+            sample = str(raw["bump_batch"]).format(
+                project=batch_project(data), week="2026W01", month="202601", date="20260101"
+            )
         except (KeyError, IndexError, ValueError) as exc:
             raise PackError(f"forge.bump_batch: {exc} (fields: project, week, month, date)") from exc
         if not re.fullmatch(r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+", sample.upper()):
@@ -1740,8 +2300,11 @@ def _forge(data) -> None:
         if not isinstance(labels, dict) or set(labels) - {"REQUEST_CHANGES", "COMMENT", "APPROVE"}:
             raise PackError("forge.review_labels maps REQUEST_CHANGES, COMMENT or APPROVE to {add, remove}")
         for event, rule in labels.items():
-            if not isinstance(rule, dict) or set(rule) - {"add", "remove"} or not all(
-                    isinstance(rule.get(key, []), list) for key in ("add", "remove")):
+            if (
+                not isinstance(rule, dict)
+                or set(rule) - {"add", "remove"}
+                or not all(isinstance(rule.get(key, []), list) for key in ("add", "remove"))
+            ):
                 raise PackError(f"forge.review_labels.{event} is {{add: [labels], remove: [labels]}}")
 
 
@@ -1749,6 +2312,7 @@ def plugin_dir(data, name: str) -> str:
     """Where another plugin lives: an extra_plugins entry, the root home's plugins/<name>, or a folder beside
     cockpit's own tree. Empty when it is not installed."""
     from .paths import hermes_home
+
     for plugin in (data or {}).get("extra_plugins") or []:
         if plugin["name"] == name:
             return plugin["path"]
@@ -1767,11 +2331,14 @@ def _plugin_blocks(data) -> None:
     cockpit_pack.py validate(block, pack_dir) returns the block it will use or raises with the reason. A block for a
     plugin that is not installed loads unchecked, and doctor says so."""
     import importlib.util
+
     raw = data.get("plugins")
     data["_plugins_unchecked"] = []
     if raw is None:
         return
-    if not isinstance(raw, dict) or any(not isinstance(name, str) or not PLUGIN_NAME.match(name) or name == "cockpit" for name in raw):
+    if not isinstance(raw, dict) or any(
+        not isinstance(name, str) or not PLUGIN_NAME.match(name) or name == "cockpit" for name in raw
+    ):
         raise PackError("plugins maps another plugin's name to its block")
     for name, block in raw.items():
         if block is not None and not isinstance(block, dict):
@@ -1807,6 +2374,7 @@ def _cards(data) -> None:
     ticket, which is how the board is read."""
     from .kanban import ticket_of
     from .registry import card_kinds
+
     TITLES = card_kinds(data)
     cards = data["skills"].get("cards")
     if cards is None:
@@ -1815,26 +2383,52 @@ def _cards(data) -> None:
         raise PackError("skills.yaml cards takes skills, titles, body and decompose (and analyst)")
     analyst = cards.get("analyst")
     if analyst is not None:
-        if not isinstance(analyst, dict) or not all(isinstance(kind, str) and isinstance(text, str) and text.strip() for kind, text in analyst.items()):
-            raise PackError("skills.yaml cards.analyst maps an analyst card kind (base, ci, advisory) to the text of its body")
+        if not isinstance(analyst, dict) or not all(
+            isinstance(kind, str) and isinstance(text, str) and text.strip() for kind, text in analyst.items()
+        ):
+            raise PackError(
+                "skills.yaml cards.analyst maps an analyst card kind (base, ci, advisory) to the text of its body"
+            )
         for kind, text in analyst.items():
             try:
-                text.format(ticket="T-1", repo="r", change="r#1", sha="abc", id="x", url="https://forge.test/pr/1", files="- a.py")
+                text.format(
+                    ticket="T-1",
+                    repo="r",
+                    change="r#1",
+                    sha="abc",
+                    id="x",
+                    url="https://forge.test/pr/1",
+                    files="- a.py",
+                )
             except (KeyError, IndexError, ValueError) as exc:
-                raise PackError(f"skills.yaml cards.analyst.{kind}: {exc} (fields: ticket, repo, change, sha, id, url, files)") from exc
+                raise PackError(
+                    f"skills.yaml cards.analyst.{kind}: {exc} (fields: ticket, repo, change, sha, id, url, files)"
+                ) from exc
     chain = cards.get("decompose")
     if chain is not None:
         from .decompose import ROLE_OF
-        if not isinstance(chain, list) or not chain or not all(kind in ROLE_OF for kind in chain) or chain[0] not in ("work", "rework"):
-            raise PackError(f"skills.yaml cards.decompose is the chain per repo, starting with work ({', '.join(ROLE_OF)})")
+
+        if (
+            not isinstance(chain, list)
+            or not chain
+            or not all(kind in ROLE_OF for kind in chain)
+            or chain[0] not in ("work", "rework")
+        ):
+            raise PackError(
+                f"skills.yaml cards.decompose is the chain per repo, starting with work ({', '.join(ROLE_OF)})"
+            )
     if cards.get("body") is not None:
         path = cards["body"] if os.path.isabs(str(cards["body"])) else os.path.join(data["_dir"], str(cards["body"]))
         if not _isfile(path):
             raise PackError(f"skills.yaml cards.body: no file {path}")
         try:
-            _open(path, encoding="utf-8").read().format(ticket="T-1", role="worker", repo="r", plan="p", slot="1", prs="", plan_gate="auto", note="")
+            _open(path, encoding="utf-8").read().format(
+                ticket="T-1", role="worker", repo="r", plan="p", slot="1", prs="", plan_gate="auto", note=""
+            )
         except (KeyError, IndexError, ValueError) as exc:
-            raise PackError(f"skills.yaml cards.body: {exc} (fields: ticket, role, repo, plan, slot, prs, plan_gate, note)") from exc
+            raise PackError(
+                f"skills.yaml cards.body: {exc} (fields: ticket, role, repo, plan, slot, prs, plan_gate, note)"
+            ) from exc
         cards["body"] = path
     for field, shape in (("skills", list), ("titles", str)):
         block = {} if cards.get(field) is None else cards[field]
@@ -1895,7 +2489,12 @@ def _skill_names(data) -> list:
                 raise PackError("skills.yaml entries must be lists")
             for value in values:
                 # An intent type may accept any one of several skills: a list inside the list.
-                if group == "intent" and isinstance(value, list) and value and all(isinstance(item, str) for item in value):
+                if (
+                    group == "intent"
+                    and isinstance(value, list)
+                    and value
+                    and all(isinstance(item, str) for item in value)
+                ):
                     names.extend(value)
                     continue
                 if not isinstance(value, str):
@@ -1909,6 +2508,7 @@ def _by_type(block) -> dict:
     """skills.yaml intent, keyed by the type itself: the readers look a type up by its own name, and a miss there means
     no skill is required. A type the pack lists under two names requires what both lists say."""
     from .intents import canonical
+
     found = {}
     for name, values in block.items():
         kind = canonical(name)
@@ -1919,7 +2519,7 @@ def _by_type(block) -> dict:
 def find_skill(data, name: str):
     """cockpit:<name> is one of cockpit's own; a bare name is the pack's, never shadowed by a bundled one."""
     if name.startswith(NAMESPACE):
-        bundled = os.path.join(plugin_root(), "skills", name[len(NAMESPACE):], "SKILL.md")
+        bundled = os.path.join(plugin_root(), "skills", name[len(NAMESPACE) :], "SKILL.md")
         return bundled if _isfile(bundled) else None
     for folder in data["skills_dir"]:
         path = os.path.join(folder, name, "SKILL.md")
@@ -1942,7 +2542,9 @@ def _listed_providers(home: str) -> set:
     found = set()
     path = os.path.join(home, "known-providers")
     if _isfile(path):
-        found.update(line.strip() for line in _open(path, encoding="utf-8") if line.strip() and not line.startswith("#"))
+        found.update(
+            line.strip() for line in _open(path, encoding="utf-8") if line.strip() and not line.startswith("#")
+        )
     config = os.path.join(home, "config.yaml")
     if _isfile(config):
         text = _open(config, encoding="utf-8").read()
@@ -1967,12 +2569,16 @@ def check_known_providers(data, home: str) -> None:
     for role in ROLES:
         provider = data["providers"][data["roles"][role]]
         ident = provider["hermes_provider"]
-        if role in SEAT_KINDS and ident in [plugin["name"] for plugin in extra_plugins_for(data, role) if plugin["provider"]]:
+        if role in SEAT_KINDS and ident in [
+            plugin["name"] for plugin in extra_plugins_for(data, role) if plugin["provider"]
+        ]:
             continue
         if ident not in known:
             raise PackError(f"provider {ident} is not configured in Hermes")
         if role in SEAT_KINDS and ident not in listed:
-            raise PackError(f"provider {ident} is a plugin of the root home only; attach it to {role} seats with extra_plugins")
+            raise PackError(
+                f"provider {ident} is a plugin of the root home only; attach it to {role} seats with extra_plugins"
+            )
 
 
 def _worktree_gc(data) -> None:
@@ -1990,4 +2596,4 @@ def _worktree_gc(data) -> None:
         raise PackError("worktree_gc.days is a whole number of days from 1 to 365")
 
 
-STEPS = _steps()   # after every check is defined
+STEPS = _steps()  # after every check is defined

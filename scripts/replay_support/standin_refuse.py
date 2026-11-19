@@ -5,6 +5,7 @@
 
 REPLAY_STANDIN names the command it stands in for; REPLAY_CALLS the file the call is appended to.
 """
+
 import json
 import os
 import sys
@@ -15,7 +16,17 @@ def main(argv: list) -> int:
     path = os.environ.get("REPLAY_CALLS")
     if path:
         with open(path, "a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"tool": name, "kind": "refused", "what": " ".join(argv[:2]), "view": os.environ.get("REPLAY_VIEW") or ""}) + "\n")
+            handle.write(
+                json.dumps(
+                    {
+                        "tool": name,
+                        "kind": "refused",
+                        "what": " ".join(argv[:2]),
+                        "view": os.environ.get("REPLAY_VIEW") or "",
+                    }
+                )
+                + "\n"
+            )
     print(f"replay: {name} is not run during a replay", file=sys.stderr)
     return 1
 

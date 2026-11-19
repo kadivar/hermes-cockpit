@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The references under docs/reference and the editor schemas are written from the code by scripts/gen: the committed
 files are what the code gives now, the same tree gives the same bytes twice, and no table is left with a hole."""
+
 import importlib.machinery
 import importlib.util
 import os
@@ -48,6 +49,7 @@ def test_every_generated_page_says_it_is_generated_and_from_what(gen):
 
 def test_every_pack_key_of_the_registry_is_on_the_reference_page(gen):
     from cockpitlib import packkeys
+
     page = gen.pack_keys_md()
     for entry in packkeys.ENTRIES:
         assert f"| `{entry['path']}` | {entry['type']} |" in page, packkeys.label(entry)
@@ -58,16 +60,20 @@ def test_every_pack_key_of_the_registry_is_on_the_reference_page(gen):
 
 def test_a_default_named_by_a_constant_is_shown_as_its_value(gen):
     from cockpitlib import packkeys
+
     refs = [entry for entry in packkeys.ENTRIES if isinstance(entry.get("default"), packkeys.Ref)]
     assert refs
     page = gen.pack_keys_md()
     assert "Ref(" not in page
     for entry in refs:
-        assert gen._default_cell(entry).startswith(gen._code(gen.json.dumps(packkeys.default_of(entry), ensure_ascii=False))), entry["path"]
+        assert gen._default_cell(entry).startswith(
+            gen._code(gen.json.dumps(packkeys.default_of(entry), ensure_ascii=False))
+        ), entry["path"]
 
 
 def test_every_command_is_on_the_command_page_with_its_example_and_options(gen):
     from cockpitlib import cli
+
     page = gen.cli_md()
     for name in cli.COMMANDS:
         section = page.split(f"\n## {name}\n", 1)[1].split("\n## ", 1)[0]
@@ -81,6 +87,7 @@ def test_every_command_is_on_the_command_page_with_its_example_and_options(gen):
 
 def test_every_intent_type_and_field_is_on_the_intents_page(gen):
     from cockpitlib import intents
+
     page = gen.intents_md()
     for kind in intents.TYPES:
         assert f"| `{kind}` |" in page
@@ -90,6 +97,7 @@ def test_every_intent_type_and_field_is_on_the_intents_page(gen):
 
 def test_every_pinned_function_is_on_the_plugin_api_page_with_its_signature(gen):
     import json
+
     contract = json.load(open(os.path.join(ROOT, "tests", "contract", "cockpit-api.json"), encoding="utf-8"))
     page = gen.plugin_api_md()
     for name, signature in contract["functions"].items():
@@ -100,8 +108,20 @@ def test_the_events_are_the_ones_the_kernel_sends(gen):
     rows = gen.notify_events()
     names = {name for row in rows for name in (row["names"] or [row["event"]])}
     # each of these is a real send in the kernel today; a new send appears on the page by itself
-    assert {"standup", "advisory", "ready_for_review", "updated_after_review", "tracker_comment", "pr_comments", "rereview", "pr_stale",
-            "pr_stale_review", "ticket_done", "ci_failed", "ci_green"} <= names
+    assert {
+        "standup",
+        "advisory",
+        "ready_for_review",
+        "updated_after_review",
+        "tracker_comment",
+        "pr_comments",
+        "rereview",
+        "pr_stale",
+        "pr_stale_review",
+        "ticket_done",
+        "ci_failed",
+        "ci_green",
+    } <= names
     assert all(row["site"] and (row["key"] or row["event"] == "standup") for row in rows)
     standup = next(row for row in rows if row["event"] == "standup")
     assert standup["once"] is False and all(row["once"] for row in rows if row is not standup)
@@ -113,6 +133,7 @@ def test_the_events_are_the_ones_the_kernel_sends(gen):
 
 def test_every_registered_doctor_check_is_on_the_doctor_page_with_its_lines_and_what_resolves_it(gen):
     from cockpitlib import doctor
+
     rows = gen.doctor_rows()
     assert [row["id"] for row in rows] == list(doctor.CHECKS)
     assert [row["id"] for row in rows if not row["messages"]] == []
@@ -128,19 +149,28 @@ def test_every_registered_doctor_check_is_on_the_doctor_page_with_its_lines_and_
 def test_the_doctor_page_sorts_each_check_under_its_tier_and_marks_the_pinned_security_checks(gen):
     import json
     from cockpitlib import doctor
-    pinned = json.load(open(os.path.join(ROOT, "tests", "contract", "doctor-security.json"), encoding="utf-8"))["security"]
+
+    pinned = json.load(open(os.path.join(ROOT, "tests", "contract", "doctor-security.json"), encoding="utf-8"))[
+        "security"
+    ]
     page = gen.doctor_md()
-    parts = {"error": page.split("\n## Errors\n", 1)[1].split("\n## Warnings\n", 1)[0],
-             "warning": page.split("\n## Warnings\n", 1)[1].split("\n## Notes\n", 1)[0], "info": page.split("\n## Notes\n", 1)[1]}
+    parts = {
+        "error": page.split("\n## Errors\n", 1)[1].split("\n## Warnings\n", 1)[0],
+        "warning": page.split("\n## Warnings\n", 1)[1].split("\n## Notes\n", 1)[0],
+        "info": page.split("\n## Notes\n", 1)[1],
+    }
     for check_id, spec in doctor.CHECKS.items():
         assert f"| `{check_id}` |" in parts[spec["severity"]], check_id
-    marked = sorted(line.split("`")[1] for line in page.splitlines() if line.startswith("| `") and "| **security** |" in line)
+    marked = sorted(
+        line.split("`")[1] for line in page.splitlines() if line.startswith("| `") and "| **security** |" in line
+    )
     assert marked == sorted(pinned)
     assert "| `coding.command-missing` |" in parts["warning"]
 
 
 def test_a_doctor_line_the_generator_cannot_read_stops_the_generation(gen, monkeypatch):
     from cockpitlib import doctor
+
     monkeypatch.setitem(doctor.CHECKS, "made-up.check", doctor._c("error", "nothing"))
     with pytest.raises(SystemExit) as stopped:
         gen.doctor_rows()
@@ -149,5 +179,11 @@ def test_a_doctor_line_the_generator_cannot_read_stops_the_generation(gen, monke
 
 def test_a_line_doctor_prints_today_is_on_the_doctor_page(gen):
     page = gen.doctor_md()
-    for line in ("git push NOT blocked", "egress production_hosts is empty", "vault key not sealed", "no repo gates", "staging origins empty"):
+    for line in (
+        "git push NOT blocked",
+        "egress production_hosts is empty",
+        "vault key not sealed",
+        "no repo gates",
+        "staging origins empty",
+    ):
         assert line in page

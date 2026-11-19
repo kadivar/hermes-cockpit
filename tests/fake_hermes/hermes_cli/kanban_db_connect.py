@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """connect(board=) opens $HERMES_HOME/kanban/boards/<board>/kanban.db and makes the tables Hermes has."""
+
 import os
 import sqlite3
 
@@ -25,11 +26,22 @@ TABLES = (
 
 # Columns Hermes's own migrations add to an older tasks table when it connects.
 MIGRATED = (
-    ("body", "text"), ("assignee", "text"), ("priority", "integer default 0"), ("created_by", "text"),
-    ("created_at", "integer"), ("completed_at", "integer"), ("workspace_kind", "text default 'scratch'"),
-    ("workspace_path", "text"), ("result", "text"), ("idempotency_key", "text"), ("worker_pid", "integer"),
-    ("skills", "text"), ("block_kind", "text"), ("block_recurrences", "integer not null default 0"),
-    ("claim_lock", "text"), ("last_failure_error", "text"),
+    ("body", "text"),
+    ("assignee", "text"),
+    ("priority", "integer default 0"),
+    ("created_by", "text"),
+    ("created_at", "integer"),
+    ("completed_at", "integer"),
+    ("workspace_kind", "text default 'scratch'"),
+    ("workspace_path", "text"),
+    ("result", "text"),
+    ("idempotency_key", "text"),
+    ("worker_pid", "integer"),
+    ("skills", "text"),
+    ("block_kind", "text"),
+    ("block_recurrences", "integer not null default 0"),
+    ("claim_lock", "text"),
+    ("last_failure_error", "text"),
 )
 
 

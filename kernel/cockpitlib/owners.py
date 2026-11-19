@@ -5,6 +5,7 @@
 A plugin rewrites its whole list on each of its passes; a list it stopped refreshing lapses, so a plugin that was
 removed (or a release that ended) gives its tickets back by itself. With no plugin, no ticket is owned and every
 watcher does what it always did."""
+
 import json
 import os
 import time
@@ -15,6 +16,7 @@ LAPSE_SECONDS = 3600
 
 def _folder() -> str:
     from .paths import watch_dir
+
     return os.path.join(watch_dir(), "owners")
 
 
@@ -45,7 +47,7 @@ def owned(now=None) -> dict:
         if moment - float(record.get("at") or 0) > LAPSE_SECONDS:
             continue
         for ticket in record.get("tickets") or []:
-            found.setdefault(ticket, name[:-len(".json")])
+            found.setdefault(ticket, name[: -len(".json")])
     return found
 
 
@@ -68,8 +70,15 @@ def own_prs(plugin: str, prs) -> int:
     listed = []
     for item in prs or ():
         try:
-            listed.append({"ticket": str(item["ticket"]), "repo": str(item["repo"]), "number": int(item["number"]),
-                           "url": str(item.get("url") or ""), "ready": bool(item.get("ready"))})
+            listed.append(
+                {
+                    "ticket": str(item["ticket"]),
+                    "repo": str(item["repo"]),
+                    "number": int(item["number"]),
+                    "url": str(item.get("url") or ""),
+                    "ready": bool(item.get("ready")),
+                }
+            )
         except (KeyError, TypeError, ValueError):
             continue
     path = _prs_path(plugin)
@@ -92,6 +101,7 @@ def registered_prs(now=None) -> list:
             continue
         if moment - float(record.get("at") or 0) > LAPSE_SECONDS:
             continue
-        found += [{**item, "plugin": name[:-len(".json")]} for item in record.get("prs") or [] if isinstance(item, dict)]
+        found += [
+            {**item, "plugin": name[: -len(".json")]} for item in record.get("prs") or [] if isinstance(item, dict)
+        ]
     return found
-

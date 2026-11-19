@@ -3,6 +3,7 @@
 """`cockpit pack pin` prints the lines that write out each value a pack takes from a default that is listed for change.
 It writes nothing. A pack that adds the lines means exactly what it meant, with those sources moved from the default to
 the pack, and has nothing left to pin."""
+
 import json
 import os
 import re
@@ -24,6 +25,7 @@ PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "p
 @pytest.fixture
 def bound(monkeypatch, tmp_path):
     """A way to bind a pack: a fixture pack as it is, or a copy of it in the test's own folder."""
+
     def bind(pack_file):
         monkeypatch.setenv("COCKPIT_PACK", str(pack_file))
         return load(str(pack_file))
@@ -74,8 +76,11 @@ def _values(dump, lines, sourced=True) -> dict:
     """A dump's values, without the row of a block that had to be written for a key printed under it: that row says
     only that the block is there (None before, <map> after), and no reader's answer."""
     written = [line["key"] if line["file"] == packkeys.PACK else f"{line['file']}:{line['key']}" for line in lines]
-    return {key: (row["value"] if sourced else row) for key, row in dump.items()
-            if not any(name.startswith(key + ".") for name in written)}
+    return {
+        key: (row["value"] if sourced else row)
+        for key, row in dump.items()
+        if not any(name.startswith(key + ".") for name in written)
+    }
 
 
 def _merge(into, more) -> None:
@@ -92,17 +97,23 @@ def test_the_printed_lines_make_the_pack_say_what_it_took_from_a_default(bound, 
     before = effective(bound(copied), sources=True)
     lines = json.loads(_out(capsys, ["pack", "pin", "--json"]))
     listed = packpin.pending()
-    assert lines and {line["file"] + ":" + line["key"] if line["file"] != packkeys.PACK else line["key"] for line in lines} <= set(listed)
+    assert lines and {
+        line["file"] + ":" + line["key"] if line["file"] != packkeys.PACK else line["key"] for line in lines
+    } <= set(listed)
     for line in lines:
         key = line["key"] if line["file"] == packkeys.PACK else f"{line['file']}:{line['key']}"
         assert before[key]["source"] in ("default", "default-falsy") and before[key]["value"] == line["value"]
         assert line["pending"] is True and line["as_yaml"] is True and line["doc"] == packkeys.find(key)["doc"]
         assert line["planned"] == listed[key]["planned"] and line["reason"] == listed[key]["reason"]
-    kept = {name: open(os.path.join(os.path.dirname(copied), name), encoding="utf-8").read() for name in ("pack.yaml", "migrate.yaml")}
-    assert _out(capsys, ["pack", "pin"]) and kept == {name: open(os.path.join(os.path.dirname(copied), name), encoding="utf-8").read()
-                                                      for name in kept}, "printing writes nothing"
+    kept = {
+        name: open(os.path.join(os.path.dirname(copied), name), encoding="utf-8").read()
+        for name in ("pack.yaml", "migrate.yaml")
+    }
+    assert _out(capsys, ["pack", "pin"]) and kept == {
+        name: open(os.path.join(os.path.dirname(copied), name), encoding="utf-8").read() for name in kept
+    }, "printing writes nothing"
     apply(copied, lines)
-    after = effective(bound(copied), sources=True)   # it loads
+    after = effective(bound(copied), sources=True)  # it loads
     assert _out(capsys, ["pack", "pin"]) == "" and json.loads(_out(capsys, ["pack", "pin", "--json"])) == []
     assert _values(after, lines) == _values(before, lines)
     pinned = {line["key"] if line["file"] == packkeys.PACK else f"{line['file']}:{line['key']}" for line in lines}
@@ -110,7 +121,9 @@ def test_the_printed_lines_make_the_pack_say_what_it_took_from_a_default(bound, 
         if key in pinned:
             assert row == {"value": before[key]["value"], "source": "pack"}, key
         elif not any(key.startswith(name + ".") or name.startswith(key + ".") for name in pinned):
-            assert row == before[key], key   # a block that had to be written for a key under it is the pack's now, and only that
+            assert row == before[key], (
+                key
+            )  # a block that had to be written for a key under it is the pack's now, and only that
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -134,9 +147,12 @@ def test_the_text_is_one_yaml_document_per_file_that_merges_into_it(bound, pack_
         _merge(data, document)
         with open(path, "w", encoding="utf-8") as handle:
             yaml.safe_dump(data, handle, sort_keys=False, allow_unicode=True)
-    for line in lines:   # each key has its meaning above it, and what its default will become
+    for line in lines:  # each key has its meaning above it, and what its default will become
         assert f"# {line['doc']}" in text and f": {line['reason']}" in text
-    assert _values(effective(bound(copied)), lines, False) == _values(before, lines, False) and _out(capsys, ["pack", "pin"]) == ""
+    assert (
+        _values(effective(bound(copied)), lines, False) == _values(before, lines, False)
+        and _out(capsys, ["pack", "pin"]) == ""
+    )
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -180,17 +196,24 @@ def test_a_key_written_with_an_unset_value_is_still_printed(bound, pack_file, ca
 def test_the_text_dump_says_which_values_come_from_a_default_that_will_change(bound, pack_file, capsys):
     """Only the text says it. The JSON is what two kernels are compared by, and it reads exactly as before."""
     from cockpitlib.packeffective import rows_of
+
     pack = bound(pack_file)
     marked = packpin.awaited(rows_of(pack))
     lines = json.loads(_out(capsys, ["pack", "pin", "--json"]))
-    assert marked == {line["key"] if line["file"] == packkeys.PACK else f"{line['file']}:{line['key']}" for line in lines} != set()
+    assert (
+        marked
+        == {line["key"] if line["file"] == packkeys.PACK else f"{line['file']}:{line['key']}" for line in lines}
+        != set()
+    )
     found = json.loads(_out(capsys, ["pack", "effective", "--json", "--sources"]))
     assert all(set(row) <= {"value", "source", "aliases"} for row in found.values())
     assert all(found[key]["source"] in ("default", "default-falsy") for key in marked)
     for line in _out(capsys, ["pack", "effective", "--sources"]).splitlines():
         key = line.split(" = ")[0]
         assert line.endswith("(this default will change: cockpit pack pin)") == (key in marked), line
-        assert re.search(r"  \[(pack|default|default-falsy|settings)[^\]]*\]", line), line   # the source reads as it always did
+        assert re.search(r"  \[(pack|default|default-falsy|settings)[^\]]*\]", line), (
+            line
+        )  # the source reads as it always did
     assert "this default will change" not in _out(capsys, ["pack", "effective"])
 
 
@@ -219,14 +242,18 @@ def test_a_list_that_cannot_be_read_is_an_error_and_never_an_empty_list(monkeypa
         assert main(["pack", "pin"]) == 1
     monkeypatch.setattr(packpin, "PENDING_FILE", str(tmp_path / "absent.json"))
     assert main(["pack", "effective", "--sources"]) == 1 and main(["pack", "effective"]) == 0
-    assert main(["pack", "effective", "--sources", "--json"]) == 0   # the JSON never reads the list
+    assert main(["pack", "effective", "--sources", "--json"]) == 0  # the JSON never reads the list
 
 
 def test_a_wrong_pin_command_does_not_run(bound, capsys):
     bound(PACKS[0])
-    for argv, reason in ((["pack", "pin", "extra"], "stray argument"), (["pack", "pin", "--sources"], "unknown option --sources"),
-                         (["pack", "pin", "--nope"], "unknown option --nope"), (["pack", "effective", "--all"], "unknown option --all"),
-                         (["pack", "explain", "name", "--all"], "unknown option --all")):
+    for argv, reason in (
+        (["pack", "pin", "extra"], "stray argument"),
+        (["pack", "pin", "--sources"], "unknown option --sources"),
+        (["pack", "pin", "--nope"], "unknown option --nope"),
+        (["pack", "effective", "--all"], "unknown option --all"),
+        (["pack", "explain", "name", "--all"], "unknown option --all"),
+    ):
         capsys.readouterr()
         assert main(argv) == 2, argv
         captured = capsys.readouterr()
@@ -234,6 +261,19 @@ def test_a_wrong_pin_command_does_not_run(bound, capsys):
 
 
 def test_a_long_value_is_printed_on_one_line_yaml_reads_back():
-    for value in ("two\nlines\n", ["a", "b\nc"], {"k": "v\nw"}, "plain words", "ends...", [], {"rc": "inline:"}, True, 3, 1.5, "- dash", "a: b"):
+    for value in (
+        "two\nlines\n",
+        ["a", "b\nc"],
+        {"k": "v\nw"},
+        "plain words",
+        "ends...",
+        [],
+        {"rc": "inline:"},
+        True,
+        3,
+        1.5,
+        "- dash",
+        "a: b",
+    ):
         text = packpin._inline(value)
         assert "\n" not in text and yaml.safe_load(f"key: {text}") == {"key": value}, value

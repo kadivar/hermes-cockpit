@@ -8,6 +8,7 @@ go: the go is recorded on the plan, and the intake wait is passed, both saying s
 A review or a test of work the pipeline never planned (a colleague's pull request, a ticket that never went through
 intake: no plan file at all) records that on a new plan instead of waiting for a go nobody will give.
 """
+
 import os
 
 from .errors import CockpitError, Conflict
@@ -21,6 +22,7 @@ OUTSIDE_MODES = ("review", "test")
 
 def _decide_for_release(ticket: str, mode: str) -> None:
     from .plan import decided, init
+
     if not decided(ticket):
         init(ticket, f"{mode} card started in release scope", RELEASE_GO)
 
@@ -29,15 +31,21 @@ def _decide_for_outside(ticket: str, mode: str) -> None:
     """A review or a test of work this pipeline never planned: no plan file, so no intake to wait for. A plan that
     exists without a decision is still an intake waiting for the human's go, and stays refused."""
     from .plan import init, plan_path
+
     if mode not in OUTSIDE_MODES or not ticket or os.path.isfile(plan_path(ticket)):
         return
-    init(ticket, f"# Plan {ticket}\n\nOutside work: this {mode} was kicked off for a ticket the pipeline did not plan. "
-                 "The ticket and its pull requests are the scope.", OUTSIDE_GO)
+    init(
+        ticket,
+        f"# Plan {ticket}\n\nOutside work: this {mode} was kicked off for a ticket the pipeline did not plan. "
+        "The ticket and its pull requests are the scope.",
+        OUTSIDE_GO,
+    )
 
 
 def _outside(ticket: str) -> bool:
     """The ticket's plan was recorded by a kickoff of work the pipeline never planned (OUTSIDE_GO)."""
     from .plan import plan_path
+
     path = plan_path(ticket) if ticket else ""
     return bool(path) and os.path.isfile(path) and OUTSIDE_GO in open(path, encoding="utf-8").read()
 
@@ -49,11 +57,13 @@ def own_idle_slot(pack, ticket: str, count: int, steps) -> int:
     if not ticket or not count or "slot" in steps:
         return 0
     from .slots import read_owner, slot_of
+
     number = slot_of(ticket, count)
     if not number or read_owner(number) == "human":
         return 0
     from .acts import RUNNING
     from .kanban import board_cards
+
     if any(card["ticket"] == ticket and card["status"] in RUNNING for card in board_cards(pack["board"])):
         return 0
     return 1
@@ -68,6 +78,7 @@ def _release_takes_slot(policy: str, entry: dict, ticket: str, seats: dict, step
     if entry["lane_kind"] != "worker" or entry["capacity_bucket"] != "dev":
         return False
     from .slots import slot_of
+
     return not slot_of(ticket, seats["slots"])
 
 
@@ -88,9 +99,10 @@ def _slot_worked(pack, ticket: str, count: int, steps, policy: str, entry: dict)
     import re
     from .kanban import board_cards
     from .slots import slot_of
+
     held = slot_of(ticket, count)
     if not held:
-        return False   # it claims a free slot of its own, which no card works yet
+        return False  # it claims a free slot of its own, which no card works yet
     by_slot = bool(((pack or {}).get("lanes") or {}).get("by_slot"))
     slots = {}
     for card in board_cards(pack["board"]):
@@ -112,16 +124,19 @@ def _claim_for_release(pack, entry: dict, ticket: str, lane: str) -> str:
     from .kanban import open_cards
     from .lanes import free_lane
     from .slots import write_owner
+
     refuse(ticket)
     claimed = claim_slot(pack, ticket, lane)
     from .errors import Conflict
     from .slots import slot_of
+
     count = int((pack.get("seats") or {}).get("slots") or 0)
     if slot_of(ticket, count) != claimed["slot"]:
         # warm_slot answers "warming" without claiming when another process holds the slot's lock: the card would run
         # with no slot held and the cap would not hold. Ask again next tick.
         raise Conflict("no free dev seat")
     from .slots import mark_release_claim
+
     mark_release_claim(claimed["slot"], ticket)
     seated = free_lane(entry["lane_kind"], pack, open_cards(pack["board"]), ticket=ticket)
     if seated != lane:
@@ -134,10 +149,15 @@ def batch_key(pack, now=None) -> str:
     {month}, {date}), else <project>-BUMPS."""
     import time
     from .pack import batch_project
+
     stamp = time.gmtime(time.time() if now is None else now)
     template = ((pack.get("forge") or {}).get("bump_batch")) or "{project}-BUMPS"
-    return template.format(project=batch_project(pack), week=time.strftime("%GW%V", stamp),
-                           month=time.strftime("%Y%m", stamp), date=time.strftime("%Y%m%d", stamp)).upper()
+    return template.format(
+        project=batch_project(pack),
+        week=time.strftime("%GW%V", stamp),
+        month=time.strftime("%Y%m", stamp),
+        date=time.strftime("%Y%m%d", stamp),
+    ).upper()
 
 
 def _bumps_batch(pack, mode, named, body, prompt) -> dict:
@@ -145,6 +165,7 @@ def _bumps_batch(pack, mode, named, body, prompt) -> dict:
     from .acts import kickoff_text
     from .kanban import card_title, open_cards, open_twin, place_card
     from .lanes import free_lane
+
     batch = batch_key(pack)
     made = []
     for repo_name in named:
@@ -159,16 +180,48 @@ def _bumps_batch(pack, mode, named, body, prompt) -> dict:
         os.makedirs(folder, exist_ok=True)
         write_text(os.path.join(folder, f"{repo_name}.md"), text)
         skills = ((pack.get("skills") or {}).get("kickoff") or {}).get("bumps") or []
-        repo_card = place_card(pack["board"], repo_title, repo_lane, "ready", body=text, skills=skills,
-                               kind="bumps", ticket=batch, key=repo_name, pack=pack, repos=[repo_name])
+        repo_card = place_card(
+            pack["board"],
+            repo_title,
+            repo_lane,
+            "ready",
+            body=text,
+            skills=skills,
+            kind="bumps",
+            ticket=batch,
+            key=repo_name,
+            pack=pack,
+            repos=[repo_name],
+        )
         made.append({"repo": repo_name, "card_id": repo_card, "lane": repo_lane, "already": False})
-    return {"ok": True, "cards": made, "card_id": made[-1]["card_id"], "title": card_title("bumps", batch, pack=pack, repo=named[-1]),
-            "lane": made[-1].get("lane") or ""}
+    return {
+        "ok": True,
+        "cards": made,
+        "card_id": made[-1]["card_id"],
+        "title": card_title("bumps", batch, pack=pack, repo=named[-1]),
+        "lane": made[-1].get("lane") or "",
+    }
 
 
-def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: str = "", prs=(), chrome: bool = False,
-          policy: str = "kickoff", body: str = "", idempotency_key: str = "", model_override: str = "", seats=None,
-          environment: str = "", evidence=(), max_runtime_seconds: int = 0, card_repos=()) -> dict:
+def start(
+    pack,
+    mode: str,
+    ticket: str = "",
+    prompt: str = "",
+    repos=(),
+    repo: str = "",
+    prs=(),
+    chrome: bool = False,
+    policy: str = "kickoff",
+    body: str = "",
+    idempotency_key: str = "",
+    model_override: str = "",
+    seats=None,
+    environment: str = "",
+    evidence=(),
+    max_runtime_seconds: int = 0,
+    card_repos=(),
+) -> dict:
     """Start one card for this mode. A refusal raises Conflict with the reason the page shows. max_runtime_seconds goes
     onto the one card a mode starts (Hermes ends its run past it); the per-repo rework cards a repo list makes carry none.
     card_repos (api.start_card's repos) are only recorded on that one card: unlike repos they never make a card per repo."""
@@ -179,6 +232,7 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     from .registry import MODE_ALIASES, kickoff_modes
     from .settings import load as load_settings
     from .slots import free_slots
+
     if policy not in ("kickoff", "release"):
         raise CockpitError(f"unknown kickoff policy {policy}")
     modes = kickoff_modes(pack)
@@ -188,48 +242,66 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     if chrome and policy == "release":
         raise Conflict("the external browser is never a supervisor card's: its cards run on the built-in browser")
     if chrome and mode != "test":
-        raise Conflict("the external browser is a test kickoff's option only: every other flow runs on the built-in browser")
+        raise Conflict(
+            "the external browser is a test kickoff's option only: every other flow runs on the built-in browser"
+        )
     entry = modes[mode]
     steps = list(entry["preflight"])
     if mode == "bumps" and not ticket and not [str(item).strip() for item in repos or () if str(item).strip()]:
-        ticket = batch_key(pack)   # one repo's bumps card belongs to the week's batch, like the cards a repo pick makes
+        ticket = batch_key(pack)  # one repo's bumps card belongs to the week's batch, like the cards a repo pick makes
     from .environments import pick
+
     place = pick(pack, environment) if (environment or entry["capacity_bucket"] == "test") else None
     if place is not None and not place["slot"]:
-        steps = [step for step in steps if step not in ("tester_slot", "manual_plan", "slot")]   # nothing of this machine
+        steps = [
+            step for step in steps if step not in ("tester_slot", "manual_plan", "slot")
+        ]  # nothing of this machine
     proofs = _evidence(evidence)
     marker = halted(ticket) if ticket else None
     if marker:
         raise Conflict(describe(ticket, marker))
-    one_repo = str(repo or "").strip() if mode == "bumps" else ""   # one repo's bumps: that repo's card in the batch, as a pick makes
-    title = card_title(entry["title_kind"], ticket, pack=pack) if mode != "bumps" else \
-        card_title("bumps", ticket, pack=pack, repo=one_repo) if one_repo else f"{ticket}: {mode}"
+    one_repo = (
+        str(repo or "").strip() if mode == "bumps" else ""
+    )  # one repo's bumps: that repo's card in the batch, as a pick makes
+    title = (
+        card_title(entry["title_kind"], ticket, pack=pack)
+        if mode != "bumps"
+        else card_title("bumps", ticket, pack=pack, repo=one_repo)
+        if one_repo
+        else f"{ticket}: {mode}"
+    )
     twin = open_twin(pack["board"], entry["title_kind"], ticket, one_repo, title=title)
     if twin:
         raise Conflict(f"already open: card {twin}")
     from .quota import held_refusal
-    held = held_refusal(pack, entry["lane_kind"])   # its seats' provider hit its limit: nothing new until it resets
+
+    held = held_refusal(pack, entry["lane_kind"])  # its seats' provider hit its limit: nothing new until it resets
     if held:
         raise Conflict(held)
     if "bumps" in steps:
         from .acts import bump_card
+
         existing = bump_card(repo, list(prs))
         if existing:
             raise Conflict(f"already started on {existing}")
     if "tester_slot" in steps:
         from .slots import tester_slot
+
         tester_slot(pack, ticket)
     if "intake_go" in steps and ticket and policy != "release":
         from .acts import intake_waiting
+
         if intake_waiting(pack, ticket):
             raise Conflict("intake is waiting for go")
     seats = seats or load_settings(pack)["seats"]
     if _slot_worked(pack, ticket, seats["slots"], steps, policy, entry):
-        raise Conflict("no free dev seat")   # the refusal the supervisor retries next tick
+        raise Conflict("no free dev seat")  # the refusal the supervisor retries next tick
     from .capacity import caps_for
+
     if _release_takes_slot(policy, entry, ticket, seats, steps):
         from .slots import hand_over_release_slots
-        hand_over_release_slots(pack, seats["slots"], ticket)   # the last release ticket is done with it: no gc wait
+
+        hand_over_release_slots(pack, seats["slots"], ticket)  # the last release ticket is done with it: no gc wait
     free = len(free_slots(seats["slots"])) + own_idle_slot(pack, ticket, seats["slots"], steps)
     caps = caps_for(pack, seats, free, open_cards(pack["board"]))
     bucket = entry["capacity_bucket"]
@@ -241,13 +313,23 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     if why and not batch:
         raise Conflict(why)
     if why and batch:
-        pending = [name for name in named if not open_twin(pack["board"], "bumps", batch_key(pack), name,
-                                                            card_title("bumps", batch_key(pack), pack=pack, repo=name))]
+        pending = [
+            name
+            for name in named
+            if not open_twin(
+                pack["board"],
+                "bumps",
+                batch_key(pack),
+                name,
+                card_title("bumps", batch_key(pack), pack=pack, repo=name),
+            )
+        ]
         if pending:
             raise Conflict(why)
     waiting_for_tester = False
     if "decision" in steps:
         from .plan import require_decision
+
         if policy == "release":
             _decide_for_release(ticket, mode)
         else:
@@ -255,10 +337,12 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         require_decision(ticket)
         if policy != "release" and mode not in OUTSIDE_MODES and _outside(ticket):
             # an outside review's or test's recorded go covers that review or test, never work the human did not plan
-            raise CockpitError("plan has no decision: the plan was recorded for outside work; a "
-                               f"{mode} needs the human's go on a plan")
-    if "reviewer_ready" in steps and not _outside(ticket):   # a teammate's PR has no tester of ours to wait for
+            raise CockpitError(
+                f"plan has no decision: the plan was recorded for outside work; a {mode} needs the human's go on a plan"
+            )
+    if "reviewer_ready" in steps and not _outside(ticket):  # a teammate's PR has no tester of ours to wait for
         from .acts import open_test_rows, reviewer_ready
+
         try:
             reviewer_ready(pack, ticket)
         except CockpitError:
@@ -266,10 +350,12 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         open_test_rows(ticket)
     if "manual_plan" in steps:
         from .acts import start_manual_plan
+
         start_manual_plan(pack, ticket)
     lane = free_lane(entry["lane_kind"], pack, open_cards(pack["board"]), ticket=ticket)
     if "slot" in steps and seats["slots"]:
         from .acts import begin_change
+
         begin_change({**pack, "seats": seats}, ticket, prompt, lane)
     elif _release_takes_slot(policy, entry, ticket, seats, steps):
         lane = _claim_for_release({**pack, "seats": seats}, entry, ticket, lane)
@@ -277,47 +363,77 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         return _bumps_batch(pack, mode, named, body, prompt)
     from .acts import kickoff_text, take_bumps
     from .paths import platform_dir
+
     text = kickoff_text(pack, ticket, mode, prompt)
     picked = [str(item).strip() for item in prs or () if str(item).strip()]
-    if picked:   # the human's own pick: the lane works these and does not ask for the batch again
+    if picked:  # the human's own pick: the lane works these and does not ask for the batch again
         text += "Batch (the human's pick; do not ask for it again): " + ", ".join(picked) + "\n"
     if body:
         text += body if body.endswith("\n") else body + "\n"
     if place is not None:
         from .environments import lines
+
         text += lines(place)
     text += "".join(f"Evidence: {path}\n" for path in proofs)
     if policy == "release":
         text += "policy: release (the go and the intake wait are recorded, not asked)\n"
     if chrome:
         from .settings import lend_chrome
+
         loan = lend_chrome(pack, ticket)
         text += f"browser lent for {loan['hours']}h\n"
-        text += ("browser: external (the test kickoff's option: Chrome MCP drives the external browser on this card only; "
-                 "failure videos come from it)\n")
+        text += (
+            "browser: external (the test kickoff's option: Chrome MCP drives the external browser on this card only; "
+            "failure videos come from it)\n"
+        )
     folder = qa_of(ticket, "human") if ticket else os.path.join(platform_dir(), "human")
     os.makedirs(folder, exist_ok=True)
     write_text(os.path.join(folder, f"{mode}.md"), text)
     skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
     if mode == "rework" and named:
         from .acts import _rework_per_repo
+
         made = _rework_per_repo(pack, ticket, title, text, prompt or text, named)
-        return {"ok": True, "title": title, "card_id": made[0]["card"], "lane": made[0]["lane"], "cards": made,
-                "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}
+        return {
+            "ok": True,
+            "title": title,
+            "card_id": made[0]["card"],
+            "lane": made[0]["lane"],
+            "cards": made,
+            "display_name": pack["providers"]["coding"].get("display_name") or "Chat",
+        }
     card_id = place_card(
-        pack["board"], title, lane, "blocked" if waiting_for_tester else "ready", body=text, skills=skills,
-        reason="waiting for the tester" if waiting_for_tester else "", kind=entry["title_kind"] if mode != "bumps" else ("bumps" if one_repo else ""),
-        key=one_repo, ticket=ticket, pack=pack, repos=_recorded(mode, named, repo, card_repos), idempotency_key=idempotency_key,
-        model_override=model_override, max_runtime_seconds=max_runtime_seconds, scope="release" if policy == "release" else "",
+        pack["board"],
+        title,
+        lane,
+        "blocked" if waiting_for_tester else "ready",
+        body=text,
+        skills=skills,
+        reason="waiting for the tester" if waiting_for_tester else "",
+        kind=entry["title_kind"] if mode != "bumps" else ("bumps" if one_repo else ""),
+        key=one_repo,
+        ticket=ticket,
+        pack=pack,
+        repos=_recorded(mode, named, repo, card_repos),
+        idempotency_key=idempotency_key,
+        model_override=model_override,
+        max_runtime_seconds=max_runtime_seconds,
+        scope="release" if policy == "release" else "",
     )
     if mode == "bumps":
         take_bumps(pack, repo, card_id, list(prs))
     if chrome:
         from .browsercard import EXTERNAL
         from .kanban import mark_card
-        mark_card(pack["board"], card_id, browser=EXTERNAL)   # the fence and `cockpit record` read the choice here
-    return {"ok": True, "title": title, "card_id": card_id, "lane": lane,
-            "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}
+
+        mark_card(pack["board"], card_id, browser=EXTERNAL)  # the fence and `cockpit record` read the choice here
+    return {
+        "ok": True,
+        "title": title,
+        "card_id": card_id,
+        "lane": lane,
+        "display_name": pack["providers"]["coding"].get("display_name") or "Chat",
+    }
 
 
 def _recorded(mode: str, named: list, repo: str, card_repos) -> list:
@@ -330,6 +446,7 @@ def _recorded(mode: str, named: list, repo: str, card_repos) -> list:
 def _evidence(paths) -> list:
     """The human's evidence files, as paths under the workspace; one outside it, or missing, is refused."""
     from .paths import workspace
+
     found = []
     for path in paths or ():
         real = os.path.realpath(os.path.join(workspace(), str(path)))

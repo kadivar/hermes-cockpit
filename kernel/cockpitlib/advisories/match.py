@@ -1,17 +1,27 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Pure functions: does an advisory touch a manifest component, what state is it in, is it worth an Inbox row. No network."""
+
 import datetime
 import re
 
 SEVERITIES = ("critical", "high", "medium", "low", "unknown")
 ALERT_STATUSES = ("confirmed", "patch-scheduled", "fix-available")
 DROP_AFTER_DAYS = 30
-NAME_ONLY_DAYS = 90    # a name-only advisory older than this names nothing to act on: no hit
+NAME_ONLY_DAYS = 90  # a name-only advisory older than this names nothing to act on: no hit
 # What raises an Inbox row for a production hit (the pack's advisories.alert overrides each).
 ALERT = {"critical": True, "exploited": True, "patch_scheduled": True, "high_days": 14}
-NAME_ALIASES = {"node.js": "node", "nodejs": "node", "php-fpm": "php", "mysql server": "mysql", "debian linux": "debian",
-                "alpine linux": "alpine", "library/php": "php", "library/node": "node", "library/nginx": "nginx"}
+NAME_ALIASES = {
+    "node.js": "node",
+    "nodejs": "node",
+    "php-fpm": "php",
+    "mysql server": "mysql",
+    "debian linux": "debian",
+    "alpine linux": "alpine",
+    "library/php": "php",
+    "library/node": "node",
+    "library/nginx": "nginx",
+}
 FAMILY = {"packagist": "composer"}
 
 
@@ -70,7 +80,7 @@ def floating(version) -> bool:
 def same_line(version, fixed) -> bool:
     """The fix lives on the floating tag's own line (8.4 vs 8.4.5)."""
     mine = version_tuple(version)
-    return bool(fixed) and version_tuple(fixed)[:len(mine)] == mine
+    return bool(fixed) and version_tuple(fixed)[: len(mine)] == mine
 
 
 def name_only(affect) -> bool:
@@ -88,8 +98,11 @@ def component_hit(item, affect):
         return {"fixed_in": None, "version_checked": False}
     if any(cmp(version, listed) == 0 for listed in affect.get("versions") or []):
         return {"fixed_in": None, "version_checked": checked}
-    fixed = [span.get("fixed") for span in affect.get("ranges") or []
-             if in_range(version, span) and not (floating(version) and same_line(version, span.get("fixed")))]
+    fixed = [
+        span.get("fixed")
+        for span in affect.get("ranges") or []
+        if in_range(version, span) and not (floating(version) and same_line(version, span.get("fixed")))
+    ]
     if not fixed:
         return None
     known = [value for value in fixed if value]
@@ -121,13 +134,20 @@ def _now(now):
 def hits(manifest, advisory, now=None) -> list:
     """The components an advisory touches. A name-only affects entry counts only while the advisory is fresh."""
     age = _age_days(advisory, _now(now), "published", "modified")
-    affects = [affect for affect in advisory.get("affects") or [] if not name_only(affect) or (age is not None and age <= NAME_ONLY_DAYS)]
+    affects = [
+        affect
+        for affect in advisory.get("affects") or []
+        if not name_only(affect) or (age is not None and age <= NAME_ONLY_DAYS)
+    ]
     found = []
     for item in (manifest or {}).get("components") or []:
         for affect in affects:
             hit = component_hit(item, affect)
             if hit:
-                found.append({key: item[key] for key in ("kind", "ecosystem", "name", "version", "repo", "where", "production")} | hit)
+                found.append(
+                    {key: item[key] for key in ("kind", "ecosystem", "name", "version", "repo", "where", "production")}
+                    | hit
+                )
                 break
     return found
 
@@ -158,20 +178,40 @@ def alertable(advisory, alert=None, now=None) -> bool:
         return False
     severity = advisory.get("severity")
     age = _age_days(advisory, _now(now), "published", "first_seen")
-    return ((rule["critical"] and severity == "critical") or (rule["exploited"] and bool(advisory.get("exploited")))
-            or (rule["patch_scheduled"] and advisory.get("status") == "patch-scheduled")
-            or (bool(rule["high_days"]) and severity == "high" and age is not None and age <= int(rule["high_days"])))
+    return (
+        (rule["critical"] and severity == "critical")
+        or (rule["exploited"] and bool(advisory.get("exploited")))
+        or (rule["patch_scheduled"] and advisory.get("status") == "patch-scheduled")
+        or (bool(rule["high_days"]) and severity == "high" and age is not None and age <= int(rule["high_days"]))
+    )
 
 
 def summary(advisory) -> str:
     """The title, what of the stack is hit (with versions), and the fix or its time."""
     fix = advisory.get("fix") or {}
-    ours = ", ".join(sorted({f"{hit['repo']} {hit['name']} {hit['version']}" + ("" if hit.get("version_checked") else " (by name)")
-                             for hit in advisory.get("hits") or []})) or "nothing of the stack matched"
-    tail = ("fixed in " + ", ".join(fix["versions"][:4]) if fix.get("versions")
-            else f"fix expected {fix['time']}" if fix.get("time") else "no fix known")
-    return (f"{advisory.get('title') or advisory.get('id')} — {advisory.get('severity') or 'unknown'}"
-            f"{' · exploited' if advisory.get('exploited') else ''} — hits: {ours} — {tail}")
+    ours = (
+        ", ".join(
+            sorted(
+                {
+                    f"{hit['repo']} {hit['name']} {hit['version']}"
+                    + ("" if hit.get("version_checked") else " (by name)")
+                    for hit in advisory.get("hits") or []
+                }
+            )
+        )
+        or "nothing of the stack matched"
+    )
+    tail = (
+        "fixed in " + ", ".join(fix["versions"][:4])
+        if fix.get("versions")
+        else f"fix expected {fix['time']}"
+        if fix.get("time")
+        else "no fix known"
+    )
+    return (
+        f"{advisory.get('title') or advisory.get('id')} — {advisory.get('severity') or 'unknown'}"
+        f"{' · exploited' if advisory.get('exploited') else ''} — hits: {ours} — {tail}"
+    )
 
 
 def severity_rank(severity) -> int:
@@ -184,12 +224,16 @@ def sort_key(advisory):
 
 
 def ack_of(acks, advisory):
-    return (acks or {}).get(advisory["id"]) or next((acks[alias] for alias in advisory.get("aliases") or [] if alias in (acks or {})), None)
+    return (acks or {}).get(advisory["id"]) or next(
+        (acks[alias] for alias in advisory.get("aliases") or [] if alias in (acks or {})), None
+    )
 
 
 def carry_state(previous, advisory, now_iso, acks=None) -> dict:
     """first_seen survives a rescan (the earlier record is found by id or alias); the ack comes from the acks file."""
-    old = previous.get(advisory["id"]) or next((previous[alias] for alias in advisory.get("aliases") or [] if alias in previous), None)
+    old = previous.get(advisory["id"]) or next(
+        (previous[alias] for alias in advisory.get("aliases") or [] if alias in previous), None
+    )
     advisory["first_seen"] = (old or {}).get("first_seen") or now_iso
     advisory["last_seen"] = now_iso
     advisory["acknowledged"] = ack_of(acks, advisory)
@@ -211,10 +255,13 @@ def finish(advisory, alert=None, now=None) -> dict:
 
 # ---- an open bump PR that already bumps a hit package is the fix in flight, not an alert
 
+
 def bump_names(pr) -> set:
     """The packages a bump PR's title names ("Bump a from 1 to 2", "Bump a, b and c", "Bump a and b in /dir")."""
     title = re.sub(r"\s+in\s+/\S+$", "", (pr.get("title") or "").strip())
-    named = re.match(r"^(?:\S+\(\S+\):\s*|\S+:\s*)?bumps?\s+(.+?)(?:\s+from\s+\S+\s+to\s+\S+)?(?:\s+to\s+\S+)?$", title, re.I)
+    named = re.match(
+        r"^(?:\S+\(\S+\):\s*|\S+:\s*)?bumps?\s+(.+?)(?:\s+from\s+\S+\s+to\s+\S+)?(?:\s+to\s+\S+)?$", title, re.I
+    )
     if not named:
         return set()
     return {name.strip().lower() for name in re.split(r",\s*|\s+and\s+", named.group(1)) if name.strip()}
@@ -222,20 +269,39 @@ def bump_names(pr) -> set:
 
 def bump_prs_for(advisory, bumps) -> list:
     """The open bump PRs (the bump scan's record) that bump a package this advisory hits, in the same repo."""
-    hit = [(row.get("repo"), (row.get("name") or "").lower()) for row in advisory.get("hits") or [] if row.get("kind") == "package"]
+    hit = [
+        (row.get("repo"), (row.get("name") or "").lower())
+        for row in advisory.get("hits") or []
+        if row.get("kind") == "package"
+    ]
     found = []
     for repo, prs in ((bumps or {}).get("repos") or {}).items():
         names = {name for where, name in hit if where == repo}
         for pr in prs or [] if names else []:
             covers = sorted(names & bump_names(pr))
             if covers:
-                found.append({"repo": repo, "number": pr.get("number"), "title": pr.get("title"), "url": pr.get("url"), "head": pr.get("head"),
-                              "covers": covers})
+                found.append(
+                    {
+                        "repo": repo,
+                        "number": pr.get("number"),
+                        "title": pr.get("title"),
+                        "url": pr.get("url"),
+                        "head": pr.get("head"),
+                        "covers": covers,
+                    }
+                )
     return found
 
 
 def uncovered_hits(advisory) -> list:
     """The production hits no bump PR covers (a runtime or image hit is never a bump's): what is still the human's."""
     prs = advisory.get("bump_prs") or []
-    return [row for row in advisory.get("hits") or [] if row.get("production")
-            and not any(pr.get("repo") == row.get("repo") and (row.get("name") or "").lower() in (pr.get("covers") or []) for pr in prs)]
+    return [
+        row
+        for row in advisory.get("hits") or []
+        if row.get("production")
+        and not any(
+            pr.get("repo") == row.get("repo") and (row.get("name") or "").lower() in (pr.get("covers") or [])
+            for pr in prs
+        )
+    ]

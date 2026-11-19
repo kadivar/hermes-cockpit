@@ -8,6 +8,7 @@ folders. The shape rules (a ticket key, a pull-request number, a dated note, a b
 name in a file name, a word of one team's product) are matched over every tracked file and its name. An exception is
 one exact line in tests/token-allow.txt, with its reason.
 """
+
 import ast
 import io
 import os
@@ -16,10 +17,40 @@ import subprocess
 import tokenize
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCAN = ("README.md", "docs", "SECURITY.md", "SUPPORT.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "AGENTS.md", ".agents",
-        "CONTRIBUTING.md", "CLA.md", "evals", ".github", "starter", "souls", "desktop", "kernel", "dashboard", "skills", "packs",
-        "hooks", "bin", "prompts", "hermes_side", "scripts", "cron")
-SKIP_FILES = {"ui-vendor-names.txt", "forbidden-tokens.txt", "fence_markers.txt", "token-allow.txt", "process-words.txt"}
+SCAN = (
+    "README.md",
+    "docs",
+    "SECURITY.md",
+    "SUPPORT.md",
+    "CHANGELOG.md",
+    "CODE_OF_CONDUCT.md",
+    "AGENTS.md",
+    ".agents",
+    "CONTRIBUTING.md",
+    "CLA.md",
+    "evals",
+    ".github",
+    "starter",
+    "souls",
+    "desktop",
+    "kernel",
+    "dashboard",
+    "skills",
+    "packs",
+    "hooks",
+    "bin",
+    "prompts",
+    "hermes_side",
+    "scripts",
+    "cron",
+)
+SKIP_FILES = {
+    "ui-vendor-names.txt",
+    "forbidden-tokens.txt",
+    "fence_markers.txt",
+    "token-allow.txt",
+    "process-words.txt",
+}
 # Where the fixture packs' names are expected: the packs themselves and the test data that uses them.
 FIXTURE_HOMES = ("packs", "desktop/test", "desktop/node_modules")
 COMMITTED = ("forbidden-tokens.txt", "ui-vendor-names.txt")
@@ -40,20 +71,45 @@ LINE_RULES = (
     ("card-id", re.compile(r"\bt_(?!0000000\d\b)[0-9a-f]{8}\b")),
     ("home-path", re.compile(r"(?:/Users|/home)/(?!(?:%s)\b)[A-Za-z0-9][A-Za-z0-9._-]*" % "|".join(NEUTRAL_HOMES))),
 )
-NAME_RULES = (
-    ("host-filename", re.compile(r"(?:^|/)\.coverage\.|-Laptop|\.local\.pid|\.lan\.pid")),
-)
+NAME_RULES = (("host-filename", re.compile(r"(?:^|/)\.coverage\.|-Laptop|\.local\.pid|\.lan\.pid")),)
 DATE = re.compile(r"\b20\d\d-\d\d-\d\d\b")
 # Never read by the shape rules: other people's text, generated locks, and the bundle (scripts/check proves it is the
 # build of the scanned sources).
-SHAPE_SKIP = ("LICENSE", "THIRD-PARTY-NOTICES.md", "desktop/plugin.js", "desktop/package-lock.json", "requirements.lock",
-              "requirements-test.lock", ALLOW, WORDS, "tests/forbidden-tokens.txt", "tests/ui-vendor-names.txt")
+SHAPE_SKIP = (
+    "LICENSE",
+    "THIRD-PARTY-NOTICES.md",
+    "desktop/plugin.js",
+    "desktop/package-lock.json",
+    "requirements.lock",
+    "requirements-test.lock",
+    ALLOW,
+    WORDS,
+    "tests/forbidden-tokens.txt",
+    "tests/ui-vendor-names.txt",
+)
 SHAPE_SKIP_FOLDERS = ("desktop/node_modules/", "desktop/vendor/", "dashboard/dist/")
 # How a file's comments are found. A dated note is looked for in code, never in prose.
 PYTHON, SCRIPT, HASHED = "python", "script", "hashed"
 # Where a word of one team's product is looked for.
-WORD_HOMES = ("kernel/", "dashboard/", "desktop/", "hooks/", "cron/", "hermes_side/", "scripts/", "bin/", "souls/", "skills/",
-              "prompts/", "starter/", "docs/", "tests/", ".agents/", "README.md", "AGENTS.md")
+WORD_HOMES = (
+    "kernel/",
+    "dashboard/",
+    "desktop/",
+    "hooks/",
+    "cron/",
+    "hermes_side/",
+    "scripts/",
+    "bin/",
+    "souls/",
+    "skills/",
+    "prompts/",
+    "starter/",
+    "docs/",
+    "tests/",
+    ".agents/",
+    "README.md",
+    "AGENTS.md",
+)
 
 
 def tokens(path):
@@ -76,8 +132,12 @@ def files(skip=(), also=(), root=ROOT):
             yield path
             continue
         for dirpath, dirs, filenames in os.walk(path):
-            dirs[:] = [folder for folder in dirs if os.path.relpath(os.path.join(dirpath, folder), root) not in skip
-                       and folder not in ("__pycache__", ".tmp")]
+            dirs[:] = [
+                folder
+                for folder in dirs
+                if os.path.relpath(os.path.join(dirpath, folder), root) not in skip
+                and folder not in ("__pycache__", ".tmp")
+            ]
             for filename in filenames:
                 if filename in SKIP_FILES:
                     continue
@@ -119,7 +179,7 @@ def allowed(root=ROOT) -> tuple:
         elif text.startswith("#"):
             continue
         elif text.startswith("reason:"):
-            reason = text[len("reason:"):].strip()
+            reason = text[len("reason:") :].strip()
         else:
             rule, _, rest = text.partition(" ")
             where, colon, line = rest.partition(":")
@@ -159,7 +219,7 @@ def python_notes(text: str) -> list:
             continue
         first = node.body[0]
         if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
-            lines = text.splitlines()[first.lineno - 1:first.end_lineno]
+            lines = text.splitlines()[first.lineno - 1 : first.end_lineno]
             found.extend((first.lineno + offset, line) for offset, line in enumerate(lines))
     return found
 
@@ -169,7 +229,7 @@ def script_notes(text: str) -> list:
     quoted strings. A quote ends at its line's end, so a regular expression holding one cannot swallow the file."""
     found, line, index, quote = [], 1, 0, ""
     while index < len(text):
-        char, pair = text[index], text[index:index + 2]
+        char, pair = text[index], text[index : index + 2]
         if char == "\n":
             line += 1
             if quote in ("'", '"'):
@@ -177,7 +237,7 @@ def script_notes(text: str) -> list:
         elif quote:
             if char == "\\":
                 index += 1
-                line += text[index:index + 1] == "\n"
+                line += text[index : index + 1] == "\n"
             elif char == quote:
                 quote = ""
         elif char in "'\"`":
@@ -246,7 +306,9 @@ def shapes(root=ROOT, names=None) -> list:
                 found.append(("process-word", name, number, line.strip()))
         reader = NOTES.get(kind(name, text))
         dated = sorted({number for number, note in reader(text) if DATE.search(note)}) if reader else []
-        found.extend(("dated-note", name, number, lines[number - 1].strip()) for number in dated if number <= len(lines))
+        found.extend(
+            ("dated-note", name, number, lines[number - 1].strip()) for number in dated if number <= len(lines)
+        )
     return found
 
 

@@ -10,6 +10,7 @@ child's answer is the connector's reply.
 Which interpreter: COCKPIT_HERMES_PYTHON and COCKPIT_HERMES_ROOT when set; otherwise what cockpit's Hermes plugin
 recorded the last time Hermes loaded it (hermes-runtime.json in the Hermes home); otherwise Hermes's standard layout.
 """
+
 import glob
 import json
 import os
@@ -38,6 +39,7 @@ sys.stdout.write(dispatch_connector_call(request["tool"], request.get("arguments
 
 def _home() -> str:
     from .paths import hermes_home
+
     return hermes_home()
 
 
@@ -46,6 +48,7 @@ def record_runtime() -> None:
     (a cron job, the CLI) runs connector calls on. Written only when it changed; never raises."""
     try:
         import hermes_bootstrap  # noqa: F401
+
         root = os.path.dirname(os.path.abspath(sys.modules["hermes_bootstrap"].__file__))
     except Exception:
         return
@@ -78,8 +81,10 @@ def runtime() -> tuple:
         bundled = sorted(glob.glob(os.path.join(base, "tools", "python-*", "bin", "python3")))
         python = python or (bundled[-1] if bundled else "")
     if not (python and os.path.exists(python) and os.path.isfile(os.path.join(root, "hermes_bootstrap.py"))):
-        raise CockpitError("cockpit cannot find Hermes to call its connectors: start Hermes once (cockpit records it), "
-                           "or set COCKPIT_HERMES_PYTHON and COCKPIT_HERMES_ROOT")
+        raise CockpitError(
+            "cockpit cannot find Hermes to call its connectors: start Hermes once (cockpit records it), "
+            "or set COCKPIT_HERMES_PYTHON and COCKPIT_HERMES_ROOT"
+        )
     return python, root
 
 
@@ -88,8 +93,14 @@ def call(connector: str, tool: str, arguments: dict, timeout: int = 180):
     python, root = runtime()
     request = {"tool": f"connectors__{connector}__{tool}", "arguments": arguments, "id": f"cockpit-{tool.lower()}"}
     try:
-        done = subprocess.run([python, "-I", "-c", CHILD, root], input=json.dumps(request), capture_output=True,
-                              text=True, timeout=timeout, check=False)
+        done = subprocess.run(
+            [python, "-I", "-c", CHILD, root],
+            input=json.dumps(request),
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise CockpitError(f"the Hermes {connector} connector ({tool}): {exc}") from exc
     if done.returncode != 0:
@@ -108,7 +119,9 @@ def answer_data(connector: str, tool: str, answer: dict):
         code = str((error or {}).get("code") or "") if isinstance(error, dict) else ""
         message = str((error or {}).get("message") or error) if isinstance(error, dict) else str(error)
         if code in ("CONNECTION_REQUIRED", "NOT_CONNECTED", "ACCOUNT_REQUIRED") or "connect" in code.lower():
-            raise CockpitError(f"the Hermes {connector} connector is not connected: run `hermes connectors connect {connector}`")
+            raise CockpitError(
+                f"the Hermes {connector} connector is not connected: run `hermes connectors connect {connector}`"
+            )
         raise CockpitError(f"the Hermes {connector} connector ({tool}): {message}" + (f" [{code}]" if code else ""))
     response = (answer or {}).get("response") if isinstance(answer, dict) else None
     if not isinstance(response, dict):

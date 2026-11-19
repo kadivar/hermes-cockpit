@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The pane's Verify said ok for an intent endorse then refused: it verified without the pack, so the push checks (the
 remote lease, the repo's verify commands) never ran."""
+
 import os
 
 import pytest
@@ -20,6 +21,7 @@ PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "p
 
 def _client():
     from dashboard.cockpit.api import router
+
     app = FastAPI()
     app.include_router(router)
     return TestClient(app)
@@ -33,11 +35,13 @@ def test_the_panes_verify_says_what_endorse_would_say(env, pack_file, monkeypatc
     name = pack["repos"]["repos"][0]["name"]
     ticket = f"{pack['jira_project']}-3405"
     worktree_add(pack, ticket, name)
-    row = create(pack, ticket, "push-branch", "c", "ship", {"repo": name, "branch": f"{pack['branch_prefix']}/{ticket}"})
+    row = create(
+        pack, ticket, "push-branch", "c", "ship", {"repo": name, "branch": f"{pack['branch_prefix']}/{ticket}"}
+    )
     client = _client()
     assert client.post("/verify", json={"id": row["id"]}).json()["ok"] is True
     kept = load_intent(row["id"])
-    kept["payload"]["remote_sha"] = "0" * 40   # the remote is not where the intent says it was
+    kept["payload"]["remote_sha"] = "0" * 40  # the remote is not where the intent says it was
     save(kept)
     with pytest.raises(CockpitError, match="the remote moved"):
         endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)

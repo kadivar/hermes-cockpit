@@ -4,6 +4,7 @@
 asked live from inside Hermes's own interpreter. Doctor uses it for a Hermes newer than the verified versions: the egress
 hook rides on these shapes, so the answer is empty only when every compared shape matched, and a probe that cannot run
 (no contract file, no runtime command, a helper that fails, is slow or answers something else) is a reason too."""
+
 import json
 import os
 import subprocess
@@ -12,11 +13,12 @@ from .errors import CockpitError
 
 PROBE_TIMEOUT = 30
 CONTRACT = ("tests", "contract", "hermes-hooks.json")
-SENT_LATER = ("telemetry_schema_version",)   # added by Hermes's dispatch after the point the probe records at
+SENT_LATER = ("telemetry_schema_version",)  # added by Hermes's dispatch after the point the probe records at
 
 
 def contract_path() -> str:
     from .paths import PLUGIN_ROOT
+
     return os.path.join(PLUGIN_ROOT, *CONTRACT)
 
 
@@ -28,7 +30,12 @@ def _contract() -> dict:
         return {}
     events = data.get("events") if isinstance(data, dict) else None
     pre = events.get("pre_tool_call") if isinstance(events, dict) else None
-    if not isinstance(pre, dict) or not isinstance(pre.get("kwargs"), list) or not pre["kwargs"] or not isinstance(data.get("telemetry_schema_version"), str):
+    if (
+        not isinstance(pre, dict)
+        or not isinstance(pre.get("kwargs"), list)
+        or not pre["kwargs"]
+        or not isinstance(data.get("telemetry_schema_version"), str)
+    ):
         return {}
     return data
 
@@ -37,16 +44,26 @@ def _offered() -> dict:
     """What the helper inside Hermes answered. Raises CockpitError when it could not be asked."""
     from .hermesrt import HELPERS, runtime_argv
     from .paths import hermes_home
+
     try:
         argv = runtime_argv(os.path.join(HELPERS, "hookprobe.py"))
-        done = subprocess.run(argv, input="{}", capture_output=True, text=True, timeout=PROBE_TIMEOUT,
-                              env={**os.environ, "HERMES_HOME": hermes_home()}, check=False)
+        done = subprocess.run(
+            argv,
+            input="{}",
+            capture_output=True,
+            text=True,
+            timeout=PROBE_TIMEOUT,
+            env={**os.environ, "HERMES_HOME": hermes_home()},
+            check=False,
+        )
     except subprocess.TimeoutExpired as exc:
         raise CockpitError(f"no answer within {PROBE_TIMEOUT} s") from exc
     except OSError as exc:
         raise CockpitError(str(exc)[:160]) from exc
     if done.returncode != 0:
-        raise CockpitError(((done.stderr or done.stdout or "").strip().splitlines() or [f"exit {done.returncode}"])[-1][-160:])
+        raise CockpitError(
+            ((done.stderr or done.stdout or "").strip().splitlines() or [f"exit {done.returncode}"])[-1][-160:]
+        )
     try:
         found = json.loads(done.stdout)
     except ValueError as exc:
@@ -58,12 +75,17 @@ def _offered() -> dict:
 
 def differences(contract: dict, offered: dict) -> list:
     """Each recorded shape the offered ones do not meet. A part the helper did not answer is a difference."""
-    found = [f"{part} could not be read ({why})" for part, why in sorted((offered.get("errors") or {}).items())] \
-        if isinstance(offered.get("errors"), dict) else ["the helper's errors could not be read"]
+    found = (
+        [f"{part} could not be read ({why})" for part, why in sorted((offered.get("errors") or {}).items())]
+        if isinstance(offered.get("errors"), dict)
+        else ["the helper's errors could not be read"]
+    )
     hooks = offered.get("hooks") if isinstance(offered.get("hooks"), list) else []
     found += [f"{event} is not a hook this Hermes offers" for event in contract["events"] if event not in hooks]
     if offered.get("telemetry_schema_version") != contract["telemetry_schema_version"]:
-        found.append(f"the hook payload schema is {offered.get('telemetry_schema_version')!r}, not {contract['telemetry_schema_version']!r}")
+        found.append(
+            f"the hook payload schema is {offered.get('telemetry_schema_version')!r}, not {contract['telemetry_schema_version']!r}"
+        )
     pre = offered.get("pre_tool_call") if isinstance(offered.get("pre_tool_call"), dict) else {}
     sent = pre.get("kwargs") if isinstance(pre.get("kwargs"), list) else []
     if pre.get("event") != "pre_tool_call":

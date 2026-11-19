@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """GitHub's secondary rate limit refuses a burst with a 403; the forge tries once more, then every process pauses."""
+
 import subprocess
 
 import pytest
@@ -8,8 +9,10 @@ import pytest
 from cockpitlib.errors import CockpitError
 from cockpitlib.forge import Forge
 
-REFUSED = ("gh: ... For more on scraping GitHub and how it may affect your rights, please review our Terms of Service "
-           "(HTTP 403)")
+REFUSED = (
+    "gh: ... For more on scraping GitHub and how it may affect your rights, please review our Terms of Service "
+    "(HTTP 403)"
+)
 
 
 def _forge(answers, waits, tmp_path, now=1000.0):
@@ -42,7 +45,7 @@ def test_a_second_refusal_starts_a_pause_every_call_keeps_until_it_is_over(tmp_p
     assert len(calls) == 2 and forge._pause_until() == 1090.0
     with pytest.raises(CockpitError, match="try again after"):
         forge.get_if_changed("repos/acme/api/pulls/1")
-    assert len(calls) == 2   # GitHub was not asked again during the pause
+    assert len(calls) == 2  # GitHub was not asked again during the pause
     later, calls_later = _forge([(0, '{"state": "open"}', "")], [], tmp_path, now=1091.0)
     assert later.get("repos/acme/api/pulls/1") == {"state": "open"} and len(calls_later) == 1
 

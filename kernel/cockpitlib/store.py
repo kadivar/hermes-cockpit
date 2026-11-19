@@ -6,6 +6,7 @@ A record is a plain file that crons, lanes, the routes and the human's CLI write
 writer here puts the bytes in a temp file beside the target, syncs it, and replaces the target in one step, so a
 reader sees the old file or the new one and never half of either; reads take no lock.
 """
+
 import contextlib
 import errno
 import itertools
@@ -34,7 +35,7 @@ def read_json(path):
 def _sync(fd) -> None:
     try:
         os.fsync(fd)
-    except OSError as exc:   # a filesystem that cannot sync still gets the write: it worked there before
+    except OSError as exc:  # a filesystem that cannot sync still gets the write: it worked there before
         if exc.errno not in (errno.EINVAL, errno.ENOTSUP):
             raise
 
@@ -48,7 +49,7 @@ def _temp(path: str, payload: bytes, mode) -> str:
         kept = stat.S_IMODE(os.stat(path).st_mode)
     except OSError:
         kept = None
-    if kept is not None and not os.access(path, os.W_OK):   # a file made read-only is not replaced behind its mode
+    if kept is not None and not os.access(path, os.W_OK):  # a file made read-only is not replaced behind its mode
         raise PermissionError(errno.EACCES, "the file is not writable", path)
     temp = os.path.join(folder, f".{os.path.basename(path)}.{os.getpid()}.{next(_COUNT)}.{os.urandom(3).hex()}.tmp")
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666 if mode is None else mode)
@@ -58,7 +59,7 @@ def _temp(path: str, payload: bytes, mode) -> str:
                 os.fchmod(fd, kept)
             view = memoryview(payload)
             while view:
-                view = view[os.write(fd, view):]
+                view = view[os.write(fd, view) :]
             _sync(fd)
         finally:
             os.close(fd)
@@ -107,6 +108,7 @@ def _link(temp: str, path: str) -> None:
 def write_text(path, text: str, encoding="utf-8", mode=None, exclusive: bool = False) -> None:
     """The file holds exactly this text, whole or not at all. An encoding of None is the one open() would use."""
     import locale
+
     write_bytes(path, text.encode(encoding or locale.getpreferredencoding(False)), mode, exclusive)
 
 
@@ -153,10 +155,10 @@ def log(line: str) -> None:
 # happens before, on a copy, and the lock is asked for only once the answer is known. Reads take no lock.
 
 LOCK_NAME = ".lock"
-WAIT = 30.0          # seconds a writer waits for the lock before it is refused
-CLAIM_MAX = 1800     # seconds after which a claim left in a lock file no longer counts
+WAIT = 30.0  # seconds a writer waits for the lock before it is refused
+CLAIM_MAX = 1800  # seconds after which a claim left in a lock file no longer counts
 _GUARD = threading.Lock()
-_HELD = {}           # lock path -> what this process holds of it
+_HELD = {}  # lock path -> what this process holds of it
 
 
 class _Held:
@@ -180,7 +182,10 @@ def lock_file(path) -> str:
 def ticket_lock(ticket: str) -> str:
     """The lock of a ticket's intents: outbox/<ticket>/.lock."""
     from .paths import outbox_of, segment
-    return outbox_of(segment(ticket, "ticket"), LOCK_NAME)   # no ticket has no lock: a write never falls back to the outbox's own level
+
+    return outbox_of(
+        segment(ticket, "ticket"), LOCK_NAME
+    )  # no ticket has no lock: a write never falls back to the outbox's own level
 
 
 def _who() -> dict:
@@ -214,7 +219,9 @@ def _busy(path: str) -> str:
     except (OSError, ValueError):
         data = {}
     folder = os.path.basename(os.path.dirname(path))
-    what = f"the intents of {folder}" if os.path.basename(path) == LOCK_NAME else os.path.basename(path)[1:-len(".lock")]
+    what = (
+        f"the intents of {folder}" if os.path.basename(path) == LOCK_NAME else os.path.basename(path)[1 : -len(".lock")]
+    )
     if isinstance(data, dict) and data.get("pid"):
         held = f" (pid {data['pid']}, {data.get('command') or '?'}, for {max(0, int(time.time()) - int(data.get('since') or 0))} s)"
     else:
@@ -227,7 +234,7 @@ def _alive(pid) -> bool:
         os.kill(int(pid), 0)
     except (ProcessLookupError, ValueError, TypeError):
         return False
-    except OSError:   # it is there and is another user's
+    except OSError:  # it is there and is another user's
         return True
     return True
 
@@ -237,7 +244,9 @@ def _flock(path: str, wait=None):
     try:
         import fcntl
     except ImportError as exc:
-        raise CockpitError("records cannot be locked on this system (no fcntl): cockpit writes records on macOS and Linux") from exc
+        raise CockpitError(
+            "records cannot be locked on this system (no fcntl): cockpit writes records on macOS and Linux"
+        ) from exc
     limit = WAIT if wait is None else wait
     with _GUARD:
         held = _HELD.setdefault(path, _Held())
@@ -335,8 +344,10 @@ def refuse_claimed(ticket: str, name: str) -> None:
     with locked(ticket) as fd:
         row = (_lock_data(fd).get("claims") or {}).get(name)
     if _claim_counts(row) and row.get("owner") != _owner():
-        raise Conflict(f"{name} is being published right now (pid {row.get('pid')}, {row.get('command') or '?'}): "
-                       "nothing was changed, try again once it is out")
+        raise Conflict(
+            f"{name} is being published right now (pid {row.get('pid')}, {row.get('command') or '?'}): "
+            "nothing was changed, try again once it is out"
+        )
 
 
 def read_db(path, timeout=None):
@@ -344,9 +355,10 @@ def read_db(path, timeout=None):
     read-only, waiting out a writer for `timeout` seconds (sqlite's own five when none is given), and told not to
     write where sqlite knows how. Cockpit never writes these files; a board write goes through Hermes's own functions."""
     import sqlite3
+
     connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, **({} if timeout is None else {"timeout": timeout}))
     try:
         connection.execute("PRAGMA query_only = ON")
-    except Exception:   # noqa: BLE001 - a belt over mode=ro: a build or a stand-in without it reads all the same
+    except Exception:  # noqa: BLE001 - a belt over mode=ro: a build or a stand-in without it reads all the same
         pass
     return connection

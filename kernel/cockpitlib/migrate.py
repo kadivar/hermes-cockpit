@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Draft a pack without publishing, pushing, or deleting workspace records."""
+
 import os
 import re
 import shutil
@@ -34,9 +35,12 @@ def discover(workspace: str, skill_dirs=None) -> dict:
                 if skills_root not in dirs:
                     dirs.append(os.path.realpath(skills_root))
     from .scaffold import ROUTER_FILES, find_repos
+
     # each repo's path starts where the kernel resolves it (the workspace's parent), with its own base branch
-    repos = [{"name": repo["name"], "path": repo["path"], "base": repo["base"], "gates": [], "suggested": repo["suggested"]}
-             for repo in find_repos(workspace)]
+    repos = [
+        {"name": repo["name"], "path": repo["path"], "base": repo["base"], "gates": [], "suggested": repo["suggested"]}
+        for repo in find_repos(workspace)
+    ]
     router = ""
     for name in ROUTER_FILES:
         if os.path.isfile(os.path.join(workspace, name)):
@@ -68,20 +72,27 @@ def draft(discovery, dest: str) -> list:
     is), and the migration writes the binding."""
     from . import scaffold
     from .paths import workspace
+
     if secrets_scan(yaml.safe_dump(discovery)):
         raise CockpitError("secret in draft")
     found = scaffold.detect(workspace(), pack_dir=dest, starter=False, as_is=True)
     supplied = discovery.get("skills") if isinstance(discovery.get("skills"), dict) else {}
-    found.update({
-        "name": discovery.get("name") or found["name"], "repos": [dict(repo) for repo in discovery.get("repos") or []],
-        "org": str(discovery.get("github_org") or "example"), "tracker_url": str(discovery.get("jira_url") or "https://jira.example.test"),
-        "project": str(discovery.get("jira_project") or "PROJECT"), "tracker": "jira",
-        "skills_dir": list(discovery.get("skills_dir") or []) or found["skills_dir"],
-        "agent": discovery.get("agent") or {"home": "", "add_dirs": [], "args": []},
-        "kickoff": supplied.get("kickoff") if isinstance(supplied.get("kickoff"), dict) else {},
-        "intent": supplied.get("intent") if isinstance(supplied.get("intent"), dict) else {},
-        "router": discovery.get("router") or (supplied.get("router") if isinstance(supplied.get("router"), str) else ""),
-    })
+    found.update(
+        {
+            "name": discovery.get("name") or found["name"],
+            "repos": [dict(repo) for repo in discovery.get("repos") or []],
+            "org": str(discovery.get("github_org") or "example"),
+            "tracker_url": str(discovery.get("jira_url") or "https://jira.example.test"),
+            "project": str(discovery.get("jira_project") or "PROJECT"),
+            "tracker": "jira",
+            "skills_dir": list(discovery.get("skills_dir") or []) or found["skills_dir"],
+            "agent": discovery.get("agent") or {"home": "", "add_dirs": [], "args": []},
+            "kickoff": supplied.get("kickoff") if isinstance(supplied.get("kickoff"), dict) else {},
+            "intent": supplied.get("intent") if isinstance(supplied.get("intent"), dict) else {},
+            "router": discovery.get("router")
+            or (supplied.get("router") if isinstance(supplied.get("router"), str) else ""),
+        }
+    )
     return scaffold.write(scaffold.plan(found, bind=False), check=False)["written"]
 
 

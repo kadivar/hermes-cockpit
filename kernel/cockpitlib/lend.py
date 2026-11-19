@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A privileged login lent to one card. The normal list never shows it."""
+
 import json
 import os
 import time
@@ -10,7 +11,9 @@ from .paths import watch_dir
 from .store import append_line, dump_json
 
 MARK = "PRIVILEGED LOGIN NEEDED"
-TWO_FACTOR_MARK = "2FA:"   # how a lane starts the reason of a block on a 2FA step with no stored authenticator key (souls/_common.md)
+TWO_FACTOR_MARK = (
+    "2FA:"  # how a lane starts the reason of a block on a 2FA step with no stored authenticator key (souls/_common.md)
+)
 LEND_MINUTES = 30
 
 
@@ -74,20 +77,30 @@ def _asks_on_the_board(pack) -> list:
         try:
             from .pack import load
             from .paths import pack_path
+
             pack = load(pack_path())
         except Exception:
             return []
     from .kanban import open_card_rows
+
     denied = {(row.get("card"), row.get("text")) for row in _read("denies.json") if row.get("text")}
     found = []
     for card in open_card_rows(pack["board"], pack):
         if card.get("status") not in ("blocked", "triage"):
             continue
-        if (card["id"], card.get("question") or "") in denied:   # the human denied this request; a new one shows again
+        if (card["id"], card.get("question") or "") in denied:  # the human denied this request; a new one shows again
             continue
         parsed = ask(card.get("question") or "")
         if parsed:
-            found.append({"card": card["id"], "text": card["question"], "environment": parsed[0], "step": parsed[1], "why": parsed[2]})
+            found.append(
+                {
+                    "card": card["id"],
+                    "text": card["question"],
+                    "environment": parsed[0],
+                    "step": parsed[1],
+                    "why": parsed[2],
+                }
+            )
     return found
 
 
@@ -98,14 +111,16 @@ def inbox_rows(pack=None) -> list:
         if row.get("card") in seen:
             continue
         seen.add(row.get("card"))
-        rows.append({
-            "name": "privileged",
-            "ok": False,
-            "reason": row.get("text") or "",
-            "summary": row.get("step") or "",
-            "card": row.get("card") or "",
-            "options": ["Approve this step", "Deny"],
-        })
+        rows.append(
+            {
+                "name": "privileged",
+                "ok": False,
+                "reason": row.get("text") or "",
+                "summary": row.get("step") or "",
+                "card": row.get("card") or "",
+                "options": ["Approve this step", "Deny"],
+            }
+        )
     return rows
 
 
@@ -114,13 +129,14 @@ def _lent_items(card: str = "") -> list:
     from .lanevault import MARK, items, seats
     from .pack import load
     from .paths import pack_path
+
     found = []
     for lane in seats(load(pack_path())):
         for item in items(lane):
             tag = str(item.get("label") or "")
             if not tag.startswith(MARK + "lent "):
                 continue
-            owner = tag[len(MARK + "lent "):].split(" ", 1)[0]
+            owner = tag[len(MARK + "lent ") :].split(" ", 1)[0]
             if not card or owner == card:
                 found.append((lane, item.get("id") or "", owner))
     return found
@@ -130,6 +146,7 @@ def _drop_previous_lend(card: str) -> None:
     """One lend per card. The previous copy is removed before the next approval."""
     from .lanevault import remove
     from .vault import entry_records
+
     for lane, item, _owner in _lent_items(card):
         remove(lane, item)
         _log(f"RETURN {card} ← {lane}: replaced")
@@ -141,9 +158,11 @@ def _drop_previous_lend(card: str) -> None:
 def _restore_own_login(row) -> None:
     """The privileged step is over. The lent login leaves the lane's store; the lane's own logins stay."""
     from .lanevault import remove
+
     if row.get("lane") and row.get("item"):
         remove(row["lane"], row["item"])
     from .vault import logout
+
     logout(int(row.get("slot") or 1))
 
 
@@ -151,9 +170,16 @@ def _labelled_login(items) -> dict:
     """The pack's labelled privileged login. Another privileged login is not lent in its place."""
     from .pack import load
     from .paths import pack_path
+
     label = str((load(pack_path()).get("privileged") or {}).get("label") or "")
-    privileged = [item for item in items or [] if isinstance(item, dict) and item.get("privileged") and not item.get("lent")
-                  and (item.get("kind") or "login") == "login"]   # a key or a note in the human's vault is never lent
+    privileged = [
+        item
+        for item in items or []
+        if isinstance(item, dict)
+        and item.get("privileged")
+        and not item.get("lent")
+        and (item.get("kind") or "login") == "login"
+    ]  # a key or a note in the human's vault is never lent
     if label:
         for item in privileged:
             if str(item.get("email") or "") == label or str(item.get("label") or "") == label:
@@ -169,6 +195,7 @@ def _card_lane(pack, card: str) -> str:
     if not pack or not card:
         return found
     from .kanban import board_cards
+
     for row in board_cards((pack or {}).get("board") or ""):
         if str(row.get("id") or "") != str(card):
             continue
@@ -182,6 +209,7 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
     if not str(lane or "").strip():
         lane = _card_lane(pack, card)
     from .vault import _items, sealed_to, store_login
+
     if not sealed_to():
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
     source = _labelled_login(_items())
@@ -192,29 +220,52 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
     _drop_previous_lend(card)
     from .lanevault import place
     from .scrub import rebuild
+
     number = int(slot or 1)
     step = _step_for(card, pack)
 
     def record(item: str) -> None:
         rows = [row for row in _read("admin-lends.json") if row.get("card") != card]
-        rows.append({"card": card, "lane": lane, "email": source.get("email") or "", "at": int(time.time()), "slot": number,
-                     "item": item, "step": step})
+        rows.append(
+            {
+                "card": card,
+                "lane": lane,
+                "email": source.get("email") or "",
+                "at": int(time.time()),
+                "slot": number,
+                "item": item,
+                "step": step,
+            }
+        )
         _write("admin-lends.json", rows)
+
     # The record first, then the copy: the housekeeping's take_back runs every minute in another process and removes
     # a lent copy it finds no record for. Placed before its record, the copy can be removed in between ("no lend
     # record") and the lane is told a login was lent that its store does not hold.
     record("")
-    item = place(lane, source.get("origin") or "", source.get("email") or "", source.get("secret") or "",
-                 source.get("otp") or "", kind="lent", card=card)
+    item = place(
+        lane,
+        source.get("origin") or "",
+        source.get("email") or "",
+        source.get("secret") or "",
+        source.get("otp") or "",
+        kind="lent",
+        card=card,
+    )
     rebuild()
     record(item)
     _log(f"LEND {card} → {lane}")
     _write("blocks.json", [row for row in _read("blocks.json") if row.get("card") != card])
-    if pack and card:   # the card that asked resumes: it is told what was lent and for which step, as its soul describes
+    if pack and card:  # the card that asked resumes: it is told what was lent and for which step, as its soul describes
         from .acts import answer_card
+
         try:
-            answer_card(pack, card, f"approved: the privileged login is lent to you for this card and this step only: {step or 'the step you asked'}. "
-                                    f"It shows in browser_vault (action list); it is taken back when the card blocks again or ends, or after {LEND_MINUTES} minutes.")
+            answer_card(
+                pack,
+                card,
+                f"approved: the privileged login is lent to you for this card and this step only: {step or 'the step you asked'}. "
+                f"It shows in browser_vault (action list); it is taken back when the card blocks again or ends, or after {LEND_MINUTES} minutes.",
+            )
         except (CockpitError, Conflict):
             pass
         # The lend counts from after that answer. The answer is a comment on a card that is still blocked until the
@@ -258,6 +309,7 @@ def use_step(card: str, step: str) -> str:
 def deny(card: str, pack=None) -> str:
     """Deny leaves the row blocked. Undoing that denial is a new request."""
     from .testflow import accept_block
+
     asked = next((row.get("text") for row in _asks_on_the_board(pack) if row.get("card") == card), "") if card else ""
     _write("blocks.json", [row for row in _read("blocks.json") if row.get("card") != card])
     environment = ""
@@ -268,16 +320,28 @@ def deny(card: str, pack=None) -> str:
     resume = bool(pack) and str((pack.get("privileged") or {}).get("on_deny") or "block") == "resume"
     if pack and card:
         from .acts import answer_card
+
         try:
-            if resume:   # the lane carries on and records the row as blocked, as its soul says for a denial
-                answer_card(pack, card, f"denied: no privileged login for {environment}. Record the row that needed it as blocked and carry on.")
+            if resume:  # the lane carries on and records the row as blocked, as its soul says for a denial
+                answer_card(
+                    pack,
+                    card,
+                    f"denied: no privileged login for {environment}. Record the row that needed it as blocked and carry on.",
+                )
             else:
                 answer_card(pack, card, f"block {text}", unblock=False)
         except (CockpitError, Conflict):
             pass
     rows = _read("denies.json")
     # a resumed card leaves the Inbox by itself; only a card left blocked keeps its denied request out of it
-    rows.append({"card": card, "undo": "a new request", "environment": environment, **({"text": asked} if asked and not resume else {})})
+    rows.append(
+        {
+            "card": card,
+            "undo": "a new request",
+            "environment": environment,
+            **({"text": asked} if asked and not resume else {}),
+        }
+    )
     _write("denies.json", rows)
     _log(f"DENY {card}")
     return "denied"
@@ -286,6 +350,7 @@ def deny(card: str, pack=None) -> str:
 def take_back(now=None, status_of=None) -> list:
     """Return lends whose card ended, blocked again, or aged out. A lend with no record is dropped."""
     from .vault import entry_records
+
     moment = int(now or time.time())
     keep = []
     returned = []
@@ -309,6 +374,7 @@ def take_back(now=None, status_of=None) -> list:
         _write("admin-lends.json", keep)
     held = {row.get("card") for row in keep}
     from .lanevault import remove
+
     for lane, item, card in _lent_items():
         if card not in held:
             remove(lane, item)
@@ -316,7 +382,7 @@ def take_back(now=None, status_of=None) -> list:
             _log(f"RETURN {card} ← {lane}: no lend record")
     try:
         records = entry_records()
-    except CockpitError:   # the key is locked here: the sealed lent copies wait for the next run that can read them
+    except CockpitError:  # the key is locked here: the sealed lent copies wait for the next run that can read them
         records = []
     for item, path in records:
         if item.get("lent") and item.get("lent") not in held and os.path.isfile(path):

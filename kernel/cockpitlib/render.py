@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Markdown and tracker documents (ADF) to safe HTML for the page. Text is escaped first; only the markup made here
 reaches the page, and a link keeps only an http(s) or mailto target."""
+
 import html
 import re
 
@@ -14,7 +15,7 @@ def _href(url: str) -> str:
     return html.escape(url, quote=True) if SAFE_LINK.match(url) else ""
 
 
-MARK = "\x00"   # fences a number that stands for markup already made; the text itself never carries one
+MARK = "\x00"  # fences a number that stands for markup already made; the text itself never carries one
 LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
 BARE = re.compile(r"(?<![\"'=>\x00])(https?://[^\s<\x00]+)")
 BOLD = re.compile(r"\*\*([^*\n]+)\*\*")
@@ -47,12 +48,15 @@ def _inline(text: str) -> str:
         def link(match):
             target = _href(match.group(2))
             if not target:
-                return match.group(1)   # the label stays text, read like the text around it
+                return match.group(1)  # the label stays text, read like the text around it
             return keep(f'<a href="{target}" rel="noopener noreferrer">{restore(emphasis(match.group(1)))}</a>')
 
         piece = html.escape(part.replace(MARK, "\ufffd"), quote=False)
         piece = LINK.sub(link, piece)
-        piece = BARE.sub(lambda found: keep(f'<a href="{_href(found.group(1))}" rel="noopener noreferrer">{found.group(1)}</a>'), piece)
+        piece = BARE.sub(
+            lambda found: keep(f'<a href="{_href(found.group(1))}" rel="noopener noreferrer">{found.group(1)}</a>'),
+            piece,
+        )
         out.append(restore(emphasis(piece)))
     return "".join(out)
 
@@ -61,9 +65,19 @@ def forge_markdown(text: str) -> str:
     """A forge comment as rendered markdown: hidden HTML comments dropped, a <details>/<summary> fold read as its summary in bold,
     <br> as a line break, other tags left out (their text kept). The rest goes through markdown(), which escapes everything."""
     body = re.sub(r"<!--.*?-->", "", str(text or ""), flags=re.S)
-    body = re.sub(r"<summary>\s*(.*?)\s*</summary>", lambda found: "\n**" + re.sub(r"<[^>]+>", "", found.group(1)).strip() + "**\n", body, flags=re.S | re.I)
+    body = re.sub(
+        r"<summary>\s*(.*?)\s*</summary>",
+        lambda found: "\n**" + re.sub(r"<[^>]+>", "", found.group(1)).strip() + "**\n",
+        body,
+        flags=re.S | re.I,
+    )
     body = re.sub(r"<br\s*/?>", "\n", body, flags=re.I)
-    body = re.sub(r"</?(details|div|p|span|sub|sup|b|strong|i|em|blockquote|table|thead|tbody|tr|td|th|ul|ol|li|img|a|code|pre|h[1-6])(\s[^>]*)?/?>", "", body, flags=re.I)
+    body = re.sub(
+        r"</?(details|div|p|span|sub|sup|b|strong|i|em|blockquote|table|thead|tbody|tr|td|th|ul|ol|li|img|a|code|pre|h[1-6])(\s[^>]*)?/?>",
+        "",
+        body,
+        flags=re.I,
+    )
     return markdown(re.sub(r"\n{3,}", "\n\n", body).strip())
 
 
@@ -87,13 +101,19 @@ def markdown(text: str) -> str:
         stripped = line.strip()
         if stripped.startswith("```"):
             flush()
-            language = re.sub(r"[^A-Za-z0-9_+-]", "", stripped[3:].strip().split(" ")[0])   # the page draws a mermaid block as a diagram
+            language = re.sub(
+                r"[^A-Za-z0-9_+-]", "", stripped[3:].strip().split(" ")[0]
+            )  # the page draws a mermaid block as a diagram
             code = []
             index += 1
             while index < len(lines) and not lines[index].strip().startswith("```"):
                 code.append(lines[index])
                 index += 1
-            out.append((f'<pre><code class="language-{language}">' if language else "<pre><code>") + html.escape("\n".join(code)) + "</code></pre>")
+            out.append(
+                (f'<pre><code class="language-{language}">' if language else "<pre><code>")
+                + html.escape("\n".join(code))
+                + "</code></pre>"
+            )
             index += 1
             continue
         heading = re.match(r"^(#{1,6})\s+(.*)$", stripped)
@@ -111,7 +131,11 @@ def markdown(text: str) -> str:
         elif stripped.startswith(">"):
             flush()
             out.append(f"<blockquote>{_inline(stripped.lstrip('>').strip())}</blockquote>")
-        elif stripped.startswith("|") and index + 1 < len(lines) and re.fullmatch(r"\|?\s*:?-{2,}.*", lines[index + 1].strip()):
+        elif (
+            stripped.startswith("|")
+            and index + 1 < len(lines)
+            and re.fullmatch(r"\|?\s*:?-{2,}.*", lines[index + 1].strip())
+        ):
             flush()
             rows = [stripped]
             index += 2
@@ -121,7 +145,9 @@ def markdown(text: str) -> str:
             cells = [[cell.strip() for cell in row.strip("|").split("|")] for row in rows]
             head = "".join(f"<th>{_inline(cell)}</th>" for cell in cells[0])
             body = "".join("<tr>" + "".join(f"<td>{_inline(cell)}</td>" for cell in row) + "</tr>" for row in cells[1:])
-            out.append(f'<div class="cockpit-table"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>')   # scrolls sideways
+            out.append(
+                f'<div class="cockpit-table"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>'
+            )  # scrolls sideways
             continue
         elif bullet or number:
             want = "ul" if bullet else "ol"
@@ -154,8 +180,17 @@ def _adf_text(node: dict) -> str:
     return text
 
 
-ADF_BLOCKS = {"paragraph": "p", "bulletList": "ul", "orderedList": "ol", "listItem": "li", "blockquote": "blockquote",
-              "table": "table", "tableRow": "tr", "tableHeader": "th", "tableCell": "td"}
+ADF_BLOCKS = {
+    "paragraph": "p",
+    "bulletList": "ul",
+    "orderedList": "ol",
+    "listItem": "li",
+    "blockquote": "blockquote",
+    "table": "table",
+    "tableRow": "tr",
+    "tableHeader": "th",
+    "tableCell": "td",
+}
 
 
 def adf(node) -> str:
@@ -176,8 +211,15 @@ def adf(node) -> str:
         level = min(max(int((node.get("attrs") or {}).get("level") or 1), 1), 6)
         return f"<h{level}>{inner}</h{level}>"
     if kind == "codeBlock":
-        return "<pre><code>" + "".join(html.escape(str(child.get("text") or "")) for child in node.get("content") or []
-                                       if isinstance(child, dict)) + "</code></pre>"
+        return (
+            "<pre><code>"
+            + "".join(
+                html.escape(str(child.get("text") or ""))
+                for child in node.get("content") or []
+                if isinstance(child, dict)
+            )
+            + "</code></pre>"
+        )
     if kind in ("mention", "emoji"):
         return html.escape(str((node.get("attrs") or {}).get("text") or ""), quote=False)
     if kind in ("inlineCard", "blockCard"):

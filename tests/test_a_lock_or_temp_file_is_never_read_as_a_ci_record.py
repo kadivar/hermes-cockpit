@@ -4,14 +4,20 @@
 its own files in a records folder for a moment (a temp file beside the record it is writing, a lock beside one it
 holds): a temp file holds a whole record under another name. None of the listings reads one as a record, writes one
 back or removes one."""
+
 import json
 import os
 
 from cockpitlib import ciwatch, store
 
 TICKET, REPO, SHA = "TASK-100", "api", "abcdef0123456789"
-RECORD = {"repo": REPO, "sha": SHA, "state": "failed", "settled": True,
-          "runs": [{"id": 7, "name": "tests", "passed_after_rerun": True}]}
+RECORD = {
+    "repo": REPO,
+    "sha": SHA,
+    "state": "failed",
+    "settled": True,
+    "runs": [{"id": 7, "name": "tests", "passed_after_rerun": True}],
+}
 
 
 def _folder_with_store_files() -> tuple:
@@ -45,7 +51,9 @@ def test_dismissing_a_commit_marks_its_record_and_leaves_the_store_files_as_they
 
 def test_a_rerun_rearms_the_record_and_not_a_temp_file_that_sorts_before_it(bare):
     path, temp, lock = _folder_with_store_files()
-    assert sorted(os.listdir(os.path.dirname(path)))[0] != os.path.basename(path), "the store's files sort first: an unfiltered listing meets them first"
+    assert sorted(os.listdir(os.path.dirname(path)))[0] != os.path.basename(path), (
+        "the store's files sort first: an unfiltered listing meets them first"
+    )
     assert ciwatch.rearm(TICKET, REPO, 7) == os.path.basename(path)
     assert json.load(open(path, encoding="utf-8"))["settled"] is False
     assert json.load(open(temp, encoding="utf-8"))["settled"] is True

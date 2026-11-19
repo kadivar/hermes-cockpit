@@ -5,6 +5,7 @@
 The real store encrypts with a Fernet key; this one keeps a base64 body beside a key file, so tests can run without
 the cryptography package. Contract: tests/contract/hermes-vault.json.
 """
+
 import base64
 import hashlib
 import hmac
@@ -66,7 +67,7 @@ def totp_now(seed, *, digits=6, period=30, at=None):
     counter = int((at if at is not None else time.time()) // period)
     digest = hmac.new(key, struct.pack(">Q", counter), getattr(hashlib, algo)).digest()
     offset = digest[-1] & 0x0F
-    code = (struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF) % (10 ** digits)
+    code = (struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF) % (10**digits)
     return str(code).zfill(digits)
 
 
@@ -98,7 +99,13 @@ class VaultItemMeta:
     has_otp: bool = False
 
     def to_dict(self):
-        out = {"id": self.id, "kind": self.kind, "label": self.label, "origin": self.origin, "created_at": self.created_at}
+        out = {
+            "id": self.id,
+            "kind": self.kind,
+            "label": self.label,
+            "origin": self.origin,
+            "created_at": self.created_at,
+        }
         if self.identifier is not None:
             out["identifier"] = self.identifier
             out["identifier_type"] = self.identifier_type
@@ -151,9 +158,16 @@ class VaultStore:
             raise VaultError("login items require identifier and password")
         otp_secret = normalize_otp_secret(str(secret.get("otp_secret") or ""))
         secret = {"password": secret["password"], **({"otp_secret": otp_secret} if otp_secret else {})}
-        record = {"id": f"vault_{uuid.uuid4().hex[:12]}", "kind": kind, "label": label, "origin": norm_origin,
-                  "created_at": datetime.now(UTC).isoformat(), "identifier_type": str(id_type), "identifier": identifier,
-                  "secret": secret}
+        record = {
+            "id": f"vault_{uuid.uuid4().hex[:12]}",
+            "kind": kind,
+            "label": label,
+            "origin": norm_origin,
+            "created_at": datetime.now(UTC).isoformat(),
+            "identifier_type": str(id_type),
+            "identifier": identifier,
+            "secret": secret,
+        }
         items = self._read_all()
         items.append(record)
         self._write_all(items)
@@ -179,6 +193,13 @@ class VaultStore:
     @staticmethod
     def _meta(rec):
         identifier = rec.get("identifier")
-        return VaultItemMeta(id=rec["id"], kind=rec["kind"], label=rec["label"], origin=rec.get("origin"),
-                             created_at=rec.get("created_at", ""), identifier_type=rec.get("identifier_type") if identifier else None,
-                             identifier=identifier or None, has_otp=bool((rec.get("secret") or {}).get("otp_secret")))
+        return VaultItemMeta(
+            id=rec["id"],
+            kind=rec["kind"],
+            label=rec["label"],
+            origin=rec.get("origin"),
+            created_at=rec.get("created_at", ""),
+            identifier_type=rec.get("identifier_type") if identifier else None,
+            identifier=identifier or None,
+            has_otp=bool((rec.get("secret") or {}).get("otp_secret")),
+        )

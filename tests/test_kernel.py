@@ -77,7 +77,7 @@ def test_transitions_and_time(env):
 
 
 def test_localrefs_egress_fence_halt(env, monkeypatch):
-    assert find_local_refs("see qa/TASK-100/a") 
+    assert find_local_refs("see qa/TASK-100/a")
     assert check("git push origin x") == "blocked"
     assert check("gh pr create -t x") == "blocked"
     assert check("git status") == ""
@@ -101,11 +101,13 @@ def test_capacity_patch_testflow_health_settings():
     caps = compute(1, {}, {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1})
     assert refusal("review", caps) == ""
     assert refusal("test", compute(0, {}, {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1}))
-    rows = actions([
-        {"type": "Code", "thread": "t1"},
-        {"type": "Deferred", "thread": "t2", "reply": "later"},
-        {"type": "Other", "thread": "t3"},
-    ])
+    rows = actions(
+        [
+            {"type": "Code", "thread": "t1"},
+            {"type": "Deferred", "thread": "t2", "reply": "later"},
+            {"type": "Other", "thread": "t3"},
+        ]
+    )
     assert rows[0]["resolve"] and rows[1]["leave_open"] and not rows[2]["reply"]
     assert leave_open({"type": "Code"}, True) is True
     table = [{"n": 1, "result": "✅ Pass", "evidence": "evidences/1.png"}, {"n": 2, "result": "", "evidence": ""}]
@@ -120,7 +122,10 @@ def test_capacity_patch_testflow_health_settings():
     assert reason({"ok": False, "summary": "disk"}) == "disk"
     assert should_retry("429", 0) is True
     assert should_retry("429", 1) is False
-    assert over_budget(10, 5, [{"provider": "other", "name": "week", "used": 99}], 90, {"fixture-a"}) == "spent 10.00 of 5.00"
+    assert (
+        over_budget(10, 5, [{"provider": "other", "name": "week", "used": 99}], 90, {"fixture-a"})
+        == "spent 10.00 of 5.00"
+    )
     assert "window" in over_budget(0, 0, [{"provider": "fixture-a", "name": "week", "used": 95}], 90, {"fixture-a"})
 
 
@@ -147,11 +152,18 @@ def test_outbox_publish_and_walk(env):
     with pytest.raises(Exception, match="local reference"):
         create(pack, "TASK-100", "jira-comment", "c1", "note", {"body": "see qa/TASK-100/a"})
     sha = fakegh.commit("api", "work/TASK-100")
-    intent = create(pack, "TASK-100", "push-branch", "c1", "push", {"repo": "api", "branch": "work/TASK-100"}, "worker-1")
-    assert intent["payload"]["sha"] == sha and intent["payload"]["remote_sha"] == "" and intent["payload"]["publish_as"] == "work/TASK-100"
+    intent = create(
+        pack, "TASK-100", "push-branch", "c1", "push", {"repo": "api", "branch": "work/TASK-100"}, "worker-1"
+    )
+    assert (
+        intent["payload"]["sha"] == sha
+        and intent["payload"]["remote_sha"] == ""
+        and intent["payload"]["publish_as"] == "work/TASK-100"
+    )
     assert verify(intent["id"], head_sha="zzz")
     endorse(intent["id"], "low", "ok", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
     from cockpitlib.intents import load as load_intent
+
     row = load_intent(intent["id"])
     os.environ["COCKPIT_LANE"] = "worker-1"
     with pytest.raises(Exception, match="lane"):
@@ -160,7 +172,14 @@ def test_outbox_publish_and_walk(env):
     good = execute(row, pack=pack)
     assert good["ok"] and good["sha"] == sha and fakegh.remote("api", "work/TASK-100") == sha
     fakegh.pull("acme/api", 1, "work/TASK-100", sha)
-    review = create(pack, "TASK-100", "pr-review-submit", "c2", "review", {"repo": "api", "number": 1, "sha": sha, "event": "APPROVE"})
+    review = create(
+        pack,
+        "TASK-100",
+        "pr-review-submit",
+        "c2",
+        "review",
+        {"repo": "api", "number": 1, "sha": sha, "event": "APPROVE"},
+    )
     endorse(review["id"], "high", "no", "gatekeeper", "fixture-a", "fixture-large")
     posted = load_intent(review["id"])
     assert execute(posted, pack=pack, explicit_approve=True)["stage"] == "pending" and posted["status"] == "posted"
@@ -168,6 +187,7 @@ def test_outbox_publish_and_walk(env):
         submit_review(posted, forge_for(pack), pack=pack)
     assert advise(pack, "C0", "matches the outline", ticket="TASK-100")["verdict"] == "APPROVED"
     from cockpitlib.skilllog import names_in
+
     assert names_in(None) == [] and names_in("nothing\nskill: \nskill:a\nskill:a\n") == ["a"]
     held = create(pack, "TASK-100", "pr-comment", "c3", "comment", {"repo": "api", "number": 1, "body": "hi"})
     hold(held["id"], "rewrite", rework="shorter")
@@ -190,11 +210,19 @@ def test_publish_commands_and_chain(env, jira):
     sha = fakegh.commit("api", "work/TASK-300")
     fakegh.head("acme/api", "work/TASK-300", sha)
     first = create(pack, "TASK-300", "push-branch", "c", "push", {"repo": "api", "branch": "work/TASK-300"})
-    second = create(pack, "TASK-300", "open-pr", "c", "open", {"repo": "api", "base": "main", "branch": "work/TASK-300", "title": "TASK-300"})
+    second = create(
+        pack,
+        "TASK-300",
+        "open-pr",
+        "c",
+        "open",
+        {"repo": "api", "base": "main", "branch": "work/TASK-300", "title": "TASK-300"},
+    )
     assert second["payload"]["after"] == first["id"] and second["payload"]["head"] == "work/TASK-300"
     endorse(first["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     endorse(second["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     from cockpitlib.intents import all_intents, load as load_intent, save
+
     by_id = {item["id"]: item for item in all_intents("TASK-300")}
     receipt = execute(by_id[second["id"]], by_id=by_id, pack=pack)
     assert receipt["ok"] and receipt["url"].endswith("/pull/1") and fakegh.remote("api", "work/TASK-300") == sha
@@ -216,6 +244,7 @@ def test_publish_commands_and_chain(env, jira):
     assert execute(load_intent(ticket["id"]), pack=pack)["ok"] and list(jira.issues) == ["TASK-101"]
     done = create(pack, "TASK-300", "ticket-done", "c", "done", {})
     from cockpitlib.outbox import ack, drop
+
     with pytest.raises(Exception, match="not executed"):
         execute(done, pack=pack)
     ack(done["id"])
@@ -270,7 +299,10 @@ def test_migrate_worktree_and_page(env):
     draft({"name": "ws", "skills_dir": ["/tmp"], "repos": []}, str(dest))
     assert (dest / "pack.yaml").is_file()
     with pytest.raises(Exception, match="secret"):
-        draft({"name": "ws", "skills_dir": ["/tmp"], "repos": [], "token": "password=hunter2"}, str(env["workspace"] / "bad"))
+        draft(
+            {"name": "ws", "skills_dir": ["/tmp"], "repos": [], "token": "password=hunter2"},
+            str(env["workspace"] / "bad"),
+        )
     assert secrets_scan("safe") == ""
     home = str(env["home"])
     snap = env["root"] / "snap"
@@ -290,6 +322,7 @@ def test_migrate_worktree_and_page(env):
     assert isinstance(list_worktrees(), list)
     from dashboard.cockpit.api import router
     from fastapi import FastAPI
+
     app = FastAPI()
     app.include_router(router)
     client = TestClient(app)
@@ -299,6 +332,7 @@ def test_migrate_worktree_and_page(env):
     assert client.get("/list").status_code == 200
     assert client.get("/capacity").status_code == 200
     from cockpitlib.plan import init as init_plan
+
     init_plan("TASK-100", "body", "go")
     assert client.post("/kickoff", json={"ticket": "TASK-100", "mode": "review"}).status_code == 200
     assert client.get("/needs-you").status_code == 200
@@ -313,6 +347,7 @@ def test_bin_and_hook_and_forge(env, monkeypatch, capsys):
     assert caught.value.code == 0
     import importlib.util
     import io
+
     hook_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "hooks", "egress.py")
     spec = importlib.util.spec_from_file_location("egress_hook", hook_path)
     egress = importlib.util.module_from_spec(spec)
@@ -336,43 +371,59 @@ def test_bin_and_hook_and_forge(env, monkeypatch, capsys):
     bad.stderr = "nope"
     with pytest.raises(ForgeError):
         run_json(["true"], runner=lambda argv: bad)
-    with pytest.raises(ForgeError, match="no-such-forge-cli"):   # a missing binary is a forge failure, not a crash (a cron's bare PATH)
+    with pytest.raises(
+        ForgeError, match="no-such-forge-cli"
+    ):  # a missing binary is a forge failure, not a crash (a cron's bare PATH)
         run_json(["no-such-forge-cli", "api"])
     settings = load_settings(load(os.environ["COCKPIT_PACK"]))
     assert settings["budget"]["monthly_usd"] == 0
     capsys.readouterr()
 
 
-def test_plugin_register(env):   # the hook resolves the workspace: without the fixture it would lean on a real binding
+def test_plugin_register(env):  # the hook resolves the workspace: without the fixture it would lean on a real binding
     class Ctx:
         def __init__(self):
             self.skills = []
             self.hooks = {}
+
         def register_skill(self, name, path):
             self.skills.append(name)
+
         def register_hook(self, event, fn):
             self.hooks[event] = fn
+
     import importlib
+
     plugin = importlib.import_module("__init__") if False else None
     import importlib.util
-    spec = importlib.util.spec_from_file_location("cockpit_plugin", os.path.join(os.path.dirname(os.path.dirname(__file__)), "__init__.py"))
+
+    spec = importlib.util.spec_from_file_location(
+        "cockpit_plugin", os.path.join(os.path.dirname(os.path.dirname(__file__)), "__init__.py")
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     ctx = Ctx()
     module.register(ctx)
     from cockpitlib.pack import BUNDLED
+
     assert sorted(ctx.skills) == sorted(BUNDLED)
     from tests.hermes_contract import block_message, call
+
     pushed = call(ctx.hooks["pre_tool_call"], "pre_tool_call", tool_name="terminal", args={"command": "git push"})
     assert block_message(pushed)
-    assert call(ctx.hooks["pre_tool_call"], "pre_tool_call", tool_name="terminal", args={"command": "git status"}) is None
+    assert (
+        call(ctx.hooks["pre_tool_call"], "pre_tool_call", tool_name="terminal", args={"command": "git status"}) is None
+    )
 
 
 def test_store_write_failure(env, monkeypatch):
     from cockpitlib import store
+
     target = env["workspace"] / "hermes" / "outbox" / "boom.json"
+
     def explode(*_args, **_kwargs):
         raise OSError("disk")
+
     monkeypatch.setattr(store.os, "replace", explode)
     with pytest.raises(OSError):
         store.write_json(str(target), {"a": 1})
@@ -380,6 +431,7 @@ def test_store_write_failure(env, monkeypatch):
 
 def test_config_merge_and_symlink(env, monkeypatch):
     from cockpitlib.setup import _board_flags, _ensure_plugin, _init_board_db
+
     pack = load(os.environ["COCKPIT_PACK"])
     config = env["home"] / "config.yaml"
     config.write_text(
@@ -419,6 +471,7 @@ def test_config_merge_and_symlink(env, monkeypatch):
     bare = _ensure_plugin("plugins:\n  clone_timeout_seconds: 1\n")
     assert "    - cockpit" in bare
     from cockpitlib.setup import _merge_kanban
+
     assert _merge_kanban("model: demo").splitlines()[0] == "model: demo"
     assert _ensure_plugin("model: demo").endswith("    - cockpit\n")
     commented = _ensure_plugin("plugins:\n  enabled:\n    - other\n\n    # keep\nmodel:\n  default: x\n")
@@ -450,6 +503,7 @@ def test_config_merge_and_symlink(env, monkeypatch):
 def test_hook_allowlist(env):
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import _allow_hook
+
     pack = load(os.environ["COCKPIT_PACK"])
     path = _allow_hook(pack)
     seat = os.path.join(profile_dir("intake"), "shell-hooks-allowlist.json")
@@ -474,6 +528,7 @@ def test_hook_allowlist(env):
 
 def test_reload_gateway_skips_foreign_home(env, monkeypatch):
     from cockpitlib.setup import _reload_gateway
+
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     monkeypatch.setattr("cockpitlib.setup.hermes_home", lambda: "/tmp/other-home")
     monkeypatch.setattr("cockpitlib.setup.os.path.realpath", lambda path: path)
@@ -488,20 +543,26 @@ def test_reload_gateway_skips_foreign_home(env, monkeypatch):
 
     def run(argv, **kwargs):
         calls.append(argv)
+
         class Result:
             stdout = "inactive"
             stderr = ""
+
         return Result()
 
     monkeypatch.setattr("cockpitlib.setup.subprocess.run", run)
     _reload_gateway()
     assert calls == [["/usr/bin/hermes", "gateway", "status"]]
+
     def running(argv, **kwargs):
         calls.append(argv)
+
         class Result:
             stdout = "Active: active (running)"
             stderr = ""
+
         return Result()
+
     monkeypatch.setattr("cockpitlib.setup.subprocess.run", running)
     _reload_gateway()
     assert calls[-1] == ["/usr/bin/hermes", "gateway", "restart"]
@@ -510,6 +571,7 @@ def test_reload_gateway_skips_foreign_home(env, monkeypatch):
 def test_cron_registration_is_idempotent(env, monkeypatch):
     from cockpitlib.errors import CockpitError
     from cockpitlib.setup import CRON_JOBS, _register_crons, registered_jobs
+
     pack = load(os.environ["COCKPIT_PACK"])
 
     def names():
@@ -531,10 +593,12 @@ def test_cron_registration_is_idempotent(env, monkeypatch):
 
     def run(argv, **kwargs):
         calls.append(argv)
+
         class Result:
             returncode = 0
             stdout = ""
             stderr = ""
+
         return Result()
 
     monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: "/usr/bin/hermes")
@@ -555,6 +619,7 @@ def test_cron_registration_is_idempotent(env, monkeypatch):
             returncode = 1
             stdout = ""
             stderr = "bad schedule"
+
         return Result()
 
     (folder / "jobs.json").write_text('{"jobs": []}', encoding="utf-8")
@@ -563,6 +628,7 @@ def test_cron_registration_is_idempotent(env, monkeypatch):
     with pytest.raises(CockpitError, match="bad schedule"):
         _register_crons()
     from cockpitlib.doctor import run as doctor_run
+
     found = doctor_run(load(os.environ["COCKPIT_PACK"]))
     assert any(item.endswith("cron not registered") for item in found)
     names = [name for name, _schedule, _script in CRON_JOBS]
@@ -570,9 +636,12 @@ def test_cron_registration_is_idempotent(env, monkeypatch):
     again = doctor_run(load(os.environ["COCKPIT_PACK"]))
     assert [item for item in again if item.endswith("cron not registered")] == ["morning-digest cron not registered"]
     from cockpitlib.lanes import profile_dir
+
     seat = os.path.join(profile_dir("analyst"), "cron")
     os.makedirs(seat)
-    open(os.path.join(seat, "jobs.json"), "w", encoding="utf-8").write(json.dumps({"jobs": [{"name": "morning-digest"}]}))
+    open(os.path.join(seat, "jobs.json"), "w", encoding="utf-8").write(
+        json.dumps({"jobs": [{"name": "morning-digest"}]})
+    )
     assert not any(item.endswith("cron not registered") for item in doctor_run(load(os.environ["COCKPIT_PACK"])))
 
 
@@ -585,6 +654,7 @@ def test_screen_panes(env):
     from cockpitlib.paths import watch_dir
     from cockpitlib.plan import init
     from dashboard.cockpit.screen import _chat_sessions, _platform, _qa_files, _watcher_rows
+
     assert _platform()["hidden"] is True
     assert _watcher_rows(pack) == []
     assert _qa_files() == []
@@ -619,6 +689,7 @@ def test_screen_panes(env):
     hidden.write_text("x\n", encoding="utf-8")
     import sqlite3
     from cockpitlib.kanban import db_path
+
     board = db_path(pack["board"])
     os.makedirs(os.path.dirname(board), exist_ok=True)
     connection = sqlite3.connect(board)
@@ -632,6 +703,7 @@ def test_screen_panes(env):
     (env["workspace"] / "hermes" / "qa" / "TASK-100" / "chat.json").write_text("{}\n", encoding="utf-8")
     from dashboard.cockpit.api import router
     from fastapi import FastAPI
+
     app = FastAPI()
     app.include_router(router)
     client = TestClient(app)
@@ -648,11 +720,13 @@ def test_screen_panes(env):
     assert "resolve hold" in kinds
     assert any(card["lane"] == "intake" for card in body["board_cards"])
     from cockpitlib.plan import init as init_plan
+
     init_plan("TASK-200", "body", "go")
     kicked = client.post("/kickoff", json={"ticket": "TASK-200", "mode": "review"}).json()
     assert kicked["ok"] is True
     assert any(card["title"] == "TASK-200: review" for card in client.get("/screen").json()["board_cards"])
     from cockpitlib.kanban import db_path, place_card
+
     shaped = db_path("shaped")
     os.makedirs(os.path.dirname(shaped), exist_ok=True)
     shaped_db = sqlite3.connect(shaped)
@@ -666,6 +740,7 @@ def test_screen_panes(env):
     assert body["need_you"] == len(body["inbox"])
     assert client.post("/setup").status_code == 200
     from dashboard.cockpit.screen import _cards, _qa_files
+
     bulk = env["workspace"] / "hermes" / "qa" / "bulk"
     bulk.mkdir()
     for index in range(200):
@@ -678,11 +753,14 @@ def test_screen_panes(env):
 def test_loader_serves_screen_without_preset_path(env):
     import importlib.util
     from fastapi import FastAPI
+
     plugin = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     saved = list(sys.path)
     # the dashboard modules the other tests hold are set aside and put back: a test that later patched one by name
     # would otherwise patch a second copy, and the routes it calls would not see the patch
-    held = {name: module for name, module in sys.modules.items() if name == "dashboard" or name.startswith("dashboard.")}
+    held = {
+        name: module for name, module in sys.modules.items() if name == "dashboard" or name.startswith("dashboard.")
+    }
     sys.path[:] = [entry for entry in sys.path if os.path.realpath(entry) != os.path.realpath(plugin)]
     for name in held:
         del sys.modules[name]
@@ -701,26 +779,38 @@ def test_loader_serves_screen_without_preset_path(env):
         sys.modules.update(held)
 
 
-
 def test_a_helper_runs_inside_hermes_and_answers_json(env, monkeypatch):
     import sqlite3
     from cockpitlib import hermesrt
     from cockpitlib.errors import CockpitError
+
     monkeypatch.setattr(hermesrt, "_published", {})
-    out = hermesrt.run_helper("board", {"board": "acme", "ops": [
-        {"op": "create", "title": "TASK-100: intake", "assignee": "intake", "skills": ["outbox"]},
-        {"op": "create", "title": "TASK-100: work", "assignee": "worker-1", "initial_status": "blocked"},
-    ]})
+    out = hermesrt.run_helper(
+        "board",
+        {
+            "board": "acme",
+            "ops": [
+                {"op": "create", "title": "TASK-100: intake", "assignee": "intake", "skills": ["outbox"]},
+                {"op": "create", "title": "TASK-100: work", "assignee": "worker-1", "initial_status": "blocked"},
+            ],
+        },
+    )
     first, second = out["results"]
     assert first.startswith("t_") and second.startswith("t_")
-    done = hermesrt.run_helper("board", {"board": "acme", "ops": [
-        {"op": "link", "parent": first, "child": second},
-        {"op": "unblock", "id": second},
-        {"op": "comment", "id": first, "author": "cockpit", "body": "note"},
-        {"op": "block", "id": first, "reason": "waiting for go"},
-        {"op": "reclaim", "id": first, "reason": "halt"},
-        {"op": "complete", "id": first, "result": "ok"},
-    ]})
+    done = hermesrt.run_helper(
+        "board",
+        {
+            "board": "acme",
+            "ops": [
+                {"op": "link", "parent": first, "child": second},
+                {"op": "unblock", "id": second},
+                {"op": "comment", "id": first, "author": "cockpit", "body": "note"},
+                {"op": "block", "id": first, "reason": "waiting for go"},
+                {"op": "reclaim", "id": first, "reason": "halt"},
+                {"op": "complete", "id": first, "result": "ok"},
+            ],
+        },
+    )
     assert done["results"] == [True, True, 1, True, False, True]
     db = sqlite3.connect(str(env["home"] / "kanban" / "boards" / "acme" / "kanban.db"))
     statuses = dict(db.execute("select id, status from tasks").fetchall())
@@ -732,10 +822,12 @@ def test_a_helper_runs_inside_hermes_and_answers_json(env, monkeypatch):
 
     def no_json(argv, **kwargs):
         if kwargs.get("input") is not None:
+
             class Answer:
                 returncode = 0
                 stdout = "not json"
                 stderr = ""
+
             return Answer()
         return real_run(argv, **kwargs)
 
@@ -757,6 +849,7 @@ def test_older_board_shapes_and_every_board_write(env):
     import sqlite3
     from cockpitlib.housekeeping import _credential_cards, _save_rates, settle_reviews, unstrand
     from cockpitlib.kanban import BoardWrites, block_reason, db_path, place_card
+
     pack = load(os.environ["COCKPIT_PACK"])
     bare = sqlite3.connect(":memory:")
     bare.execute("create table tasks (id text, status text, result text)")
@@ -802,6 +895,7 @@ def test_a_card_moves_only_the_ways_hermes_moves_it(env):
     from cockpitlib.acts import _open, _status
     from cockpitlib.errors import CockpitError
     from cockpitlib.kanban import place_card
+
     card = place_card("acme", "TASK-100: work", "worker-1")
     board = _open("acme")
     with pytest.raises(CockpitError, match="no board move to review"):
@@ -811,15 +905,19 @@ def test_a_card_moves_only_the_ways_hermes_moves_it(env):
 
 def test_doctor_names_a_hermes_this_plugin_was_not_checked_against(env, monkeypatch):
     from cockpitlib.doctor import hermes_version_problem
+
     assert hermes_version_problem() == ""
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.23.0")
     assert hermes_version_problem() == ""
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.24.0")
-    monkeypatch.setenv("COCKPIT_STUB_HOOKS", "no-block")   # a newer Hermes whose hooks no longer answer the recorded shapes
+    monkeypatch.setenv(
+        "COCKPIT_STUB_HOOKS", "no-block"
+    )  # a newer Hermes whose hooks no longer answer the recorded shapes
     assert hermes_version_problem() == "hermes 0.24.0 is not a version this plugin was checked against (0.22, 0.23)"
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "nope")
     assert hermes_version_problem() == "hermes version unreadable"
     import cockpitlib.doctor as doctor
+
     monkeypatch.setattr(doctor, "VERSION_TIMEOUT", 0.2)
     monkeypatch.setenv("COCKPIT_STUB_VERSION_SLEEP", "2")
     assert hermes_version_problem() == "hermes --version did not answer within 0.2 s"
@@ -829,6 +927,7 @@ def test_doctor_names_a_hermes_this_plugin_was_not_checked_against(env, monkeypa
 
 def test_a_damaged_card_index_falls_back_to_titles(env):
     from cockpitlib.kanban import _index, _index_path, board_cards, open_twin, place_card, remember_card
+
     card = place_card("acme", "TASK-100: intake", "intake")
     os.makedirs(os.path.dirname(_index_path()), exist_ok=True)
     open(_index_path(), "w", encoding="utf-8").write("not json")
@@ -846,6 +945,7 @@ def test_records_live_where_the_pack_says(env, monkeypatch, tmp_path):
     import shutil
     from cockpitlib.errors import PackError
     from cockpitlib.paths import DEFAULT_RECORDS, records, records_name
+
     assert records_name() == "hermes" and records().endswith(os.path.join("ws", "hermes"))
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
@@ -872,6 +972,7 @@ def test_records_live_where_the_pack_says(env, monkeypatch, tmp_path):
 
 def test_only_paths_under_the_records_folder_are_a_concern(env):
     from cockpitlib.statecommit import _concern
+
     assert _concern("elsewhere/qa/TASK-1/plan.md") == ""
     assert _concern("hermes/qa") == ""
     assert _concern("hermes/qa/TASK-1/plan.md") == "ticket:TASK-1"
@@ -882,6 +983,7 @@ def test_a_seat_file_cockpit_cannot_read_is_still_given_the_plugin(env, tmp_path
     import shutil
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import _seat_plugin, _settings_of
+
     folder = profile_dir("intake")
     os.makedirs(folder)
     path = os.path.join(folder, "config.yaml")
@@ -900,25 +1002,36 @@ def test_a_seat_file_cockpit_cannot_read_is_still_given_the_plugin(env, tmp_path
 def test_a_pack_soul_must_be_a_file_and_root_takes_only_a_soul(env, tmp_path):
     import shutil
     from cockpitlib.errors import PackError
+
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     text = (copied / "pack.yaml").read_text(encoding="utf-8")
     for old, new, message in (
         ("    soul: souls/reviewer.md\n", "    soul: 3\n", "seat_config reviewer.soul must be a path"),
         ("    soul: souls/reviewer.md\n", "    soul: souls/missing.md\n", "seat_config reviewer.soul: missing"),
-        ("  root:\n    soul: souls/root.md\n", "  root:\n    hermes: {}\n", "seat_config root: hermes is not a seat field"),
+        (
+            "  root:\n    soul: souls/root.md\n",
+            "  root:\n    hermes: {}\n",
+            "seat_config root: hermes is not a seat field",
+        ),
     ):
         (copied / "pack.yaml").write_text(text.replace(old, new), encoding="utf-8")
         with pytest.raises(PackError, match=message):
             load(str(copied / "pack.yaml"))
-    (copied / "pack.yaml").write_text(text.replace("    soul: souls/reviewer.md\n", f"    soul: {copied / 'souls' / 'reviewer.md'}\n"), encoding="utf-8")
-    assert load(str(copied / "pack.yaml"))["seat_config"]["reviewer"]["soul"] == str((copied / "souls" / "reviewer.md").resolve())
+    (copied / "pack.yaml").write_text(
+        text.replace("    soul: souls/reviewer.md\n", f"    soul: {copied / 'souls' / 'reviewer.md'}\n"),
+        encoding="utf-8",
+    )
+    assert load(str(copied / "pack.yaml"))["seat_config"]["reviewer"]["soul"] == str(
+        (copied / "souls" / "reviewer.md").resolve()
+    )
 
 
 def test_an_extra_plugin_and_a_seat_skill_must_name_a_real_folder(env, tmp_path):
     import re
     import shutil
     from cockpitlib.errors import PackError
+
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     (copied / "plugins" / "bare").mkdir()
@@ -935,7 +1048,11 @@ def test_an_extra_plugin_and_a_seat_skill_must_name_a_real_folder(env, tmp_path)
         (plugin, plugin.replace("path: plugins/ledger-view", "path: 3"), "extra_plugins ledger-view must be a path"),
         (plugin, plugin.replace("plugins/ledger-view", "plugins/missing"), "extra_plugins ledger-view: missing"),
         (plugin, plugin.replace("plugins/ledger-view", "plugins/bare"), "has no plugin.yaml"),
-        (plugin, plugin.replace("where: root", "where: [root, nowhere]"), "where is root, seats, or a list of seat kinds"),
+        (
+            plugin,
+            plugin.replace("where: root", "where: [root, nowhere]"),
+            "where is root, seats, or a list of seat kinds",
+        ),
         (plugin, plugin.replace("where: root", "where: []"), "where is root, seats, or a list of seat kinds"),
         (skill, "      - house-style\n", "each entry is {name, path}"),
         (skill, skill + skill, "house-style is not a new skill name"),
@@ -948,6 +1065,7 @@ def test_an_extra_plugin_and_a_seat_skill_must_name_a_real_folder(env, tmp_path)
             load(str(copied / "pack.yaml"))
     (copied / "pack.yaml").write_text(text.replace("where: root", "where: seats"), encoding="utf-8")
     from cockpitlib.pack import extra_plugins_for
+
     seated = load(str(copied / "pack.yaml"))
     assert [plugin["name"] for plugin in extra_plugins_for(seated, "gatekeeper")] == ["ledger-view"]
     assert extra_plugins_for(seated, "root") == []
@@ -958,6 +1076,7 @@ def test_a_skill_list_holds_names_and_a_card_skill_column_may_be_junk(env, tmp_p
     from cockpitlib.errors import PackError
     from cockpitlib.kanban import skills_of
     from cockpitlib.skilllog import current_ticket
+
     assert skills_of("not json") == [] and skills_of('{"a": 1}') == [] and skills_of('["a", 2]') == ["a", "2"]
     assert current_ticket({"COCKPIT_TICKET": "TASK-7"}) == "TASK-7"
     assert current_ticket({}) == ""
@@ -974,11 +1093,14 @@ def test_card_skills_and_titles_must_be_shaped_and_start_with_the_ticket(env, tm
     import re
     import shutil
     from cockpitlib.errors import PackError
+
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     skills = (copied / "skills.yaml").read_text(encoding="utf-8")
-    cards = ('cards:\n  body: cards/body.md\n  decompose: [work, test, review]\n  skills:\n    rework: [local-review]\n    ci: [analyze-ticket]\n'
-             '  titles:\n    analyst: "{ticket}: analysis"\n')
+    cards = (
+        "cards:\n  body: cards/body.md\n  decompose: [work, test, review]\n  skills:\n    rework: [local-review]\n    ci: [analyze-ticket]\n"
+        '  titles:\n    analyst: "{ticket}: analysis"\n'
+    )
     assert cards in skills
     for new, message in (
         ("cards: []\n", "skills.yaml cards takes skills, titles, body and decompose"),
@@ -989,23 +1111,32 @@ def test_card_skills_and_titles_must_be_shaped_and_start_with_the_ticket(env, tm
         ("cards:\n  skills:\n    rework: [3]\n", "skills.yaml cards.skills.rework must be a list"),
         ("cards:\n  skills:\n    rework: [missing-skill]\n", "skill missing-skill not found"),
         ("cards:\n  titles:\n    rework: [x]\n", "skills.yaml cards.titles.rework must be a str"),
-        ("cards:\n  titles:\n    rework: \"{ticket}: {mood}\"\n", "skills.yaml cards.titles.rework: 'mood'"),
-        ("cards:\n  titles:\n    rework: \"rework {ticket}\"\n", "skills.yaml cards.titles.rework must start with {ticket}"),
-        ("cards:\n  titles:\n    base: \"{change}: analysis\"\n", "skills.yaml cards.titles.base must start with {ticket}"),
+        ('cards:\n  titles:\n    rework: "{ticket}: {mood}"\n', "skills.yaml cards.titles.rework: 'mood'"),
+        (
+            'cards:\n  titles:\n    rework: "rework {ticket}"\n',
+            "skills.yaml cards.titles.rework must start with {ticket}",
+        ),
+        (
+            'cards:\n  titles:\n    base: "{change}: analysis"\n',
+            "skills.yaml cards.titles.base must start with {ticket}",
+        ),
     ):
         (copied / "skills.yaml").write_text(skills.replace(cards, new), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
     (copied / "skills.yaml").write_text(skills, encoding="utf-8")
     repos = (copied / "repos.yaml").read_text(encoding="utf-8")
-    for new, message in (("    skills: pr-review\n", "repos.yaml api: skills must be a list of names"),
-                         ("    skills: [missing-skill]\n", "skill missing-skill not found")):
+    for new, message in (
+        ("    skills: pr-review\n", "repos.yaml api: skills must be a list of names"),
+        ("    skills: [missing-skill]\n", "skill missing-skill not found"),
+    ):
         (copied / "repos.yaml").write_text(repos.replace("    skills: [pr-review]\n", new), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
     (copied / "repos.yaml").write_text(repos.replace("    skills: [pr-review]\n", ""), encoding="utf-8")
     (copied / "skills.yaml").write_text(skills.replace(cards, ""), encoding="utf-8")
     from cockpitlib.kanban import card_skills, card_title
+
     bare = load(str(copied / "pack.yaml"))
     assert card_skills(bare, "rework", ["api", "nope"], base=["test", "test"]) == ["test"]
     assert card_title("analyst", "TASK-1", pack=bare) == "TASK-1: analyst"
@@ -1016,6 +1147,7 @@ def test_a_notify_command_that_cannot_run_or_hangs_is_a_failed_send(env, tmp_pat
     import shutil
     from cockpitlib import notify as bus
     from cockpitlib.errors import PackError
+
     missing = {"notify": {"ping": [str(tmp_path / "nope")]}}
     sent, detail = bus.run(missing, "ping", "x")
     assert sent is False and detail.startswith("notify ping failed:")
@@ -1028,9 +1160,11 @@ def test_a_notify_command_that_cannot_run_or_hangs_is_a_failed_send(env, tmp_pat
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     text = (copied / "pack.yaml").read_text(encoding="utf-8")
     line = '  ci_green: ["bin/notify", "{event}", "{key}"]\n'
-    for new, message in (('  CI Green: ["true"]\n', "notify CI Green: an event name is lowercase words"),
-                         ('  ci_green: "true"\n', "notify.ci_green must be a command: a list of words"),
-                         ('  ci_green: ["true", ""]\n', "notify.ci_green must be a command: a list of words")):
+    for new, message in (
+        ('  CI Green: ["true"]\n', "notify CI Green: an event name is lowercase words"),
+        ('  ci_green: "true"\n', "notify.ci_green must be a command: a list of words"),
+        ('  ci_green: ["true", ""]\n', "notify.ci_green must be a command: a list of words"),
+    ):
         (copied / "pack.yaml").write_text(text.replace(line, new), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
@@ -1040,22 +1174,27 @@ def test_a_board_workdir_starts_at_the_workspace_or_the_root(env, tmp_path):
     import re
     import shutil
     from cockpitlib.errors import PackError
+
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     text = (copied / "pack.yaml").read_text(encoding="utf-8")
-    for new, message in (('board_workdir: "/abs"\n', "board_workdir must start with {workspace} or {root}"),
-                         ("board_workdir: 3\n", "board_workdir must start with {workspace} or {root}"),
-                         ('board_workdir: "{workspace}/{repo}"\n', "board_workdir: 'repo'")):
+    for new, message in (
+        ('board_workdir: "/abs"\n', "board_workdir must start with {workspace} or {root}"),
+        ("board_workdir: 3\n", "board_workdir must start with {workspace} or {root}"),
+        ('board_workdir: "{workspace}/{repo}"\n', "board_workdir: 'repo'"),
+    ):
         (copied / "pack.yaml").write_text(text.replace('board_workdir: "{workspace}"\n', new), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
     (copied / "pack.yaml").write_text(text.replace('board_workdir: "{workspace}"\n', ""), encoding="utf-8")
     from cockpitlib.pack import board_workdir
+
     assert board_workdir(load(str(copied / "pack.yaml"))) == ""
 
 
 def test_guard_edges_parse_what_a_shell_would(env, monkeypatch):
     from cockpitlib import egress
+
     assert egress._wide_search("ls -la ; ; find / -name x")
     assert egress._http_write("curl -X POST https://x.test", []) is False
     assert egress._http_write("curl https://x.test && ; curl -d a https://x.test", ["x.test"])
@@ -1076,20 +1215,26 @@ def test_egress_seat_keys_are_shaped(env, tmp_path):
     import re
     import shutil
     from cockpitlib.errors import PackError
+
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     text = (copied / "egress.yaml").read_text(encoding="utf-8")
     deny_line = next(line for line in text.splitlines() if "vaultctl" in line and "tester" in line)
     root_line = next(line for line in text.splitlines() if "acme-evidence" in line)
-    for new, message in (("[]\n", "egress.yaml must be a mapping"),
-                         (text + "mcp_allow: [tracker_create]\n", "egress.yaml mcp_allow must list MCP tool names"),
-                         (text.replace("role_deny:\n  tester:", "role_deny:\n  planner:"), "egress.yaml role_deny is keyed by seat kind"),
-                         (text.replace(deny_line, '  tester: ["("]'), "egress.yaml role_deny.tester:"),
-                         (text.replace(deny_line, "  tester: x"), "egress.yaml role_deny.tester must be a list of patterns"),
-                         (text.replace(root_line, '  tester: ["evidence"]'), "egress.yaml write_roots.tester: each is absolute"),
-                         (text + "git_deny:\n  planner: [commit]\n", "egress.yaml git_deny is keyed by seat kind"),
-                         (text + "git_deny:\n  tester: commit\n", "egress.yaml git_deny.tester lists git verbs"),
-                         (text + 'git_deny:\n  tester: ["Commit!"]\n', "egress.yaml git_deny.tester lists git verbs")):
+    for new, message in (
+        ("[]\n", "egress.yaml must be a mapping"),
+        (text + "mcp_allow: [tracker_create]\n", "egress.yaml mcp_allow must list MCP tool names"),
+        (
+            text.replace("role_deny:\n  tester:", "role_deny:\n  planner:"),
+            "egress.yaml role_deny is keyed by seat kind",
+        ),
+        (text.replace(deny_line, '  tester: ["("]'), "egress.yaml role_deny.tester:"),
+        (text.replace(deny_line, "  tester: x"), "egress.yaml role_deny.tester must be a list of patterns"),
+        (text.replace(root_line, '  tester: ["evidence"]'), "egress.yaml write_roots.tester: each is absolute"),
+        (text + "git_deny:\n  planner: [commit]\n", "egress.yaml git_deny is keyed by seat kind"),
+        (text + "git_deny:\n  tester: commit\n", "egress.yaml git_deny.tester lists git verbs"),
+        (text + 'git_deny:\n  tester: ["Commit!"]\n', "egress.yaml git_deny.tester lists git verbs"),
+    ):
         (copied / "egress.yaml").write_text(new, encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
@@ -1101,6 +1246,7 @@ def test_staging_write_parsing_and_testflow_shape(env, tmp_path, monkeypatch):
     from cockpitlib import egress
     from cockpitlib.errors import PackError
     from cockpitlib.localrefs import find_local_refs
+
     assert egress.http_writes("; wget --method=patch https://s.test/a") == [("PATCH", "https://s.test/a")]
     assert egress.http_writes("wget --post-file=x https://s.test/a") == [("POST", "https://s.test/a")]
     assert egress.http_writes("http PUT https://s.test/a") == [("PUT", "https://s.test/a")]
@@ -1114,11 +1260,13 @@ def test_staging_write_parsing_and_testflow_shape(env, tmp_path, monkeypatch):
     text = (copied / "pack.yaml").read_text(encoding="utf-8")
     line = 'testflow:\n  never_write: ["/billing/"]\n  run_dir: "pass-{n:02d}"\n'
     assert line in text
-    for new, message in (("testflow: []\n", "testflow takes never_write, run_dir and review_mark"),
-                         ("testflow:\n  mood: x\n", "testflow takes never_write, run_dir and review_mark"),
-                         ("testflow:\n  run_dir: runs\n", "testflow.run_dir is a folder name with {n}"),
-                         ("testflow:\n  never_write: x\n", "testflow.never_write must be a list of patterns"),
-                         ('testflow:\n  never_write: ["("]\n', "testflow.never_write:")):
+    for new, message in (
+        ("testflow: []\n", "testflow takes never_write, run_dir and review_mark"),
+        ("testflow:\n  mood: x\n", "testflow takes never_write, run_dir and review_mark"),
+        ("testflow:\n  run_dir: runs\n", "testflow.run_dir is a folder name with {n}"),
+        ("testflow:\n  never_write: x\n", "testflow.never_write must be a list of patterns"),
+        ('testflow:\n  never_write: ["("]\n', "testflow.never_write:"),
+    ):
         (copied / "pack.yaml").write_text(text.replace(line, new), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
@@ -1130,6 +1278,7 @@ def test_seat_vault_edges(env, monkeypatch, capsys, tmp_path):
     from cockpitlib.cli import main
     from cockpitlib.lanes import profile_dir
     from tests.test_vault import seal_ephemeral
+
     pack = load(os.environ["COCKPIT_PACK"])
     # Unsealed and empty: nothing to index.
     assert scrub.current() == {}
@@ -1145,17 +1294,29 @@ def test_seat_vault_edges(env, monkeypatch, capsys, tmp_path):
     with pytest.raises(CockpitError, match="needs its password"):
         lanevault.place("tester-1", "https://app.acme.test", "a@b.test", "")
     assert lanevault.identifier_type("+1 555 0100") == "phone" and lanevault.identifier_type("qa") == "username"
-    assert "https://env.acme.test" in lanevault.accepted_origins({**pack, "environments": [{"name": "e", "origins": {"x": "https://env.acme.test"}}]})
+    assert "https://env.acme.test" in lanevault.accepted_origins(
+        {**pack, "environments": [{"name": "e", "origins": {"x": "https://env.acme.test"}}]}
+    )
     assert lanevault._origin_of("not a url") == "" and lanevault.origin_accepted(pack, "not a url") is False
     # The command line.
-    assert main(["vault", "audit", "--nope"]) == 2 and main(["vault", "audit", "extra"]) == 2 and main(["vault", "index", "x"]) == 2
+    assert (
+        main(["vault", "audit", "--nope"]) == 2
+        and main(["vault", "audit", "extra"]) == 2
+        and main(["vault", "index", "x"]) == 2
+    )
     assert main(["vault", "put", "https://app.acme.test", "x@acme.test", "--lane"]) == 2
     assert main(["vault", "put", "https://app.acme.test"]) == 2
     from cockpitlib import ops
+
     called = {}
     real_put = ops.vault_put
-    monkeypatch.setattr(ops, "vault_put", lambda pack_, origin, email, lane="": called.update(lane=lane) or "vault stored")
-    assert main(["vault", "put", "https://app.acme.test", "x@acme.test", "--lane", "tester-1"]) == 0 and called["lane"] == "tester-1"
+    monkeypatch.setattr(
+        ops, "vault_put", lambda pack_, origin, email, lane="": called.update(lane=lane) or "vault stored"
+    )
+    assert (
+        main(["vault", "put", "https://app.acme.test", "x@acme.test", "--lane", "tester-1"]) == 0
+        and called["lane"] == "tester-1"
+    )
     monkeypatch.setattr(ops, "vault_put", real_put)
     vault.store_login("https://app.acme.test", "qa@acme.test", "pw-qa-123", lane="tester-1", pack=pack)
     assert main(["vault", "index"]) == 0 and "scrub index: " in capsys.readouterr().out
@@ -1169,17 +1330,23 @@ def test_seat_vault_edges(env, monkeypatch, capsys, tmp_path):
     assert lanevault.audit(pack, fix=True) == []
     assert [item["identifier"] for item in lanevault.items("tester-1")] == ["qa@acme.test"]
     # Legacy lent copies in cockpit's own vault go with their lend.
-    vault.store_login("https://app.acme.test", "root@acme.test", "pw-root-1", lane="tester-1", lent="old-card", pack=pack)
+    vault.store_login(
+        "https://app.acme.test", "root@acme.test", "pw-root-1", lane="tester-1", lent="old-card", pack=pack
+    )
     lanevault.place("tester-1", "https://app.acme.test", "root@acme.test", "pw-root-1", kind="lent", card="old-card")
     lend._drop_previous_lend("old-card")
     assert not any(item.get("lent") == "old-card" for item, _path in vault.entry_records())
-    vault.store_login("https://app.acme.test", "root@acme.test", "pw-root-1", lane="tester-1", lent="old-card", pack=pack)
+    vault.store_login(
+        "https://app.acme.test", "root@acme.test", "pw-root-1", lane="tester-1", lent="old-card", pack=pack
+    )
     lanevault.place("tester-1", "https://app.acme.test", "root@acme.test", "pw-root-1", kind="lent", card="stray-card")
     returned = lend.take_back(status_of=lambda _card: ("ready", 0))
     assert ("stray-card", "tester-1", "no lend record") in returned
     assert not any(item.get("lent") for item, _path in vault.entry_records())
     with pytest.raises(CockpitError, match="no lane holds this card"):
-        vault.store_login("https://app.acme.test", "boss@acme.test", "pw-boss-1", privileged=True, pack=pack) and lend.approve("nobody-card", "", pack=pack)
+        vault.store_login(
+            "https://app.acme.test", "boss@acme.test", "pw-boss-1", privileged=True, pack=pack
+        ) and lend.approve("nobody-card", "", pack=pack)
     # The scrub index notices a store that went away, and a lock that hid a change.
     os.remove(os.path.join(profile_dir("tester-1"), "vault", "vault.json.enc"))
     assert scrub._stale(scrub.load()) is True
@@ -1203,14 +1370,20 @@ def test_an_accounts_manifest_is_shaped(env, tmp_path):
     import shutil
     from cockpitlib.accounts import manifest
     from cockpitlib.errors import PackError
+
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     good = (copied / "accounts.yaml").read_text(encoding="utf-8")
-    for text, message in (("command: x\n", "command must be a list of words"),
-                          ("accounts: {}\n", "accounts must be a list"),
-                          ("accounts: [{origin: https://a.test}]\n", "each account has origin and identifier"),
-                          ("accounts: [{origin: https://a.test, identifier: a@b.test}]\n", "has an owner or readers, not both"),
-                          ("accounts: [{origin: https://a.test, identifier: a@b.test, owner: x}, {origin: https://a.test, identifier: a@b.test, owner: y}]\n", "listed twice")):
+    for text, message in (
+        ("command: x\n", "command must be a list of words"),
+        ("accounts: {}\n", "accounts must be a list"),
+        ("accounts: [{origin: https://a.test}]\n", "each account has origin and identifier"),
+        ("accounts: [{origin: https://a.test, identifier: a@b.test}]\n", "has an owner or readers, not both"),
+        (
+            "accounts: [{origin: https://a.test, identifier: a@b.test, owner: x}, {origin: https://a.test, identifier: a@b.test, owner: y}]\n",
+            "listed twice",
+        ),
+    ):
         (copied / "accounts.yaml").write_text(text, encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
@@ -1225,24 +1398,32 @@ def test_mcp_servers_and_seat_env_are_shaped(env, tmp_path):
     import re
     import shutil
     from cockpitlib.errors import PackError
+
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     text = (copied / "pack.yaml").read_text(encoding="utf-8")
     block = "mcp_servers:\n  docs:\n    command: [fixture-docs-mcp, --stdio]\n    env_keys: [DOCS_TOKEN]\n    include_tools: [search, get_page]\n"
     assert block in text
-    for new, message in (("mcp_servers: []\n", "mcp_servers must be a mapping"),
-                         ("mcp_servers:\n  docs: {command: [x], mood: calm}\n", "a name and {command | url"),
-                         ("mcp_servers:\n  docs: {}\n", "a command or a url, not both"),
-                         ("mcp_servers:\n  docs: {command: x}\n", "docs.command must be a list of words"),
-                         ("mcp_servers:\n  docs: {command: [x], env_keys: DOCS}\n", "docs.env_keys must be a list"),
-                         ("mcp_servers:\n  docs: {command: [x], env_keys: [docs-token]}\n", "env_keys are environment names"),
-                         ("mcp_servers:\n  docs: {url: https://x.test, headers_env: {Authorization: bad-name}}\n", "headers_env maps a header"),
-                         ("", "seat_config reviewer.mcp names servers from mcp_servers")):
+    for new, message in (
+        ("mcp_servers: []\n", "mcp_servers must be a mapping"),
+        ("mcp_servers:\n  docs: {command: [x], mood: calm}\n", "a name and {command | url"),
+        ("mcp_servers:\n  docs: {}\n", "a command or a url, not both"),
+        ("mcp_servers:\n  docs: {command: x}\n", "docs.command must be a list of words"),
+        ("mcp_servers:\n  docs: {command: [x], env_keys: DOCS}\n", "docs.env_keys must be a list"),
+        ("mcp_servers:\n  docs: {command: [x], env_keys: [docs-token]}\n", "env_keys are environment names"),
+        (
+            "mcp_servers:\n  docs: {url: https://x.test, headers_env: {Authorization: bad-name}}\n",
+            "headers_env maps a header",
+        ),
+        ("", "seat_config reviewer.mcp names servers from mcp_servers"),
+    ):
         (copied / "pack.yaml").write_text(text.replace(block, new), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
-    for new, message in (("    env:\n      ACME_REGION: [x]\n", "_common.env maps environment names to plain values"),
-                         ("    env_files: [relative.env]\n", "_common.env_files lists absolute paths")):
+    for new, message in (
+        ("    env:\n      ACME_REGION: [x]\n", "_common.env maps environment names to plain values"),
+        ("    env_files: [relative.env]\n", "_common.env_files lists absolute paths"),
+    ):
         (copied / "pack.yaml").write_text(text.replace("    env:\n      ACME_REGION: eu-1\n", new), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
@@ -1253,22 +1434,29 @@ def test_a_slots_block_is_shaped(env, tmp_path):
     import shutil
     import yaml
     from cockpitlib.errors import PackError
+
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
     good = raw["slots"]
     cases = (
-        ({"mood": 1}, "slots takes"), ({"provider": "compose"}, "slots.provider is none or command"),
-        ({"ports": {"app": "x"}}, "slots.ports maps a name to a base port"), ({"max": -1}, "slots.max must be a whole number"),
-        ({"state_dir": "/tmp/x"}, "slots.state_dir must name {slot}"), ({"commands": []}, "slots.commands maps a verb"),
+        ({"mood": 1}, "slots takes"),
+        ({"provider": "compose"}, "slots.provider is none or command"),
+        ({"ports": {"app": "x"}}, "slots.ports maps a name to a base port"),
+        ({"max": -1}, "slots.max must be a whole number"),
+        ({"state_dir": "/tmp/x"}, "slots.state_dir must name {slot}"),
+        ({"commands": []}, "slots.commands maps a verb"),
         ({"commands": {"up": {"argv": ["x"], "mood": 1}}}, "slots.commands.up is {argv, who, passthrough}"),
         ({"commands": {"up": {"argv": "x"}}}, "slots.commands.up.argv must be a command"),
         ({"commands": {"up": {"argv": ["x"], "who": "anyone"}}}, "slots.commands.up.who is human, lane, or both"),
         ({"commands": {"exec": {"argv": ["x", "{args...}"]}}}, "{args...} needs passthrough: true"),
-        ({"exec_refuse": ["("]}, "slots.exec_refuse:"), ({"toggles": []}, "slots.toggles maps a name"),
+        ({"exec_refuse": ["("]}, "slots.exec_refuse:"),
+        ({"toggles": []}, "slots.toggles maps a name"),
         ({"toggles": {"t": {"on": ["x"]}}}, "slots.toggles.t is {on, off, status}"),
-        ({"session": {"later": ["x"]}}, "slots.session takes open and close"), ({"session": {"open": "x"}}, "slots.session.open must be a command"),
-        ({"stores": {}}, "slots.stores is a list"), ({"stores": [{"name": "db"}]}, "slots.stores db.probe must be a command"),
+        ({"session": {"later": ["x"]}}, "slots.session takes open and close"),
+        ({"session": {"open": "x"}}, "slots.session.open must be a command"),
+        ({"stores": {}}, "slots.stores is a list"),
+        ({"stores": [{"name": "db"}]}, "slots.stores db.probe must be a command"),
         ({"stores": [{"name": "db", "probe": ["x"], "capacity": "y"}]}, "slots.stores db.capacity must be a command"),
         ({"stores": [{"probe": ["x"]}]}, "slots.stores entries are"),
     )
@@ -1280,6 +1468,7 @@ def test_a_slots_block_is_shaped(env, tmp_path):
     raw["slots"] = {**good, "provider": "none", "session": {"open": ["x"], "close": ["y"]}}
     (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
     from cockpitlib.slots import NoneProvider, provider_for
+
     assert isinstance(provider_for("none", load(str(copied / "pack.yaml"))), NoneProvider)
 
 
@@ -1287,9 +1476,20 @@ def test_a_command_provider_without_a_verb_keeps_the_kernel_bookkeeping(env, mon
     from cockpitlib.cli import main
     from cockpitlib.errors import CockpitError
     from cockpitlib.slots import CommandProvider, write_owner
+
     pack = load(os.environ["COCKPIT_PACK"])
-    bare = CommandProvider({**pack, "slots": {"provider": "command", "commands": {"broken": {"argv": ["/no/such/program"]},
-                                                                                     "noisy": {"argv": ["sh", "-c", "echo '{not json'"]}}}})
+    bare = CommandProvider(
+        {
+            **pack,
+            "slots": {
+                "provider": "command",
+                "commands": {
+                    "broken": {"argv": ["/no/such/program"]},
+                    "noisy": {"argv": ["sh", "-c", "echo '{not json'"]},
+                },
+            },
+        }
+    )
     assert bare.up(1, "TASK-1") is None and bare.reset(1) is None
     write_owner(1, "free")
     assert bare.down(1) is None
@@ -1302,11 +1502,16 @@ def test_a_command_provider_without_a_verb_keeps_the_kernel_bookkeeping(env, mon
     assert main(["slot", "down", "1"]) == 0 and main(["slot", "reset", "1"]) == 0
     monkeypatch.setenv("COCKPIT_PACK", os.environ["COCKPIT_PACK"])
     import cockpitlib.cli as cli
+
     monkeypatch.setattr(cli, "_pack", lambda: {**pack, "slots": None, "slot_provider": "none"})
     with pytest.raises(CockpitError, match="run no commands"):
         cli.cmd_slot(["run", "x", "1"])
     assert main(["slot", "status", "--json"]) == 0 and main(["slot", "status", "--nope"]) == 2
-    assert main(["slot", "up", "x", "TASK-1"]) == 2 and main(["slot", "down", "1", "--", "x"]) == 2 and main(["slot", "wave"]) == 2
+    assert (
+        main(["slot", "up", "x", "TASK-1"]) == 2
+        and main(["slot", "down", "1", "--", "x"]) == 2
+        and main(["slot", "wave"]) == 2
+    )
 
 
 def test_a_repos_worktree_setup_is_shaped(env, tmp_path):
@@ -1314,16 +1519,21 @@ def test_a_repos_worktree_setup_is_shaped(env, tmp_path):
     import shutil
     import yaml
     from cockpitlib.errors import PackError
+
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     raw = yaml.safe_load((copied / "repos.yaml").read_text(encoding="utf-8"))
     good = dict(raw["repos"][0])
-    for change, message in (({"copy": ["/abs"]}, "copy lists paths inside the repo"), ({"hooks_path": ""}, "hooks_path is a folder"),
-                            ({"branch_suffix_when_held": 3}, "branch_suffix_when_held is a suffix"),
-                            ({"worktree_files": {}}, "worktree_files lists {source, target}"),
-                            ({"worktree_files": [{"source": "files/api.env", "target": "/abs"}]}, "worktree_files lists {source, target}"),
-                            ({"worktree_files": [{"source": "files/missing", "target": "x"}]}, "worktree_files: missing"),
-                            ({"after_add": "x"}, "after_add lists commands"), ({"after_add": [["x", ""]]}, "after_add must be a command")):
+    for change, message in (
+        ({"copy": ["/abs"]}, "copy lists paths inside the repo"),
+        ({"hooks_path": ""}, "hooks_path is a folder"),
+        ({"branch_suffix_when_held": 3}, "branch_suffix_when_held is a suffix"),
+        ({"worktree_files": {}}, "worktree_files lists {source, target}"),
+        ({"worktree_files": [{"source": "files/api.env", "target": "/abs"}]}, "worktree_files lists {source, target}"),
+        ({"worktree_files": [{"source": "files/missing", "target": "x"}]}, "worktree_files: missing"),
+        ({"after_add": "x"}, "after_add lists commands"),
+        ({"after_add": [["x", ""]]}, "after_add must be a command"),
+    ):
         raw["repos"][0] = {**good, **change}
         (copied / "repos.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
@@ -1333,9 +1543,18 @@ def test_a_repos_worktree_setup_is_shaped(env, tmp_path):
 def test_worktree_add_takes_a_start_ref_from_the_command_line(env, monkeypatch):
     from cockpitlib import ops
     from cockpitlib.cli import main
+
     seen = {}
-    monkeypatch.setattr(ops, "worktree_add", lambda pack, ticket, repo, branch_from="": seen.update(ticket=ticket, repo=repo, start=branch_from) or ["/x"])
-    assert main(["worktree", "add", "TASK-1", "api", "--from", "abc123"]) == 0 and seen == {"ticket": "TASK-1", "repo": "api", "start": "abc123"}
+    monkeypatch.setattr(
+        ops,
+        "worktree_add",
+        lambda pack, ticket, repo, branch_from="": seen.update(ticket=ticket, repo=repo, start=branch_from) or ["/x"],
+    )
+    assert main(["worktree", "add", "TASK-1", "api", "--from", "abc123"]) == 0 and seen == {
+        "ticket": "TASK-1",
+        "repo": "api",
+        "start": "abc123",
+    }
     assert main(["worktree", "add", "TASK-1", "--from"]) == 2
 
 
@@ -1344,6 +1563,7 @@ def test_a_chat_terminal_ends_a_shell_that_ignores_term(env, tmp_path):
     closes the master (closing it while the reader waits in read() blocks for good on macOS); one that ignores HUP too is killed."""
     import time
     from cockpitlib.chat import Term
+
     for script in ("trap '' TERM; while :; do sleep 1; done", "trap '' HUP TERM; while :; do sleep 1; done"):
         term = Term(["sh", "-c", script], str(tmp_path), 80, 24)
         time.sleep(0.2)
@@ -1366,7 +1586,11 @@ def test_gate_scan_finds_a_running_gate_without_proc(env, monkeypatch, tmp_path)
     import subprocess
     import time
     from cockpitlib import gates
-    inside = tmp_path / "inside"; inside.mkdir(); elsewhere = tmp_path / "elsewhere"; elsewhere.mkdir()
+
+    inside = tmp_path / "inside"
+    inside.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
     script = "sleep 20; echo gate-scan-probe"
     held = subprocess.Popen(["bash", "-c", script], cwd=str(inside))
     try:
@@ -1374,26 +1598,30 @@ def test_gate_scan_finds_a_running_gate_without_proc(env, monkeypatch, tmp_path)
         while time.time() < deadline and not any(pid == held.pid for pid, _argv in gates._ps_processes()):
             time.sleep(0.05)
         rows = dict(gates._ps_processes())
-        assert rows[held.pid] == ["bash", "-c", script]                      # the script stays one argv word
+        assert rows[held.pid] == ["bash", "-c", script]  # the script stays one argv word
         assert os.path.realpath(gates._cwd_of(held.pid)) == os.path.realpath(str(inside))
-        real_isdir = os.path.isdir   # gates.os.path is os.path: a stand-in that asked os.path.isdir would ask itself
+        real_isdir = os.path.isdir  # gates.os.path is os.path: a stand-in that asked os.path.isdir would ask itself
         monkeypatch.setattr(gates.os.path, "isdir", lambda path: False if path == "/proc" else real_isdir(path))
-        assert os.path.isdir(str(inside)) and not os.path.isdir("/proc")     # any other folder is still answered
+        assert os.path.isdir(str(inside)) and not os.path.isdir("/proc")  # any other folder is still answered
         assert gates._outside(script, [str(inside)]) is True
-        assert gates._outside(script, [str(elsewhere)]) is False            # the same command elsewhere does not count
+        assert gates._outside(script, [str(elsewhere)]) is False  # the same command elsewhere does not count
         assert gates._outside("", [str(inside)]) is False
     finally:
-        held.kill(); held.wait()
-    assert gates._cwd_of(2 ** 22 + 1) == ""                                    # no such process: lsof answers nothing
+        held.kill()
+        held.wait()
+    assert gates._cwd_of(2**22 + 1) == ""  # no such process: lsof answers nothing
     monkeypatch.setattr(gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no ps")))
     assert gates._ps_processes() == [] and gates._cwd_of(1) == ""
-    monkeypatch.setattr(gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(subprocess.TimeoutExpired("ps", 5)))
+    monkeypatch.setattr(
+        gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(subprocess.TimeoutExpired("ps", 5))
+    )
     assert gates._ps_processes() == [] and gates._cwd_of(1) == ""
 
 
 def test_gate_runner_edges(env, monkeypatch):
     import subprocess
     from cockpitlib import gates
+
     assert gates._alive(0) is False
     assert gates._is_gate([], "x") is False and gates._is_gate(["make", "check"], "make check") is True
     assert gates._is_gate(["make"], "make") is True and gates._is_gate(["sh", "-c", "other"], "make") is False
@@ -1409,12 +1637,17 @@ def test_gate_runner_edges(env, monkeypatch):
         mp.setattr(gates, "_run", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
         with pytest.raises(KeyboardInterrupt):
             gates.run_gates({"repos": {"repos": [{"name": "api", "gates": ["true"]}]}})
-        assert all(gates._read(os.path.join(gates.gates_dir("TASK-91"), name)).get("status") == "done"
-                   for name in os.listdir(gates.gates_dir("TASK-91")) if name.endswith(".json"))
+        assert all(
+            gates._read(os.path.join(gates.gates_dir("TASK-91"), name)).get("status") == "done"
+            for name in os.listdir(gates.gates_dir("TASK-91"))
+            if name.endswith(".json")
+        )
     monkeypatch.setenv("COCKPIT_PACK", pack["_path"])
     monkeypatch.setenv("COCKPIT_TICKET", "TASK-92")
     started = []
-    monkeypatch.setattr(gates.subprocess, "Popen", lambda argv, **k: started.append(argv) or type("P", (), {"pid": 999999})())
+    monkeypatch.setattr(
+        gates.subprocess, "Popen", lambda argv, **k: started.append(argv) or type("P", (), {"pid": 999999})()
+    )
     run_id = gates.start_background(pack, "api", True)
     assert started[0][-3:] == ["--repo", "api", "--baseline"]
     assert gates.wait(run_id) == (1, [f"gate run {run_id} ended without a result"])
@@ -1425,6 +1658,7 @@ def test_gate_runner_edges(env, monkeypatch):
 def test_a_bad_skills_group_names_the_file_read(env, tmp_path):
     import shutil
     from cockpitlib.errors import PackError
+
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     (copied / "skills.yaml").write_text("kickoff: []\nintent: {}\n", encoding="utf-8")
@@ -1436,6 +1670,7 @@ def test_the_standup_window_starts_at_its_wall_clock_hour_across_a_daylight_savi
     import datetime
     import time
     from cockpitlib.window import window_start
+
     monkeypatch.setenv("TZ", "Europe/Amsterdam")
     time.tzset()
     try:
@@ -1446,7 +1681,11 @@ def test_the_standup_window_starts_at_its_wall_clock_hour_across_a_daylight_savi
         assert start.utcoffset() == datetime.timedelta(hours=2) and moment.utcoffset() == datetime.timedelta(hours=1)
         # and back in spring (CET to CEST)
         start = window_start(datetime.datetime(2026, 3, 30, 9, 0).astimezone(), hour=10)
-        assert (start.date().isoformat(), start.hour, start.utcoffset()) == ("2026-03-27", 10, datetime.timedelta(hours=1))
+        assert (start.date().isoformat(), start.hour, start.utcoffset()) == (
+            "2026-03-27",
+            10,
+            datetime.timedelta(hours=1),
+        )
     finally:
         monkeypatch.delenv("TZ")
         time.tzset()

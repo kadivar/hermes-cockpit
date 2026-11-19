@@ -6,6 +6,7 @@ A record is replaced in one step from a synced temp file beside it: a reader see
 write leaves the old one and no temp file, an existing file keeps its mode, and what lands is byte for byte what
 `json.dump` or `handle.write` wrote before (an adopter's replay compares records byte for byte).
 """
+
 import errno
 import io
 import json
@@ -34,10 +35,12 @@ def test_a_kernel_record_keeps_its_form_and_a_new_one_is_private(tmp_path):
     store.write_json(path, DATA)
     assert _bytes(path) == (json.dumps(DATA, indent=2, sort_keys=True) + "\n").encode("utf-8")
     assert _mode(path) == 0o600 and store.read_json(path) == DATA
-    assert os.listdir(os.path.dirname(path)) == ["001-pr-open.json"]   # no temp file stays behind
+    assert os.listdir(os.path.dirname(path)) == ["001-pr-open.json"]  # no temp file stays behind
 
 
-@pytest.mark.parametrize("dumps", ({}, {"indent": 1}, {"indent": 2}, {"indent": 1, "sort_keys": True}, {"ensure_ascii": False}))
+@pytest.mark.parametrize(
+    "dumps", ({}, {"indent": 1}, {"indent": 2}, {"indent": 1, "sort_keys": True}, {"ensure_ascii": False})
+)
 def test_a_dumped_record_is_byte_for_byte_what_json_dump_wrote(tmp_path, dumps):
     path = str(tmp_path / "record.json")
     plain = io.StringIO()
@@ -68,7 +71,7 @@ def test_a_new_file_gets_the_mode_open_would_give_and_an_existing_file_keeps_its
         os.chmod(path, 0o640)
         store.write_text(path, "down\n")
         assert _mode(path) == 0o640
-        store.write_json(path, {})   # the kernel's own form does not narrow a file that is there
+        store.write_json(path, {})  # the kernel's own form does not narrow a file that is there
         assert _mode(path) == 0o640
         secret = str(tmp_path / "login.json")
         store.dump_json(secret, ["x"], mode=0o600)
@@ -95,6 +98,7 @@ def test_a_write_that_fails_leaves_the_old_record_and_no_temp_file(tmp_path, mon
 
     def refuse(*_args):
         raise OSError(errno.EIO, "the disk said no")
+
     replace, write = os.replace, os.write
     monkeypatch.setattr(os, "replace", refuse)
     with pytest.raises(OSError):
@@ -163,6 +167,7 @@ def test_a_line_is_appended_whole_with_its_newline_and_the_folder_is_made(tmp_pa
 
 def test_the_receipt_log_gets_one_stripped_line_per_call(bare):
     from cockpitlib.paths import receipt_log
+
     store.log("NEW TASK-100/001-pr-open by change   \n")
     store.log("ACK TASK-100/001-pr-open")
     assert _bytes(receipt_log()) == b"NEW TASK-100/001-pr-open by change\nACK TASK-100/001-pr-open\n"

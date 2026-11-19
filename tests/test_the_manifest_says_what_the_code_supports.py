@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The plugin's manifest states what the code does: the systems it runs on, and the oldest Hermes it was checked against."""
+
 import json
 import os
 import re
@@ -24,6 +25,7 @@ def test_the_manifest_names_only_the_systems_the_code_runs_on():
 
 def test_the_oldest_hermes_the_manifest_asks_for_is_the_oldest_doctor_was_checked_against():
     from cockpitlib import doctor
+
     asked = re.fullmatch(r">=(\d+)\.(\d+)(?:\.(\d+))?", MANIFEST["requires_hermes"])
     assert asked, MANIFEST["requires_hermes"]
     oldest = min(tuple(int(part) for part in known.split(".")) for known in doctor.HERMES_VERIFIED)
@@ -31,5 +33,7 @@ def test_the_oldest_hermes_the_manifest_asks_for_is_the_oldest_doctor_was_checke
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
     assert f"**Hermes** {MANIFEST['requires_hermes'][2:]} or newer" in readme
     # and the shapes the tests hold Hermes to were recorded from a version that old or newer
-    recorded = json.load(open(os.path.join(ROOT, "tests", "contract", "hermes-hooks.json"), encoding="utf-8"))["recorded_from"]
+    recorded = json.load(open(os.path.join(ROOT, "tests", "contract", "hermes-hooks.json"), encoding="utf-8"))[
+        "recorded_from"
+    ]
     assert MANIFEST["requires_hermes"][2:] in recorded

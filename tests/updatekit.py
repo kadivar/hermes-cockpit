@@ -3,13 +3,14 @@
 """A stand-in plugin repository for the update tests: an "origin", a "seed" that pushes to it, and an "install" cloned
 from it. Its `bin/cockpit` is a small script that answers the two commands the update's pre-flight runs, from files in
 its own tree, so a commit decides what its own code says about the pack."""
+
 import os
 import subprocess
 
 # `pack check` fails with the first line of PACK-CHECK-FAILS when the tree has that file; `pack effective --json` prints
 # EFFECTIVE.json when the tree has it and is otherwise unknown, as on a kernel without the command. Each call is logged
 # (the command, the pack it was pointed at, the folder it ran from) to the file PREFLIGHT_LOG names.
-LAUNCHER = '''#!/usr/bin/env python3
+LAUNCHER = """#!/usr/bin/env python3
 import os
 import sys
 
@@ -37,13 +38,20 @@ if words == ["pack", "effective", "--json"] and os.path.isfile(effective):
     sys.exit(0)
 print("invalid value\\ncockpit pack check\\nExamples:\\n  cockpit pack check", file=sys.stderr)
 sys.exit(2)
-'''
+"""
 
 
 def git(folder, *args) -> str:
-    env = {**os.environ, "GIT_AUTHOR_NAME": "Dev", "GIT_AUTHOR_EMAIL": "dev@example.test", "GIT_COMMITTER_NAME": "Dev",
-           "GIT_COMMITTER_EMAIL": "dev@example.test"}
-    return subprocess.run(["git", "-C", str(folder), *args], check=True, capture_output=True, text=True, env=env).stdout.strip()
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Dev",
+        "GIT_AUTHOR_EMAIL": "dev@example.test",
+        "GIT_COMMITTER_NAME": "Dev",
+        "GIT_COMMITTER_EMAIL": "dev@example.test",
+    }
+    return subprocess.run(
+        ["git", "-C", str(folder), *args], check=True, capture_output=True, text=True, env=env
+    ).stdout.strip()
 
 
 def launcher(seed) -> None:
@@ -89,4 +97,5 @@ def install(tmp_path) -> dict:
         git(seed, "commit", "-q", "-m", message)
         git(seed, "push", "-q", "origin", "master")
         return git(seed, "rev-parse", "HEAD")
+
     return {"plugin": str(plugin), "seed": str(seed), "commit": commit, "first": git(seed, "rev-parse", "HEAD")}

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Intake's plan and what holds a kickoff: the go, the advisor, the plan gate, the budget and the plan window."""
+
 import json
 import os
 import re
@@ -52,6 +53,7 @@ def test_intake_finish_writes_the_proposal_and_blocks_for_go(env, pack_file, mon
     from cockpitlib.acts import archive_card
     from cockpitlib.plan import require_decision, show
     from cockpitlib.slots import write_owner, write_ticket
+
     archive_card(pack, worker)
     write_owner(1, "free")
     write_ticket(1, "")
@@ -66,6 +68,7 @@ def test_intake_finish_writes_the_proposal_and_blocks_for_go(env, pack_file, mon
     require_decision(ticket)
     import sqlite3
     from cockpitlib.kanban import db_path
+
     connection = sqlite3.connect(db_path(pack["board"]))
     connection.execute("update tasks set status = 'blocked' where id = ?", (card,))
     connection.commit()
@@ -77,7 +80,9 @@ def test_intake_finish_writes_the_proposal_and_blocks_for_go(env, pack_file, mon
     connection.commit()
     connection.close()
     proposal = os.path.join(qa(), ticket, "proposal.md")
-    changed = client.post("/answer", json={"id": card, "text": f"go with changes: add {pack['name']} path: {proposal} read change"})
+    changed = client.post(
+        "/answer", json={"id": card, "text": f"go with changes: add {pack['name']} path: {proposal} read change"}
+    )
     assert changed.status_code == 200
     kept = show(ticket)
     assert "change the report" in kept and f"add {pack['name']}" in kept and other["name"] not in kept
@@ -87,6 +92,7 @@ def test_intake_finish_writes_the_proposal_and_blocks_for_go(env, pack_file, mon
 def test_over_budget_refuses_kickoff_and_names_the_window_or_the_spend(env, pack_file, monkeypatch):
     import sqlite3
     import time
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = _other(pack)
@@ -94,19 +100,29 @@ def test_over_budget_refuses_kickoff_and_names_the_window_or_the_spend(env, pack
     from cockpitlib.paths import hermes_home, watch_dir
     from cockpitlib.settings import budget_state
     from cockpitlib.usage import WINDOWS_FRESH, plan_windows, providers_in_use
+
     used = sorted(providers_in_use(pack))
     assert used
     ceiling = pack["budget"]["plan_window_max_pct"]
     client = _client()
     fresh = budget_state(pack, now=1_000)
     assert fresh["over"] is False and fresh["error"] == "" and fresh["window"] is None
-    assert fresh["unmetered"] == used      # no reader for a provider is a fact, not a failed read
+    assert fresh["unmetered"] == used  # no reader for a provider is a fact, not a failed read
     usage = os.path.join(os.environ["COCKPIT_ROOT"], "fake-usage.json")
     soon = "2099-01-01T00:00:00+00:00"
-    json.dump({used[0]: {"windows": [{"label": f"session {pack['name']}", "used_percent": ceiling + 1, "resets_at": soon},
-                                     {"label": "one model", "used_percent": 100, "scope": "model"}]},
-               "not-a-lane-provider": {"windows": [{"label": "elsewhere", "used_percent": 100}]}}, open(usage, "w", encoding="utf-8"))
-    assert budget_state(pack, now=1_000 + WINDOWS_FRESH - 1)["over"] is False      # still the kept read
+    json.dump(
+        {
+            used[0]: {
+                "windows": [
+                    {"label": f"session {pack['name']}", "used_percent": ceiling + 1, "resets_at": soon},
+                    {"label": "one model", "used_percent": 100, "scope": "model"},
+                ]
+            },
+            "not-a-lane-provider": {"windows": [{"label": "elsewhere", "used_percent": 100}]},
+        },
+        open(usage, "w", encoding="utf-8"),
+    )
+    assert budget_state(pack, now=1_000 + WINDOWS_FRESH - 1)["over"] is False  # still the kept read
     state = budget_state(pack, now=1_000 + WINDOWS_FRESH)
     assert state["over"] is True and state["why"] == f"window session {pack['name']} is {ceiling + 1}%"
     assert state["window"]["name"] == f"session {pack['name']}" and state["window"]["resets_in"].endswith("d")
@@ -119,25 +135,35 @@ def test_over_budget_refuses_kickoff_and_names_the_window_or_the_spend(env, pack
     shown = client.get("/settings").json()["budget"]
     assert shown["over"] is True and shown["window"]["used"] == ceiling + 1 and shown["families"] == used
     assert client.get("/usage").json()["windows"][0]["provider"] == used[0]
-    json.dump({used[0]: {"windows": [{"label": "session", "used_percent": ceiling - 1}]}}, open(usage, "w", encoding="utf-8"))
+    json.dump(
+        {used[0]: {"windows": [{"label": "session", "used_percent": ceiling - 1}]}}, open(usage, "w", encoding="utf-8")
+    )
     os.remove(os.path.join(watch_dir(), "plan-windows.json"))
     assert budget_state(pack)["over"] is False
     database = os.path.join(hermes_home(), "profiles", "worker-1", "state.db")
     os.makedirs(os.path.dirname(database), exist_ok=True)
     connection = sqlite3.connect(database)
-    connection.execute("create table sessions (title text, model text, started_at real, estimated_cost_usd real, actual_cost_usd real)")
+    connection.execute(
+        "create table sessions (title text, model text, started_at real, estimated_cost_usd real, actual_cost_usd real)"
+    )
     connection.execute("insert into sessions values ('old', 'm', 1000, null, 999)")
     connection.execute("insert into sessions values ('now', 'm', ?, 41.5, null)", (time.time(),))
     connection.commit()
     connection.close()
     spent = budget_state(pack)
     assert spent["month_usd"] == 41.5
-    assert spent["over"] is bool(pack["budget"]["monthly_usd"]) and (spent["why"] == f"spent 41.50 of {pack['budget']['monthly_usd']:.2f}") is spent["over"]
+    assert (
+        spent["over"] is bool(pack["budget"]["monthly_usd"])
+        and (spent["why"] == f"spent 41.50 of {pack['budget']['monthly_usd']:.2f}") is spent["over"]
+    )
     json.dump({used[0]: {"raise": "reader exploded"}}, open(usage, "w", encoding="utf-8"))
-    assert "reader exploded" in plan_windows(pack, now=10 ** 9)["error"]
-    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", lambda name, request: (_ for _ in ()).throw(CockpitError("no hermes")))
-    assert plan_windows(pack, now=2 * 10 ** 9)["error"] == "no hermes"
+    assert "reader exploded" in plan_windows(pack, now=10**9)["error"]
+    monkeypatch.setattr(
+        "cockpitlib.hermesrt.run_helper", lambda name, request: (_ for _ in ()).throw(CockpitError("no hermes"))
+    )
+    assert plan_windows(pack, now=2 * 10**9)["error"] == "no hermes"
     from cockpitlib.usage import _resets_in
+
     assert _resets_in("bad", 0) == "" and _resets_in("1970-01-01T00:00:00+00:00", 10) == "now"
     assert _resets_in("1970-01-01T00:30:00+00:00", 0) == "30m" and _resets_in("1970-01-01T05:00:00+00:00", 0) == "5h"
 
@@ -153,18 +179,29 @@ def test_a_plan_window_gates_only_the_seats_that_bill_on_the_plan_not_seats_on_a
     from cockpitlib.paths import watch_dir
     from cockpitlib.settings import budget_state
     from cockpitlib.settings import load as load_settings
+
     ceiling = pack["budget"]["plan_window_max_pct"]
     judged = pack["providers"][pack["roles"]["reviewer"]]["hermes_provider"]
     worked = pack["providers"][pack["roles"]["worker"]]["hermes_provider"]
     assert judged != worked
-    json.dump({judged: {"windows": [{"label": f"session {pack['name']}", "used_percent": 100}]},
-               worked: {"windows": [{"label": f"week {pack['name']}", "used_percent": ceiling}]}},
-              open(os.path.join(os.environ["COCKPIT_ROOT"], "fake-usage.json"), "w", encoding="utf-8"))
+    json.dump(
+        {
+            judged: {"windows": [{"label": f"session {pack['name']}", "used_percent": 100}]},
+            worked: {"windows": [{"label": f"week {pack['name']}", "used_percent": ceiling}]},
+        },
+        open(os.path.join(os.environ["COCKPIT_ROOT"], "fake-usage.json"), "w", encoding="utf-8"),
+    )
     shaped = dict(pack)
     shaped["seats"] = load_settings(pack)["seats"]
-    lanes = {provider: [lane for kind, names in seats_from(shaped).items() if kind in pack["roles"]
-                        and pack["providers"][pack["roles"][kind]]["hermes_provider"] == provider for lane in names]
-             for provider in (judged, worked)}
+    lanes = {
+        provider: [
+            lane
+            for kind, names in seats_from(shaped).items()
+            if kind in pack["roles"] and pack["providers"][pack["roles"][kind]]["hermes_provider"] == provider
+            for lane in names
+        ]
+        for provider in (judged, worked)
+    }
     assert lanes[judged] and lanes[worked]
 
     def env_key(provider):
@@ -175,7 +212,9 @@ def test_a_plan_window_gates_only_the_seats_that_bill_on_the_plan_not_seats_on_a
         os.makedirs(folder, exist_ok=True)
         open(os.path.join(folder, ".env"), "w", encoding="utf-8").write(f"COCKPIT_LANE={lane}\n{env}")
         if pool is not None:
-            json.dump({"version": 1, "credential_pool": pool}, open(os.path.join(folder, "auth.json"), "w", encoding="utf-8"))
+            json.dump(
+                {"version": 1, "credential_pool": pool}, open(os.path.join(folder, "auth.json"), "w", encoding="utf-8")
+            )
 
     def state():
         cached = os.path.join(watch_dir(), "plan-windows.json")
@@ -194,19 +233,31 @@ def test_a_plan_window_gates_only_the_seats_that_bill_on_the_plan_not_seats_on_a
         if index % 2:
             seat(lane, pool={worked: [{"auth_type": "api_key", "source": "manual", "access_token": "sk-live-1"}]})
         else:
-            seat(lane, env=f"export {env_key(worked)}=\"sk-live-{pack['name']}\"\n")
+            seat(lane, env=f'export {env_key(worked)}="sk-live-{pack["name"]}"\n')
     keyed = state()
     assert keyed["over"] is True and keyed["why"] == f"window session {pack['name']} is 100%"
     assert keyed["window"]["name"] == f"session {pack['name']}"
     assert keyed["metered_by_key"] == [worked] and worked in keyed["ignored"]
-    assert {window["name"] for window in keyed["windows"]} == {f"session {pack['name']}", f"week {pack['name']}"}   # still shown
+    assert {window["name"] for window in keyed["windows"]} == {
+        f"session {pack['name']}",
+        f"week {pack['name']}",
+    }  # still shown
     # One seat still on the plan keeps the window: an OAuth token under the key's name, a pool that also holds the
     # OAuth login, another provider's key, a login token beside the key, or no credential at all (it falls back to the account's login).
     plan_seats = (
         dict(env=f"{env_key(judged)}=sk-ant-oat01-{pack['name']}\n"),
-        dict(pool={judged: [{"auth_type": "api_key", "access_token": "sk-live-2"}, {"auth_type": "oauth", "source": "claude_code"}]}),
+        dict(
+            pool={
+                judged: [
+                    {"auth_type": "api_key", "access_token": "sk-live-2"},
+                    {"auth_type": "oauth", "source": "claude_code"},
+                ]
+            }
+        ),
         dict(env="ANTHROPIC_API_KEY=sk-ant-api03-elsewhere\n"),
-        dict(env=f"{env_key(judged)}=sk-live-{pack['name']}\n{judged.upper().replace('-', '_')}_TOKEN=sk-ant-oat01-login\n"),
+        dict(
+            env=f"{env_key(judged)}=sk-live-{pack['name']}\n{judged.upper().replace('-', '_')}_TOKEN=sk-ant-oat01-login\n"
+        ),
         dict(),
     )
     for shape in plan_seats:
@@ -232,6 +283,7 @@ def test_go_with_changes_keeps_every_section_and_append_stamps_one_heading(env, 
     pack = load(pack_file)
     other = _other(pack)
     from cockpitlib.plan import CHANGES, append, decided, init, plan_path, sections, show
+
     ticket = f"{pack['jira_project']}-77"
     with pytest.raises(CockpitError, match=f"no plan for {ticket}"):
         append(ticket, "Delivered", "x")
@@ -242,7 +294,7 @@ def test_go_with_changes_keeps_every_section_and_append_stamps_one_heading(env, 
     append(ticket, "Delivered", "second part")
     text = show(ticket)
     assert text.count("## Delivered") == 1 and "second part" in text and re.search(r"_\d{4}-\d\d-\d\dT", text)
-    assert init(ticket, "ignored", "go") == plan_path(ticket) and show(ticket) == text      # a later plain go keeps it
+    assert init(ticket, "ignored", "go") == plan_path(ticket) and show(ticket) == text  # a later plain go keeps it
     init(ticket, "ignored", f"go with changes: also cover {pack['name']} exports")
     changed = show(ticket)
     assert sections(changed and ticket) == ["Steps", "Decision", "Delivered", "Tested", CHANGES]
@@ -261,11 +313,14 @@ def test_go_with_changes_keeps_every_section_and_append_stamps_one_heading(env, 
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failure(env, pack_file, monkeypatch, tmp_path):
+def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failure(
+    env, pack_file, monkeypatch, tmp_path
+):
     import shutil
     import sqlite3
     import yaml
     from cockpitlib.errors import PackError
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = _other(pack)
@@ -276,9 +331,10 @@ def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failu
     from cockpitlib.kanban import board_cards, db_path, place_card
     from cockpitlib.lanes import advisor_seat, seats_from
     from cockpitlib.plan import init, show
+
     cfg = pack["advisor"]
     assert set(cfg["checkpoints"]["C0"]["answers"]) != set(other["advisor"]["checkpoints"]["C0"]["answers"])
-    assert "advisor" not in seats_from(pack)                       # a command or an in-tool advisor needs no seat
+    assert "advisor" not in seats_from(pack)  # a command or an in-tool advisor needs no seat
     ticket = f"{pack['jira_project']}-81"
     init(ticket, f"plan {pack['name']}", "go")
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
@@ -289,7 +345,12 @@ def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failu
     if cfg.get("in_tool"):
         with pytest.raises(CockpitError, match="inside the coding tool"):
             advise(pack, "C0", ticket=ticket)
-        good = "\n".join(["delivered", f"north-advice: C0 {cfg['checkpoints']['C0']['answers'][0]} / C2 {cfg['checkpoints']['C2']['answers'][0]}"])
+        good = "\n".join(
+            [
+                "delivered",
+                f"north-advice: C0 {cfg['checkpoints']['C0']['answers'][0]} / C2 {cfg['checkpoints']['C2']['answers'][0]}",
+            ]
+        )
         assert report_refusal(pack, good) == "" and "lacks the advisor line" in report_refusal(pack, "delivered")
         monkeypatch.setenv("COCKPIT_LANE", "worker-1")
         assert "lacks the advisor line" in check_tool("kanban_complete", {"summary": "done", "result": ""})
@@ -299,7 +360,9 @@ def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failu
         monkeypatch.delenv("COCKPIT_LANE")
         blocked = place_card(pack["board"], f"{ticket}: work two", "worker-1", "blocked")
         init(ticket, "plan", "go")
-        assert answer_card(pack, blocked, "complete: shipped")["ok"]       # the human completing a card is not the worker's report
+        assert answer_card(pack, blocked, "complete: shipped")[
+            "ok"
+        ]  # the human completing a card is not the worker's report
         assert main(["advise", "C0", "--ticket", ticket]) == 1
     else:
         assert report_refusal(pack, "anything") == ""
@@ -318,7 +381,12 @@ def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failu
         assert unparsed["ok"] is False and "names none of APPROVED, CHANGES" in unparsed["reason"]
         assert {item["id"]: item["status"] for item in board_cards(pack["board"])}[card] == "blocked"
         connection = sqlite3.connect(db_path(pack["board"]))
-        said = [row[0] for row in connection.execute("select body from task_comments where task_id = ? and author = 'advisor'", (card,))]
+        said = [
+            row[0]
+            for row in connection.execute(
+                "select body from task_comments where task_id = ? and author = 'advisor'", (card,)
+            )
+        ]
         connection.close()
         assert said[0].startswith("C0: APPROVED") and len(said) == 2
         assert len(calls(ticket)) == 3
@@ -344,36 +412,65 @@ def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failu
     seat_pack = load(str(copied / "pack.yaml"))
     assert advisor_seat(seat_pack) and seats_from(seat_pack)["advisor"] == ["advisor"]
     from cockpitlib.setup import _seat_settings, _soul, calls_tools
+
     assert _seat_settings(seat_pack, "advisor", "advisor")["platform_toolsets"] == {"cli": []}
     assert "You have no tools" in _soul(seat_pack, "advisor", "advisor")
     from cockpitlib.advise import DEFAULT_COMMAND, _run
+
     assert DEFAULT_COMMAND[:2] == ["hermes", "--profile"]
     report = tmp_path / "report.json"
     fake = tmp_path / "fake-advisor"
-    fake.write_text("#!/bin/sh\nprintf '{\"pid\": 1, \"exit_code\": 0, \"error\": \"\", \"reply\": \"YES from report\"}' > \"$HERMES_QUIET_TURN_REPORT_FILE\"\n"
-                    "env | grep -q HERMES_KANBAN_ && exit 9\necho ignored\n", encoding="utf-8")
+    fake.write_text(
+        '#!/bin/sh\nprintf \'{"pid": 1, "exit_code": 0, "error": "", "reply": "YES from report"}\' > "$HERMES_QUIET_TURN_REPORT_FILE"\n'
+        "env | grep -q HERMES_KANBAN_ && exit 9\necho ignored\n",
+        encoding="utf-8",
+    )
     fake.chmod(0o755)
     monkeypatch.setenv("HERMES_KANBAN_TASK", "leaks")
     reply, error = _run({**seat_pack, "advisor": {**seated, "command": [str(fake)]}}, "q", str(report), "C0", "T-1")
     assert (reply, error) == ("YES from report", "")
-    fake.write_text("#!/bin/sh\nprintf '{\"exit_code\": 2, \"error\": \"model refused\"}' > \"$HERMES_QUIET_TURN_REPORT_FILE\"\nexit 0\n", encoding="utf-8")
-    assert _run({**seat_pack, "advisor": {**seated, "command": [str(fake)]}}, "q", str(report), "C0", "T-1")[1] == "advisor failed: model refused"
-    assert "did not answer" in _run({**seat_pack, "advisor": {**seated, "command": [str(tmp_path / "missing")]}}, "q", str(tmp_path / "r2"), "C0", "T-1")[1]
-    for value, message in (({"checkpoints": {}}, "advisor.checkpoints names"), ({"checkpoints": {"C0": {"answers": ["low"]}}}, "upper-case words"),
-                           ({**seated, "bogus": 1}, "advisor takes"), ({**seated, "command": "x"}, "advisor.command must be a command"),
-                           ({**seated, "prompt": ""}, "advisor.prompt is a file path"), ({**seated, "max_calls": 0}, "max_calls is a whole number"),
-                           ({**seated, "in_tool": "y"}, "in_tool is true or false"), ({**seated, "in_tool": True}, "needs advisor.report_line"),
-                           ({**seated, "report_line": "("}, "advisor.report_line:")):
+    fake.write_text(
+        '#!/bin/sh\nprintf \'{"exit_code": 2, "error": "model refused"}\' > "$HERMES_QUIET_TURN_REPORT_FILE"\nexit 0\n',
+        encoding="utf-8",
+    )
+    assert (
+        _run({**seat_pack, "advisor": {**seated, "command": [str(fake)]}}, "q", str(report), "C0", "T-1")[1]
+        == "advisor failed: model refused"
+    )
+    assert (
+        "did not answer"
+        in _run(
+            {**seat_pack, "advisor": {**seated, "command": [str(tmp_path / "missing")]}},
+            "q",
+            str(tmp_path / "r2"),
+            "C0",
+            "T-1",
+        )[1]
+    )
+    for value, message in (
+        ({"checkpoints": {}}, "advisor.checkpoints names"),
+        ({"checkpoints": {"C0": {"answers": ["low"]}}}, "upper-case words"),
+        ({**seated, "bogus": 1}, "advisor takes"),
+        ({**seated, "command": "x"}, "advisor.command must be a command"),
+        ({**seated, "prompt": ""}, "advisor.prompt is a file path"),
+        ({**seated, "max_calls": 0}, "max_calls is a whole number"),
+        ({**seated, "in_tool": "y"}, "in_tool is true or false"),
+        ({**seated, "in_tool": True}, "needs advisor.report_line"),
+        ({**seated, "report_line": "("}, "advisor.report_line:"),
+    ):
         (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "advisor": value}, sort_keys=False), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_plan_gate_holds_pushes(env, pack_file, monkeypatch, tmp_path, capsys):
+def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_plan_gate_holds_pushes(
+    env, pack_file, monkeypatch, tmp_path, capsys
+):
     import shutil
     import yaml
     from cockpitlib.errors import PackError
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = _other(pack)
@@ -383,19 +480,27 @@ def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_p
     from cockpitlib.outbox import create
     from cockpitlib.plan import init
     from cockpitlib.plangate import declared, gate, waits
+
     assert chain(pack) != chain(other)
     repos = [repo["name"] for repo in pack["repos"]["repos"]][:2]
     ticket = f"{pack['jira_project']}-91"
-    breakdown = {"repos": [{"repo": repos[0], "slot": "1", "prs": ["#4"], "plan_gate": "human"},
-                           {"repo": repos[-1], "plan_gate": "auto", "note": f"careful {pack['name']}"}]}
+    breakdown = {
+        "repos": [
+            {"repo": repos[0], "slot": "1", "prs": ["#4"], "plan_gate": "human"},
+            {"repo": repos[-1], "plan_gate": "auto", "note": f"careful {pack['name']}"},
+        ]
+    }
     with pytest.raises(CockpitError, match="has no go"):
         check(pack, ticket, breakdown)
     init(ticket, "plan", "go")
-    for bad, message in (({}, "the breakdown lists repos"), ({"repos": [{"repo": "moon"}]}, "not a repo of this pack"),
-                         ({"repos": [{"repo": repos[0], "x": 1}]}, "each breakdown row takes"),
-                         ({"repos": [{"repo": repos[0]}, {"repo": repos[0]}]}, "listed twice"),
-                         ({"repos": [{"repo": repos[0], "plan_gate": "maybe"}]}, "plan_gate is auto or human"),
-                         ({"repos": [{"repo": repos[0], "prs": "#1"}]}, "prs is a list")):
+    for bad, message in (
+        ({}, "the breakdown lists repos"),
+        ({"repos": [{"repo": "moon"}]}, "not a repo of this pack"),
+        ({"repos": [{"repo": repos[0], "x": 1}]}, "each breakdown row takes"),
+        ({"repos": [{"repo": repos[0]}, {"repo": repos[0]}]}, "listed twice"),
+        ({"repos": [{"repo": repos[0], "plan_gate": "maybe"}]}, "plan_gate is auto or human"),
+        ({"repos": [{"repo": repos[0], "prs": "#1"}]}, "prs is a list"),
+    ):
         with pytest.raises(CockpitError, match=re.escape(message)):
             check(pack, ticket, bad)
     intake = place_card(pack["board"], f"{ticket}: intake", "intake", "ready")
@@ -411,8 +516,10 @@ def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_p
         assert _parents(pack, after["card"]) == [before["card"]]
     body = cards[first[0]["card"]]["body"]
     assert "Plan gate: human" in body and "Slot: 1" in body and "PRs: #4" in body and repos[0] in body
-    assert ("Read the plan at" in body) is (pack["name"] == "acme") and ("Plan file:" in body) is (pack["name"] == "bravo")
-    assert decompose(pack, ticket, breakdown)["cards"][0]["card"] == first[0]["card"]           # made once
+    assert ("Read the plan at" in body) is (pack["name"] == "acme") and ("Plan file:" in body) is (
+        pack["name"] == "bravo"
+    )
+    assert decompose(pack, ticket, breakdown)["cards"][0]["card"] == first[0]["card"]  # made once
     worker = first[0]["card"]
     assert declared(body) == "human" and gate(pack, worker) == "human" and gate(pack, "nope") == "auto"
     monkeypatch.setenv("HERMES_KANBAN_TASK", worker)
@@ -429,9 +536,10 @@ def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_p
     assert waits(pack, auto) == ""
     if pack["advisor"].get("command"):
         from cockpitlib.advise import advise
+
         monkeypatch.setenv("ACME_ADVICE", "DEVIATES")
         advise(pack, "C0", ticket=ticket, card=auto)
-        assert gate(pack, auto) == "human" and "plan gate" in waits(pack, auto)   # a deviation at C0 asks the human
+        assert gate(pack, auto) == "human" and "plan gate" in waits(pack, auto)  # a deviation at C0 asks the human
     monkeypatch.delenv("HERMES_KANBAN_TASK")
     breakdown_file = tmp_path / "breakdown.json"
     breakdown_file.write_text(json.dumps({"repos": [{"repo": repos[0]}]}), encoding="utf-8")
@@ -443,14 +551,17 @@ def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_p
     assert main(["flow", "nope", second, "x"]) == 2
     monkeypatch.setenv("COCKPIT_LANE", "intake")
     monkeypatch.setenv("COCKPIT_TICKET", ticket)
-    assert main(["flow", "reopen", second, "x"]) == 1                     # a lane acts on its own ticket only
+    assert main(["flow", "reopen", second, "x"]) == 1  # a lane acts on its own ticket only
     assert main(["flow", "reopen", ticket, f"again {pack['name']}"]) == 0
     assert json.loads(capsys.readouterr().out)["title"] == f"{ticket}: reopened"
     from cockpitlib.paths import wt
+
     os.makedirs(os.path.join(wt(), ticket, repos[0]), exist_ok=True)
     assert main(["outbox", "rework", ticket, "--instruction", f"fix {pack['name']}"]) == 0
     reworked = json.loads(capsys.readouterr().out)["cards"]
-    assert [row["repo"] for row in reworked] == [repos[0]] and [lane for lane, _card in reworked[0]["chain"]][0].startswith("tester")
+    assert [row["repo"] for row in reworked] == [repos[0]] and [lane for lane, _card in reworked[0]["chain"]][
+        0
+    ].startswith("tester")
     assert main(["outbox", "rework", ticket]) == 2
     assert main(["outbox", "chain", ticket, worker, "--instruction", "check it"]) == 0
     assert len(json.loads(capsys.readouterr().out)["chain"]) == 2
@@ -459,32 +570,46 @@ def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_p
     monkeypatch.delenv("COCKPIT_LANE")
     monkeypatch.delenv("COCKPIT_TICKET")
     from cockpitlib.acts import continue_ticket
+
     both = continue_ticket(pack, ticket, "two repos", kind="rework", repos=repos)
     titles = {card["title"] for card in board_cards(pack["board"])}
     assert len(both["cards"]) == len(repos) == 2 and all(f"{ticket}: rework ({repo})" in titles for repo in repos)
     with pytest.raises(CockpitError, match="moon is not a repo"):
         continue_ticket(pack, ticket, "x", kind="rework", repos=["moon"])
     client = _client()
-    assert client.post("/kickoff", json={"ticket": ticket, "mode": "rework", "repos": [repos[0]]}).status_code == 409   # a rework is open
+    assert (
+        client.post("/kickoff", json={"ticket": ticket, "mode": "rework", "repos": [repos[0]]}).status_code == 409
+    )  # a rework is open
     third = f"{pack['jira_project']}-93"
     init(third, "plan", "go")
     closing = BoardWrites(pack["board"])
     for card in board_cards(pack["board"]):
-        if str(card.get("lane") or card.get("assignee") or "").startswith("intake") and card["status"] not in ("done", "archived"):
-            closing.complete(card["id"], result="done")   # the intake seat is free again
+        if str(card.get("lane") or card.get("assignee") or "").startswith("intake") and card["status"] not in (
+            "done",
+            "archived",
+        ):
+            closing.complete(card["id"], result="done")  # the intake seat is free again
     closing.flush()
-    routed = client.post("/kickoff", json={"ticket": third, "mode": "rework", "repos": [repos[0]], "prompt": "via kickoff"})
+    routed = client.post(
+        "/kickoff", json={"ticket": third, "mode": "rework", "repos": [repos[0]], "prompt": "via kickoff"}
+    )
     assert routed.status_code == 200, routed.text
     assert routed.json()["cards"][0]["repo"] == repos[0] and len(routed.json()["cards"][0]["chain"]) == 2
     name = os.path.basename(os.path.dirname(pack_file))
     copied = tmp_path / "packs" / name
     shutil.copytree(os.path.dirname(pack_file), copied)
     skills = yaml.safe_load((copied / "skills.yaml").read_text(encoding="utf-8"))
-    for value, message in (({"decompose": ["review"]}, "cards.decompose is the chain"), ({"decompose": ["work", "moon"]}, "cards.decompose is the chain"),
-                           ({"body": "cards/none.md"}, "cards.body: no file"), ({"body": "cards/bad.md"}, "cards.body: 'oops'"),
-                           ({"other": 1}, "cards takes skills, titles, body and decompose")):
+    for value, message in (
+        ({"decompose": ["review"]}, "cards.decompose is the chain"),
+        ({"decompose": ["work", "moon"]}, "cards.decompose is the chain"),
+        ({"body": "cards/none.md"}, "cards.body: no file"),
+        ({"body": "cards/bad.md"}, "cards.body: 'oops'"),
+        ({"other": 1}, "cards takes skills, titles, body and decompose"),
+    ):
         (copied / "cards" / "bad.md").write_text("{oops}", encoding="utf-8")
-        (copied / "skills.yaml").write_text(yaml.safe_dump({**skills, "cards": {**skills["cards"], **value}}, sort_keys=False), encoding="utf-8")
+        (copied / "skills.yaml").write_text(
+            yaml.safe_dump({**skills, "cards": {**skills["cards"], **value}}, sort_keys=False), encoding="utf-8"
+        )
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
 
@@ -495,24 +620,34 @@ def test_the_advisor_and_plan_gate_read_damaged_records_as_empty(env, pack_file,
     pack = load(pack_file)
     from cockpitlib.advise import _folder, _run, calls
     from cockpitlib.plangate import said_ok
+
     ticket = f"{pack['jira_project']}-95"
     os.makedirs(_folder(ticket), exist_ok=True)
     open(os.path.join(_folder(ticket), "calls.jsonl"), "w", encoding="utf-8").write('{bad\n[1]\n{"checkpoint": "C0"}\n')
     assert calls(ticket) == [{"checkpoint": "C0"}]
     fake = tmp_path / "advisor"
-    fake.write_text("#!/bin/sh\nprintf '{bad' > \"$HERMES_QUIET_TURN_REPORT_FILE\"\necho STDOUT-ANSWER\n", encoding="utf-8")
+    fake.write_text(
+        "#!/bin/sh\nprintf '{bad' > \"$HERMES_QUIET_TURN_REPORT_FILE\"\necho STDOUT-ANSWER\n", encoding="utf-8"
+    )
     fake.chmod(0o755)
-    assert _run({**pack, "advisor": {"command": [str(fake)]}}, "q", str(tmp_path / "r.json"), "C0", ticket) == ("STDOUT-ANSWER\n", "")
+    assert _run({**pack, "advisor": {"command": [str(fake)]}}, "q", str(tmp_path / "r.json"), "C0", ticket) == (
+        "STDOUT-ANSWER\n",
+        "",
+    )
     assert said_ok({"board": f"no-board-{pack['name']}"}, "t_1") is False
     import sqlite3
+
     real = sqlite3.connect
-    monkeypatch.setattr("cockpitlib.plangate.sqlite3.connect", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("locked")))
+    monkeypatch.setattr(
+        "cockpitlib.plangate.sqlite3.connect", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("locked"))
+    )
     assert said_ok(pack, "t_1") is False
     monkeypatch.setattr("cockpitlib.plangate.sqlite3.connect", real)
 
 
 def test_a_seat_env_that_is_not_utf8_reads_as_no_key_and_keeps_the_gate_working(tmp_path):
     from cockpitlib.usage import _env_values
+
     bad = tmp_path / ".env"
     bad.write_bytes(b"ANTHROPIC_API_KEY=\xff\xfe\n")
     assert _env_values(str(bad)) == {}

@@ -23,6 +23,7 @@ A wall replayed from the last week counts only for the provider the run was on: 
 its message names, or its seat's config when not set up again since. A run whose provider is unknown counts only from
 the last day.
 """
+
 import datetime
 import json
 import os
@@ -34,8 +35,10 @@ from .store import dump_json, read_db
 DEFAULT_HOLD = 30 * 60
 CAP = 7 * 86400
 UNREADABLE_AFTER = 15 * 60
-UNKNOWN_LOOKBACK = 86400   # a wall whose run's provider is unknown counts only this far back
-MARK = "cockpit quota: "   # the start of every reason cockpit parks a card with; only such cards are cockpit's to release
+UNKNOWN_LOOKBACK = 86400  # a wall whose run's provider is unknown counts only this far back
+MARK = (
+    "cockpit quota: "  # the start of every reason cockpit parks a card with; only such cards are cockpit's to release
+)
 ROW_PLUGIN = "cockpit"
 GOOD_FILE = "plan-windows-good.json"
 HOLDS_FILE = "provider-holds.json"
@@ -44,23 +47,49 @@ TRAILER = re.compile(r"^\[kanban-worker-exit\] rc=(\d+)\s*$", re.M)
 WALL_EXIT = "75"
 # What a provider says when a limit stops a run. A crashed run counts only on the strong forms: its error carries the
 # lane's last output, which may mention a quota for any reason.
-LIMIT_WORDS = re.compile(r"usage limit|rate[- ]limit|quota|credit balance is too low|usage is exhausted|too many requests|"
-                         r"\b429\b|limit reached|resets? in|retry[- ]after|billing", re.I)
-LIMIT_STRONG = re.compile(r"usage limit reached|limit reached|credit balance is too low|usage is exhausted|"
-                          r"quota (?:exceeded|wall)|exited rate-limited|HTTP 429|rate[- ]limit(?:ed)? (?:reached|exceeded)", re.I)
+LIMIT_WORDS = re.compile(
+    r"usage limit|rate[- ]limit|quota|credit balance is too low|usage is exhausted|too many requests|"
+    r"\b429\b|limit reached|resets? in|retry[- ]after|billing",
+    re.I,
+)
+LIMIT_STRONG = re.compile(
+    r"usage limit reached|limit reached|credit balance is too low|usage is exhausted|"
+    r"quota (?:exceeded|wall)|exited rate-limited|HTTP 429|rate[- ]limit(?:ed)? (?:reached|exceeded)",
+    re.I,
+)
 # run outcomes that are a failure of the run (a crash whose provider said its limit was reached is a wall too)
 FAILED = ("crashed", "timed_out", "spawn_failed", "failed")
-_UNITS = {"s": 1, "sec": 1, "second": 1, "m": 60, "min": 60, "minute": 60, "h": 3600, "hr": 3600, "hour": 3600,
-          "d": 86400, "day": 86400, "w": 7 * 86400, "week": 7 * 86400}
-_IN = re.compile(r"(?:resets?|try again|retry|available again)\s+in\s+(?:about\s+)?(\d+(?:\.\d+)?)\s*"
-                 r"(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w)\b", re.I)
+_UNITS = {
+    "s": 1,
+    "sec": 1,
+    "second": 1,
+    "m": 60,
+    "min": 60,
+    "minute": 60,
+    "h": 3600,
+    "hr": 3600,
+    "hour": 3600,
+    "d": 86400,
+    "day": 86400,
+    "w": 7 * 86400,
+    "week": 7 * 86400,
+}
+_IN = re.compile(
+    r"(?:resets?|try again|retry|available again)\s+in\s+(?:about\s+)?(\d+(?:\.\d+)?)\s*"
+    r"(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w)\b",
+    re.I,
+)
 _AFTER = re.compile(r"retry[- ]after[\"']?\s*[:=]?\s*(\d+)", re.I)
-_AT = re.compile(r"(?:resets?|reset_at|available again|retry)\s*(?:at|on|after)?\s*[:=]?\s*[\"']?"
-                 r"(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)", re.I)
+_AT = re.compile(
+    r"(?:resets?|reset_at|available again|retry)\s*(?:at|on|after)?\s*[:=]?\s*[\"']?"
+    r"(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)",
+    re.I,
+)
 
 
 def _watch(name: str) -> str:
     from .paths import watch_dir
+
     return os.path.join(watch_dir(), name)
 
 
@@ -97,6 +126,7 @@ def _epoch(stamp):
 
 # ---------- 1. the last good reading of each provider's plan windows ----------
 
+
 def _key(window: dict) -> str:
     return f"{window.get('scope') or 'account'}\x00{window.get('name')}"
 
@@ -109,9 +139,16 @@ def _spent(window: dict, moment: float) -> bool:
 
 def _stale(window: dict, moment: float) -> dict:
     from .usage import _resets_in
+
     read = float(window.get("read_at") or 0)
     shown = {key: value for key, value in window.items() if key != "read_at"}
-    return {**shown, "stale": True, "read_at": read, "age": int(moment - read), "resets_in": _resets_in(window.get("resets_at"), moment)}
+    return {
+        **shown,
+        "stale": True,
+        "read_at": read,
+        "age": int(moment - read),
+        "resets_in": _resets_in(window.get("resets_at"), moment),
+    }
 
 
 def with_last_good(reads: dict, moment: float) -> list:
@@ -133,8 +170,12 @@ def with_last_good(reads: dict, moment: float) -> list:
             store[provider] = {"windows": {**missing, **named}, "good_at": moment, "failing_since": None, "error": ""}
             continue
         out += [_stale(window, moment) for window in kept.values() if not _spent(window, moment)]
-        store[provider] = {"windows": kept, "good_at": entry.get("good_at"), "error": error,
-                           "failing_since": entry.get("failing_since") or moment}
+        store[provider] = {
+            "windows": kept,
+            "good_at": entry.get("good_at"),
+            "error": error,
+            "failing_since": entry.get("failing_since") or moment,
+        }
     _save(GOOD_FILE, store)
     return out
 
@@ -148,6 +189,7 @@ def unreadable(pack, moment: float) -> dict:
     """{provider: (failing_since, good_at, error)} for each lane provider whose reader has had no good read for a
     quarter hour. A provider the gate does not read (no reader, or every seat on an API key) is never one."""
     from .usage import providers_in_use, providers_on_key
+
     store = _load(GOOD_FILE)
     gated = providers_in_use(pack) - providers_on_key(pack)
     found = {}
@@ -157,8 +199,12 @@ def unreadable(pack, moment: float) -> dict:
             continue
         since = float(entry.get("good_at") or entry["failing_since"])
         if moment - since > UNREADABLE_AFTER:
-            found[provider] = (entry["failing_since"], entry.get("good_at"), str(entry.get("error") or ""),
-                               [window for window in (entry.get("windows") or {}).values() if not _spent(window, moment)])
+            found[provider] = (
+                entry["failing_since"],
+                entry.get("good_at"),
+                str(entry.get("error") or ""),
+                [window for window in (entry.get("windows") or {}).values() if not _spent(window, moment)],
+            )
     return found
 
 
@@ -170,16 +216,37 @@ def _row_unreadable(provider, failing_since, good_at, error, left) -> dict:
         what += f"the gate uses the last reading from {when(good_at)}"
     else:
         what += f"the gate uses the last reading from {when(good_at)}, whose windows have all reset since: nothing gates on it"
-    fields = [{"label": "provider", "text": provider}, {"label": "unreadable since", "text": when(failing_since)},
-              {"label": "reader said", "text": error or "nothing"},
-              {"label": "last good reading", "text": when(good_at) if good_at else "none yet"}]
+    fields = [
+        {"label": "provider", "text": provider},
+        {"label": "unreadable since", "text": when(failing_since)},
+        {"label": "reader said", "text": error or "nothing"},
+        {"label": "last good reading", "text": when(good_at) if good_at else "none yet"},
+    ]
     if left:
-        fields.append({"label": "windows the gate keeps", "items": [f"{window.get('name')} {window.get('used')}%" for window in left]})
-    return {"id": f"plan-usage-{provider}", "icon": "📉", "what": what, "tone": "warn",
-            "detail": {"title": f"Plan usage unreadable: {provider}", "status": {"text": "unreadable", "color": "warn"},
-                       "fields": fields,
-                       "actions": [{"label": "Retry reading", "hint": "read the plan usage again now, without waiting for the next read",
-                                    "act": {"do": "retry-read", "provider": provider}}]}}
+        fields.append(
+            {
+                "label": "windows the gate keeps",
+                "items": [f"{window.get('name')} {window.get('used')}%" for window in left],
+            }
+        )
+    return {
+        "id": f"plan-usage-{provider}",
+        "icon": "📉",
+        "what": what,
+        "tone": "warn",
+        "detail": {
+            "title": f"Plan usage unreadable: {provider}",
+            "status": {"text": "unreadable", "color": "warn"},
+            "fields": fields,
+            "actions": [
+                {
+                    "label": "Retry reading",
+                    "hint": "read the plan usage again now, without waiting for the next read",
+                    "act": {"do": "retry-read", "provider": provider},
+                }
+            ],
+        },
+    }
 
 
 def retry_read(pack, provider: str, now=None) -> str:
@@ -188,16 +255,20 @@ def retry_read(pack, provider: str, now=None) -> str:
     from .errors import CockpitError
     from .inbox import drop_row
     from .usage import plan_windows
+
     moment = time.time() if now is None else now
     plan_windows(pack, moment, fresh=True)
     entry = _load(GOOD_FILE).get(provider)
     if isinstance(entry, dict) and entry.get("failing_since"):
-        raise CockpitError(f"plan usage for {provider} is still unreadable: {entry.get('error') or 'the reader did not answer'}")
+        raise CockpitError(
+            f"plan usage for {provider} is still unreadable: {entry.get('error') or 'the reader did not answer'}"
+        )
     drop_row(ROW_PLUGIN, f"plan-usage-{provider}")
     return f"plan usage for {provider} was read"
 
 
 # ---------- 2. provider holds ----------
+
 
 def reset_after(message: str, at: float) -> float:
     """When the limit the provider described ends: its "resets in N <unit>", its reset time, or its Retry-After, from the
@@ -226,6 +297,7 @@ def lane_providers(pack) -> dict:
     """{lane: the Hermes provider its seat runs}, from the pack's roles and the seat counts in force."""
     from .lanes import seats_from
     from .settings import load
+
     providers = (pack or {}).get("providers") or {}
     roles = (pack or {}).get("roles") or {}
     shaped = dict(pack)
@@ -250,8 +322,11 @@ def kind_provider(pack, kind: str) -> str:
 def holds(now=None) -> dict:
     """{provider: hold} for each provider held now."""
     moment = time.time() if now is None else now
-    return {provider: hold for provider, hold in (_load(HOLDS_FILE).get("holds") or {}).items()
-            if isinstance(hold, dict) and float(hold.get("until") or 0) > moment}
+    return {
+        provider: hold
+        for provider, hold in (_load(HOLDS_FILE).get("holds") or {}).items()
+        if isinstance(hold, dict) and float(hold.get("until") or 0) > moment
+    }
 
 
 def hold_text(provider: str, hold: dict) -> str:
@@ -269,6 +344,7 @@ def _said(pack, card: str, error: str) -> str:
     """What the provider said when it stopped the run: the limit lines of the worker's log around its last quota-wall
     exit, else the run's own error. Secrets masked."""
     from .kanban import db_path
+
     path = os.path.join(os.path.dirname(db_path(pack["board"])), "logs", f"{card}.log")
     text = ""
     try:
@@ -282,13 +358,15 @@ def _said(pack, card: str, error: str) -> str:
     pieces = []
     if walls:
         index = walls[-1]
-        before = text[marks[index - 1].end() if index else 0:marks[index].start()]
-        after = text[marks[index].end():marks[index + 1].start() if index + 1 < len(marks) else len(text)]
+        before = text[marks[index - 1].end() if index else 0 : marks[index].start()]
+        after = text[marks[index].end() : marks[index + 1].start() if index + 1 < len(marks) else len(text)]
         pieces = [before, after]
     pieces.append(error or "")
     said = ""
     for piece in pieces:
-        lines = [line.strip() for line in re.split(r"[\n\r]+|(?<=[.!])\s+(?=[A-Z])", piece) if LIMIT_WORDS.search(line or "")]
+        lines = [
+            line.strip() for line in re.split(r"[\n\r]+|(?<=[.!])\s+(?=[A-Z])", piece) if LIMIT_WORDS.search(line or "")
+        ]
         lines = [line for line in lines if "requeued without counting" not in line]
         if lines:
             said = " ".join(lines[:3])
@@ -296,8 +374,9 @@ def _said(pack, card: str, error: str) -> str:
     said = re.sub(r"\s+", " ", said).strip()[:400]
     try:
         from .scrub import scrub
+
         said = scrub(said)
-    except Exception:   # noqa: BLE001 - a message is never worth failing the gate for
+    except Exception:  # noqa: BLE001 - a message is never worth failing the gate for
         pass
     return said
 
@@ -306,21 +385,26 @@ _REPORTED = re.compile(r"(?:^|\s)([\w.-]+) reported that your", re.M)
 
 
 def _known_providers(pack) -> set:
-    return {str(entry.get("hermes_provider") or name) for name, entry in ((pack or {}).get("providers") or {}).items()
-            if isinstance(entry, dict)}
+    return {
+        str(entry.get("hermes_provider") or name)
+        for name, entry in ((pack or {}).get("providers") or {}).items()
+        if isinstance(entry, dict)
+    }
 
 
 def _seat_provider(lane: str, cache: dict) -> tuple:
     """(when the seat's config was last written, the provider it names): '' when it has none to read."""
     if lane not in cache:
         from .lanes import profile_dir
+
         path = os.path.join(profile_dir(lane), "config.yaml")
         try:
             import yaml
+
             written = os.path.getmtime(path)
             model = (yaml.safe_load(open(path, encoding="utf-8")) or {}).get("model")
             cache[lane] = (written, str(model.get("provider") or "") if isinstance(model, dict) else "")
-        except Exception:   # noqa: BLE001 - an unreadable config says nothing about the run
+        except Exception:  # noqa: BLE001 - an unreadable config says nothing about the run
             cache[lane] = (0.0, "")
     return cache[lane]
 
@@ -358,12 +442,21 @@ def _walls(pack, connection, state: dict, lanes: dict, moment: float) -> None:
     columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
     overrides = {}
     if "provider_override" in columns:
-        overrides = {str(card): str(value) for card, value in
-                     connection.execute("select id, provider_override from tasks where coalesce(provider_override, '') != ''")}
-    metadata = "metadata" if "metadata" in {row[1] for row in connection.execute("pragma table_info(task_runs)")} else "null"
+        overrides = {
+            str(card): str(value)
+            for card, value in connection.execute(
+                "select id, provider_override from tasks where coalesce(provider_override, '') != ''"
+            )
+        }
+    metadata = (
+        "metadata" if "metadata" in {row[1] for row in connection.execute("pragma table_info(task_runs)")} else "null"
+    )
     since = max(float(state.get("seen_end") or 0), moment - CAP)
-    rows = connection.execute(f"select id, task_id, profile, outcome, error, started_at, ended_at, {metadata} from task_runs "
-                              "where ended_at is not null and ended_at >= ? order by ended_at, id", (int(since),)).fetchall()
+    rows = connection.execute(
+        f"select id, task_id, profile, outcome, error, started_at, ended_at, {metadata} from task_runs "
+        "where ended_at is not null and ended_at >= ? order by ended_at, id",
+        (int(since),),
+    ).fetchall()
     held = state.setdefault("holds", {})
     cleared = state.setdefault("cleared", {})
     known, seats = _known_providers(pack), {}
@@ -373,13 +466,15 @@ def _walls(pack, connection, state: dict, lanes: dict, moment: float) -> None:
         if not provider:
             continue
         if not overrides.get(str(card)) and _rendered_since(str(lane), float(ended)):
-            continue   # the seat was set up again after this run (a provider switch): which provider it ran is unknown
+            continue  # the seat was set up again after this run (a provider switch): which provider it ran is unknown
         outcome = str(outcome or "")
         wall = outcome == "rate_limited" or (outcome in FAILED and LIMIT_STRONG.search(str(error or "")))
         said = (_said(pack, str(card), str(error or "")) or str(error or "")[:400]) if wall else ""
-        ran = overrides.get(str(card)) or _ran_on(recorded, (said, str(error or "")), str(lane or ""), float(ended), known, seats)
+        ran = overrides.get(str(card)) or _ran_on(
+            recorded, (said, str(error or "")), str(lane or ""), float(ended), known, seats
+        )
         if ran and ran != provider:
-            continue   # the run was on another provider: its wall or its success says nothing about this one
+            continue  # the run was on another provider: its wall or its success says nothing about this one
         if wall:
             if float(ended) <= float(cleared.get(provider) or 0):
                 continue
@@ -403,6 +498,7 @@ def _walls(pack, connection, state: dict, lanes: dict, moment: float) -> None:
 
 def _rendered_since(lane: str, ended: float) -> bool:
     from .lanes import profile_dir
+
     try:
         return os.path.getmtime(os.path.join(profile_dir(lane), "config.yaml")) > ended
     except OSError:
@@ -411,17 +507,39 @@ def _rendered_since(lane: str, ended: float) -> bool:
 
 def _row_hold(provider: str, hold: dict, seats: list) -> dict:
     said = hold.get("said") or "no message"
-    what = f"{hold_text(provider, hold)}: seats {', '.join(seats) or 'none'} wait (cards stay queued, no failure counted). " \
-           f"The provider said: {said}"
-    return {"id": f"provider-hold-{provider}", "icon": "⏸", "what": what, "tone": "warn",
-            "detail": {"title": f"Provider limit: {provider}", "status": {"text": f"held until {when(hold.get('until'))}", "color": "warn"},
-                       "fields": [{"label": "provider", "text": provider}, {"label": "held until", "text": when(hold.get("until"))},
-                                  {"label": "seats waiting", "items": seats}, {"label": "cards that hit the limit", "items": hold.get("cards") or []},
-                                  {"label": "the provider said", "text": said},
-                                  {"label": "ends", "text": "at that time (the next card may then try), or as soon as a run on "
-                                                            "this provider finishes"}],
-                       "actions": [{"label": "End hold now", "hint": "the limit is over (credits bought, a plan changed): the seats' cards "
-                                                                     "start again on the next pass", "act": {"do": "end-hold", "provider": provider}}]}}
+    what = (
+        f"{hold_text(provider, hold)}: seats {', '.join(seats) or 'none'} wait (cards stay queued, no failure counted). "
+        f"The provider said: {said}"
+    )
+    return {
+        "id": f"provider-hold-{provider}",
+        "icon": "⏸",
+        "what": what,
+        "tone": "warn",
+        "detail": {
+            "title": f"Provider limit: {provider}",
+            "status": {"text": f"held until {when(hold.get('until'))}", "color": "warn"},
+            "fields": [
+                {"label": "provider", "text": provider},
+                {"label": "held until", "text": when(hold.get("until"))},
+                {"label": "seats waiting", "items": seats},
+                {"label": "cards that hit the limit", "items": hold.get("cards") or []},
+                {"label": "the provider said", "text": said},
+                {
+                    "label": "ends",
+                    "text": "at that time (the next card may then try), or as soon as a run on this provider finishes",
+                },
+            ],
+            "actions": [
+                {
+                    "label": "End hold now",
+                    "hint": "the limit is over (credits bought, a plan changed): the seats' cards "
+                    "start again on the next pass",
+                    "act": {"do": "end-hold", "provider": provider},
+                }
+            ],
+        },
+    }
 
 
 def clear_hold(provider: str, now=None) -> str:
@@ -429,6 +547,7 @@ def clear_hold(provider: str, now=None) -> str:
     waiting cards are released by the next pass, as at a reset."""
     from .errors import CockpitError
     from .inbox import drop_row
+
     moment = time.time() if now is None else now
     state = _load(HOLDS_FILE)
     hold = (state.get("holds") or {}).pop(provider, None)
@@ -442,15 +561,36 @@ def clear_hold(provider: str, now=None) -> str:
 
 def _row_budget(provider: str, why: str, cards: list) -> dict:
     count = len(cards)
-    what = f"{count} card(s) of seats on {provider} wait at the budget ceiling ({why}): they start again once it is under"
-    return {"id": f"budget-wait-{provider}", "icon": "⏸", "what": what, "tone": "warn",
-            "detail": {"title": f"Waiting at the budget ceiling: {provider}", "status": {"text": "waiting", "color": "warn"},
-                       "fields": [{"label": "provider", "text": provider}, {"label": "the ceiling", "text": why},
-                                  {"label": "cards waiting", "items": cards},
-                                  {"label": "ends", "text": "when the provider is under the ceiling again (its window resets, or the "
-                                                            "budget in Settings is raised)"}],
-                       "actions": [{"label": "Run them anyway", "hint": "these cards start now; cards made later still wait",
-                                    "act": {"do": "release", "provider": provider}}]}}
+    what = (
+        f"{count} card(s) of seats on {provider} wait at the budget ceiling ({why}): they start again once it is under"
+    )
+    return {
+        "id": f"budget-wait-{provider}",
+        "icon": "⏸",
+        "what": what,
+        "tone": "warn",
+        "detail": {
+            "title": f"Waiting at the budget ceiling: {provider}",
+            "status": {"text": "waiting", "color": "warn"},
+            "fields": [
+                {"label": "provider", "text": provider},
+                {"label": "the ceiling", "text": why},
+                {"label": "cards waiting", "items": cards},
+                {
+                    "label": "ends",
+                    "text": "when the provider is under the ceiling again (its window resets, or the "
+                    "budget in Settings is raised)",
+                },
+            ],
+            "actions": [
+                {
+                    "label": "Run them anyway",
+                    "hint": "these cards start now; cards made later still wait",
+                    "act": {"do": "release", "provider": provider},
+                }
+            ],
+        },
+    }
 
 
 def release_parked(pack, provider: str, now=None) -> str:
@@ -459,10 +599,13 @@ def release_parked(pack, provider: str, now=None) -> str:
     from .errors import CockpitError
     from .inbox import drop_row
     from .kanban import BoardWrites
+
     moment = time.time() if now is None else now
     state = _load(HOLDS_FILE)
     waiting = state.setdefault("waiting", {})
-    cards = sorted(card for card, entry in waiting.items() if isinstance(entry, dict) and entry.get("provider") == provider)
+    cards = sorted(
+        card for card, entry in waiting.items() if isinstance(entry, dict) and entry.get("provider") == provider
+    )
     if not cards:
         raise CockpitError(f"no card of {provider or '?'} waits at the budget ceiling")
     writes = BoardWrites(pack["board"])
@@ -478,9 +621,11 @@ def release_parked(pack, provider: str, now=None) -> str:
 
 # ---------- 3. the wait: ready cards of a provider at its ceiling ----------
 
+
 def _ceiling(pack, moment: float) -> tuple:
     """({provider: why it is at its ceiling}, the budget state)."""
     from .settings import budget_state
+
     budget = budget_state(pack, now=moment)
     gate = {}
     for provider, why in (budget.get("over_providers") or {}).items():
@@ -505,16 +650,20 @@ def _scheduled_reasons(connection, cards: list):
     for card in cards:
         reason = None
         if events:
-            row = connection.execute("select payload from task_events where task_id = ? and kind = 'scheduled' "
-                                     "order by id desc limit 1", (card,)).fetchone()
+            row = connection.execute(
+                "select payload from task_events where task_id = ? and kind = 'scheduled' order by id desc limit 1",
+                (card,),
+            ).fetchone()
             try:
                 payload = json.loads(row[0]) if row and row[0] else {}
             except (TypeError, ValueError):
                 payload = {}
             reason = payload.get("reason") if isinstance(payload, dict) else None
         if reason is None and runs:
-            row = connection.execute("select summary from task_runs where task_id = ? and outcome = 'scheduled' "
-                                     "order by id desc limit 1", (card,)).fetchone()
+            row = connection.execute(
+                "select summary from task_runs where task_id = ? and outcome = 'scheduled' order by id desc limit 1",
+                (card,),
+            ).fetchone()
             reason = row[0] if row else None
         found[card] = reason
     return found
@@ -523,6 +672,7 @@ def _scheduled_reasons(connection, cards: list):
 def _put_once(row: dict) -> None:
     """Write the row only when it says something new, so its time is when it started, not the last minute."""
     from .inbox import _folder, put_row, row_id
+
     path = os.path.join(_folder(ROW_PLUGIN), f"{row_id(row['id'])}.json")
     try:
         current = json.load(open(path, encoding="utf-8"))
@@ -535,6 +685,7 @@ def _put_once(row: dict) -> None:
 
 def _drop_rows(prefix: str, keep: set) -> None:
     from .inbox import _folder, drop_row
+
     folder = _folder(ROW_PLUGIN)
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         ident = name[:-5] if name.endswith(".json") else ""
@@ -546,6 +697,7 @@ def step(pack, now=None) -> str:
     """Housekeeping, every minute: read the walls, end the holds that are over, make the ready cards of a provider at
     its ceiling wait and release the ones cockpit made wait once it is under, and keep the Inbox rows in step."""
     from .kanban import BoardWrites, db_path
+
     moment = time.time() if now is None else now
     state = _load(HOLDS_FILE)
     lanes = lane_providers(pack)
@@ -563,7 +715,7 @@ def step(pack, now=None) -> str:
         gate, _budget = _ceiling(pack, moment)
         held_now = holds(moment)
         waiting = state.setdefault("waiting", {})
-        exempt = state.setdefault("exempt", {})   # cards the human let run at the budget ceiling (release_parked)
+        exempt = state.setdefault("exempt", {})  # cards the human let run at the budget ceiling (release_parked)
         titles = {}
         writes = BoardWrites(pack["board"])
         parked, released = [], []
@@ -575,13 +727,17 @@ def step(pack, now=None) -> str:
             titles = {str(card): str(title or "") for card, title in connection.execute("select id, title from tasks")}
             for card in [card for card in exempt if status.get(card) in (None, "done", "archived")]:
                 exempt.pop(card)
-            scheduled = {str(card): str(chosen or "") or lanes.get(str(lane or "")) or "" for card, lane, chosen in
-                         connection.execute(f"select id, assignee, {override} from tasks where status = 'scheduled'")}
+            scheduled = {
+                str(card): str(chosen or "") or lanes.get(str(lane or "")) or ""
+                for card, lane, chosen in connection.execute(
+                    f"select id, assignee, {override} from tasks where status = 'scheduled'"
+                )
+            }
             reasons = _scheduled_reasons(connection, sorted(scheduled))
             for card, entry in list(waiting.items()):
                 reason = (reasons or {}).get(card)
                 if status.get(card) != "scheduled" or (reason is not None and not _ours(reason)):
-                    waiting.pop(card)       # done, archived, or moved on by someone else: no longer cockpit's to release
+                    waiting.pop(card)  # done, archived, or moved on by someone else: no longer cockpit's to release
                     continue
                 entry.pop("pending", None)
             for card, provider in scheduled.items():
@@ -593,20 +749,22 @@ def step(pack, now=None) -> str:
                 if entry.get("provider") not in gate:
                     writes.unblock(card)
                     released.append(card)
-            for card, lane, chosen in connection.execute(f"select id, assignee, {override} from tasks where status = 'ready'{claim}"):
+            for card, lane, chosen in connection.execute(
+                f"select id, assignee, {override} from tasks where status = 'ready'{claim}"
+            ):
                 provider = str(chosen or "") or lanes.get(str(lane or ""))
                 if provider in gate and not (str(card) in exempt and provider not in held_now):
                     writes.schedule(str(card), MARK + gate[provider])
                     parked.append((str(card), provider))
                     waiting[str(card)] = {"provider": provider, "at": int(moment), "pending": True}
-        _save(HOLDS_FILE, state)    # the intent first: a helper that dies part-way leaves its cards recorded
+        _save(HOLDS_FILE, state)  # the intent first: a helper that dies part-way leaves its cards recorded
         answers = writes.flush()
         for card in released:
             waiting.pop(card, None)
-        for (card, provider), done in zip(parked, answers[len(released):]):
+        for (card, provider), done in zip(parked, answers[len(released) :]):
             if done:
                 waiting[card].pop("pending", None)
-            else:      # an older Hermes without the scheduled state, or a card claimed meanwhile, does not wait
+            else:  # an older Hermes without the scheduled state, or a card claimed meanwhile, does not wait
                 waiting.pop(card, None)
         _save(HOLDS_FILE, state)
     finally:
@@ -622,7 +780,13 @@ def step(pack, now=None) -> str:
         if entry.get("provider") in gate and entry.get("provider") not in active:
             parked.setdefault(entry["provider"], []).append(f"{card} {titles.get(card) or ''}".strip())
     for provider, cards in parked.items():
-        _put_once(_row_budget(provider, gate[provider].removeprefix("budget ceiling: ").removesuffix("; waits until under the ceiling"), cards))
+        _put_once(
+            _row_budget(
+                provider,
+                gate[provider].removeprefix("budget ceiling: ").removesuffix("; waits until under the ceiling"),
+                cards,
+            )
+        )
     _drop_rows("budget-wait-", {f"budget-wait-{provider}" for provider in parked})
     blind = unreadable(pack, moment)
     for provider, (since, good_at, error, left) in blind.items():

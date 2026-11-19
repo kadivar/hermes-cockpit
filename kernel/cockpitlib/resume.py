@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Progress for a respawned card. Tool output never enters the note."""
+
 import os
 
 from .pack import plugin_root
@@ -43,6 +44,7 @@ def resume_registered(text: str) -> bool:
 def hook_registered() -> bool:
     """The host pre-model call lists the resume hook. A file on disk is not registration."""
     from .paths import hermes_home
+
     path = os.path.join(hermes_home(), "config.yaml")
     if not os.path.isfile(path):
         return False
@@ -103,6 +105,7 @@ def events_from_transcript(path: str) -> list:
             continue
         try:
             import json
+
             row = json.loads(text)
         except json.JSONDecodeError:
             continue
@@ -153,6 +156,7 @@ def _dead_run(path: str) -> bool:
             continue
         try:
             import json
+
             row = json.loads(text)
         except json.JSONDecodeError:
             continue
@@ -182,6 +186,7 @@ def hook_context(data, pack=None) -> str:
     mark_resume(path)
     write_resume_log(note)
     from .housekeeping import stamp_from_transcript
+
     stamp_from_transcript(pack or {}, path)
     return note
 
@@ -191,6 +196,7 @@ def _transcripts() -> list:
     out: its note belongs to the run that started it."""
     from .chat import _pattern, _safe_glob
     from .paths import records_name, workspace
+
     roots = (
         os.path.join(workspace(), records_name(), "watch", "transcripts"),
         os.path.join(workspace(), "transcripts"),
@@ -217,6 +223,7 @@ def _belongs(path: str, keys: set) -> bool:
     if parts & keys:
         return True
     import json
+
     try:
         handle = open(path, encoding="utf-8")
     except OSError:
@@ -227,7 +234,10 @@ def _belongs(path: str, keys: set) -> bool:
                 row = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(row, dict) and {str(row.get(key) or "") for key in ("card", "task_id", "session_id", "session")} & keys:
+            if (
+                isinstance(row, dict)
+                and {str(row.get(key) or "") for key in ("card", "task_id", "session_id", "session")} & keys
+            ):
                 return True
     return False
 
@@ -237,8 +247,17 @@ def transcript_for(data=None) -> str:
     a card or a session and no transcript of it, none: another card's note never reaches this one."""
     data = data if isinstance(data, dict) else {}
     extra = data.get("extra") if isinstance(data.get("extra"), dict) else {}
-    keys = {str(value) for value in (os.environ.get("HERMES_KANBAN_TASK"), data.get("task_id"), extra.get("task_id"),
-                                     data.get("session_id"), extra.get("session_id")) if value}
+    keys = {
+        str(value)
+        for value in (
+            os.environ.get("HERMES_KANBAN_TASK"),
+            data.get("task_id"),
+            extra.get("task_id"),
+            data.get("session_id"),
+            extra.get("session_id"),
+        )
+        if value
+    }
     rows = _transcripts()
     if keys:
         rows = [(mtime, path) for mtime, path in rows if _belongs(path, keys)]
@@ -254,6 +273,7 @@ def shown_resume(key: str) -> bool:
     """True when this run's note was already inserted on an earlier turn."""
     import json
     from .paths import watch_dir
+
     path = os.path.join(watch_dir(), "resume-shown.json")
     if not key or not os.path.isfile(path):
         return False
@@ -269,6 +289,7 @@ def shown_resume(key: str) -> bool:
 def mark_resume(key: str) -> None:
     import json
     from .paths import watch_dir
+
     folder = watch_dir()
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "resume-shown.json")
@@ -288,6 +309,7 @@ def mark_resume(key: str) -> None:
 def write_resume_log(note: str) -> None:
     """The resume log lives under the workspace, never in the plugin tree."""
     from .paths import watch_dir
+
     folder = watch_dir()
     os.makedirs(folder, exist_ok=True)
     append_line(os.path.join(folder, "resume.log"), (note or "") + "\n")

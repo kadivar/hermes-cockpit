@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The licence is stated once in meaning: every manifest, the notice, the README, the contributor pages and the header
 script name the same SPDX expression, and no file names the licence the project carried before."""
+
 import json
 import os
 import re
@@ -16,7 +17,13 @@ pytestmark = pytest.mark.structure
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SPDX = "AGPL-3.0-or-later"
 # the words of the licence the project carried before it was published, built so this file does not hold them
-FORMER = ("poly" + "form", "non" + "commercial", "non-" + "commercial", "source" + "-available", "source" + " available")
+FORMER = (
+    "poly" + "form",
+    "non" + "commercial",
+    "non-" + "commercial",
+    "source" + "-available",
+    "source" + " available",
+)
 
 
 def _read(*parts) -> str:
@@ -40,8 +47,17 @@ def test_every_manifest_states_the_same_spdx_expression():
 
 
 def test_every_page_that_speaks_of_the_licence_names_the_same_one():
-    for name in ("README.md", "COMMERCIAL.md", "CLA.md", "CONTRIBUTING.md", "CHANGELOG.md", "THIRD-PARTY-NOTICES.md", "AGENTS.md",
-                 "docs/contributing/architecture.md", "docs/contributing/dependencies.md"):
+    for name in (
+        "README.md",
+        "COMMERCIAL.md",
+        "CLA.md",
+        "CONTRIBUTING.md",
+        "CHANGELOG.md",
+        "THIRD-PARTY-NOTICES.md",
+        "AGENTS.md",
+        "docs/contributing/architecture.md",
+        "docs/contributing/dependencies.md",
+    ):
         assert SPDX in _read(name), f"{name} does not name {SPDX}"
     readme = _read("README.md")
     assert "[LICENSE](LICENSE)" in readme and "[COMMERCIAL.md](COMMERCIAL.md)" in readme
@@ -49,8 +65,12 @@ def test_every_page_that_speaks_of_the_licence_names_the_same_one():
 
 
 def test_no_file_names_the_licence_the_project_carried_before():
-    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT,
-                            capture_output=True, check=True).stdout.decode("utf-8")
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+    ).stdout.decode("utf-8")
     found = []
     for path in filter(None, listed.split("\0")):
         if path == "LICENSE" or path.startswith("LICENSES/"):
@@ -73,9 +93,14 @@ def test_the_commercial_page_offers_both_licences_and_states_no_terms():
 
 def test_the_contributor_agreement_agrees_with_the_commercial_page():
     cla = " ".join(_read("CLA.md").split())
-    assert cla.startswith("# Individual Contributor Licence Agreement > **This text is a template.** It has not been reviewed by a lawyer.")
+    assert cla.startswith(
+        "# Individual Contributor Licence Agreement > **This text is a template.** It has not been reviewed by a lawyer."
+    )
     assert "You retain all right, title and interest in your contribution." in cla
     assert "- under AGPL-3.0-or-later, and - under any other terms the Maintainer chooses" in cla
     assert "named in `NOTICE`" in cla and "`COMMERCIAL.md`" in cla
     commercial = " ".join(_read("COMMERCIAL.md").split())
-    assert "keeps the copyright in their work and grants the maintainer the right to license it under AGPL-3.0-or-later and under other terms" in commercial
+    assert (
+        "keeps the copyright in their work and grants the maintainer the right to license it under AGPL-3.0-or-later and under other terms"
+        in commercial
+    )

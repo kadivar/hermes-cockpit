@@ -8,6 +8,7 @@ Cockpit's own kinds and modes are here. A plugin beside cockpit adds its own, ei
 (plugins.<name>.card_kinds and plugins.<name>.kickoff_modes), so another process such as the command line sees
 them too. A kind a plugin adds is owned by that plugin: housekeeping leaves its cards to it.
 """
+
 from .errors import PackError
 
 # kind: (title template, flow, seat kind). Flow and twin detection read the kind cockpit recorded for a card,
@@ -39,18 +40,54 @@ CARD_KINDS = {
 #   manual_plan   the cheap gate runs green before a test plan starts
 #   slot          a free slot is warmed for the ticket (when the pack has slots)
 KICKOFF_MODES = {
-    "intake": {"lane_kind": "intake", "capacity_bucket": "dev", "title_kind": "intake", "label": "Ticket → intake",
-               "preflight": ["slot"], "text": "Intake reads the ticket, reproduces it on a free slot, and proposes the plan."},
-    "rework": {"lane_kind": "worker", "capacity_bucket": "dev", "title_kind": "rework", "label": "Rework → worker",
-               "preflight": ["intake_go", "decision"], "text": "A worker reworks the ticket's change."},
-    "test": {"lane_kind": "tester", "capacity_bucket": "test", "title_kind": "test", "label": "Test → tester",
-             "preflight": ["tester_slot", "intake_go", "decision", "manual_plan"], "text": "A tester plans the run, waits for go, and runs it."},
-    "review": {"lane_kind": "reviewer", "capacity_bucket": "review", "title_kind": "review", "label": "PR review → reviewer",
-               "preflight": ["intake_go", "decision", "reviewer_ready"], "text": "A reviewer reviews the pull requests and writes review intents."},
-    "bumps": {"lane_kind": "reviewer", "capacity_bucket": "review", "title_kind": "bumps", "label": "Bumps → reviewer",
-              "preflight": ["bumps"], "text": "A reviewer organizes the dependency bumps of a repo."},
-    "analyst": {"lane_kind": "analyst", "capacity_bucket": "question", "title_kind": "analyst", "label": "Question → analyst",
-                "preflight": [], "text": "The analyst answers with evidence; the answer and the files it wrote reach the Inbox."},
+    "intake": {
+        "lane_kind": "intake",
+        "capacity_bucket": "dev",
+        "title_kind": "intake",
+        "label": "Ticket → intake",
+        "preflight": ["slot"],
+        "text": "Intake reads the ticket, reproduces it on a free slot, and proposes the plan.",
+    },
+    "rework": {
+        "lane_kind": "worker",
+        "capacity_bucket": "dev",
+        "title_kind": "rework",
+        "label": "Rework → worker",
+        "preflight": ["intake_go", "decision"],
+        "text": "A worker reworks the ticket's change.",
+    },
+    "test": {
+        "lane_kind": "tester",
+        "capacity_bucket": "test",
+        "title_kind": "test",
+        "label": "Test → tester",
+        "preflight": ["tester_slot", "intake_go", "decision", "manual_plan"],
+        "text": "A tester plans the run, waits for go, and runs it.",
+    },
+    "review": {
+        "lane_kind": "reviewer",
+        "capacity_bucket": "review",
+        "title_kind": "review",
+        "label": "PR review → reviewer",
+        "preflight": ["intake_go", "decision", "reviewer_ready"],
+        "text": "A reviewer reviews the pull requests and writes review intents.",
+    },
+    "bumps": {
+        "lane_kind": "reviewer",
+        "capacity_bucket": "review",
+        "title_kind": "bumps",
+        "label": "Bumps → reviewer",
+        "preflight": ["bumps"],
+        "text": "A reviewer organizes the dependency bumps of a repo.",
+    },
+    "analyst": {
+        "lane_kind": "analyst",
+        "capacity_bucket": "question",
+        "title_kind": "analyst",
+        "label": "Question → analyst",
+        "preflight": [],
+        "text": "The analyst answers with evidence; the answer and the files it wrote reach the Inbox.",
+    },
 }
 # Older names for three modes, still accepted.
 MODE_ALIASES = {"worker": "rework", "tester": "test", "reviewer": "review"}
@@ -65,25 +102,50 @@ _modes = {}
 
 
 def _check_kind(name, entry, owner) -> dict:
-    if not isinstance(entry, dict) or set(entry) - {"title", "flow", "role"} or not isinstance(entry.get("title"), str) or "{ticket}" not in entry["title"]:
+    if (
+        not isinstance(entry, dict)
+        or set(entry) - {"title", "flow", "role"}
+        or not isinstance(entry.get("title"), str)
+        or "{ticket}" not in entry["title"]
+    ):
         raise PackError(f"card kind {name}: {{title (with {{ticket}}), flow, role}}")
     if entry.get("role", "worker") not in ROLES:
         raise PackError(f"card kind {name}: role is a seat kind ({', '.join(ROLES)})")
-    return {"title": entry["title"], "flow": str(entry.get("flow") or name), "role": entry.get("role", "worker"), "owner": owner}
+    return {
+        "title": entry["title"],
+        "flow": str(entry.get("flow") or name),
+        "role": entry.get("role", "worker"),
+        "owner": owner,
+    }
 
 
 def _check_mode(name, entry, owner) -> dict:
-    if not isinstance(entry, dict) or set(entry) - {"lane_kind", "capacity_bucket", "title_kind", "preflight", "text", "label"}:
+    if not isinstance(entry, dict) or set(entry) - {
+        "lane_kind",
+        "capacity_bucket",
+        "title_kind",
+        "preflight",
+        "text",
+        "label",
+    }:
         raise PackError(f"kickoff mode {name}: {{lane_kind, capacity_bucket, title_kind, preflight, text, label}}")
     if entry.get("lane_kind") not in KICKOFF_ROLES or entry.get("capacity_bucket", "dev") not in BUCKETS:
-        raise PackError(f"kickoff mode {name}: lane_kind is one of {', '.join(KICKOFF_ROLES)} and capacity_bucket one of "
-                        f"{', '.join(BUCKETS)}")
+        raise PackError(
+            f"kickoff mode {name}: lane_kind is one of {', '.join(KICKOFF_ROLES)} and capacity_bucket one of "
+            f"{', '.join(BUCKETS)}"
+        )
     steps = entry.get("preflight") or []
     if not isinstance(steps, list) or any(step not in PREFLIGHT for step in steps):
         raise PackError(f"kickoff mode {name}: preflight steps are {', '.join(PREFLIGHT)}")
-    return {"lane_kind": entry["lane_kind"], "capacity_bucket": entry.get("capacity_bucket", "dev"),
-            "title_kind": entry.get("title_kind") or name, "preflight": list(steps), "text": str(entry.get("text") or ""),
-            "label": str(entry.get("label") or name), "owner": owner}
+    return {
+        "lane_kind": entry["lane_kind"],
+        "capacity_bucket": entry.get("capacity_bucket", "dev"),
+        "title_kind": entry.get("title_kind") or name,
+        "preflight": list(steps),
+        "text": str(entry.get("text") or ""),
+        "label": str(entry.get("label") or name),
+        "owner": owner,
+    }
 
 
 def register_card_kind(name: str, title: str, flow: str = "", role: str = "worker", owner: str = "") -> None:
@@ -93,18 +155,36 @@ def register_card_kind(name: str, title: str, flow: str = "", role: str = "worke
     _kinds[name] = _check_kind(name, {"title": title, "flow": flow or name, "role": role}, owner)
 
 
-def register_kickoff_mode(name: str, lane_kind: str, capacity_bucket: str = "dev", title_kind: str = "", preflight=(),
-                          text: str = "", label: str = "", owner: str = "") -> None:
+def register_kickoff_mode(
+    name: str,
+    lane_kind: str,
+    capacity_bucket: str = "dev",
+    title_kind: str = "",
+    preflight=(),
+    text: str = "",
+    label: str = "",
+    owner: str = "",
+) -> None:
     """A plugin's kickoff mode, for this process."""
     if name in KICKOFF_MODES:
         raise PackError(f"kickoff mode {name} is cockpit's own")
-    _modes[name] = _check_mode(name, {"lane_kind": lane_kind, "capacity_bucket": capacity_bucket, "title_kind": title_kind or name,
-                                      "preflight": list(preflight), "text": text, "label": label or name}, owner)
+    _modes[name] = _check_mode(
+        name,
+        {
+            "lane_kind": lane_kind,
+            "capacity_bucket": capacity_bucket,
+            "title_kind": title_kind or name,
+            "preflight": list(preflight),
+            "text": text,
+            "label": label or name,
+        },
+        owner,
+    )
 
 
 def _from_pack(pack, field, check, builtin) -> dict:
     found = {}
-    for owner, block in (((pack or {}).get("plugins") or {})).items():
+    for owner, block in ((pack or {}).get("plugins") or {}).items():
         for name, entry in ((block or {}).get(field) or {}).items() if isinstance(block, dict) else []:
             if name in builtin:
                 raise PackError(f"plugins.{owner}.{field}: {name} is cockpit's own")
@@ -113,14 +193,20 @@ def _from_pack(pack, field, check, builtin) -> dict:
 
 
 def card_kinds(pack=None) -> dict:
-    return {**{name: {**entry, "owner": ""} for name, entry in CARD_KINDS.items()}, **_kinds,
-            **_from_pack(pack, "card_kinds", _check_kind, CARD_KINDS)}
+    return {
+        **{name: {**entry, "owner": ""} for name, entry in CARD_KINDS.items()},
+        **_kinds,
+        **_from_pack(pack, "card_kinds", _check_kind, CARD_KINDS),
+    }
 
 
 def kickoff_modes(pack=None) -> dict:
     """Every mode a kickoff may start, with the seat kind the pack picks for it (pack.yaml kickoff.lanes)."""
-    modes = {**{name: {**entry, "owner": ""} for name, entry in KICKOFF_MODES.items()}, **_modes,
-             **_from_pack(pack, "kickoff_modes", _check_mode, KICKOFF_MODES)}
+    modes = {
+        **{name: {**entry, "owner": ""} for name, entry in KICKOFF_MODES.items()},
+        **_modes,
+        **_from_pack(pack, "kickoff_modes", _check_mode, KICKOFF_MODES),
+    }
     lanes = (((pack or {}).get("kickoff") or {}).get("lanes")) or {}
     for name, kind in lanes.items():
         if name in modes:
@@ -140,7 +226,7 @@ def plugin_pages(pack=None) -> list:
     cockpit without a plugin beside it — gets an empty list and no links, and notices nothing.
     """
     found = []
-    for owner, block in (((pack or {}).get("plugins") or {})).items():
+    for owner, block in ((pack or {}).get("plugins") or {}).items():
         page = (block or {}).get("page") if isinstance(block, dict) else None
         if page is None:
             continue
@@ -167,8 +253,10 @@ def check_kickoff(data) -> None:
     if not isinstance(raw, dict) or set(raw) - {"lanes", "preflight", "done_rows"} or not isinstance(lanes or {}, dict):
         raise PackError("kickoff takes lanes: {mode: seat kind}, preflight: {mode: [steps]} and done_rows: developed")
     if raw.get("done_rows") not in (None, "developed"):
-        raise PackError("kickoff.done_rows is developed (the Inbox's done row only for a ticket the human develops: a dev kickoff, "
-                        "a session, an author PR, or a plugin's ticket; never a test, review or question alone)")
+        raise PackError(
+            "kickoff.done_rows is developed (the Inbox's done row only for a ticket the human develops: a dev kickoff, "
+            "a session, an author PR, or a plugin's ticket; never a test, review or question alone)"
+        )
     known = kickoff_modes({**data, "kickoff": None})
     preflight = raw.get("preflight") or {}
     if not isinstance(preflight, dict):

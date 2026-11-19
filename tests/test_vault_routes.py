@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The Vault page's routes: metadata in lists, a value only through /vault-reveal, nothing for a lane."""
+
 import json
 import os
 
@@ -10,7 +11,15 @@ from tests.test_routes import _client
 from tests.test_vault import seal_ephemeral
 
 GETS = ("/vaults", "/vault-records", "/vault-record")
-POSTS = ("/vault-create", "/vault-rename", "/vault-delete", "/vault-save", "/vault-record-delete", "/vault-move", "/vault-reveal")
+POSTS = (
+    "/vault-create",
+    "/vault-rename",
+    "/vault-delete",
+    "/vault-save",
+    "/vault-record-delete",
+    "/vault-move",
+    "/vault-reveal",
+)
 
 
 @pytest.fixture
@@ -24,7 +33,17 @@ def test_the_page_walks_a_record_from_creation_to_deletion(client):
     assert page["sealed"] and not page["locked"] and [k["name"] for k in page["kinds"]] == ["login", "key", "note"]
     assert [(v["name"], v["builtin"]) for v in page["vaults"]] == [("human", True), ("lane", True)]
     assert client.post("/vault-create", json={"name": "ops"}).json()["ok"]
-    made = client.post("/vault-save", json={"vault": "ops", "kind": "key", "title": "CI token", "secret": "tok-123456", "tags": "ci", "notes": "rotate monthly"})
+    made = client.post(
+        "/vault-save",
+        json={
+            "vault": "ops",
+            "kind": "key",
+            "title": "CI token",
+            "secret": "tok-123456",
+            "tags": "ci",
+            "notes": "rotate monthly",
+        },
+    )
     assert made.status_code == 200 and made.json()["ok"] and made.json()["id"]
     rid = made.json()["id"]
     listing = client.get("/vault-records", params={"vault": "ops", "q": "ci", "kind": "key", "tag": "ci"})
@@ -34,18 +53,34 @@ def test_the_page_walks_a_record_from_creation_to_deletion(client):
     assert detail.json()["record"]["has_secret"] and "tok-123456" not in detail.text and detail.json()["seats"] == []
     shown = client.post("/vault-reveal", json={"vault": "ops", "id": rid, "field": "secret"}).json()
     assert shown["value"] == "tok-123456" and shown["expires_in"] == 30
-    assert client.post("/vault-reveal", json={"vault": "ops", "id": rid, "field": "notes"}).json()["value"] == "rotate monthly"
-    assert client.post("/vault-save", json={"vault": "ops", "id": rid, "kind": "key", "secret": "tok-654321"}).json()["ok"]
-    assert client.post("/vault-reveal", json={"vault": "ops", "id": rid, "field": "history", "index": 0}).json()["value"] == "tok-123456"
-    assert client.post("/vault-move", json={"vault": "ops", "id": rid, "to": "human"}).json()["out"] == "CI token moved to human"
+    assert (
+        client.post("/vault-reveal", json={"vault": "ops", "id": rid, "field": "notes"}).json()["value"]
+        == "rotate monthly"
+    )
+    assert client.post("/vault-save", json={"vault": "ops", "id": rid, "kind": "key", "secret": "tok-654321"}).json()[
+        "ok"
+    ]
+    assert (
+        client.post("/vault-reveal", json={"vault": "ops", "id": rid, "field": "history", "index": 0}).json()["value"]
+        == "tok-123456"
+    )
+    assert (
+        client.post("/vault-move", json={"vault": "ops", "id": rid, "to": "human"}).json()["out"]
+        == "CI token moved to human"
+    )
     refused = client.post("/vault-record-delete", json={"vault": "human", "id": rid})
     assert refused.status_code == 400 and "confirm" in refused.text
-    assert client.post("/vault-record-delete", json={"vault": "human", "id": rid, "confirm": "wrong"}).status_code == 400
-    assert client.post("/vault-record-delete", json={"vault": "human", "id": rid, "confirm": rid}).json()["out"] == "CI token deleted"
+    assert (
+        client.post("/vault-record-delete", json={"vault": "human", "id": rid, "confirm": "wrong"}).status_code == 400
+    )
+    assert (
+        client.post("/vault-record-delete", json={"vault": "human", "id": rid, "confirm": rid}).json()["out"]
+        == "CI token deleted"
+    )
     assert client.post("/vault-rename", json={"name": "ops", "to": "runbooks"}).json()["ok"]
     assert client.post("/vault-delete", json={"name": "runbooks"}).status_code == 400
     assert client.post("/vault-delete", json={"name": "runbooks", "confirm": "runbooks"}).json()["ok"]
-    assert client.post("/vault-delete", json={"name": "lane", "confirm": "lane"}).status_code == 400   # built in
+    assert client.post("/vault-delete", json={"name": "lane", "confirm": "lane"}).status_code == 400  # built in
     assert client.post("/vault-save", json={"vault": "human", "kind": "bogus"}).status_code == 400
 
 
@@ -66,4 +101,8 @@ def test_the_page_says_so_when_the_vault_is_not_sealed(bare):
 
 
 def client_status(env):
-    return _client().post("/vault-save", json={"vault": "human", "kind": "key", "title": "k", "secret": "kkkkkk"}).status_code
+    return (
+        _client()
+        .post("/vault-save", json={"vault": "human", "kind": "key", "title": "k", "secret": "kkkkkk"})
+        .status_code
+    )

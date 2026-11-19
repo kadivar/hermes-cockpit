@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Page routes. Identity comes from the pack. An empty object is not a response."""
+
 import json
 import os
 import re
@@ -19,6 +20,7 @@ def _pack():
     if not os.path.isfile(path):
         raise NeedMigrate()
     from cockpitlib.pack import load
+
     return load(path)
 
 
@@ -49,6 +51,7 @@ def _vault_secret(text: str) -> bool:
         return False
     try:
         from cockpitlib.vault import _items
+
         items = _items()
     except Exception:
         return False
@@ -65,6 +68,7 @@ def _vault_secret(text: str) -> bool:
 def _secret(text: str) -> bool:
     """A password, a key, a private-key block, a one-time seed, or a stored vault secret."""
     from cockpitlib.migrate import secrets_scan
+
     if secrets_scan(text):
         return True
     lowered = (text or "").lower()
@@ -81,6 +85,7 @@ def _under(*roots):
             if real == base or real.startswith(base + os.sep):
                 return real
         raise HTTPException(400, "path is outside qa and outbox")
+
     return check
 
 
@@ -97,6 +102,7 @@ def _staging(pack):
     if not os.path.isfile(path):
         return {"origins": {"app": ""}}
     import yaml
+
     data = yaml.safe_load(open(path, encoding="utf-8")) or {}
     data.setdefault("origins", {})
     return data
@@ -143,6 +149,7 @@ def _ticket(pack, value, blank=False, also=()) -> str:
     if (blank and value in (None, "")) or (also and value in also):
         return value or ""
     from cockpitlib.intents import check_ticket
+
     try:
         return check_ticket(value, (pack or {}).get("ticket_pattern"))
     except CockpitError as exc:
@@ -153,6 +160,7 @@ def _chat(value) -> str:
     """The chat a request names: the human's own, or a ticket's by its folder name. A chat is kept under that name, so
     one that is a path is a 400. The diff pane reads a checkout by the same kind of name."""
     from cockpitlib.paths import segment
+
     try:
         return segment(value or "own", "ticket")
     except CockpitError as exc:
@@ -168,7 +176,11 @@ def _repo(value) -> str:
     A dot name or anything else could climb out of a record folder: 400."""
     if value in (None, ""):
         return ""
-    if not isinstance(value, str) or not REPO_NAME.fullmatch(value) or any(part in (".", "..") for part in value.split("/")):
+    if (
+        not isinstance(value, str)
+        or not REPO_NAME.fullmatch(value)
+        or any(part in (".", "..") for part in value.split("/"))
+    ):
         raise HTTPException(400, f"bad repo {value!r}")
     return value
 
@@ -195,6 +207,7 @@ def _node_counts(tree, changes, days) -> tuple:
     """({node: {total, unseen}}, {parent: {total, unseen}}) over the changes merged in the last `days` days (0: all),
     skipped ones left out. A parent inherits its children's numbers."""
     from cockpitlib.prwatch import _stamp
+
     cutoff = time.time() - days * 86400 if days and days > 0 else 0
     counts = {}
     for change in changes:
@@ -221,6 +234,7 @@ def _node_counts(tree, changes, days) -> tuple:
 
 def _platform_tree(pack):
     from cockpitlib.mapbuild import MISSING, MapError, compiled_tree
+
     try:
         tree = compiled_tree(pack)
     except MapError as exc:
@@ -251,17 +265,20 @@ def _iso(value):
     if stamp > 1e12:
         stamp = stamp / 1000
     from datetime import datetime, timezone
+
     return datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _plain_html(text):
     """A lane's Markdown as safe HTML (cockpitlib.render)."""
     from cockpitlib.render import markdown
+
     return markdown((text or "")[:20000])
 
 
 def _table_columns(connection, table):
     import sqlite3
+
     try:
         return {row[1] for row in connection.execute(f"pragma table_info({table})")}
     except sqlite3.Error:
@@ -292,6 +309,7 @@ def _empty_card(card_id):
 def _card_detail(pack, card_id):
     import sqlite3
     from cockpitlib.kanban import db_path
+
     empty = _empty_card(card_id)
     path = db_path(pack["board"])
     if not os.path.isfile(path):
@@ -306,16 +324,20 @@ def _card_detail(pack, card_id):
             return empty
         task = {key: row[key] for key in row.keys()}
         comments = []
-        whole = []   # the same comments with their full text: the Brief is read from these, never from the page's cut
+        whole = []  # the same comments with their full text: the Brief is read from these, never from the page's cut
         if "task_id" in _table_columns(connection, "task_comments"):
-            for comment in connection.execute("select * from task_comments where task_id = ? order by created_at", (card_id,)):
+            for comment in connection.execute(
+                "select * from task_comments where task_id = ? order by created_at", (card_id,)
+            ):
                 body = comment["body"] if "body" in comment.keys() else ""
-                comments.append({
-                    "author": comment["author"] if "author" in comment.keys() else "",
-                    "ts": _iso(comment["created_at"] if "created_at" in comment.keys() else ""),
-                    "html": _plain_html(body),
-                    "text": (body or "")[:4000],
-                })
+                comments.append(
+                    {
+                        "author": comment["author"] if "author" in comment.keys() else "",
+                        "ts": _iso(comment["created_at"] if "created_at" in comment.keys() else ""),
+                        "html": _plain_html(body),
+                        "text": (body or "")[:4000],
+                    }
+                )
                 whole.append({**comments[-1], "text": body or ""})
         events = []
         blocks = []
@@ -325,10 +347,16 @@ def _card_detail(pack, card_id):
                 (card_id, "heartbeat"),
             ):
                 events.append({"kind": event["kind"], "ts": _iso(event["created_at"])})
-            blocks = [row[0] for row in connection.execute(
-                "select payload from task_events where task_id = ? and kind like '%block%' order by created_at desc limit 3", (card_id,))]
+            blocks = [
+                row[0]
+                for row in connection.execute(
+                    "select payload from task_events where task_id = ? and kind like '%block%' order by created_at desc limit 3",
+                    (card_id,),
+                )
+            ]
         from cockpitlib.kanban import completion_summary
-        result = completion_summary(connection, card_id)   # tasks.result, else the complete call's summary on the event
+
+        result = completion_summary(connection, card_id)  # tasks.result, else the complete call's summary on the event
     except sqlite3.Error:
         return empty
     finally:
@@ -342,12 +370,18 @@ def _card_detail(pack, card_id):
     from cockpitlib.boardview import attachments as card_attachments
     from cockpitlib.kanban import ticket_of
     from cockpitlib.prwatch import card_prs
+
     attached = card_attachments(task, whole, blocks)
     ticket = ticket_of(task.get("title") or "")
     prs = card_prs(pack, card_id, ticket)
     from cockpitlib.worktree import card_checkout
-    checkout = card_checkout(ticket, task.get("workspace_path") or "", [pr.get("repo") for pr in prs if isinstance(pr, dict)],
-                             task.get("body") or "")
+
+    checkout = card_checkout(
+        ticket,
+        task.get("workspace_path") or "",
+        [pr.get("repo") for pr in prs if isinstance(pr, dict)],
+        task.get("body") or "",
+    )
     return {
         "id": task.get("id") or card_id,
         "title": task.get("title") or "",
@@ -362,7 +396,7 @@ def _card_detail(pack, card_id):
         "error": task.get("last_failure_error") or "",
         "skills": skills,
         "workspace": task.get("workspace_path") or "",
-        "worktree": checkout or None,   # the checkout it works in: the card shows its diff and opens the IDE on it
+        "worktree": checkout or None,  # the checkout it works in: the card shows its diff and opens the IDE on it
         "comments": comments,
         "events": events,
         "brief": attached.get("brief"),
@@ -378,6 +412,7 @@ def _qa_summary(ticket, pack=None):
     """The ticket's records folder and how many test runs it holds (the QA page's own reading of both). A list of
     tickets passes the pack it already loaded: read again per ticket, the pack was most of a Tickets page."""
     from cockpitlib.qaview import _runs_of, qa_dir
+
     folder = qa_dir(ticket)
     if not folder:
         return {"dir": None, "runs": 0}
@@ -386,6 +421,7 @@ def _qa_summary(ticket, pack=None):
 
 def _ticket_row(ticket, intents, cards, pack=None):
     from cockpitlib.worktree import worktree_status
+
     counts = {}
     for card in cards:
         status = card.get("status") or ""
@@ -413,7 +449,10 @@ def _ticket_row(ticket, intents, cards, pack=None):
         "intents_total": len(intents),
         "intents_open": sum(1 for row in intents if row.get("status") in _OPEN_INTENT),
         "cards": counts,
-        "card_list": [{"id": card["id"], "title": card["title"], "status": card["status"], "assignee": card["assignee"]} for card in cards],
+        "card_list": [
+            {"id": card["id"], "title": card["title"], "status": card["status"], "assignee": card["assignee"]}
+            for card in cards
+        ],
         "cards_total": len(cards),
         "cards_open": len(open_cards),
         "worktrees": worktree_status(ticket),
@@ -430,6 +469,7 @@ def _ticket_index(pack, only: str = ""):
     """Every ticket's row; `only` builds just that ticket's (each row reads its checkouts with git)."""
     from cockpitlib.intents import all_intents
     from cockpitlib.kanban import board_cards
+
     grouped_intents = {}
     for row in all_intents():
         key = row.get("ticket") or ""
@@ -443,13 +483,25 @@ def _ticket_index(pack, only: str = ""):
         grouped_cards.setdefault(card["ticket"], []).append(card)
     keys = sorted(set(grouped_intents) | set(grouped_cards))
     from cockpitlib.tracker import titles
+
     named = titles(pack, keys)
     # each row asks git about the ticket's checkouts: the tickets are read side by side, and come back in their order
     from concurrent.futures import ThreadPoolExecutor
+
     with ThreadPoolExecutor(max_workers=8) as pool:
-        built = list(pool.map(lambda key: _ticket_row(key, grouped_intents.get(key) or [], grouped_cards.get(key) or [], pack), keys))
-    rows = {key: {**row, "summary": named[key],
-                  "last_active": _last_active(grouped_intents.get(key) or [], grouped_cards.get(key) or [])} for key, row in zip(keys, built)}
+        built = list(
+            pool.map(
+                lambda key: _ticket_row(key, grouped_intents.get(key) or [], grouped_cards.get(key) or [], pack), keys
+            )
+        )
+    rows = {
+        key: {
+            **row,
+            "summary": named[key],
+            "last_active": _last_active(grouped_intents.get(key) or [], grouped_cards.get(key) or []),
+        }
+        for key, row in zip(keys, built)
+    }
     # newest activity first, like the QA evidence table (a ticket's cards and its outbox items)
     return dict(sorted(rows.items(), key=lambda item: (item[1]["last_active"], item[0]), reverse=True))
 
@@ -463,6 +515,7 @@ def _when(value) -> float:
     except (TypeError, ValueError):
         pass
     import datetime
+
     try:
         return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
     except ValueError:
@@ -473,7 +526,11 @@ def _last_active(intents, cards) -> float:
     """When the ticket last moved: its newest card (created or completed) or outbox item (created or published)."""
     times = [_when(card.get(key)) for card in cards for key in ("completed_at", "created_at")]
     times += [_when(intent.get("created_at")) for intent in intents]
-    times += [_when((intent.get("receipt") or {}).get("time")) for intent in intents if isinstance(intent.get("receipt"), dict)]
+    times += [
+        _when((intent.get("receipt") or {}).get("time"))
+        for intent in intents
+        if isinstance(intent.get("receipt"), dict)
+    ]
     return max(times, default=0.0)
 
 
@@ -482,6 +539,7 @@ def mount(router):
     def repos():
         from cockpitlib.pack import desktop_hints, forge_org, tracker_project, tracker_url
         from cockpitlib.trackers import kind_of
+
         pack = _guard()
         staging = _staging(pack)
         return {
@@ -501,12 +559,14 @@ def mount(router):
     def intent_types():
         _guard()
         from cockpitlib.intents import ALIASES, TYPES
+
         return {"types": list(TYPES), "aliases": dict(ALIASES)}
 
     @router.post("/hold")
     def hold(body: dict):
         pack = _guard()
         from cockpitlib.outbox import hold as do_hold, human_gate
+
         try:
             human_gate()
             row = do_hold(body.get("id"), body.get("reason") or "held", waits=body.get("waits") or "human", pack=pack)
@@ -519,6 +579,7 @@ def mount(router):
         """The human confirms a hold that waits on them and asks nothing: endorsed as theirs; Publish is their next step."""
         pack = _guard()
         from cockpitlib.outbox import confirm as do_confirm
+
         try:
             row = do_confirm(body.get("id"), pack=pack)
         except (CockpitError, FileNotFoundError) as exc:
@@ -529,6 +590,7 @@ def mount(router):
     def drop(body: dict):
         _guard()
         from cockpitlib.outbox import drop as do_drop, human_gate
+
         try:
             human_gate()
             row = do_drop(body.get("id"), body.get("note") or "")
@@ -544,11 +606,16 @@ def mount(router):
         if body.get("confirm") != body.get("id"):
             raise HTTPException(400, "confirm must echo the id")
         from cockpitlib.infranote import apply
+
         try:
             done = apply(pack, body.get("id") or "")
         except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
-        return {"ok": True, **done, "out": f"{done['commit'][:9]} committed ({len(done['files'])} file(s)); its push is {done['push']}"}
+        return {
+            "ok": True,
+            **done,
+            "out": f"{done['commit'][:9]} committed ({len(done['files'])} file(s)); its push is {done['push']}",
+        }
 
     @router.post("/return")
     def return_intent(body: dict):
@@ -556,21 +623,37 @@ def mount(router):
         behind it when the change is code."""
         pack = _guard()
         from cockpitlib.gate import return_intent as send_back
+
         try:
-            row = send_back(pack, body.get("id") or "", body.get("instruction") or "", assignee=body.get("assignee") or "",
-                            evidence=body.get("evidence") or [], chain=not body.get("no_chain"))
+            row = send_back(
+                pack,
+                body.get("id") or "",
+                body.get("instruction") or "",
+                assignee=body.get("assignee") or "",
+                evidence=body.get("evidence") or [],
+                chain=not body.get("no_chain"),
+            )
         except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
         returned = row["returned"]
-        return {"ok": True, "id": row["id"], "status": row["status"], "card_id": returned["card"], "lane": returned["lane"],
-                "chain": returned["chain"], "card_error": returned.get("card_error") or "",
-                "out": f"{row['id']} back to {returned['lane'] or 'its lane'} on {returned['card']}" + (f" ({returned['card_error']})" if returned.get("card_error") else "")}
+        return {
+            "ok": True,
+            "id": row["id"],
+            "status": row["status"],
+            "card_id": returned["card"],
+            "lane": returned["lane"],
+            "chain": returned["chain"],
+            "card_error": returned.get("card_error") or "",
+            "out": f"{row['id']} back to {returned['lane'] or 'its lane'} on {returned['card']}"
+            + (f" ({returned['card_error']})" if returned.get("card_error") else ""),
+        }
 
     @router.post("/reply")
     def reply(body: dict):
         """The human's answer to the digest, by number: publish all | publish 1-3,5 | hold 4: why | drop 5 | open 2."""
         pack = _guard()
         from cockpitlib.gate import reply as answer
+
         try:
             lines = answer(pack, body.get("text") or "")
         except (CockpitError, FileNotFoundError) as exc:
@@ -584,6 +667,7 @@ def mount(router):
             raise HTTPException(400, "confirm must echo the id")
         from cockpitlib.intents import load, save
         from cockpitlib.publish import discard_pending, forge_for
+
         try:
             row = load(body.get("id"))
             discard_pending(row, forge_for(pack))
@@ -598,13 +682,14 @@ def mount(router):
         ticket = str(body.get("ticket") or "").strip()
         if not ticket:
             raise HTTPException(400, "missing ticket")
-        ticket = _ticket(pack, ticket)   # the ticket names a folder under qa/: never a path
+        ticket = _ticket(pack, ticket)  # the ticket names a folder under qa/: never a path
         name = os.path.basename(body.get("name") or "note.txt")
-        if "b64" in body:   # a file chosen or pasted in the page (bytes): qa/<ticket>/human/<stamp>/<name>
+        if "b64" in body:  # a file chosen or pasted in the page (bytes): qa/<ticket>/human/<stamp>/<name>
             import base64
             import binascii
             import datetime
             import re
+
             try:
                 raw = base64.b64decode(body["b64"], validate=True)
             except (binascii.Error, ValueError) as exc:
@@ -624,7 +709,7 @@ def mount(router):
             path = os.path.join(folder, name)
             stem, ext = os.path.splitext(name)
             count = 1
-            while os.path.exists(path):   # two files of one name in the same second are both kept
+            while os.path.exists(path):  # two files of one name in the same second are both kept
                 count += 1
                 path = os.path.join(folder, f"{stem}-{count}{ext}")
             write_bytes(path, raw)
@@ -644,6 +729,7 @@ def mount(router):
     def ack(body: dict):
         _guard()
         from cockpitlib.outbox import ack as do_ack
+
         try:
             row = do_ack(body.get("id"))
         except (CockpitError, FileNotFoundError) as exc:
@@ -655,6 +741,7 @@ def mount(router):
         pack = _guard()
         from cockpitlib.acts import continue_ticket
         from cockpitlib.errors import Conflict
+
         try:
             made = continue_ticket(
                 pack,
@@ -668,8 +755,9 @@ def mount(router):
             raise HTTPException(409, str(exc)) from exc
         except CockpitError as exc:
             raise HTTPException(400, str(exc)) from exc
-        if body.get("from_answer"):   # reopened from an answer row: the row records it and leaves
+        if body.get("from_answer"):  # reopened from an answer row: the row records it and leaves
             from cockpitlib.answers import use
+
             use(str(body["from_answer"]), body.get("kind") or "reopen", made.get("card_id") or "")
         return made
 
@@ -680,6 +768,7 @@ def mount(router):
         pack = _guard()
         from cockpitlib.answers import followup
         from cockpitlib.errors import Conflict
+
         try:
             return followup(pack, body.get("card") or "", body.get("prompt") or "")
         except Conflict as exc:
@@ -691,6 +780,7 @@ def mount(router):
     def answer_dismiss(body: dict):
         pack = _guard()
         from cockpitlib.answers import dismiss
+
         try:
             return dismiss(pack, body.get("card") or "")
         except CockpitError as exc:
@@ -701,6 +791,7 @@ def mount(router):
         """A tracker comment noted while the ticket's done row waited: read, the row leaves."""
         _guard()
         from cockpitlib.trackerwatch import dismiss
+
         try:
             return dismiss(body.get("id") or "")
         except CockpitError as exc:
@@ -710,29 +801,41 @@ def mount(router):
     def verify(body: dict):
         pack = _guard()
         from cockpitlib.outbox import verify as do_verify
+
         try:
-            problems = do_verify(body.get("id"), pack=pack)   # with the pack, as endorse verifies: the push checks run
+            problems = do_verify(body.get("id"), pack=pack)  # with the pack, as endorse verifies: the push checks run
         except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
-        return {"ok": not problems, "problems": problems, "out": "verify ok" if not problems else "verify: " + " · ".join(problems)}
+        return {
+            "ok": not problems,
+            "problems": problems,
+            "out": "verify ok" if not problems else "verify: " + " · ".join(problems),
+        }
 
     @router.post("/reprobe")
     def reprobe(body: dict):
         """Read git again for a push intent whose probe failed when it was written; it goes back to the gatekeeper."""
         pack = _guard()
         from cockpitlib.outbox import human_gate, reprobe as do_reprobe
+
         try:
             human_gate("re-probe")
             row = do_reprobe(str(body.get("id") or ""), pack=pack)
         except (CockpitError, FileNotFoundError, ValueError) as exc:
             raise HTTPException(400, str(exc)) from exc
-        return {"ok": True, "id": row["id"], "status": row["status"], "out": f"{row['id']} probed again: {row['status']}"}
+        return {
+            "ok": True,
+            "id": row["id"],
+            "status": row["status"],
+            "out": f"{row['id']} probed again: {row['status']}",
+        }
 
     @router.post("/digest")
     def digest():
         """Number the open intents for the human's reply."""
         pack = _guard()
         from cockpitlib.gate import digest as numbered
+
         rows = numbered(pack)
         return {"ok": True, "count": len(rows), "rows": rows}
 
@@ -746,11 +849,25 @@ def mount(router):
         ticket, repo = (_chat(ticket) if ticket else ""), _repo(repo)
         from cockpitlib import diffs
 
-        def empty(exc):   # no checkout yet: the pane says so instead of failing
-            return {"ticket": ticket, "repo": repo, "intent": id, "mode": mode, "diff": "", "stat": "", "commits": [], "files": [], "dropped": [],
-                    "range": "", "head": "", "note": str(exc)}
+        def empty(exc):  # no checkout yet: the pane says so instead of failing
+            return {
+                "ticket": ticket,
+                "repo": repo,
+                "intent": id,
+                "mode": mode,
+                "diff": "",
+                "stat": "",
+                "commits": [],
+                "files": [],
+                "dropped": [],
+                "range": "",
+                "head": "",
+                "note": str(exc),
+            }
+
         if id:
             from dashboard.cockpit.api import _rows
+
             rows = _rows(pack)
             row = next((item for item in rows if item.get("id") == id), None)
             if row is None:
@@ -775,6 +892,7 @@ def mount(router):
     def fetch(body: dict):
         pack = _guard()
         from cockpitlib.acts import fetch_ref
+
         ticket, repo = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo"))
         return _act(lambda: fetch_ref(pack, repo, body.get("branch") or "", ticket))
 
@@ -783,6 +901,7 @@ def mount(router):
         pack = _guard()
         ticket = _ticket(pack, ticket, blank=True)
         from cockpitlib.worktree import list_worktrees, ticket_checkouts
+
         return {"worktrees": ticket_checkouts(ticket, pack) if ticket else list_worktrees()}
 
     @router.post("/open-ide")
@@ -793,15 +912,22 @@ def mount(router):
         ticket = _ticket(pack, body.get("ticket"), blank=True)
         if not ticket and body.get("id"):
             from cockpitlib.intents import load
+
             try:
                 ticket = load(str(body["id"])).get("ticket") or ""
             except (FileNotFoundError, ValueError) as exc:
                 raise HTTPException(404, f"no intent {body['id']}") from exc
         from cockpitlib.ops import ide_open
         from cockpitlib.worktree import ticket_checkouts
+
         trees = ticket_checkouts(ticket, pack) if ticket else []
         if ticket and not trees and not body.get("file"):
-            return {"ok": True, "out": f"{ticket} has no worktree yet: the IDE opens on it once a lane makes one", "path": "", "worktrees": []}
+            return {
+                "ok": True,
+                "out": f"{ticket} has no worktree yet: the IDE opens on it once a lane makes one",
+                "path": "",
+                "worktrees": [],
+            }
         file = str(body["file"]) if body.get("file") else ""
         try:
             out = ide_open(pack, ticket, file=file, worktrees=trees)
@@ -816,6 +942,7 @@ def mount(router):
         path = body.get("path") or ""
         _under(qa(), outbox())(path.split(":")[0])
         from cockpitlib.ops import ide_launch
+
         try:
             out = ide_launch(pack, "file_command", path=path)
         except CockpitError as exc:
@@ -832,6 +959,7 @@ def mount(router):
         tree, hint = _platform_tree(pack)
         state = stored.get("state") if isinstance(stored.get("state"), dict) else {}
         from cockpitlib.acts import ordered_changes
+
         fallback = stored.get("changes") if isinstance(stored.get("changes"), list) else []
         changes = ordered_changes(fallback)
         counts, inherited = _node_counts(tree, changes, days)
@@ -853,12 +981,14 @@ def mount(router):
     def platform_change(repo: str = "", number: int = 0):
         _guard()
         from cockpitlib.acts import change_detail
+
         return change_detail(_repo(repo), number)
 
     @router.post("/platform-verdict")
     def platform_verdict(body: dict):
         _guard()
         from cockpitlib.acts import write_verdict
+
         repo, number = _repo(body.get("repo")), _number(body.get("number"))
         return _act(lambda: write_verdict(repo, number, body.get("text") or ""))
 
@@ -866,6 +996,7 @@ def mount(router):
     def platform_seen(body: dict):
         pack = _guard()
         from cockpitlib.acts import mark_seen
+
         repo, number = _repo(body.get("repo")), _number(body.get("number"))
         return _act(lambda: mark_seen(pack, repo, number, mark_all=bool(body.get("all"))))
 
@@ -874,9 +1005,11 @@ def mount(router):
         pack = _guard()
         from datetime import datetime, timezone
         from cockpitlib.ops import map_build
+
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         base = _base(pack)
         from cockpitlib.acts import scan_base
+
         message = map_build(pack) + "\n" + scan_base(pack, days=int(body.get("days") or 7))
         path = os.path.join(platform_dir(), "map.json")
         record = _read(path) or {}
@@ -892,19 +1025,26 @@ def mount(router):
     def platform_node_diff(id: str = "", days: int = 7):
         pack = _guard()
         from cockpitlib.acts import node_diff
+
         return node_diff(pack, id, days)
 
     @router.post("/pr-scan")
     def pr_scan():
         _guard()
         from cockpitlib.ops import watch_pr
+
         return {"ok": True, "out": watch_pr()}
 
     @router.post("/pr-treat")
     def pr_treat(body: dict):
         pack = _guard()
         from cockpitlib.acts import treat_pr
-        ticket, repo, number = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo")), _number(body.get("number"))
+
+        ticket, repo, number = (
+            _ticket(pack, body.get("ticket"), blank=True),
+            _repo(body.get("repo")),
+            _number(body.get("number")),
+        )
         return _act(lambda: treat_pr(pack, ticket, repo, number, body.get("note") or ""))
 
     @router.get("/advisories")
@@ -915,6 +1055,7 @@ def mount(router):
         from cockpitlib.advisories.manifest import counts
         from cockpitlib.advisories.scan import state
         from cockpitlib.store import read_json
+
         manifest = read_json(manifest_path()) or {}
         return {**state(), "manifest": {"time": manifest.get("time"), "components": counts(manifest)}}
 
@@ -931,6 +1072,7 @@ def mount(router):
         pack = _guard()
         from cockpitlib.advisories.card import checked
         from cockpitlib.advisories.scan import ack
+
         advisory_id = _act(lambda: checked(body.get("id")))
         hit = ack(pack, advisory_id, str(body.get("note") or "").strip(), on=on)
         if not hit:
@@ -942,40 +1084,59 @@ def mount(router):
         """An analyst card to assess one advisory; 409 while one is open."""
         pack = _guard()
         from cockpitlib.advisories.card import make
+
         return _act(lambda: make(pack, body.get("id")))
 
     @router.post("/pr-forget")
     def pr_forget(body: dict):
         pack = _guard()
         from cockpitlib.acts import forget_pr
-        ticket, repo, number = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo")), _number(body.get("number"))
+
+        ticket, repo, number = (
+            _ticket(pack, body.get("ticket"), blank=True),
+            _repo(body.get("repo")),
+            _number(body.get("number")),
+        )
         return _act(lambda: forget_pr(ticket, repo, number))
 
     @router.post("/pr-seen")
     def pr_seen(body: dict):
         pack = _guard()
         from cockpitlib.acts import mark_pr_seen
-        ticket, repo, number = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo")), _number(body.get("number"))
+
+        ticket, repo, number = (
+            _ticket(pack, body.get("ticket"), blank=True),
+            _repo(body.get("repo")),
+            _number(body.get("number")),
+        )
         return _act(lambda: mark_pr_seen(ticket, repo, number))
 
     @router.post("/ci-mark")
     def ci_mark(body: dict):
         pack = _guard()
         from cockpitlib.acts import mark_ci
-        ticket, repo, sha = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo")), _sha(body.get("sha"))
-        return _act(lambda: mark_ci(
-            pack,
-            ticket,
-            sha,
-            body.get("verdict") or "",
-            repo,
-            body.get("run_id") or "",
-        ))
+
+        ticket, repo, sha = (
+            _ticket(pack, body.get("ticket"), blank=True),
+            _repo(body.get("repo")),
+            _sha(body.get("sha")),
+        )
+        return _act(
+            lambda: mark_ci(
+                pack,
+                ticket,
+                sha,
+                body.get("verdict") or "",
+                repo,
+                body.get("run_id") or "",
+            )
+        )
 
     @router.post("/ci-forget")
     def ci_forget(body: dict):
         pack = _guard()
         from cockpitlib.acts import forget_ci
+
         ticket, sha = _ticket(pack, body.get("ticket"), blank=True), _sha(body.get("sha"))
         return _act(lambda: forget_ci(ticket, sha))
 
@@ -983,7 +1144,12 @@ def mount(router):
     def ci_dismiss(body: dict):
         pack = _guard()
         from cockpitlib.acts import dismiss_ci
-        ticket, repo, sha = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo")), _sha(body.get("sha"))
+
+        ticket, repo, sha = (
+            _ticket(pack, body.get("ticket"), blank=True),
+            _repo(body.get("repo")),
+            _sha(body.get("sha")),
+        )
         _health("ci-watch", detail=f"dismiss {ticket}")
         return _act(lambda: dismiss_ci(pack, ticket, repo, sha))
 
@@ -991,9 +1157,17 @@ def mount(router):
     def pr_rereview(body: dict):
         pack = _guard()
         from cockpitlib.prwatch import request_rereview
-        ticket, repo, number = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo")), _number(body.get("number"))
-        return _act(lambda: request_rereview(pack, ticket, repo, number,
-                                             body.get("note") or "", supersede=body.get("supersede") or ""))
+
+        ticket, repo, number = (
+            _ticket(pack, body.get("ticket"), blank=True),
+            _repo(body.get("repo")),
+            _number(body.get("number")),
+        )
+        return _act(
+            lambda: request_rereview(
+                pack, ticket, repo, number, body.get("note") or "", supersede=body.get("supersede") or ""
+            )
+        )
 
     @router.get("/pr")
     def pr(repo: str = "", number: int = 0, ticket: str = ""):
@@ -1001,6 +1175,7 @@ def mount(router):
         ticket, repo = _ticket(pack, ticket, blank=True), _repo(repo)
         from cockpitlib.acts import pr_state
         from cockpitlib.pack import forge_org
+
         state = pr_state(ticket, repo, number)
         state["org"] = forge_org(pack)
         return state
@@ -1011,6 +1186,7 @@ def mount(router):
         ticket, repo = _ticket(pack, ticket, blank=True), _repo(repo)
         from cockpitlib.acts import checkout_diff, compare_diff_text, pr_diff_text, pr_state
         from cockpitlib.pack import forge_org
+
         state = pr_state(ticket, repo, number) if ticket else {}
         reviewed = str(state.get("reviewed_sha") or "")
         head = str(state.get("head_sha") or "")
@@ -1018,9 +1194,18 @@ def mount(router):
             return {"repo": repo, "number": number, "ticket": ticket, "diff": "", "files": [], "commits": []}
         if mode == "since" and reviewed and head:
             since = compare_diff_text(forge_org(pack), repo, reviewed, head)
-            if since.strip():   # only what the author pushed since my review; a rewritten history falls back to the whole PR
-                return {"repo": repo, "number": number, "ticket": ticket, "diff": since, "files": [], "commits": [f"{reviewed[:9]}..{head[:9]}"],
-                        "note": f"since your review at {reviewed[:9]}"}
+            if (
+                since.strip()
+            ):  # only what the author pushed since my review; a rewritten history falls back to the whole PR
+                return {
+                    "repo": repo,
+                    "number": number,
+                    "ticket": ticket,
+                    "diff": since,
+                    "files": [],
+                    "commits": [f"{reviewed[:9]}..{head[:9]}"],
+                    "note": f"since your review at {reviewed[:9]}",
+                }
         text = pr_diff_text(forge_org(pack), repo, number)
         if not text:
             text = checkout_diff(pack, ticket, repo)
@@ -1032,6 +1217,7 @@ def mount(router):
         """Runs and evidence of one ticket, or the index of every ticket that has runs."""
         _guard()
         from cockpitlib import qaview
+
         if ticket:
             if qaview.qa_dir(ticket) is None and not qaview.TICKET.match(ticket):
                 raise HTTPException(400, "bad ticket")
@@ -1043,6 +1229,7 @@ def mount(router):
         """One evidence file: media as base64 (the page makes a blob URL), text inline, markdown rendered too."""
         _guard()
         from cockpitlib import qaview
+
         real = _under(qa(), outbox())(path)
         if not os.path.isfile(real):
             raise HTTPException(404, "missing file")
@@ -1063,11 +1250,13 @@ def mount(router):
         pack = _guard()
         ticket = _ticket(pack, ticket)
         from cockpitlib.halt import halted
+
         row = _ticket_index(pack, only=ticket).get(ticket) or _ticket_row(ticket, [], [])
         row["halted"] = bool(halted(ticket))
         from cockpitlib.activity import ticket_activity
         from cockpitlib.plan import _parse, brief_of, show
         from cockpitlib.render import markdown
+
         text = show(ticket)
         _head, parts = _parse(text)
         brief = brief_of(text)
@@ -1077,6 +1266,7 @@ def mount(router):
         row["activity"] = ticket_activity(pack, ticket)[-80:]
         row["intent_list"] = row.pop("intent_rows")
         from cockpitlib.acts import describe_ticket
+
         row.update(describe_ticket(pack, ticket))
         return row
 
@@ -1087,12 +1277,14 @@ def mount(router):
         if body.get("confirm") != ticket:
             raise HTTPException(400, "confirm=<ticket> required")
         from cockpitlib.acts import archive_ticket
+
         return _act(lambda: archive_ticket(pack, ticket))
 
     @router.post("/ticket-halt")
     def ticket_halt(body: dict):
         pack = _guard()
         from cockpitlib.acts import halt_ticket
+
         ticket = _ticket(pack, body.get("ticket"))
         if body.get("confirm") != ticket:
             raise HTTPException(400, "confirm=<ticket> required")
@@ -1103,6 +1295,7 @@ def mount(router):
     def ticket_resume(body: dict):
         pack = _guard()
         from cockpitlib.acts import resume_ticket
+
         ticket = _ticket(pack, body.get("ticket"))
         return {"ok": True, "out": resume_ticket(ticket)}
 
@@ -1110,6 +1303,7 @@ def mount(router):
     def ticket_delete(body: dict):
         pack = _guard()
         from cockpitlib.acts import delete_ticket
+
         ticket = _ticket(pack, body.get("ticket"))
         if body.get("confirm") != ticket:
             raise HTTPException(400, "confirm=<ticket> required")
@@ -1124,6 +1318,7 @@ def mount(router):
     def answer(body: dict):
         pack = _guard()
         from cockpitlib.acts import answer_card
+
         unblock = body.get("unblock", True)
         return _act(lambda: answer_card(pack, body.get("id") or "", body.get("text") or "", unblock=unblock))
 
@@ -1132,25 +1327,34 @@ def mount(router):
         pack = _guard()
         from cockpitlib.lend import approve
         from cockpitlib.vaultkey import human_present
-        with human_present():   # the human pressed Approve: the vault key may ask them
-            return _act(lambda: {"ok": True, "out": approve(body.get("card") or "", body.get("lane") or "", body.get("slot") or 1, pack)})
+
+        with human_present():  # the human pressed Approve: the vault key may ask them
+            return _act(
+                lambda: {
+                    "ok": True,
+                    "out": approve(body.get("card") or "", body.get("lane") or "", body.get("slot") or 1, pack),
+                }
+            )
 
     @router.post("/privileged-deny")
     def privileged_deny(body: dict):
         pack = _guard()
         from cockpitlib.lend import deny
+
         return {"ok": True, "out": deny(body.get("card") or "", pack)}
 
     @router.post("/privileged-step")
     def privileged_step(body: dict):
         _guard()
         from cockpitlib.lend import use_step
+
         return _act(lambda: {"ok": True, "out": use_step(body.get("card") or "", body.get("step") or "")})
 
     @router.post("/platform-unseen")
     def platform_unseen(body: dict):
         _guard()
         from cockpitlib.acts import mark_unseen
+
         repo, number = _repo(body.get("repo")), _number(body.get("number"))
         return _act(lambda: mark_unseen(repo, number, bool(body.get("all"))))
 
@@ -1158,6 +1362,7 @@ def mount(router):
     def login_rejected(body: dict):
         pack = _guard()
         from cockpitlib.vault import reject_login
+
         return _act(lambda: reject_login(pack, body.get("card") or "", body.get("email") or ""))
 
     @router.post("/login-fill")
@@ -1172,6 +1377,7 @@ def mount(router):
         if not origin or not email:
             raise HTTPException(400, "missing login")
         from cockpitlib.vault import fill_login
+
         slot = int((body or {}).get("slot") or 1)
         return _act(lambda: fill_login(lane, origin, email, slot, pack, (body or {}).get("card") or ""))
 
@@ -1180,6 +1386,7 @@ def mount(router):
         """The human approves one of the pack's own asks (pack.yaml asks) on the card that made it."""
         pack = _guard()
         from cockpitlib.asks import approve
+
         return _act(lambda: approve(pack, str(body.get("id") or "")))
 
     @router.post("/staging-credentials")
@@ -1188,42 +1395,64 @@ def mount(router):
         staging = _staging(pack)
         email_in = str(body.get("email") or "").strip().lower()
         from cockpitlib.ops import vault_put
+
         def go():
             from cockpitlib.accounts import manifest
-            listed = [str(row["origin"]) for row in (manifest(pack).get("accounts") or [])
-                      if str(row.get("identifier") or "").lower() == email_in and row.get("origin")]
+
+            listed = [
+                str(row["origin"])
+                for row in (manifest(pack).get("accounts") or [])
+                if str(row.get("identifier") or "").lower() == email_in and row.get("origin")
+            ]
             known = {str(value) for value in (staging.get("origins") or {}).values() if value} | set(listed)
             asked = str(body.get("origin") or "")
             # the origin the lane asked for when the pack knows it; else the account's origin in the pack's accounts (a
             # customer logs in elsewhere than an editor); else the app's. An origin the pack does not know is never stored.
-            origin = (asked if asked in known else "") or (listed[0] if listed else "") \
-                or (staging.get("origins") or {}).get("app") or ""
+            origin = (
+                (asked if asked in known else "")
+                or (listed[0] if listed else "")
+                or (staging.get("origins") or {}).get("app")
+                or ""
+            )
             from cockpitlib.lanevault import readers
+
             lane = str(body.get("lane") or "").strip()
             if not lane and body.get("id"):
                 from cockpitlib.lend import _card_lane
+
                 lane = _card_lane(pack, str(body["id"]))
             email = body.get("email") or ""
             if not lane and not readers(pack, origin, email):
                 raise CockpitError("name the lane that owns this login, or list it in the pack's shared logins")
             from cockpitlib.vaultkey import human_present
-            with human_present():   # the human typed this login in: the vault key may ask them
-                out = vault_put(pack, origin, email, body.get("password") or "", otp=body.get("otp") or body.get("otp_secret") or None, lane=lane)
+
+            with human_present():  # the human typed this login in: the vault key may ask them
+                out = vault_put(
+                    pack,
+                    origin,
+                    email,
+                    body.get("password") or "",
+                    otp=body.get("otp") or body.get("otp_secret") or None,
+                    lane=lane,
+                )
             resumed = ""
-            if body.get("id"):   # the card that asked resumes, parked in triage or blocked
+            if body.get("id"):  # the card that asked resumes, parked in triage or blocked
                 from cockpitlib.acts import answer_card
+
                 answered = answer_card(pack, str(body["id"]), f"login stored for {email} on {origin}: continue")
                 resumed = f"; {body['id']} {answered.get('out') or 'resumed'}"
             return {"ok": True, "out": f"{out} for {origin}{resumed}", "origin": origin}
+
         return _act(go)
 
     @router.get("/standup")
     def standup_get():
         pack = _guard()
         from cockpitlib.setup import standup_enabled
+
         path = os.path.join(platform_dir(), "standup.md")
         text = ""
-        if os.path.isfile(path) and standup_enabled(pack):   # off: no draft, so the Inbox has no standup row
+        if os.path.isfile(path) and standup_enabled(pack):  # off: no draft, so the Inbox has no standup row
             text = open(path, encoding="utf-8").read()
         sent_path = os.path.join(platform_dir(), "standup.sent")
         sent_body = open(sent_path, encoding="utf-8").read() if os.path.isfile(sent_path) else ""
@@ -1231,11 +1460,17 @@ def mount(router):
         kept_body = open(kept_path, encoding="utf-8").read() if os.path.isfile(kept_path) else ""
         status = ""
         if text.strip():
-            status = "sent" if sent_body.strip() == text.strip() else "kept" if kept_body.strip() == text.strip() else "draft"
+            status = (
+                "sent"
+                if sent_body.strip() == text.strip()
+                else "kept"
+                if kept_body.strip() == text.strip()
+                else "draft"
+            )
         since = ""
         for line in text.splitlines():
             if line.startswith("Since "):
-                since = line[len("Since "):].strip()
+                since = line[len("Since ") :].strip()
                 break
         meta = _read(os.path.join(platform_dir(), "standup.json")) or {}
         return {
@@ -1256,6 +1491,7 @@ def mount(router):
     def standup_update(body: dict):
         pack = _guard()
         from cockpitlib.ops import standup_draft
+
         message = _act(lambda: standup_draft(pack))
         path = os.path.join(platform_dir(), "standup.md")
         return {"ok": True, "path": path, "out": message}
@@ -1264,12 +1500,14 @@ def mount(router):
     def standup_confirm(body: dict = None):
         pack = _guard()
         from cockpitlib.acts import standup_send
+
         return _act(lambda: standup_send(pack, (body or {}).get("text") or ""))
 
     @router.get("/bumps")
     def bumps():
         pack = _guard()
         from cockpitlib.acts import started_bumps, visible_bumps
+
         shown = visible_bumps(pack)
         shown["started"] = started_bumps(pack)
         return shown
@@ -1278,12 +1516,14 @@ def mount(router):
     def bumps_dismiss(body: dict):
         pack = _guard()
         from cockpitlib.acts import dismiss_bumps
+
         return _act(lambda: dismiss_bumps(pack, body.get("repo") or "", body.get("numbers") or []))
 
     @router.post("/bumps-release")
     def bumps_release(body: dict):
         _guard()
         from cockpitlib.acts import release_bumps, visible_bumps
+
         released = release_bumps(body.get("repo") or "", body.get("numbers") or [])
         released["repos"] = list((visible_bumps().get("repos") or {}).keys())
         return released
@@ -1292,13 +1532,19 @@ def mount(router):
     def bumps_groom(body: dict):
         pack = _guard()
         from cockpitlib.acts import record_grooming
+
         return _act(lambda: record_grooming(pack, body.get("repo") or "", body.get("number"), body.get("act") or ""))
 
     @router.get("/shared-chrome")
     def shared_chrome():
         pack = _guard()
         from cockpitlib.settings import load as load_settings
-        data = _read(os.path.join(watch_dir(), "shared-chrome.json")) or {"ticket": "", "until": 0, "hours": load_settings(pack)["shared_chrome_hours"]}
+
+        data = _read(os.path.join(watch_dir(), "shared-chrome.json")) or {
+            "ticket": "",
+            "until": 0,
+            "hours": load_settings(pack)["shared_chrome_hours"],
+        }
         return data
 
     @router.post("/shared-chrome-release")
@@ -1311,12 +1557,14 @@ def mount(router):
     def refusals_get():
         pack = _guard()
         from cockpitlib.refusals import unresolved
+
         return {"refusals": unresolved(pack)}
 
     @router.post("/refusal-dismiss")
     def refusal_dismiss(body: dict):
         _guard()
         from cockpitlib.refusals import dismiss
+
         key = str(body.get("key") or body.get("id") or "")
         return {"ok": dismiss(key), "id": key, "out": "refusal dismissed"}
 
@@ -1326,15 +1574,20 @@ def mount(router):
         from cockpitlib.kanban import card_title, open_cards, place_card
         from cockpitlib.lanes import free_lane
         from cockpitlib.refusals import dismiss, find
+
         row = find(str(body.get("key") or ""))
         ticket = str(body.get("ticket") or row.get("ticket") or "").strip()
         if not ticket:
             raise HTTPException(400, "missing ticket")
         ticket = _ticket(pack, ticket)
         note = str(body.get("note") or "").strip()
-        why = (f"The {row.get('type')} you wrote on card {row.get('card') or '?'} was refused and nothing went out: {row.get('reason')}\n"
-               if row else "")
+        why = (
+            f"The {row.get('type')} you wrote on card {row.get('card') or '?'} was refused and nothing went out: {row.get('reason')}\n"
+            if row
+            else ""
+        )
         from cockpitlib.halt import refuse
+
         try:
             refuse(ticket)
         except CockpitError as exc:
@@ -1342,20 +1595,38 @@ def mount(router):
             raise HTTPException(status, str(exc)) from exc
         # back to the kind of lane that wrote the refused intent (a tester's report goes back to a tester, not to a worker)
         wrote = str(row.get("lane") or "").split("-")[0] if row else ""
-        kind_of = {"worker": "rework", "tester": "tester", "reviewer": "review", "intake": "reopened", "analyst": "analyst"}
+        kind_of = {
+            "worker": "rework",
+            "tester": "tester",
+            "reviewer": "review",
+            "intake": "reopened",
+            "analyst": "analyst",
+        }
         kind = kind_of.get(wrote, "rework")
         lane = free_lane(wrote if wrote in kind_of else "worker", pack, open_cards(pack["board"]), ticket=ticket)
-        body_text = why + (f"Human: {note}\n" if note else "") + "Fix what the refusal names, then write the intent again."
+        body_text = (
+            why + (f"Human: {note}\n" if note else "") + "Fix what the refusal names, then write the intent again."
+        )
         # an open card already carrying the refused intent (its return's rework card) gets the instruction, not a twin owner
         from cockpitlib.gate import add_to_holder
+
         iid = str(row.get("intent") or "") if row else ""
         holder = add_to_holder(pack["board"], iid, "human", body_text) if iid else ""
         if holder:
             if row:
                 dismiss(row["key"])
             return {"ok": True, "card_id": holder, "out": f"{holder} already carries {iid}: instruction added"}
-        card_id = place_card(pack["board"], card_title(kind, ticket, pack=pack), lane, "ready", body=body_text, kind=kind,
-                             ticket=ticket, pack=pack, intent=iid)
+        card_id = place_card(
+            pack["board"],
+            card_title(kind, ticket, pack=pack),
+            lane,
+            "ready",
+            body=body_text,
+            kind=kind,
+            ticket=ticket,
+            pack=pack,
+            intent=iid,
+        )
         if row:
             dismiss(row["key"])
         return {"ok": True, "card_id": card_id, "out": f"{card_id} for {lane}"}
@@ -1364,8 +1635,13 @@ def mount(router):
     def watcher_run(body: dict):
         _guard()
         from cockpitlib.acts import run_watcher
+
         record = _act(lambda: run_watcher(body.get("name") or "ci-watch"))
-        out = str(record.get("summary") or record.get("detail") or ("ok" if record.get("ok") else record.get("error") or "failed"))
+        out = str(
+            record.get("summary")
+            or record.get("detail")
+            or ("ok" if record.get("ok") else record.get("error") or "failed")
+        )
         return {"ok": record["ok"], "watcher": record, "out": out}
 
     @router.post("/plugin-act")
@@ -1378,13 +1654,20 @@ def mount(router):
         pack = _guard()
         from cockpitlib.inbox import queue_act, row_id
         from cockpitlib.ownrows import PLUGIN, drain
+
         seen = getattr(request, "client", None)
-        client = {"host": getattr(seen, "host", ""), "ua": (getattr(request, "headers", None) or {}).get("user-agent", "")}
+        client = {
+            "host": getattr(seen, "host", ""),
+            "ua": (getattr(request, "headers", None) or {}).get("user-agent", ""),
+        }
         own = row_id(body.get("plugin")) == PLUGIN
-        if own:   # a row cockpit wrote itself: the press is the human's, it is applied now, and the answer says what came of it
+        if own:  # a row cockpit wrote itself: the press is the human's, it is applied now, and the answer says what came of it
             from cockpitlib.outbox import human_gate
+
             _act(lambda: human_gate("the buttons of an Inbox row"))
-        queued = _act(lambda: queue_act(str(body.get("plugin") or ""), str(body.get("id") or ""), body.get("index"), client))
+        queued = _act(
+            lambda: queue_act(str(body.get("plugin") or ""), str(body.get("id") or ""), body.get("index"), client)
+        )
         if not own:
             return {"ok": True, **queued}
         mine = [item for item in drain(pack) if item["row"] == row_id(body.get("id"))]
@@ -1401,6 +1684,7 @@ def mount(router):
         def dismiss():
             human_gate("dismissing an Inbox row")
             return dismiss_row(str(body.get("plugin") or ""), str(body.get("id") or ""), pack)
+
         return {"ok": _act(dismiss), "out": "row dismissed"}
 
     @router.get("/update")
@@ -1408,12 +1692,14 @@ def mount(router):
         """The plugin against its repository: installed commit, local edits, the last check, the Desktop copy."""
         _guard()
         from cockpitlib.selfupdate import status
+
         return _act(status)
 
     @router.post("/update-check")
     def update_check(body: dict = None):
         _guard()
         from cockpitlib.selfupdate import check
+
         return _act(check)
 
     @router.post("/update-apply")
@@ -1422,13 +1708,15 @@ def mount(router):
         _guard()
         from cockpitlib.outbox import human_gate
         from cockpitlib.selfupdate import apply
-        _act(lambda: human_gate("updates"))   # a human act, like hold and drop: a lane's call is refused
+
+        _act(lambda: human_gate("updates"))  # a human act, like hold and drop: a lane's call is refused
         return _act(lambda: apply(restart=(body or {}).get("restart", True) is not False))
 
     @router.post("/settings")
     def settings_save(body: dict):
         pack = _guard()
         from cockpitlib.settings import save
+
         record = _act(lambda: save(pack, body or {}))
         return {"ok": True, "seats": record["seats"], "saved": True, "out": "saved"}
 
@@ -1438,6 +1726,7 @@ def mount(router):
         worktree_gc setting; this is the page's Preview and Run now."""
         pack = _guard()
         from cockpitlib.cleanup import gc
+
         body = body or {}
         result = _act(lambda: gc(pack, int(body.get("days") or 0), dry_run=bool(body.get("dry_run"))))
         result["out"] = result["lines"][-1]
@@ -1447,6 +1736,7 @@ def mount(router):
     def settings_apply():
         pack = _guard()
         from cockpitlib.settings import ensure_seat_profiles
+
         created = _act(lambda: ensure_seat_profiles(pack))
         return {"ok": True, "out": "setup ok", "name": pack["name"], "created": created}
 
@@ -1454,18 +1744,21 @@ def mount(router):
     def card_archive(body: dict):
         pack = _guard()
         from cockpitlib.acts import archive_card
+
         return _act(lambda: archive_card(pack, body.get("id") or ""))
 
     @router.post("/sweep")
     def sweep():
         _guard()
         from cockpitlib.acts import request_sweep
+
         return {"ok": True, "out": request_sweep()}
 
     @router.get("/sweep-state")
     def sweep_state():
         _guard()
         from cockpitlib.acts import sweep_state as state
+
         return state()
 
     @router.get("/sweep-log")
@@ -1481,6 +1774,7 @@ def mount(router):
     def session(body: dict):
         pack = _guard()
         from cockpitlib.acts import session_close, session_handoff, session_open
+
         action = body.get("action") or "open"
         if action == "close":
             out = _act(lambda: session_close(pack, body.get("slot") or 1))
@@ -1496,6 +1790,7 @@ def mount(router):
     def slots():
         pack = _guard()
         from cockpitlib.slots import provider_for
+
         provider = provider_for(pack.get("slot_provider"), pack)
         return {"slots": provider.status(count=max(1, pack["seats"]["slots"]))}
 
@@ -1510,6 +1805,7 @@ def mount(router):
         board_done_days unless asked), with the run state, the question when blocked and the last comment."""
         pack = _guard()
         from cockpitlib.boardview import board as board_view
+
         return board_view(pack, None if include_done_days is None else max(0, min(int(include_done_days), 30)))
 
     @router.get("/demo")
@@ -1535,11 +1831,15 @@ def mount(router):
             up = {str(name): bool(recorded.get(name)) for name in origins}
         else:
             from cockpitlib.acts import origins_up
+
             up = origins_up(origins)
         secret = ""
         if account:
             from cockpitlib.vault import human_secret
-            for candidate in _login_origins(origins, pack):   # the app first, then the others: a portal account logs in on the portal
+
+            for candidate in _login_origins(
+                origins, pack
+            ):  # the app first, then the others: a portal account logs in on the portal
                 secret = human_secret(candidate, account, pack)
                 if secret:
                     break
@@ -1548,9 +1848,12 @@ def mount(router):
             secret = str(recorded_login["password"])
         if not secret:
             from cockpitlib.slots import read_slot_secret
-            stored = read_slot_secret(slot or 1)   # the login the pack's login command set on the slot's own data copy
+
+            stored = read_slot_secret(slot or 1)  # the login the pack's login command set on the slot's own data copy
             if stored.get("password"):
-                account = account or stored.get("username") or ""   # the record's account stays the login; the slot file names it only when the record does not
+                account = (
+                    account or stored.get("username") or ""
+                )  # the record's account stays the login; the slot file names it only when the record does not
                 secret = stored.get("password") or ""
         login = None
         if account and secret:
@@ -1559,13 +1862,24 @@ def mount(router):
             login = {key: value for key, value in login.items() if key != "password"}
         slot_env = next((item["name"] for item in pack.get("environments") or [] if item.get("slot")), "")
         from cockpitlib.slots import slot_apps
+
         own = slot_apps(pack, int(record["slot"]), ticket) if record.get("slot") else []
-        if own:   # a slot demo: the slot's own addresses, not the staging origins
+        if own:  # a slot demo: the slot's own addresses, not the staging origins
             from cockpitlib.acts import origins_up
+
             origins = {row["name"]: row["url"] for row in own}
             up = origins_up(origins)
-            apps = [{**item, **({"repo": row["repo"], "worktree": os.path.isdir(worktree_of(ticket, row["repo"]))} if row["repo"] else {})}
-                    for item, row in zip(_page_apps(origins, up), own)]
+            apps = [
+                {
+                    **item,
+                    **(
+                        {"repo": row["repo"], "worktree": os.path.isdir(worktree_of(ticket, row["repo"]))}
+                        if row["repo"]
+                        else {}
+                    ),
+                }
+                for item, row in zip(_page_apps(origins, up), own)
+            ]
         else:
             apps = _page_apps(origins, up)
         return {
@@ -1590,6 +1904,7 @@ def mount(router):
             raise HTTPException(400, "missing ticket")
         ticket = _ticket(pack, ticket)
         from cockpitlib.acts import save_demo
+
         slot = body.get("slot") or 1
         clean = _act(lambda: save_demo(ticket, body, int(slot)))
         return {"ok": True, "ticket": ticket, "record": clean}
@@ -1603,6 +1918,7 @@ def mount(router):
             raise HTTPException(400, "missing ticket")
         ticket = _ticket(pack, ticket)
         from cockpitlib.acts import keep_created
+
         saved = _act(lambda: keep_created(ticket, (body or {}).get("name") or "", body.get("body"), pack))
         return {"ok": True, "ticket": ticket, "name": saved["name"], "link": saved["link"]}
 
@@ -1615,6 +1931,7 @@ def mount(router):
             raise HTTPException(400, "missing ticket")
         ticket = _ticket(pack, ticket)
         from cockpitlib.acts import run_listed
+
         line = _act(lambda: run_listed(ticket, (body or {}).get("request") or "", pack))
         return {"ok": True, "ticket": ticket, "request": line}
 
@@ -1622,26 +1939,31 @@ def mount(router):
     def demo_login(body: dict):
         pack = _guard()
         from cockpitlib.slots import provider_for, write_slot_secret
+
         ticket = _ticket(pack, body.get("ticket"), blank=True)
         user = body.get("user") or ""
         login = provider_for(pack.get("slot_provider"), pack).login(ticket, user)
         slot = int(body.get("slot") or 1)
         from cockpitlib.vault import human_secret
         from cockpitlib.vaultkey import human_present
+
         secret = ""
         for candidate in _login_origins(_staging(pack).get("origins") or {}, pack) if user else []:
-            with human_present():   # the human pressed New password
+            with human_present():  # the human pressed New password
                 secret = human_secret(candidate, user)
             if secret:
                 break
         password = secret or login.get("password") or ""
-        if not password:   # never store an empty password for the slot: the login command's answer had none
+        if not password:  # never store an empty password for the slot: the login command's answer had none
             raise HTTPException(409, "the pack's login command returned no password: nothing was set")
-        write_slot_secret(slot, {
-            "email": login.get("user") or user,
-            "username": login.get("user") or user,
-            "password": password,
-        })
+        write_slot_secret(
+            slot,
+            {
+                "email": login.get("user") or user,
+                "username": login.get("user") or user,
+                "password": password,
+            },
+        )
         return {"ok": True, "user": login.get("user") or user, "slot": slot, "out": "set on the slot"}
 
     @router.get("/session-card")
@@ -1651,26 +1973,46 @@ def mount(router):
         pack = _guard()
         ticket = _ticket(pack, ticket, blank=True)
         from cockpitlib.slots import read_owner, read_slot_secret, read_ticket
+
         spec = (pack.get("slots") or {}).get("session_card") or {}
         count = max(1, int((pack.get("seats") or {}).get("slots") or 1))
-        slot = next((number for number in range(1, count + 1) if ticket and read_ticket(number) == ticket and read_owner(number) == "human"), 0)
+        slot = next(
+            (
+                number
+                for number in range(1, count + 1)
+                if ticket and read_ticket(number) == ticket and read_owner(number) == "human"
+            ),
+            0,
+        )
         if not slot or not spec:
             return {"open": False, "ticket": ticket}
         from cockpitlib.slots import slot_apps
 
         logins = [{"label": row["label"], "user": row["user"]} for row in spec.get("logins") or []]
         stored = read_slot_secret(slot)
-        current = {"username": stored.get("username") or stored.get("email") or "", "password": stored.get("password") or ""} if stored.get("password") else None
+        current = (
+            {"username": stored.get("username") or stored.get("email") or "", "password": stored.get("password") or ""}
+            if stored.get("password")
+            else None
+        )
         if current and os.environ.get("COCKPIT_LANE"):
             current.pop("password")
-        return {"open": True, "ticket": ticket, "slot": slot, "apps": [{"name": row["name"], "url": row["url"]} for row in slot_apps(pack, slot, ticket)],
-                "logins": logins, "default": spec.get("default") or (logins[0]["label"] if logins else ""), "current": current}
+        return {
+            "open": True,
+            "ticket": ticket,
+            "slot": slot,
+            "apps": [{"name": row["name"], "url": row["url"]} for row in slot_apps(pack, slot, ticket)],
+            "logins": logins,
+            "default": spec.get("default") or (logins[0]["label"] if logins else ""),
+            "current": current,
+        }
 
     @router.post("/session-login")
     def session_login(body: dict):
         """A password for the picked user on the session's slot copy, through the pack's login command; kept as the slot's login."""
         pack = _guard()
         from cockpitlib.slots import provider_for, write_slot_secret
+
         ticket = str(body.get("ticket") or "")
         user = str(body.get("user") or "")
         if not ticket or not user:
@@ -1689,12 +2031,14 @@ def mount(router):
         pack = _guard()
         from cockpitlib.acts import resolve_slot
         from cockpitlib.slots import provider_for
+
         provider = provider_for(pack.get("slot_provider"), pack)
         ticket, repo = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo"))
         number = _act(lambda: resolve_slot(pack, body.get("slot") or "auto"))
         words = (pack.get("slots") or {}).get("start_repo")
-        if words and body.get("repo"):   # the pack starts the one app the card names, not the slot's whole stack
+        if words and body.get("repo"):  # the pack starts the one app the card names, not the slot's whole stack
             from cockpitlib.slots import CommandProvider
+
             ran = _act(lambda: CommandProvider(pack).run("start-repo", number, ticket, words=words, repo=repo))
             if ran["state"] not in ("ok", "working"):
                 raise HTTPException(409, f"start {ran['state']}: {ran['tail']}".strip(": "))
@@ -1709,6 +2053,7 @@ def mount(router):
         pack = _guard()
         from cockpitlib.settings import budget_state, load
         from cockpitlib.usage import report
+
         try:
             gathered = report(pack, period, by, scope)
         except CockpitError as exc:
@@ -1722,17 +2067,19 @@ def mount(router):
         window. `fresh=1` is Recalculate: it skips the five-minute cache of the plan windows."""
         pack = _guard()
         from cockpitlib.pace import pace, parse_schedule
+
         try:
             parse_schedule(days, start, end)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-        on = lambda value: str(value).lower() in ("1", "true", "yes", "on")   # noqa: E731
+        on = lambda value: str(value).lower() in ("1", "true", "yes", "on")  # noqa: E731
         return pace(pack, days=days, start=start, end=end, peak=on(peak), fresh=on(fresh), detail=True)
 
     @router.post("/chat-open")
     def chat_open(body: dict):
         _guard()
         from cockpitlib.chat import open_chat
+
         ticket = _chat(body.get("ticket"))
         opened = open_chat(
             ticket,
@@ -1749,6 +2096,7 @@ def mount(router):
     def chat_read(ticket: str = "own", offset: int = 0):
         _guard()
         from cockpitlib.chat import read_chat
+
         return read_chat(_chat(ticket), offset)
 
     @router.post("/chat-write")
@@ -1757,6 +2105,7 @@ def mount(router):
         import base64
         from cockpitlib.chat import write_chat
         from cockpitlib.errors import CockpitError
+
         ticket = _chat(body.get("ticket"))
         if body.get("text") is not None:
             payload = str(body.get("text")).encode()
@@ -1772,6 +2121,7 @@ def mount(router):
     def chat_resize(body: dict):
         _guard()
         from cockpitlib.chat import resize_chat
+
         resize_chat(_chat(body.get("ticket")), int(body.get("cols") or 120), int(body.get("rows") or 36))
         return {"ok": True}
 
@@ -1779,6 +2129,7 @@ def mount(router):
     def chat_end(body: dict):
         _guard()
         from cockpitlib.chat import end_chat
+
         end_chat(_chat(body.get("ticket")))
         return {"ok": True}
 
@@ -1786,18 +2137,21 @@ def mount(router):
     def chat_state(ticket: str = "own", card: str = ""):
         _guard()
         from cockpitlib.chat import chat_state as state
+
         return state(_chat(ticket), card)
 
     @router.get("/coding-sessions")
     def coding_sessions(scope: str = "pipeline"):
         _guard()
         from cockpitlib.chat import coding_sessions as listed
+
         return {"sessions": listed(scope), "scope": scope}
 
     @router.get("/coding-tail")
     def coding_tail(path: str = "", offset: int = 0):
         _guard()
         from cockpitlib.chat import coding_tail as tail
+
         return tail(path, offset)
 
     @router.get("/lane-runs")
@@ -1806,6 +2160,7 @@ def mount(router):
         import sqlite3
         import time
         from cockpitlib.kanban import db_path
+
         path = db_path(pack["board"])
         logs = os.path.join(os.path.dirname(path), "logs")
         cards = {}
@@ -1830,53 +2185,62 @@ def mount(router):
                 continue
             card_id = name[:-4]
             card = cards.get(card_id, {})
-            out.append({
-                "path": logfile,
-                "card": card_id,
-                "title": card.get("title", ""),
-                "status": card.get("status", ""),
-                "assignee": card.get("assignee", ""),
-                "mtime": st.st_mtime,
-                "size": st.st_size,
-                "running": card.get("status") in ("in_progress", "running", "claimed"),
-            })
-        if not out:
-            now = time.time()
-            for card_id, card in cards.items():
-                out.append({
-                    "path": "",
+            out.append(
+                {
+                    "path": logfile,
                     "card": card_id,
                     "title": card.get("title", ""),
                     "status": card.get("status", ""),
                     "assignee": card.get("assignee", ""),
-                    "mtime": now,
-                    "size": 0,
+                    "mtime": st.st_mtime,
+                    "size": st.st_size,
                     "running": card.get("status") in ("in_progress", "running", "claimed"),
-                })
+                }
+            )
+        if not out:
+            now = time.time()
+            for card_id, card in cards.items():
+                out.append(
+                    {
+                        "path": "",
+                        "card": card_id,
+                        "title": card.get("title", ""),
+                        "status": card.get("status", ""),
+                        "assignee": card.get("assignee", ""),
+                        "mtime": now,
+                        "size": 0,
+                        "running": card.get("status") in ("in_progress", "running", "claimed"),
+                    }
+                )
         out.sort(key=lambda row: (-int(row["running"]), -row["mtime"]))
         from cockpitlib.chat import lane_transcript
+
         return {"runs": [{**row, "transcript": lane_transcript(row["card"])} for row in out[:40]]}
 
     @router.get("/lane-tail")
     def lane_tail(path: str = "", offset: int = -1):
         pack = _guard()
         from cockpitlib.lanefeed import lane_tail as tail
+
         return _act(lambda: tail(pack, path, offset))
 
     @router.get("/jobs")
     def jobs():
         pack = _guard()
         from cockpitlib.lanefeed import jobs as listed
+
         return {"jobs": listed(pack)}
 
     @router.get("/job-stream")
     def job_stream(ticket: str = "", since: str = ""):
         pack = _guard()
         from cockpitlib.lanefeed import job_stream as stream
+
         return stream(pack, _ticket(pack, ticket, blank=True, also=("all",)), since)
 
     @router.get("/lane-stream")
     def lane_stream(card: str = "", since: str = ""):
         pack = _guard()
         from cockpitlib.lanefeed import lane_stream as stream
+
         return stream(pack, card, since)

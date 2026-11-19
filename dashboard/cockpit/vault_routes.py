@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The Vault page's routes. The human's vaults and their records: lists carry metadata only, a value leaves through
 /vault-reveal alone. A lane never reaches any of them."""
+
 from fastapi import HTTPException
 
 
@@ -11,8 +12,10 @@ def mount(router):
     def book():
         pack = _guard()
         from cockpitlib.outbox import human_gate
+
         _act(lambda: human_gate("the vaults"))
         from cockpitlib.vaultbook import VaultBook
+
         return VaultBook(pack=pack)
 
     def confirmed(body: dict, expected: str) -> None:
@@ -42,7 +45,9 @@ def mount(router):
     @router.post("/vault-rename")
     def vault_rename(body: dict):
         vb = book()
-        return _act(lambda: {"ok": True, "out": vb.rename_vault(str(body.get("name") or ""), str(body.get("to") or ""))})
+        return _act(
+            lambda: {"ok": True, "out": vb.rename_vault(str(body.get("name") or ""), str(body.get("to") or ""))}
+        )
 
     @router.post("/vault-delete")
     def vault_delete(body: dict):
@@ -72,7 +77,12 @@ def mount(router):
     @router.post("/vault-move")
     def vault_move(body: dict):
         vb = book()
-        return _act(lambda: {"ok": True, "out": vb.move(str(body.get("vault") or ""), str(body.get("id") or ""), str(body.get("to") or ""))})
+        return _act(
+            lambda: {
+                "ok": True,
+                "out": vb.move(str(body.get("vault") or ""), str(body.get("id") or ""), str(body.get("to") or "")),
+            }
+        )
 
     @router.post("/vault-unlock")
     def vault_unlock(body: dict):
@@ -87,4 +97,11 @@ def mount(router):
     @router.post("/vault-reveal")
     def vault_reveal(body: dict):
         vb = book()
-        return _act(lambda: vb.reveal(str(body.get("vault") or ""), str(body.get("id") or ""), str(body.get("field") or "secret"), body.get("index")))
+        return _act(
+            lambda: vb.reveal(
+                str(body.get("vault") or ""),
+                str(body.get("id") or ""),
+                str(body.get("field") or "secret"),
+                body.get("index"),
+            )
+        )

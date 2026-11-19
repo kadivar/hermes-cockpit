@@ -8,11 +8,12 @@ kernel until that floor passes it.
 Everything here goes through cockpit's own policy: start_card runs the same checks the Kick off page runs, card
 writes go through Hermes's board functions, and outbox writes through the outbox.
 """
+
 from . import halt  # noqa: F401  halt.write(ticket, note) and halt.clear(ticket)
 from .errors import CockpitError
 
 API_VERSION = 1
-API_MIN_SUPPORTED = 1   # the oldest API version a plugin may have been built for
+API_MIN_SUPPORTED = 1  # the oldest API version a plugin may have been built for
 
 
 def _pack(pack=None) -> dict:
@@ -20,23 +21,36 @@ def _pack(pack=None) -> dict:
         return pack
     from .pack import load
     from .paths import pack_path
+
     return load(pack_path())
 
 
 def records_root() -> str:
     """The workspace folder the bound pack keeps its records in."""
     from .paths import records
+
     return records()
 
 
 def plugin_block(name: str, pack=None) -> dict:
     """The block the bound pack gives this plugin, as the plugin's own validator returned it."""
     from .pack import plugin_block as block
+
     return block(_pack(pack), name)
 
 
-def start_card(mode: str, ticket: str, body: str = "", policy: str = "kickoff", pack=None, prompt: str = "",
-               idempotency_key: str = "", model_override: str = "", max_runtime_seconds: int = 0, repos=()) -> dict:
+def start_card(
+    mode: str,
+    ticket: str,
+    body: str = "",
+    policy: str = "kickoff",
+    pack=None,
+    prompt: str = "",
+    idempotency_key: str = "",
+    model_override: str = "",
+    max_runtime_seconds: int = 0,
+    repos=(),
+) -> dict:
     """Start a card for a kickoff mode with the Kick off page's own checks: halt, twin, capacity, the lane the pack
     picks, a slot, the tester's slot, the browser loan. policy="release" records the go instead of asking for it.
     max_runtime_seconds: Hermes ends and re-queues the card's run past this many seconds (0: no limit, as before); it
@@ -46,21 +60,33 @@ def start_card(mode: str, ticket: str, body: str = "", policy: str = "kickoff", 
     still starts one card, with its time limit; a bumps card stays keyed by its repo. Given repos, the result carries the
     resolved names as `repos`. Empty (the default): the card records no repos and the result is as before."""
     from .kickoff import start
+
     if isinstance(max_runtime_seconds, bool) or not isinstance(max_runtime_seconds, int) or max_runtime_seconds < 0:
-        raise CockpitError(f"max_runtime_seconds is a whole number of seconds, 0 for no limit, not {max_runtime_seconds!r}")
+        raise CockpitError(
+            f"max_runtime_seconds is a whole number of seconds, 0 for no limit, not {max_runtime_seconds!r}"
+        )
     if isinstance(repos, (str, bytes, dict)):
         raise CockpitError(f"repos is a list of repo names, not {repos!r}")
     try:
-        given = list(repos or ())   # read once: a generator is spent by its first pass
+        given = list(repos or ())  # read once: a generator is spent by its first pass
     except TypeError:
         raise CockpitError(f"repos is a list of repo names, not {repos!r}") from None
     if not all(isinstance(item, str) for item in given):
         raise CockpitError(f"repos is a list of repo names, not {given!r}")
     data = _pack(pack)
     named = _resolve_repos(given, data)
-    started = start(data, mode, ticket=ticket, prompt=prompt, body=body, policy=policy,
-                    idempotency_key=idempotency_key, model_override=model_override, max_runtime_seconds=max_runtime_seconds,
-                    card_repos=named)
+    started = start(
+        data,
+        mode,
+        ticket=ticket,
+        prompt=prompt,
+        body=body,
+        policy=policy,
+        idempotency_key=idempotency_key,
+        model_override=model_override,
+        max_runtime_seconds=max_runtime_seconds,
+        card_repos=named,
+    )
     return {**started, "repos": named} if given else started
 
 
@@ -69,7 +95,11 @@ def _resolve_repos(names: list, pack=None) -> list:
     repos.yaml `label` it is; else the one repo whose name starts with it and a dot (core: core.shop.example.test).
     A blank name is skipped. A name that matches none, or several, raises CockpitError naming it: a dropped name would
     leave the card fence open."""
-    repos = [repo for repo in ((_pack(pack).get("repos") or {}).get("repos") or []) if isinstance(repo, dict) and repo.get("name")]
+    repos = [
+        repo
+        for repo in ((_pack(pack).get("repos") or {}).get("repos") or [])
+        if isinstance(repo, dict) and repo.get("name")
+    ]
     found = []
     for raw in names or ():
         name = str(raw or "").strip()
@@ -95,6 +125,7 @@ def archive(card: str, reason: str, plugin: str, pack=None) -> dict:
     {archived, was_running}. An archived card counts in no capacity and no housekeeping step brings it back."""
     from .kanban import BoardWrites, board_cards, card_entry
     from .registry import owned_kinds
+
     data = _pack(pack)
     board = str(data["board"])
     kind = card_entry(board, card).get("kind") or ""
@@ -113,6 +144,7 @@ def archive(card: str, reason: str, plugin: str, pack=None) -> dict:
 def board_cards(ticket: str = "", pack=None) -> list:
     """The board's cards, or one ticket's: id, title, status, assignee, ticket, flow, kind, skills, body."""
     from .kanban import _index, board_cards as cards
+
     data = _pack(pack)
     kinds = _index().get(str(data["board"])) or {}
     found = []
@@ -128,12 +160,14 @@ def runs(card: str, pack=None) -> list:
     metadata carries the claims a lane put on its closing run; outcome and error are Hermes's own (a run ended for its
     time limit has an error starting `elapsed`)."""
     from .kanban import task_runs
+
     return task_runs(str(_pack(pack)["board"]), card)
 
 
 def comment(card: str, text: str, author: str = "cockpit", pack=None) -> None:
     """A comment on a card. On a running card Hermes hands it to the live worker."""
     from .kanban import BoardWrites
+
     writes = BoardWrites(str(_pack(pack)["board"]))
     writes.comment(card, author, text)
     writes.flush()
@@ -142,11 +176,13 @@ def comment(card: str, text: str, author: str = "cockpit", pack=None) -> None:
 def answer(card: str, text: str, pack=None) -> dict:
     """The human's answer on a blocked card, with the same rules the Inbox applies."""
     from .acts import answer_card
+
     return answer_card(_pack(pack), card, text)
 
 
 def block(card: str, reason: str, kind: str = "", pack=None) -> None:
     from .kanban import BoardWrites, block_kind
+
     writes = BoardWrites(str(_pack(pack)["board"]))
     writes.block(card, reason, kind or block_kind(reason))
     writes.flush()
@@ -154,19 +190,30 @@ def block(card: str, reason: str, kind: str = "", pack=None) -> None:
 
 def unblock(card: str, pack=None) -> None:
     from .kanban import BoardWrites
+
     writes = BoardWrites(str(_pack(pack)["board"]))
     writes.unblock(card)
     writes.flush()
 
 
-def register_kickoff_mode(name: str, lane_kind: str, capacity_bucket: str = "dev", title_kind: str = "", preflight=(),
-                          text: str = "", label: str = "", owner: str = "") -> None:
+def register_kickoff_mode(
+    name: str,
+    lane_kind: str,
+    capacity_bucket: str = "dev",
+    title_kind: str = "",
+    preflight=(),
+    text: str = "",
+    label: str = "",
+    owner: str = "",
+) -> None:
     from .registry import register_kickoff_mode as register
+
     register(name, lane_kind, capacity_bucket, title_kind, preflight, text, label, owner)
 
 
 def register_card_kind(name: str, title: str, flow: str = "", role: str = "worker", owner: str = "") -> None:
     from .registry import register_card_kind as register
+
     register(name, title, flow, role, owner)
 
 
@@ -174,41 +221,50 @@ def inbox_row(plugin: str, row: dict) -> str:
     """A row on the human's Inbox: {id, icon, what, action_label, href, tone}. The same file contract a plugin may
     write itself: <records>/inbox/<plugin>/<id>.json."""
     from .inbox import put_row
+
     return put_row(plugin, row)
 
 
 def drop_inbox_row(plugin: str, row_id: str) -> bool:
     from .inbox import drop_row
+
     return drop_row(plugin, row_id)
 
 
 def wake_marker(plugin: str) -> str:
     """The file housekeeping touches when a card a plugin owns needs that plugin's attention."""
     from .inbox import wake_path
+
     return wake_path(plugin)
 
 
 def helper_run(name: str, verb: str, choice: str = "", background: bool = True, pack=None) -> dict:
     """Run one of the pack's helpers (helpers.yaml): its dependencies first, exit 3 when one is down."""
     from .helpers import run
+
     return run(_pack(pack), name, verb, choice, background)
 
 
 def helper_status(group: str = "", pack=None) -> dict:
     """The helper groups' status rows and each helper's last run."""
     from .helpers import status
+
     return status(_pack(pack), group)
 
 
-def outbox_create(ticket: str, kind: str, card: str, summary: str, payload: dict, created_by: str = "human", pack=None) -> dict:
+def outbox_create(
+    ticket: str, kind: str, card: str, summary: str, payload: dict, created_by: str = "human", pack=None
+) -> dict:
     """An intent in the outbox, with the outbox's own checks (ticket pattern, local references, skills)."""
     from .outbox import create
+
     return create(_pack(pack), ticket, kind, card, summary, payload, created_by=created_by)
 
 
 def halted(ticket: str) -> str:
     """'' when the ticket takes new cards; otherwise why it does not, in cockpit's words ("TASK-123 is halted ...")."""
     from .halt import describe, halted as record
+
     found = record(ticket or "")
     return describe(ticket, found) if found else ""
 
@@ -216,6 +272,7 @@ def halted(ticket: str) -> str:
 def resume_ticket(ticket: str) -> str:
     """Lift a ticket's halt, as the ticket page's Resume does. Closed cards stay closed."""
     from .acts import resume_ticket as resume
+
     return resume(ticket)
 
 
@@ -223,12 +280,14 @@ def own_tickets(plugin: str, tickets) -> int:
     """The tickets this plugin runs itself, the whole list, rewritten on each of its passes. Cockpit's watchers leave
     their follow-up to it: a real CI failure on one of them opens no intake card waiting for the human."""
     from .owners import own
+
     return own(plugin, tickets)
 
 
 def ticket_owner(ticket: str) -> str:
     """The plugin that runs this ticket, or ''."""
     from .owners import owner_of
+
     return owner_of(ticket)
 
 
@@ -237,20 +296,26 @@ def watch_prs(plugin: str, prs) -> int:
     pass. Cockpit's PR watch follows them like its own: the human gets a merge row once the plugin marks one ready, and a
     ticket's ticket-done ack once every PR of it is merged and nothing of it is open."""
     from .owners import own_prs
+
     return own_prs(plugin, prs)
 
 
 def done_waiting(tickets) -> list:
     """The ticket-done items of these tickets still waiting for the human's ack: [{id, ticket}]."""
     from .intents import all_intents
+
     wanted = set(tickets or ())
-    return [{"id": row["id"], "ticket": row["ticket"]} for row in all_intents()
-            if row.get("type") == "ticket-done" and row.get("status") == "pending" and row.get("ticket") in wanted]
+    return [
+        {"id": row["id"], "ticket": row["ticket"]}
+        for row in all_intents()
+        if row.get("type") == "ticket-done" and row.get("status") == "pending" and row.get("ticket") in wanted
+    ]
 
 
 def ack_tickets(tickets) -> list:
     """Acknowledge every waiting ticket-done item of these tickets, as the human's Confirm done does one: the ids."""
     from .outbox import ack
+
     return [ack(row["id"])["id"] for row in done_waiting(tickets)]
 
 
@@ -258,15 +323,26 @@ def card_thread(card: str, pack=None) -> dict:
     """A card's state and what was said on it, for a plugin answering on the human's behalf: {id, title, status,
     block_kind, blocked_at, comments: [{author, body, at}]}, comments oldest first."""
     from .lanefeed import card as card_view
+
     shown = card_view(_pack(pack), card)
     # waiting since it blocked, or since Hermes parked a repeated block in triage
-    blocked = [event["ts"] for event in shown.get("events") or [] if event.get("kind") in ("blocked", "block_loop_detected")]
+    blocked = [
+        event["ts"] for event in shown.get("events") or [] if event.get("kind") in ("blocked", "block_loop_detected")
+    ]
     events = shown.get("events") or []
     # Hermes keeps declining to restart it (the last thing on it is a respawn guard): an answered card that is not moving
     guarded = bool(events) and events[-1].get("kind") == "respawn_guarded"
-    return {"id": card, "title": shown.get("title") or "", "status": shown.get("status") or "", "block_kind": shown.get("block_kind") or "",
-            "blocked_at": blocked[-1] if blocked else "", "guarded": guarded,
-            "comments": [{"author": item["author"], "body": item["body"], "at": item["ts"]} for item in shown.get("comments") or []]}
+    return {
+        "id": card,
+        "title": shown.get("title") or "",
+        "status": shown.get("status") or "",
+        "block_kind": shown.get("block_kind") or "",
+        "blocked_at": blocked[-1] if blocked else "",
+        "guarded": guarded,
+        "comments": [
+            {"author": item["author"], "body": item["body"], "at": item["ts"]} for item in shown.get("comments") or []
+        ],
+    }
 
 
 def hand_over_card(card: str, pack=None) -> str:
@@ -278,6 +354,7 @@ def hand_over_card(card: str, pack=None) -> str:
     from .lanefeed import card as card_view
     from .lanes import lanes_of
     from .settings import load as load_settings
+
     data = _pack(pack)
     current = str(card_view(data, card).get("assignee") or "")
     kind = _re.sub(r"-\d+$", "", current)
@@ -298,6 +375,7 @@ def hand_over_card(card: str, pack=None) -> str:
 def held_intents(tickets) -> list:
     """These tickets' outbox items held for the human: what was held and why, with what a push sends."""
     from .intents import all_intents
+
     wanted = set(tickets or ())
     found = []
     for row in all_intents():
@@ -305,11 +383,33 @@ def held_intents(tickets) -> list:
         if row.get("status") != "held" or row.get("ticket") not in wanted or hold.get("waits") != "human":
             continue
         payload = row.get("payload") or {}
-        found.append({"id": row["id"], "ticket": row["ticket"], "type": row.get("type") or "", "summary": row.get("agent_summary") or "",
-                      "created_by": row.get("created_by") or "", "hold": {key: hold.get(key) for key in ("reason", "ask", "options", "time")},
-                      "protected": _protected_target(row),
-                      "payload": {key: payload.get(key) for key in ("repo", "branch", "publish_as", "base", "sha", "commits", "files",
-                                                                     "diffstat", "foreign", "fixups", "remote_sha")}})
+        found.append(
+            {
+                "id": row["id"],
+                "ticket": row["ticket"],
+                "type": row.get("type") or "",
+                "summary": row.get("agent_summary") or "",
+                "created_by": row.get("created_by") or "",
+                "hold": {key: hold.get(key) for key in ("reason", "ask", "options", "time")},
+                "protected": _protected_target(row),
+                "payload": {
+                    key: payload.get(key)
+                    for key in (
+                        "repo",
+                        "branch",
+                        "publish_as",
+                        "base",
+                        "sha",
+                        "commits",
+                        "files",
+                        "diffstat",
+                        "foreign",
+                        "fixups",
+                        "remote_sha",
+                    )
+                },
+            }
+        )
     return found
 
 
@@ -318,11 +418,12 @@ def _protected_target(row, pack=None) -> bool:
     decision alone, never a plugin's on their behalf."""
     from .gitpush import protected, repo_branch
     from .intents import PUSHES
+
     payload = row.get("payload") or {}
     try:
         pack = _pack(pack)
     except Exception:
-        return True   # unknown means it stays with the human
+        return True  # unknown means it stays with the human
     repo = payload.get("repo") or ""
     if row.get("type") in PUSHES:
         return (payload.get("publish_as") or payload.get("branch") or "") in protected(pack, repo)
@@ -336,19 +437,29 @@ def decide_intent(iid: str, decision: str, note: str = "", by: str = "plugin", p
     then sends it), send_back (to its lane with `note`), or drop. The item records who decided and why."""
     from .errors import CockpitError
     from .outbox import drop, endorse, load
+
     intent = load(iid)
     if intent.get("status") != "held":
         raise CockpitError(f"{iid} is {intent.get('status')}: only a held item is decided")
     data = _pack(pack)
     from .outbox import OWNER
+
     if decision == "confirm" and by != OWNER and _protected_target(intent, data):
         raise CockpitError(f"{iid} writes a protected branch or picks a PR base: only the human confirms it")
     if decision == "confirm":
         reason = (intent.get("hold") or {}).get("reason") or "held"
-        return endorse(iid, intent.get("risk_hint") or "low", f"confirmed by {by}: {reason}" + (f" — {note}" if note else ""), by,
-                       "", "", pack=data)
+        return endorse(
+            iid,
+            intent.get("risk_hint") or "low",
+            f"confirmed by {by}: {reason}" + (f" — {note}" if note else ""),
+            by,
+            "",
+            "",
+            pack=data,
+        )
     if decision == "send_back":
         from .gate import return_intent
+
         return return_intent(data, iid, note or f"sent back by {by}", actor=by)
     if decision == "drop":
         return drop(iid, f"dropped by {by}" + (f": {note}" if note else ""))
@@ -359,9 +470,15 @@ def require(version: int) -> None:
     """A plugin calls this first with the API version it was built for: any version from API_MIN_SUPPORTED to
     API_VERSION is served; a newer one, or one this kernel no longer carries, refuses and says which side to update."""
     if not isinstance(version, (int, float)):
-        raise CockpitError(f"cockpit API {API_VERSION}, not {version!r}: the version a plugin was built for is a number")
+        raise CockpitError(
+            f"cockpit API {API_VERSION}, not {version!r}: the version a plugin was built for is a number"
+        )
     if version > API_VERSION:
-        raise CockpitError(f"cockpit API {API_VERSION}, not {version}: the plugin was built for a newer cockpit (update cockpit)")
+        raise CockpitError(
+            f"cockpit API {API_VERSION}, not {version}: the plugin was built for a newer cockpit (update cockpit)"
+        )
     if version < API_MIN_SUPPORTED:
-        raise CockpitError(f"cockpit API {API_VERSION}, not {version}: this cockpit serves {API_MIN_SUPPORTED} and later "
-                           "(update the plugin)")
+        raise CockpitError(
+            f"cockpit API {API_VERSION}, not {version}: this cockpit serves {API_MIN_SUPPORTED} and later "
+            "(update the plugin)"
+        )

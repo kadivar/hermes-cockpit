@@ -5,6 +5,7 @@
 A dry run still reads (so what it prints carries real ids) and records every write instead of sending it.
 `forge.host` names a GitHub Enterprise host; without it this is github.com and `gh` is called with no host at all.
 """
+
 import json
 import os
 import subprocess
@@ -16,11 +17,15 @@ from .base import Forge
 from ..store import dump_json
 
 HOST = "github.com"
-THREADS = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100)"
-           "{nodes{id isResolved isOutdated comments(first:100){nodes{databaseId url createdAt author{login}}}}}}}}")
+THREADS = (
+    "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100)"
+    "{nodes{id isResolved isOutdated comments(first:100){nodes{databaseId url createdAt author{login}}}}}}}}"
+)
 RESOLVE = "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}"
-ADD_THREAD = ("mutation($review:ID!,$path:String!,$body:String!,$line:Int!,$side:DiffSide){addPullRequestReviewThread(input:"
-              "{pullRequestReviewId:$review,path:$path,body:$body,line:$line,side:$side}){thread{id comments(first:1){nodes{databaseId}}}}}")
+ADD_THREAD = (
+    "mutation($review:ID!,$path:String!,$body:String!,$line:Int!,$side:DiffSide){addPullRequestReviewThread(input:"
+    "{pullRequestReviewId:$review,path:$path,body:$body,line:$line,side:$side}){thread{id comments(first:1){nodes{databaseId}}}}}"
+)
 READY = "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}"
 GREEN = ("success", "skipped", "neutral")
 LISTED = "number,title,body,headRefName,headRefOid,baseRefName,url,createdAt,mergedAt,author,files"
@@ -50,7 +55,8 @@ class GitHubForge(Forge):
 
     def __init__(self, pack, dry_run: bool = False, runner=None):
         forge = (pack or {}).get("forge") or {}
-        from ..pack import forge_org   # the one reader of the organisation's two spellings
+        from ..pack import forge_org  # the one reader of the organisation's two spellings
+
         self.org = forge.get("org") or forge_org(pack) or ""
         self.human_login = forge.get("human_login") or ""
         self.host = forge.get("host") or HOST
@@ -75,7 +81,9 @@ class GitHubForge(Forge):
             if path:
                 os.unlink(path)
         if done.returncode != 0:
-            raise CockpitError(f"gh api {' '.join(args[:3])}: {(done.stderr or done.stdout or 'failed').strip()[-300:]}")
+            raise CockpitError(
+                f"gh api {' '.join(args[:3])}: {(done.stderr or done.stdout or 'failed').strip()[-300:]}"
+            )
         text = (done.stdout or "").strip()
         try:
             return json.loads(text) if text else {}
@@ -119,18 +127,22 @@ class GitHubForge(Forge):
     @staticmethod
     def _pause_said(until: float) -> str:
         import time
-        return ("GitHub is refusing requests for a moment (its secondary rate limit, not the hourly quota): "
-                f"try again after {time.strftime('%H:%M:%S', time.localtime(until))}")
+
+        return (
+            "GitHub is refusing requests for a moment (its secondary rate limit, not the hourly quota): "
+            f"try again after {time.strftime('%H:%M:%S', time.localtime(until))}"
+        )
 
     @staticmethod
     def _pause_file() -> str:
         from .paths import watch_dir
+
         return os.path.join(watch_dir(), "forge-pause.json")
 
     def _pause_until(self) -> float:
         try:
             return float(json.load(open(self._pause_file(), encoding="utf-8")).get("until") or 0)
-        except Exception:   # noqa: BLE001 - no file, no workspace bound, or a damaged file: no pause is known
+        except Exception:  # noqa: BLE001 - no file, no workspace bound, or a damaged file: no pause is known
             return 0.0
 
     def _set_pause(self, until: float) -> None:
@@ -138,11 +150,11 @@ class GitHubForge(Forge):
             path = self._pause_file()
             os.makedirs(os.path.dirname(path), exist_ok=True)
             dump_json(path, {"until": until})
-        except Exception:   # noqa: BLE001 - the pause is advice to the other processes; this call still says it
+        except Exception:  # noqa: BLE001 - the pause is advice to the other processes; this call still says it
             pass
 
-    retry_after = 4       # seconds before the one new try
-    pause_seconds = 90    # how long every process leaves GitHub alone after a second refusal
+    retry_after = 4  # seconds before the one new try
+    pause_seconds = 90  # how long every process leaves GitHub alone after a second refusal
     pause = staticmethod(__import__("time").sleep)
     clock = staticmethod(__import__("time").time)
 
@@ -178,7 +190,9 @@ class GitHubForge(Forge):
             return {"changed": False, "etag": etag, "body": None}
         if done.returncode != 0:
             raise CockpitError(f"gh api {path}: {(done.stderr or done.stdout or 'failed').strip()[-300:]}")
-        found = next((line.split(":", 1)[1].strip() for line in head.split("\n") if line.lower().startswith("etag:")), "")
+        found = next(
+            (line.split(":", 1)[1].strip() for line in head.split("\n") if line.lower().startswith("etag:")), ""
+        )
         try:
             body = json.loads(text) if text.strip() else {}
         except ValueError:
@@ -226,6 +240,7 @@ class GitHubForge(Forge):
 
     def list_prs(self, repo: str, state: str, base: str = "", runner=None) -> list:
         from ..gh import ForgeError, run_json
+
         args = ["gh", "pr", "list", "--repo", self._cli_repo(repo), "--state", state, "--limit", "40", "--json", LISTED]
         if base:
             args.extend(["--base", base])
@@ -236,7 +251,11 @@ class GitHubForge(Forge):
         return data if isinstance(data, list) else []
 
     def create_pr(self, repo: str, title: str, body: str, head: str, base: str) -> dict:
-        return self.write("POST", f"repos/{self.repo(repo)}/pulls", {"title": title, "body": body, "head": head, "base": base, "draft": False})
+        return self.write(
+            "POST",
+            f"repos/{self.repo(repo)}/pulls",
+            {"title": title, "body": body, "head": head, "base": base, "draft": False},
+        )
 
     def update_pr(self, repo: str, number, fields: dict) -> dict:
         return self.write("PATCH", f"repos/{self.repo(repo)}/pulls/{number}", fields)
@@ -283,7 +302,9 @@ class GitHubForge(Forge):
         return bad
 
     def runs(self, repo: str, sha: str) -> list:
-        return (self.get(f"repos/{self.repo(repo)}/actions/runs?head_sha={sha}&per_page=100") or {}).get("workflow_runs") or []
+        return (self.get(f"repos/{self.repo(repo)}/actions/runs?head_sha={sha}&per_page=100") or {}).get(
+            "workflow_runs"
+        ) or []
 
     def runs_if_changed(self, repo: str, sha: str, etag: str = "") -> dict:
         found = self.get_if_changed(f"repos/{self.repo(repo)}/actions/runs?head_sha={sha}&per_page=100", etag)
@@ -304,25 +325,53 @@ class GitHubForge(Forge):
         prefix = f"repos/{self.repo(repo)}"
         rows = []
         for item in self.get(f"{prefix}/issues/{number}/comments?per_page=100") or []:
-            rows.append({"id": f"issue:{item['id']}", "kind": "comment", "author": (item.get("user") or {}).get("login") or "",
-                         "body": item.get("body") or "", "url": item.get("html_url") or "", "at": item.get("created_at") or ""})
+            rows.append(
+                {
+                    "id": f"issue:{item['id']}",
+                    "kind": "comment",
+                    "author": (item.get("user") or {}).get("login") or "",
+                    "body": item.get("body") or "",
+                    "url": item.get("html_url") or "",
+                    "at": item.get("created_at") or "",
+                }
+            )
         for item in self.get(f"{prefix}/pulls/{number}/comments?per_page=100") or []:
-            rows.append({"id": f"inline:{item['id']}", "kind": "inline", "author": (item.get("user") or {}).get("login") or "",
-                         "body": item.get("body") or "", "path": item.get("path") or "", "url": item.get("html_url") or "",
-                         "at": item.get("created_at") or "", "in_reply_to": item.get("in_reply_to_id") or item.get("in_reply_to")})
+            rows.append(
+                {
+                    "id": f"inline:{item['id']}",
+                    "kind": "inline",
+                    "author": (item.get("user") or {}).get("login") or "",
+                    "body": item.get("body") or "",
+                    "path": item.get("path") or "",
+                    "url": item.get("html_url") or "",
+                    "at": item.get("created_at") or "",
+                    "in_reply_to": item.get("in_reply_to_id") or item.get("in_reply_to"),
+                }
+            )
         for item in self.get(f"{prefix}/pulls/{number}/reviews?per_page=100") or []:
             if item.get("state") == "PENDING":
                 continue
-            rows.append({"id": f"review:{item['id']}", "kind": "review", "author": (item.get("user") or {}).get("login") or "",
-                         "body": item.get("body") or "", "url": item.get("html_url") or "", "at": item.get("submitted_at") or "",
-                         "review_state": item.get("state") or "", "commit": item.get("commit_id") or ""})
+            rows.append(
+                {
+                    "id": f"review:{item['id']}",
+                    "kind": "review",
+                    "author": (item.get("user") or {}).get("login") or "",
+                    "body": item.get("body") or "",
+                    "url": item.get("html_url") or "",
+                    "at": item.get("submitted_at") or "",
+                    "review_state": item.get("state") or "",
+                    "commit": item.get("commit_id") or "",
+                }
+            )
         return sorted(rows, key=lambda row: (row["at"], row["id"]))
 
     def add_comment(self, repo: str, number, body: str) -> dict:
         return self.write("POST", f"repos/{self.repo(repo)}/issues/{number}/comments", {"body": body})
 
     def reply(self, repo: str, number, comment_id, body: str) -> dict:
-        return self.write("POST", f"repos/{self.repo(repo)}/pulls/{number}/comments/{comment_id}/replies", {"body": body})
+        return self.write(
+            "POST", f"repos/{self.repo(repo)}/pulls/{number}/comments/{comment_id}/replies", {"body": body}
+        )
 
     def edit_review_comment(self, repo: str, comment_id, body: str) -> None:
         self.write("PATCH", f"repos/{self.repo(repo)}/pulls/comments/{comment_id}", {"body": body})
@@ -352,17 +401,32 @@ class GitHubForge(Forge):
         return self.get(f"repos/{self.repo(repo)}/pulls/{number}/reviews/{review}/comments") or []
 
     def create_review(self, repo: str, number, commit: str, threads: list) -> dict:
-        return self.write("POST", f"repos/{self.repo(repo)}/pulls/{number}/reviews", {"commit_id": commit, "body": "", "comments": threads})
+        return self.write(
+            "POST",
+            f"repos/{self.repo(repo)}/pulls/{number}/reviews",
+            {"commit_id": commit, "body": "", "comments": threads},
+        )
 
     def add_review_thread(self, repo: str, number, review: dict, thread: dict) -> None:
-        self.graphql(ADD_THREAD, {"review": review.get("node_id"), "path": thread["path"], "body": thread["body"], "line": thread["line"],
-                                  "side": thread["side"]}, write=True)
+        self.graphql(
+            ADD_THREAD,
+            {
+                "review": review.get("node_id"),
+                "path": thread["path"],
+                "body": thread["body"],
+                "line": thread["line"],
+                "side": thread["side"],
+            },
+            write=True,
+        )
 
     def update_review(self, repo: str, number, review, body: str) -> None:
         self.write("PUT", f"repos/{self.repo(repo)}/pulls/{number}/reviews/{review}", {"body": body})
 
     def submit_review(self, repo: str, number, review, event: str, body: str) -> None:
-        self.write("POST", f"repos/{self.repo(repo)}/pulls/{number}/reviews/{review}/events", {"event": event, "body": body})
+        self.write(
+            "POST", f"repos/{self.repo(repo)}/pulls/{number}/reviews/{review}/events", {"event": event, "body": body}
+        )
 
     def discard_review(self, repo: str, number, review) -> None:
         self.write("DELETE", f"repos/{self.repo(repo)}/pulls/{number}/reviews/{review}")
@@ -373,8 +437,18 @@ class GitHubForge(Forge):
 
     def compare_diff(self, repo: str, base: str, head: str) -> str:
         try:
-            done = subprocess.run([*self._api(), f"repos/{self.repo(repo)}/compare/{base}...{head}", "-H", "Accept: application/vnd.github.diff"],
-                                  capture_output=True, text=True, timeout=15, check=False)
+            done = subprocess.run(
+                [
+                    *self._api(),
+                    f"repos/{self.repo(repo)}/compare/{base}...{head}",
+                    "-H",
+                    "Accept: application/vnd.github.diff",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
         except (OSError, subprocess.SubprocessError):
             return ""
         return done.stdout if done.returncode == 0 else ""
@@ -383,7 +457,10 @@ class GitHubForge(Forge):
         try:
             done = subprocess.run(
                 ["gh", "pr", "diff", str(number), "--repo", self._cli_repo(repo)],
-                capture_output=True, text=True, timeout=8, check=False,
+                capture_output=True,
+                text=True,
+                timeout=8,
+                check=False,
             )
         except (OSError, subprocess.TimeoutExpired):
             return ""
@@ -394,50 +471,79 @@ class GitHubForge(Forge):
     # ---- search
     def review_requests(self) -> list:
         import urllib.parse
+
         query = urllib.parse.quote(f"is:pr is:open review-requested:{self.me()} org:{self.org}")
         rows = []
         for item in (self.get(f"search/issues?q={query}&per_page=20") or {}).get("items") or []:
-            rows.append({"repo": str(item.get("repository_url") or "").rsplit("/", 1)[-1], "number": item.get("number"),
-                         "title": item.get("title") or ""})
+            rows.append(
+                {
+                    "repo": str(item.get("repository_url") or "").rsplit("/", 1)[-1],
+                    "number": item.get("number"),
+                    "title": item.get("title") or "",
+                }
+            )
         return rows
 
     # ---- issues
     @staticmethod
     def _issue_view(found: dict) -> dict:
-        return {"number": found.get("number"), "title": found.get("title") or "", "body": found.get("body") or "",
-                "state": found.get("state") or "open",
-                "labels": sorted(str((row.get("name") if isinstance(row, dict) else row) or "") for row in found.get("labels") or []),
-                "author": (found.get("user") or {}).get("login") or "",
-                "assignees": [str((row or {}).get("login") or "") for row in found.get("assignees") or []], "url": found.get("html_url") or ""}
+        return {
+            "number": found.get("number"),
+            "title": found.get("title") or "",
+            "body": found.get("body") or "",
+            "state": found.get("state") or "open",
+            "labels": sorted(
+                str((row.get("name") if isinstance(row, dict) else row) or "") for row in found.get("labels") or []
+            ),
+            "author": (found.get("user") or {}).get("login") or "",
+            "assignees": [str((row or {}).get("login") or "") for row in found.get("assignees") or []],
+            "url": found.get("html_url") or "",
+        }
 
     @staticmethod
     def _issue_comment_view(found: dict) -> dict:
-        return {"id": found.get("id"), "author": (found.get("user") or {}).get("login") or "", "body": found.get("body") or "",
-                "url": found.get("html_url") or "", "created": found.get("created_at") or "",
-                "updated": found.get("updated_at") or found.get("created_at") or ""}
+        return {
+            "id": found.get("id"),
+            "author": (found.get("user") or {}).get("login") or "",
+            "body": found.get("body") or "",
+            "url": found.get("html_url") or "",
+            "created": found.get("created_at") or "",
+            "updated": found.get("updated_at") or found.get("created_at") or "",
+        }
 
     def issue(self, repo: str, number) -> dict:
         found = self.get(f"repos/{self.repo(repo)}/issues/{number}")
         if not isinstance(found, dict) or not found.get("number"):
             raise CockpitError(f"no issue {self.repo(repo)}#{number}")
-        if found.get("pull_request") is not None:   # the issues API answers for a pull request too
+        if found.get("pull_request") is not None:  # the issues API answers for a pull request too
             raise CockpitError(f"{self.repo(repo)}#{number} is a pull request, not an issue")
         return self._issue_view(found)
 
     def create_issue(self, repo: str, title: str, body: str, labels=(), assignees=()) -> dict:
-        made = self.write("POST", f"repos/{self.repo(repo)}/issues", {"title": title, "body": body or "", **({"labels": list(labels)} if labels else {}),
-                                                                      **({"assignees": list(assignees)} if assignees else {})})
+        made = self.write(
+            "POST",
+            f"repos/{self.repo(repo)}/issues",
+            {
+                "title": title,
+                "body": body or "",
+                **({"labels": list(labels)} if labels else {}),
+                **({"assignees": list(assignees)} if assignees else {}),
+            },
+        )
         return made if self.dry_run else self._issue_view(made if isinstance(made, dict) else {})
 
     def update_issue(self, repo: str, number, fields: dict) -> dict:
         unknown = sorted(set(fields) - {"title", "body", "state"})
         if unknown or fields.get("state", "open") not in ("open", "closed"):
-            raise CockpitError(f"an issue's title, body and state (open, closed) are edited, not {', '.join(unknown) or fields.get('state')}")
+            raise CockpitError(
+                f"an issue's title, body and state (open, closed) are edited, not {', '.join(unknown) or fields.get('state')}"
+            )
         made = self.write("PATCH", f"repos/{self.repo(repo)}/issues/{number}", dict(fields))
         return made if self.dry_run else self._issue_view(made if isinstance(made, dict) else {})
 
     def issue_comments(self, repo: str, number, since=None) -> list:
         import urllib.parse
+
         asked = f"&since={urllib.parse.quote(str(since), safe=':')}" if since else ""
         found = self.get(f"repos/{self.repo(repo)}/issues/{number}/comments?per_page=100{asked}") or []
         return [self._issue_comment_view(item) for item in found if isinstance(item, dict) and item.get("id")]
@@ -451,7 +557,20 @@ class GitHubForge(Forge):
 
 
 # what a forge answered before the protocol: an object with these may stand in for one (a test's double, a pack's own)
-BEFORE = ("org", "human_login", "dry_run", "writes", "repo", "me", "url", "pr", "pr_for_head", "labels", "checks", "threads")
+BEFORE = (
+    "org",
+    "human_login",
+    "dry_run",
+    "writes",
+    "repo",
+    "me",
+    "url",
+    "pr",
+    "pr_for_head",
+    "labels",
+    "checks",
+    "threads",
+)
 
 
 class Wrapped(GitHubForge):
@@ -459,7 +578,7 @@ class Wrapped(GitHubForge):
     the first operations: read as a GitHub forge over it. What it answers itself it still answers; every operation named
     since is made of its get, write and graphql, so it is asked exactly what it was asked before."""
 
-    def __init__(self, inner):   # noqa: super().__init__ reads a pack; this forge is whatever the object is
+    def __init__(self, inner):  # noqa: super().__init__ reads a pack; this forge is whatever the object is
         self._inner = inner
         self._me = ""
         self.writes = []
@@ -468,7 +587,11 @@ class Wrapped(GitHubForge):
                 setattr(self, name, getattr(inner, name))
 
     def capabilities(self) -> frozenset:
-        return frozenset(name for name in base.CAPABILITIES if name != base.CONDITIONAL_READS or hasattr(self._inner, "get_if_changed"))
+        return frozenset(
+            name
+            for name in base.CAPABILITIES
+            if name != base.CONDITIONAL_READS or hasattr(self._inner, "get_if_changed")
+        )
 
     def get(self, path: str):
         return self._inner.get(path)

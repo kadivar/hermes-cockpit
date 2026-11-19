@@ -4,6 +4,7 @@
 (a bare `cockpit` is on nobody's PATH by default), the seats re-rendered on the new kernel, doctor, and the Desktop started
 again when its UI changed. One line, the steps joined with &&, so a copy and a paste do it all and stop at the first
 failure. The same shape serves the Settings page, the Inbox row and `cockpit update apply`."""
+
 import os
 import shlex
 import shutil
@@ -27,6 +28,7 @@ def launcher(name: str = "cockpit", root: str = "") -> str:
     """The command that runs this plugin's `bin/<name>` here: the link `cockpit setup` made under the Hermes home's bin
     when it exists, else the checkout's own script; on Windows the script through the checkout's venv python, else `py -3`."""
     from .paths import PLUGIN_ROOT, hermes_home
+
     root = root or PLUGIN_ROOT
     script = os.path.join(root, "bin", name)
     if _os_name() == "nt":
@@ -46,7 +48,10 @@ def desktop_restart() -> dict:
     """The Desktop quit and started again where a command can do it (macOS); elsewhere a reminder that prints last, so
     the line still ends on what is left to do by hand."""
     if _platform() == "darwin":
-        return {"what": "restart the Desktop", "command": "osascript -e 'quit app \"Hermes\"' && sleep 3 && open -a Hermes"}
+        return {
+            "what": "restart the Desktop",
+            "command": "osascript -e 'quit app \"Hermes\"' && sleep 3 && open -a Hermes",
+        }
     if _os_name() == "nt":
         return {"what": "restart the Desktop", "command": 'echo "now quit the Hermes Desktop and start it again"'}
     return {"what": "restart the Desktop", "command": "echo 'now quit the Hermes Desktop and start it again'"}

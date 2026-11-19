@@ -14,6 +14,7 @@ covered by `REUSE.toml` instead; `tests/test_every_file_states_its_copyright_and
 
 Standard library only, and no syntax newer than Python 3.9.
 """
+
 import os
 import re
 import subprocess
@@ -26,8 +27,17 @@ LINES = (f"SPDX-FileCopyrightText: {HOLDER}", f"SPDX-License-Identifier: {LICENC
 
 # The comment a suffix takes: (opening, closing).
 HASH, SLASH, BLOCK = ("# ", ""), ("// ", ""), ("/* ", " */")
-SUFFIXES = {".py": HASH, ".sh": HASH, ".yaml": HASH, ".yml": HASH, ".toml": HASH,
-            ".js": SLASH, ".mjs": SLASH, ".cjs": SLASH, ".css": BLOCK}
+SUFFIXES = {
+    ".py": HASH,
+    ".sh": HASH,
+    ".yaml": HASH,
+    ".yml": HASH,
+    ".toml": HASH,
+    ".js": SLASH,
+    ".mjs": SLASH,
+    ".cjs": SLASH,
+    ".css": BLOCK,
+}
 
 # Never headed, whatever the type; REUSE.toml states the copyright and licence of each.
 #   starter/         `cockpit init` copies it into a user's pack, where the files are the user's own
@@ -36,8 +46,15 @@ SUFFIXES = {".py": HASH, ".sh": HASH, ".yaml": HASH, ".yml": HASH, ".toml": HASH
 #   kernel/schema/   written by scripts/gen
 #   dashboard/dist/  what a build of dashboard/src wrote
 #   desktop/plugin.js  the bundle `npm run build` writes; it also carries third-party code
-UNHEADED = ("starter/", "LICENSES/", "docs/reference/", "kernel/schema/", "dashboard/dist/", "desktop/plugin.js",
-            "desktop/node_modules/")
+UNHEADED = (
+    "starter/",
+    "LICENSES/",
+    "docs/reference/",
+    "kernel/schema/",
+    "dashboard/dist/",
+    "desktop/plugin.js",
+    "desktop/node_modules/",
+)
 
 HEAD = 8  # a header is looked for in this many leading lines
 CODING = re.compile(r"^[ \t\f]*#.*?coding[:=][ \t]*[-\w.]+")
@@ -47,8 +64,12 @@ DIRECTIVE = re.compile(r"^#\s*yaml-language-server:")
 
 def tracked(root: str = ROOT) -> list:
     """Every file git tracks or would track (new and not ignored), as repository paths."""
-    out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root,
-                         stdout=subprocess.PIPE, check=True).stdout.decode("utf-8")
+    out = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=root,
+        stdout=subprocess.PIPE,
+        check=True,
+    ).stdout.decode("utf-8")
     return sorted(path for path in out.split("\0") if path and os.path.isfile(os.path.join(root, path)))
 
 
@@ -108,7 +129,7 @@ def read(root: str, path: str):
 def missing(root: str = ROOT, paths=None) -> dict:
     """Every file that takes a header and lacks one, with the text it should hold."""
     found = {}
-    for path in (paths if paths else tracked(root)):
+    for path in paths if paths else tracked(root):
         text = read(root, path)
         new = with_header(path, text) if text is not None else None
         if new is not None:
@@ -125,7 +146,9 @@ def main(argv) -> int:
     if argv[0] == "--check":
         for path in sorted(found):
             print(f"no licence header: {path}")
-        print(f"headers: {len(found)} file(s) lack the header: scripts/headers --write adds it" if found else "headers ok")
+        print(
+            f"headers: {len(found)} file(s) lack the header: scripts/headers --write adds it" if found else "headers ok"
+        )
         return 1 if found else 0
     for path, text in sorted(found.items()):
         # the same file is written in place, so its mode (an executable stays one) is kept

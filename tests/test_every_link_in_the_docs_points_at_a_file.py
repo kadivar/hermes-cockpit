@@ -3,6 +3,7 @@
 """The README and the pages under docs/ are what a stranger reads first: every relative link points at a file that is
 there (and at a heading that is there, when it names one), the README stays one screen long, every recipe has the same
 five headings, and the architecture page names every module of the kernel."""
+
 import os
 import re
 
@@ -23,7 +24,10 @@ FENCE = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)
 
 
 def _pages() -> list:
-    found = [os.path.join(ROOT, name) for name in ("README.md", "SECURITY.md", "SUPPORT.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md")]
+    found = [
+        os.path.join(ROOT, name)
+        for name in ("README.md", "SECURITY.md", "SUPPORT.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md")
+    ]
     for folder, _dirs, names in os.walk(os.path.join(ROOT, "docs")):
         found += [os.path.join(folder, name) for name in names if name.endswith(".md")]
     return sorted(path for path in found if os.path.isfile(path))
@@ -54,11 +58,27 @@ def _links(path: str) -> list:
 
 def test_the_readme_and_the_docs_are_there():
     names = {os.path.relpath(path, ROOT) for path in _pages()}
-    assert {"README.md", "SECURITY.md", "SUPPORT.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "docs/concepts.md", "docs/quickstart.md",
-            "docs/security.md", "docs/desktop-pages.md", "docs/plugins.md", "docs/customize/README.md",
-            "docs/contributing/architecture.md", "docs/operations/vault.md", "docs/operations/browser-and-recording.md",
-            "docs/operations/update.md", "docs/operations/worktrees.md", "docs/operations/migrating.md",
-            "docs/operations/replay.md", "docs/reference/pack-keys.md"} <= names
+    assert {
+        "README.md",
+        "SECURITY.md",
+        "SUPPORT.md",
+        "CHANGELOG.md",
+        "CODE_OF_CONDUCT.md",
+        "docs/concepts.md",
+        "docs/quickstart.md",
+        "docs/security.md",
+        "docs/desktop-pages.md",
+        "docs/plugins.md",
+        "docs/customize/README.md",
+        "docs/contributing/architecture.md",
+        "docs/operations/vault.md",
+        "docs/operations/browser-and-recording.md",
+        "docs/operations/update.md",
+        "docs/operations/worktrees.md",
+        "docs/operations/migrating.md",
+        "docs/operations/replay.md",
+        "docs/reference/pack-keys.md",
+    } <= names
 
 
 @pytest.mark.parametrize("page", [os.path.relpath(path, ROOT) for path in _pages()])
@@ -128,9 +148,9 @@ def test_the_architecture_page_names_every_module_of_the_kernel_once():
         cells = row.split("|")
         if len(cells) > 3 and cells[1].strip().startswith("**"):
             named += re.findall(r"`([^`]+)`", cells[2])
-    assert sorted(set(named)) == sorted(named)                       # no module in two areas
-    assert set(named) - modules == set()                             # no module that is not there
-    assert modules - set(named) - UNNAMED_MODULES == set()           # none left out
+    assert sorted(set(named)) == sorted(named)  # no module in two areas
+    assert set(named) - modules == set()  # no module that is not there
+    assert modules - set(named) - UNNAMED_MODULES == set()  # none left out
     assert UNNAMED_MODULES <= modules
 
 

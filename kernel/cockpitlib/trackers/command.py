@@ -7,6 +7,7 @@ watch and the standup note use (comments, me, status) are run only for a pack th
 command written before they existed is never run with an action it does not know. A read the command answers with exit
 2 is one it does not have.
 """
+
 import json
 import os
 import subprocess
@@ -16,7 +17,7 @@ from . import base
 from .base import Tracker, Unsupported
 
 READS = {"comments": base.COMMENTS, "me": base.IDENTITY, "status": base.STATUS}
-NOT_IMPLEMENTED = 2   # a read action's exit when the command does not have it
+NOT_IMPLEMENTED = 2  # a read action's exit when the command does not have it
 
 
 class CommandTracker(Tracker):
@@ -24,8 +25,17 @@ class CommandTracker(Tracker):
 
     kind = "command"
     # the command is handed the whole intent: what it does with an attachment, a sprint or a component is its own
-    HAS = (base.SUMMARY, base.COMMENT, base.EDIT_COMMENT, base.ATTACHMENTS, base.CREATE, base.TRANSITION, base.ASSIGNEE, base.SPRINT,
-           base.COMPONENT)
+    HAS = (
+        base.SUMMARY,
+        base.COMMENT,
+        base.EDIT_COMMENT,
+        base.ATTACHMENTS,
+        base.CREATE,
+        base.TRANSITION,
+        base.ASSIGNEE,
+        base.SPRINT,
+        base.COMPONENT,
+    )
 
     @classmethod
     def offers(cls, config) -> frozenset:
@@ -34,14 +44,23 @@ class CommandTracker(Tracker):
     def _run(self, action: str, given: dict) -> dict:
         env = {**os.environ, "COCKPIT_TRACKER_ACTION": action}
         try:
-            done = subprocess.run(list(self.config["command"]), input=json.dumps(given), capture_output=True, text=True,
-                                  env=env, check=False, timeout=300)
+            done = subprocess.run(
+                list(self.config["command"]),
+                input=json.dumps(given),
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+                timeout=300,
+            )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise CockpitError(f"tracker command: {exc}") from exc
         if done.returncode == NOT_IMPLEMENTED and action in READS:
             raise Unsupported(f"the pack's tracker command has no read for {action}")
         if done.returncode != 0:
-            raise CockpitError(f"tracker command {action}: {(done.stderr or done.stdout).strip()[-300:] or done.returncode}")
+            raise CockpitError(
+                f"tracker command {action}: {(done.stderr or done.stdout).strip()[-300:] or done.returncode}"
+            )
         try:
             found = json.loads(done.stdout or "{}")
         except ValueError as exc:
@@ -96,6 +115,14 @@ class CommandTracker(Tracker):
                 continue
             author = str(row.get("author") or "")
             created = str(row.get("created") or "")
-            found.append({"id": str(row["id"]), "account": author, "author": author or "someone", "created": created,
-                          "updated": str(row.get("updated") or created), "text": str(row.get("body") or "").strip()})
+            found.append(
+                {
+                    "id": str(row["id"]),
+                    "account": author,
+                    "author": author or "someone",
+                    "created": created,
+                    "updated": str(row.get("updated") or created),
+                    "text": str(row.get("body") or "").strip(),
+                }
+            )
         return base.since_then(found, since)

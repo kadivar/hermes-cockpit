@@ -13,6 +13,7 @@ quiet too unless a human asked for it (``human_present``): a key that would ask 
 not used there, and the caller sees ``VaultLocked`` at once instead of a dialog or a blinking key. A key without a
 passphrase, or one gpg-agent caches, reads exactly as before.
 """
+
 import contextlib
 import contextvars
 import os
@@ -22,8 +23,8 @@ import time
 
 from .errors import CockpitError
 
-TIMEOUT = 45   # seconds a decrypt may wait, a card's touch included
-CODES = {      # gpg-error codes (low 16 bits of pkdecrypt_failed) -> what the human reads, and what it needs
+TIMEOUT = 45  # seconds a decrypt may wait, a card's touch included
+CODES = {  # gpg-error codes (low 16 bits of pkdecrypt_failed) -> what the human reads, and what it needs
     11: ("wrong passphrase", "passphrase"),
     85: ("the vault key is locked: unlock it first", "unlock"),
     62: ("the security key was not touched in time", "touch"),
@@ -32,7 +33,10 @@ CODES = {      # gpg-error codes (low 16 bits of pkdecrypt_failed) -> what the h
     108: ("the security key answered with an error", "card"),
     110: ("the security key was removed", "card"),
     112: ("the security key is not plugged in", "card"),
-    60: ("gpg-agent does not accept a passphrase from cockpit (no-allow-loopback-pinentry): run cockpit vault unlock in a terminal", "terminal"),
+    60: (
+        "gpg-agent does not accept a passphrase from cockpit (no-allow-loopback-pinentry): run cockpit vault unlock in a terminal",
+        "terminal",
+    ),
 }
 
 
@@ -45,7 +49,7 @@ class VaultLocked(CockpitError):
 
 
 _HUMAN = contextvars.ContextVar("cockpit_vault_human", default=False)
-_STATE = {}          # (GNUPGHOME, fingerprint) -> (when, state): the gate asks gpg-agent at most every few seconds
+_STATE = {}  # (GNUPGHOME, fingerprint) -> (when, state): the gate asks gpg-agent at most every few seconds
 STATE_SECONDS = 5
 
 
@@ -73,6 +77,7 @@ def at_terminal() -> bool:
 
 def _cached_state() -> dict:
     from .vault import sealed_to
+
     key = (os.environ.get("GNUPGHOME", ""), sealed_to())
     found = _STATE.get(key)
     if found and time.monotonic() - found[0] < STATE_SECONDS:
@@ -95,9 +100,14 @@ def quiet_gate() -> None:
     except (OSError, ValueError):
         return
     if state["secret"] == "card":
-        raise VaultLocked("the vault key is on a security key: it is used only when you ask (the Vault page, or cockpit vault unlock)", "card")
+        raise VaultLocked(
+            "the vault key is on a security key: it is used only when you ask (the Vault page, or cockpit vault unlock)",
+            "card",
+        )
     if state["secret"] == "disk" and state["protected"] and not state["cached"]:
-        raise VaultLocked("the vault key is locked: unlock it on the Vault page or with cockpit vault unlock", "passphrase")
+        raise VaultLocked(
+            "the vault key is locked: unlock it on the Vault page or with cockpit vault unlock", "passphrase"
+        )
 
 
 class VaultKey:
@@ -128,6 +138,7 @@ class VaultKey:
 
     def fingerprint(self) -> str:
         from .vault import sealed_to
+
         return sealed_to()
 
     def _secret_subkey(self, fingerprint: str):
@@ -139,13 +150,18 @@ class VaultKey:
         for line in _text(result.stdout).splitlines():
             parts = line.split(":")
             if parts[0] in ("sec", "ssb"):
-                last = {"caps": parts[11] if len(parts) > 11 else "", "token": parts[14] if len(parts) > 14 else "", "kind": parts[0]}
+                last = {
+                    "caps": parts[11] if len(parts) > 11 else "",
+                    "token": parts[14] if len(parts) > 14 else "",
+                    "kind": parts[0],
+                }
                 found.append(last)
             elif parts[0] == "grp" and last is not None and len(parts) > 9:
                 last["grip"] = parts[9]
         usable = [key for key in found if key.get("grip") and key["token"] not in ("", "#")]
-        chosen = next((key for key in usable if "e" in key["caps"].lower() and key["kind"] == "ssb"), None) \
-            or next((key for key in usable if "e" in key["caps"].lower()), None)
+        chosen = next((key for key in usable if "e" in key["caps"].lower() and key["kind"] == "ssb"), None) or next(
+            (key for key in usable if "e" in key["caps"].lower()), None
+        )
         if chosen is None:
             return "", "none"
         return chosen["grip"], "disk" if chosen["token"] == "+" else "card"
@@ -165,8 +181,15 @@ class VaultKey:
     def state(self) -> dict:
         """sealed, secret (none|disk|card), protected, cached, quiet (opens with nobody at the keyboard), needs."""
         fingerprint = self.fingerprint()
-        state = {"sealed": bool(fingerprint), "fingerprint": fingerprint, "secret": "none", "protected": False, "cached": False,
-                 "quiet": False, "needs": "unsealed" if not fingerprint else "elsewhere"}
+        state = {
+            "sealed": bool(fingerprint),
+            "fingerprint": fingerprint,
+            "secret": "none",
+            "protected": False,
+            "cached": False,
+            "quiet": False,
+            "needs": "unsealed" if not fingerprint else "elsewhere",
+        }
         if not fingerprint:
             return state
         grip, where = self._secret_subkey(fingerprint)
@@ -179,7 +202,7 @@ class VaultKey:
         protected = len(info) > 7 and info[7] == "P"
         state.update({"protected": protected, "cached": cached, "grip": grip})
         if where == "card":
-            state["needs"] = "card"   # a card may want its PIN or a touch at any decrypt: never in the background
+            state["needs"] = "card"  # a card may want its PIN or a touch at any decrypt: never in the background
             return state
         state["quiet"] = not protected or cached
         state["needs"] = "" if state["quiet"] else "passphrase"
@@ -197,6 +220,7 @@ class VaultKey:
     def probe(self) -> str:
         """A small sealed file with no secret in it: what unlock decrypts, so no record is opened to unlock."""
         from .vault import _encrypt, vault_dir
+
         path = os.path.join(vault_dir(), "probe.gpg")
         if not os.path.isfile(path):
             fingerprint = self.fingerprint()
@@ -212,8 +236,11 @@ class VaultKey:
         path = self.probe()
         # the probe's text goes to stdout and is dropped: GnuPG 2.5 writes --output through "<name>.part", and
         # "/dev/null.part" cannot be made ("error creating '/dev/null.part': Operation not permitted"), so no unlock worked
-        result = self._gpg(["--status-fd", "2", "--pinentry-mode", "loopback", "--passphrase-fd", "0", "--decrypt", path],
-                           (secret + "\n").encode(), timeout)
+        result = self._gpg(
+            ["--status-fd", "2", "--pinentry-mode", "loopback", "--passphrase-fd", "0", "--decrypt", path],
+            (secret + "\n").encode(),
+            timeout,
+        )
         if result.returncode != 0:
             raise _failure(_text(result.stderr))
         forget_state()
@@ -238,7 +265,9 @@ class VaultKey:
             return "vault locked: the security key asks for its PIN again"
         if state["secret"] == "disk" and state.get("grip"):
             self._agent(f"CLEAR_PASSPHRASE --mode=normal {state['grip']}")
-            return "vault locked" if state["protected"] else "vault key has no passphrase: it stays open on this machine"
+            return (
+                "vault locked" if state["protected"] else "vault key has no passphrase: it stays open on this machine"
+            )
         return "nothing to lock: the private key is not on this machine"
 
 
@@ -256,7 +285,9 @@ def _failure(status: str) -> VaultLocked:
         if "ERROR pkdecrypt_failed" in line:
             code = line.rsplit(" ", 1)[-1]
             if code.isdigit():
-                message, needs = CODES.get(int(code) & 0xFFFF, (f"the vault key did not open (gpg error {int(code) & 0xFFFF})", "unlock"))
+                message, needs = CODES.get(
+                    int(code) & 0xFFFF, (f"the vault key did not open (gpg error {int(code) & 0xFFFF})", "unlock")
+                )
                 return VaultLocked(message, needs)
     if "NO_SECKEY" in status:
         return VaultLocked("the private key is not on this machine: values stay closed here", "elsewhere")

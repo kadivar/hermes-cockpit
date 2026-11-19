@@ -6,12 +6,25 @@
 REPLAY_FORGE_READS names the recorded reads ({"login": …, "pulls": {"owner/name#7": {…}}}), REPLAY_CALLS the file every
 call is appended to, REPLAY_VIEW the view that was being captured when the call was made.
 """
+
 import json
 import os
 import re
 import sys
 
-LISTS = ("comments", "reviews", "files", "commits", "pulls", "labels", "jobs", "issues", "assignees", "reactions", "requested_reviewers")
+LISTS = (
+    "comments",
+    "reviews",
+    "files",
+    "commits",
+    "pulls",
+    "labels",
+    "jobs",
+    "issues",
+    "assignees",
+    "reactions",
+    "requested_reviewers",
+)
 THREADS = {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": []}}}}}
 
 
@@ -20,7 +33,9 @@ def note(kind: str, what: str) -> None:
     if not path:
         return
     with open(path, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps({"tool": "gh", "kind": kind, "what": what, "view": os.environ.get("REPLAY_VIEW") or ""}) + "\n")
+        handle.write(
+            json.dumps({"tool": "gh", "kind": kind, "what": what, "view": os.environ.get("REPLAY_VIEW") or ""}) + "\n"
+        )
 
 
 def fail(message: str) -> None:
@@ -83,7 +98,7 @@ def api(words: list) -> None:
             index += 2
         elif word in ("-H", "-f", "-F", "--jq", "-q", "--hostname", "--cache", "-t", "--template"):
             if word in ("-f", "-F") and method == "GET" and path != "graphql":
-                method = "POST"   # as gh does: a field makes the call a POST unless a method was named
+                method = "POST"  # as gh does: a field makes the call a POST unless a method was named
             index += 2
         elif word in ("-i", "--include"):
             include = True
@@ -107,13 +122,23 @@ def api(words: list) -> None:
     note("read", f"GET {path}")
     answer = rest(path)
     if include:
-        print("HTTP/2.0 200 OK\nEtag: W/\"replay\"\n\n" + json.dumps(answer))
+        print('HTTP/2.0 200 OK\nEtag: W/"replay"\n\n' + json.dumps(answer))
         return
     print(json.dumps(answer))
 
 
-READ_VERBS = {("pr", "list"), ("pr", "view"), ("pr", "diff"), ("pr", "checks"), ("run", "list"), ("run", "view"), ("auth", "status"),
-              ("repo", "view"), ("issue", "list"), ("issue", "view")}
+READ_VERBS = {
+    ("pr", "list"),
+    ("pr", "view"),
+    ("pr", "diff"),
+    ("pr", "checks"),
+    ("run", "list"),
+    ("run", "view"),
+    ("auth", "status"),
+    ("repo", "view"),
+    ("issue", "list"),
+    ("issue", "view"),
+}
 
 
 def main(argv: list) -> None:

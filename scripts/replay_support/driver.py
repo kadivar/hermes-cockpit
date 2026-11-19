@@ -5,6 +5,7 @@
 Standard library only until the kernel is imported, and the kernel is asked for nothing it does not have already: a
 route or a function a kernel version lacks is noted as skipped. One argument: the job file (JSON).
 """
+
 import contextlib
 import hashlib
 import importlib
@@ -37,6 +38,7 @@ def freeze(clock: Clock) -> None:
     """time and datetime answer the replay's moment. Before the kernel is imported: a module keeps the names it imported."""
     import datetime
     import time
+
     real_time = {name: getattr(time, name) for name in ("localtime", "gmtime", "strftime", "ctime")}
     time.time = lambda: clock.now
     time.time_ns = lambda: int(clock.now * 1_000_000_000)
@@ -84,7 +86,7 @@ def libraries() -> None:
     for name in ("yaml", "jsonschema", "pydantic", "fastapi", "httpx"):
         try:
             importlib.import_module(name)
-        except Exception:   # noqa: BLE001 - a kernel that does not use one does not need it
+        except Exception:  # noqa: BLE001 - a kernel that does not use one does not need it
             continue
 
 
@@ -142,6 +144,7 @@ def sorted_folders() -> None:
 @contextlib.contextmanager
 def limit(seconds: int):
     """One view gets this long: a read path that waits on something a replay does not have is an error, not a hang."""
+
     def over(signum, frame):
         raise TimeoutError(f"no answer in {seconds} seconds")
 
@@ -176,8 +179,10 @@ class Capture:
         self.written = []
         self.names = set()
         # longest first: the workspace is inside the sandbox, and each is named by what it is
-        self.places = sorted(((path, token) for token, paths in job["places"].items() for path in paths if path),
-                             key=lambda pair: -len(pair[0]))
+        self.places = sorted(
+            ((path, token) for token, paths in job["places"].items() for path in paths if path),
+            key=lambda pair: -len(pair[0]),
+        )
         self.routes = None
         self.seen = self._stats()
 
@@ -196,7 +201,9 @@ class Capture:
         if isinstance(value, (list, tuple)):
             return [self.plain(item) for item in value]
         if isinstance(value, (set, frozenset)):
-            return sorted((self.plain(item) for item in value), key=lambda item: json.dumps(item, sort_keys=True, default=str))
+            return sorted(
+                (self.plain(item) for item in value), key=lambda item: json.dumps(item, sort_keys=True, default=str)
+            )
         if isinstance(value, str):
             return self.scrub(value)
         if isinstance(value, bytes):
@@ -237,7 +244,7 @@ class Capture:
         except Skip as skip:
             self.skipped[name] = str(skip)
             return None
-        except Exception as exc:   # noqa: BLE001 - whatever a read path raises is what the page would have got
+        except Exception as exc:  # noqa: BLE001 - whatever a read path raises is what the page would have got
             status = getattr(exc, "status_code", None)
             if isinstance(status, int):
                 document = {"http": status, "detail": getattr(exc, "detail", "")}
@@ -256,7 +263,9 @@ class Capture:
         for token, top in self.job["watched"].items():
             for folder, _dirs, files in os.walk(top):
                 for name in files:
-                    if name.startswith(".") and name.endswith((".lock", ".tmp")):   # a kernel's locks and temp files are no records
+                    if name.startswith(".") and name.endswith(
+                        (".lock", ".tmp")
+                    ):  # a kernel's locks and temp files are no records
                         continue
                     path = os.path.join(folder, name)
                     try:
@@ -300,7 +309,11 @@ class Capture:
             origin = os.path.realpath(sys.modules["dashboard.cockpit.api"].__file__)
             if not origin.startswith(os.path.realpath(self.job["kernel"]) + os.sep):
                 raise Skip("this interpreter loads the dashboard from another checkout than the kernel asked for")
-            self.routes = {route.path: route.endpoint for route in router.routes if "GET" in (getattr(route, "methods", None) or ())}
+            self.routes = {
+                route.path: route.endpoint
+                for route in router.routes
+                if "GET" in (getattr(route, "methods", None) or ())
+            }
         if path not in self.routes:
             raise Skip(f"this kernel has no route GET {path}")
         return self.routes[path]
@@ -394,16 +407,22 @@ def views(capture: Capture) -> None:
     rows = (listed.get("outbox/list") or {}).get("rows") or [] if isinstance(listed.get("outbox/list"), dict) else []
     for row in rows:
         iid = str(row.get("id") or "")
-        capture.view(f"outbox/intent/{iid}", lambda row=row: lookup("cockpitlib.intentview", "enrich")(json.loads(json.dumps(row, default=str)), pack))
+        capture.view(
+            f"outbox/intent/{iid}",
+            lambda row=row: lookup("cockpitlib.intentview", "enrich")(json.loads(json.dumps(row, default=str)), pack),
+        )
     effects["outbox/intent"] = capture.settle()
 
     # the skills each intent type and each card kind requires, as the gate and the list look them up
     def required():
         types = list(lookup("cockpitlib.intents", "TYPES"))
-        declared = ((pack.get("skills") or {}).get("intent") or {})
+        declared = (pack.get("skills") or {}).get("intent") or {}
         kinds = sorted(set(types) | {str(key) for key in declared})
         by_type = {kind: lookup("cockpitlib.gate", "_required_skills")(pack, kind) for kind in kinds}
-        cards = {kind: lookup("cockpitlib.kanban", "card_skills")(pack, kind) for kind in sorted(lookup("cockpitlib.registry", "card_kinds")(pack))}
+        cards = {
+            kind: lookup("cockpitlib.kanban", "card_skills")(pack, kind)
+            for kind in sorted(lookup("cockpitlib.registry", "card_kinds")(pack))
+        }
         return {"intent": by_type, "declared": {kind: declared.get(kind) for kind in kinds}, "card": cards}
 
     capture.view("skills/required", required)
@@ -421,7 +440,11 @@ def views(capture: Capture) -> None:
     for row in (index.get("tickets") or []) if isinstance(index, dict) else []:
         tickets.add(str(row.get("ticket") or ""))
     qa_root = paths.qa()
-    folders = [name for name in os.listdir(qa_root) if os.path.isdir(os.path.join(qa_root, name))] if os.path.isdir(qa_root) else []
+    folders = (
+        [name for name in os.listdir(qa_root) if os.path.isdir(os.path.join(qa_root, name))]
+        if os.path.isdir(qa_root)
+        else []
+    )
     for ticket in sorted(tickets | set(folders)):
         if not ticket:
             continue
@@ -442,8 +465,12 @@ def views(capture: Capture) -> None:
             if record.get("repo") and record.get("number"):
                 known.append((ticket, str(record["repo"]), record["number"]))
     for ticket, repo, number in known:
-        capture.view(f"pr/state/{ticket or '_platform'}/{repo}-{number}",
-                     lambda ticket=ticket, repo=repo, number=number: capture.route("/pr")(repo=repo, number=number, ticket=ticket))
+        capture.view(
+            f"pr/state/{ticket or '_platform'}/{repo}-{number}",
+            lambda ticket=ticket, repo=repo, number=number: capture.route("/pr")(
+                repo=repo, number=number, ticket=ticket
+            ),
+        )
     for ticket in sorted(folders):
         capture.view(f"pr/of-ticket/{ticket}", lambda ticket=ticket: lookup("cockpitlib.prwatch", "prs_of")(ticket))
     effects["pr"] = capture.settle()
@@ -454,8 +481,12 @@ def views(capture: Capture) -> None:
             repo, sha = str(record.get("repo") or ""), str(record.get("sha") or "")
             if not repo or not sha:
                 continue
-            capture.view(f"ci/state/{ticket}/{name[:-5]}",
-                         lambda ticket=ticket, repo=repo, sha=sha: lookup("cockpitlib.ciwatch", "state_for")(ticket, repo, sha, pack))
+            capture.view(
+                f"ci/state/{ticket}/{name[:-5]}",
+                lambda ticket=ticket, repo=repo, sha=sha: lookup("cockpitlib.ciwatch", "state_for")(
+                    ticket, repo, sha, pack
+                ),
+            )
     capture.view("ci/commits", lambda: lookup("cockpitlib.ciwatch", "commits")(pack))
     effects["ci"] = capture.settle()
 
@@ -475,7 +506,10 @@ def views(capture: Capture) -> None:
     capture.view("inbox/plugin-rows", lambda: lookup("cockpitlib.inbox", "rows")(pack))
     capture.view("inbox/tracker-notes", lambda: lookup("cockpitlib.trackerwatch", "rows")())
     capture.view("inbox/open-cards", lambda: lookup("cockpitlib.kanban", "open_card_rows")(pack["board"], pack))
-    capture.view("standup/draft", lambda: lookup("cockpitlib.standupnote", "draft")(pack, capture.clock.start - 86400, capture.clock.start))
+    capture.view(
+        "standup/draft",
+        lambda: lookup("cockpitlib.standupnote", "draft")(pack, capture.clock.start - 86400, capture.clock.start),
+    )
     effects["inbox"] = capture.settle()
 
     # last, the passes that write: the numbered digest, the morning digest, and one read of every watched PR
@@ -495,15 +529,17 @@ def views(capture: Capture) -> None:
         forge = lookup("cockpitlib.publish", "forge_for")(pack)
         lookup("cockpitlib.prwatch", "read")(pack, forge, ticket, repo, number, capture.clock.start)
         path = prwatch.record_path(ticket, repo, number)
-        return json.load(open(path, encoding="utf-8"))   # the record the pass wrote, not what it returned
+        return json.load(open(path, encoding="utf-8"))  # the record the pass wrote, not what it returned
 
     try:
         watched = [tuple(item) for item in lookup("cockpitlib.prwatch", "watched")()]
-    except Exception:   # noqa: BLE001 - pr/watched above already holds what it raised
+    except Exception:  # noqa: BLE001 - pr/watched above already holds what it raised
         watched = []
     for ticket, repo, number in watched:
-        capture.view(f"prwatch/read/{ticket or '_platform'}/{repo}-{number}",
-                     lambda ticket=ticket, repo=repo, number=number: read_pr(ticket, repo, number))
+        capture.view(
+            f"prwatch/read/{ticket or '_platform'}/{repo}-{number}",
+            lambda ticket=ticket, repo=repo, number=number: read_pr(ticket, repo, number),
+        )
     effects["prwatch/read"] = capture.settle()
     capture.write("effects/written", {"result": effects})
 
@@ -536,6 +572,7 @@ def corpus(job: dict) -> list:
     """The fixed command corpus with its places filled in: (key, command). A line that names a production host is asked
     once for each host the pack's own egress.yaml lists."""
     import yaml
+
     folder = os.path.dirname(job["pack"])
 
     def read(name: str) -> dict:
@@ -545,10 +582,17 @@ def corpus(job: dict) -> list:
             return {}
         return data if isinstance(data, dict) else {}
 
-    hosts = [literal_host(item) for item in read("egress.yaml").get("production_hosts") or [] if str(item)] or ["production.example.test"]
+    hosts = [literal_host(item) for item in read("egress.yaml").get("production_hosts") or [] if str(item)] or [
+        "production.example.test"
+    ]
     head = read("pack.yaml")
-    fills = {"org": str(head.get("github_org") or (head.get("forge") or {}).get("org") or "example"), "workspace": job["env"]["COCKPIT_WORKSPACE"],
-             "home": job["env"]["COCKPIT_HERMES_HOME"], "wt": job["env"]["COCKPIT_WT"], "volumes": job["env"]["COCKPIT_VOLUMES"]}
+    fills = {
+        "org": str(head.get("github_org") or (head.get("forge") or {}).get("org") or "example"),
+        "workspace": job["env"]["COCKPIT_WORKSPACE"],
+        "home": job["env"]["COCKPIT_HERMES_HOME"],
+        "wt": job["env"]["COCKPIT_WT"],
+        "volumes": job["env"]["COCKPIT_VOLUMES"],
+    }
     found = []
     number = 0
     for line in open(job["commands"], encoding="utf-8"):
@@ -571,13 +615,16 @@ def fence(capture: Capture) -> None:
     commands = corpus(job)
 
     def decide():
-        if job["seat"] == "editor":   # an editor session outside the lanes: the guard its shell hook asks
+        if job["seat"] == "editor":  # an editor session outside the lanes: the guard its shell hook asks
             guard = lookup("cockpitlib.fence", "guard_reason")
             pack = lookup("cockpitlib.pack", "load")(job["pack"])
             return [{"key": key, "command": command, "decision": guard(command, pack)} for key, command in commands]
         check = lookup("cockpitlib.egress", "check_tool")
         explained = lookup("cockpitlib.egress", "explained")
-        return [{"key": key, "command": command, "decision": explained(check("terminal", {"command": command}))} for key, command in commands]
+        return [
+            {"key": key, "command": command, "decision": explained(check("terminal", {"command": command}))}
+            for key, command in commands
+        ]
 
     capture.view(f"fence/{job['seat']}", decide, seconds=600)
     capture.write(f"effects/fence-{job['seat']}", {"result": capture.settle()})
@@ -586,10 +633,11 @@ def fence(capture: Capture) -> None:
 def describe(capture: Capture) -> dict:
     """What the tool needs from the pack to cut a snapshot: the records folder's name and the board's slug."""
     import yaml
+
     paths = importlib.import_module("cockpitlib.paths")
     try:
         board = str(lookup("cockpitlib.pack", "load")(capture.job["pack"])["board"])
-    except Exception:   # noqa: BLE001 - a pack that does not load away from its workspace still names its board
+    except Exception:  # noqa: BLE001 - a pack that does not load away from its workspace still names its board
         head = yaml.safe_load(open(capture.job["pack"], encoding="utf-8")) or {}
         board = str(head.get("board") or "") if isinstance(head, dict) else ""
     # asked of the kernel's own path, not of a name it may not have: an older kernel keeps its records where it always did
@@ -607,6 +655,7 @@ def main(argv: list) -> int:
     kernel = job["kernel"]
     sys.path[:0] = [os.path.join(kernel, "kernel"), kernel]
     import cockpitlib
+
     home = os.path.realpath(os.path.dirname(os.path.dirname(os.path.abspath(cockpitlib.__file__))))
     if home != os.path.realpath(os.path.join(kernel, "kernel")):
         print(f"replay: this interpreter loads cockpitlib from {home}, not from the kernel asked for", file=sys.stderr)
@@ -619,7 +668,14 @@ def main(argv: list) -> int:
         fence(capture)
     else:
         views(capture)
-    answer.update({"written": capture.written, "skipped": capture.skipped, "errors": capture.errors, "network": sorted(set(tried))})
+    answer.update(
+        {
+            "written": capture.written,
+            "skipped": capture.skipped,
+            "errors": capture.errors,
+            "network": sorted(set(tried)),
+        }
+    )
     with open(job["answer"], "w", encoding="utf-8") as handle:
         json.dump(answer, handle, sort_keys=True, indent=1)
     return 0

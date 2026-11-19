@@ -4,6 +4,7 @@
 is one entry, and the pack's advisories.sources picks among them. Every request goes through Cache.get and the one http()
 (tests replace it with local feeds). An item: {id, aliases, title, severity, cvss, published, modified, url, source,
 affects: [{ecosystem, name, ranges: [{introduced, fixed}] | versions: [..]}], fix: {time, versions}, exploited, text}."""
+
 import datetime
 import hashlib
 import html
@@ -19,14 +20,36 @@ from ..store import write_text
 
 AGENT = "cockpit-advisories/1 (stack watch; read-only)"
 TIMEOUT = 20
-WATCH_NAMES = ("php", "nginx", "mysql", "postgres", "redis", "node", "debian", "alpine")   # what the name-only sources look for
-KEV_NAMES = {"php": "php", "nginx": "nginx", "mysql": "mysql", "postgresql": "postgres", "redis": "redis", "node.js": "node",
-             "nodejs": "node", "debian": "debian", "alpine": "alpine"}
+WATCH_NAMES = (
+    "php",
+    "nginx",
+    "mysql",
+    "postgres",
+    "redis",
+    "node",
+    "debian",
+    "alpine",
+)  # what the name-only sources look for
+KEV_NAMES = {
+    "php": "php",
+    "nginx": "nginx",
+    "mysql": "mysql",
+    "postgresql": "postgres",
+    "redis": "redis",
+    "node.js": "node",
+    "nodejs": "node",
+    "debian": "debian",
+    "alpine": "alpine",
+}
 
 
 def http(url, data=None, timeout=TIMEOUT) -> str:
     """The one network call: GET, or a JSON POST when data is given. Raises on any failure."""
-    headers = {"User-Agent": AGENT, "Accept": "*/*", **({"Content-Type": "application/json"} if data is not None else {})}
+    headers = {
+        "User-Agent": AGENT,
+        "Accept": "*/*",
+        **({"Content-Type": "application/json"} if data is not None else {}),
+    }
     request = urllib.request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
     with urllib.request.urlopen(request, timeout=timeout) as answer:
         return answer.read().decode("utf-8", "replace")
@@ -51,13 +74,36 @@ class Cache:
         return text
 
 
-def item(id, source, title="", severity="unknown", cvss=None, published=None, modified=None, url="", affects=None, fix=None,
-         exploited=False, text="", aliases=None) -> dict:
-    return {"id": id, "aliases": sorted(set(aliases or [])), "title": title or id,
-            "severity": severity if severity in ("critical", "high", "medium", "low") else "unknown", "cvss": cvss,
-            "published": published, "modified": modified, "url": url, "source": source, "affects": affects or [],
-            "fix": {"time": (fix or {}).get("time"), "versions": list((fix or {}).get("versions") or [])},
-            "exploited": bool(exploited), "text": (text or "")[:600]}
+def item(
+    id,
+    source,
+    title="",
+    severity="unknown",
+    cvss=None,
+    published=None,
+    modified=None,
+    url="",
+    affects=None,
+    fix=None,
+    exploited=False,
+    text="",
+    aliases=None,
+) -> dict:
+    return {
+        "id": id,
+        "aliases": sorted(set(aliases or [])),
+        "title": title or id,
+        "severity": severity if severity in ("critical", "high", "medium", "low") else "unknown",
+        "cvss": cvss,
+        "published": published,
+        "modified": modified,
+        "url": url,
+        "source": source,
+        "affects": affects or [],
+        "fix": {"time": (fix or {}).get("time"), "versions": list((fix or {}).get("versions") or [])},
+        "exploited": bool(exploited),
+        "text": (text or "")[:600],
+    }
 
 
 def strip_html(text) -> str:
@@ -71,7 +117,17 @@ def squeeze(text) -> str:
 def severity_of_score(score) -> str:
     if score is None:
         return "unknown"
-    return "critical" if score >= 9 else "high" if score >= 7 else "medium" if score >= 4 else "low" if score > 0 else "unknown"
+    return (
+        "critical"
+        if score >= 9
+        else "high"
+        if score >= 7
+        else "medium"
+        if score >= 4
+        else "low"
+        if score > 0
+        else "unknown"
+    )
 
 
 def cvss3_score(vector):
@@ -79,13 +135,16 @@ def cvss3_score(vector):
     try:
         metric = dict(part.split(":") for part in vector.split("/")[1:])
         changed = metric["S"] == "C"
-        vector_ = {"N": .85, "A": .62, "L": .55, "P": .2}[metric["AV"]] * {"L": .77, "H": .44}[metric["AC"]]
-        vector_ *= {"N": .85, "L": .68 if changed else .62, "H": .5 if changed else .27}[metric["PR"]] * {"N": .85, "R": .62}[metric["UI"]]
-        c, i, a = ({"H": .56, "L": .22, "N": 0}[metric[key]] for key in ("C", "I", "A"))
+        vector_ = {"N": 0.85, "A": 0.62, "L": 0.55, "P": 0.2}[metric["AV"]] * {"L": 0.77, "H": 0.44}[metric["AC"]]
+        vector_ *= {"N": 0.85, "L": 0.68 if changed else 0.62, "H": 0.5 if changed else 0.27}[metric["PR"]] * {
+            "N": 0.85,
+            "R": 0.62,
+        }[metric["UI"]]
+        c, i, a = ({"H": 0.56, "L": 0.22, "N": 0}[metric[key]] for key in ("C", "I", "A"))
     except (KeyError, ValueError, IndexError):
         return None
     base = 1 - (1 - c) * (1 - i) * (1 - a)
-    impact = 7.52 * (base - .029) - 3.25 * (base - .02) ** 15 if changed else 6.42 * base
+    impact = 7.52 * (base - 0.029) - 3.25 * (base - 0.02) ** 15 if changed else 6.42 * base
     if impact <= 0:
         return 0.0
     return math.ceil(min((1.08 if changed else 1) * (impact + 8.22 * vector_), 10) * 10) / 10
@@ -99,7 +158,12 @@ def severity_in_text(text, default="unknown") -> str:
     return min(found, key=("critical", "high", "medium", "low").index) if found else default
 
 
-MONTHS = {name: index for index, name in enumerate(("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1)}
+MONTHS = {
+    name: index
+    for index, name in enumerate(
+        ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1
+    )
+}
 
 
 def _date_in(text):
@@ -120,7 +184,7 @@ def fix_time(text, fallback=None):
     else the fallback (the post's own date)."""
     text = text or ""
     clock = re.search(r"\b(\d{1,2}):(\d{2})\s*UTC\b", text) or re.search(r"\b(\d{1,2})\s*(am|pm)\s*UTC\b", text, re.I)
-    date = (_date_in(text[clock.end():clock.end() + 60]) if clock else None) or _date_in(text) or fallback
+    date = (_date_in(text[clock.end() : clock.end() + 60]) if clock else None) or _date_in(text) or fallback
     if not date:
         return None
     hour = minute = 0
@@ -180,11 +244,15 @@ def cves_in(text) -> list:
 
 
 def names_in(manifest, kinds=("runtime", "image", "os")) -> list:
-    return sorted({canonical(item["name"]) for item in (manifest or {}).get("components") or [] if item["kind"] in kinds})
+    return sorted(
+        {canonical(item["name"]) for item in (manifest or {}).get("components") or [] if item["kind"] in kinds}
+    )
 
 
 def _has_runtime(manifest, name) -> bool:
-    return any(item["ecosystem"] == name and item["kind"] == "runtime" for item in (manifest or {}).get("components") or [])
+    return any(
+        item["ecosystem"] == name and item["kind"] == "runtime" for item in (manifest or {}).get("components") or []
+    )
 
 
 # ---- OSV: composer and npm packages
@@ -212,12 +280,20 @@ def osv_item(vuln) -> dict:
                     start = event["introduced"]
                     continue
                 if "fixed" in event or "last_affected" in event:
-                    ranges.append({"introduced": start or "0", "fixed": event.get("fixed"), "last_affected": event.get("last_affected")})
+                    ranges.append(
+                        {
+                            "introduced": start or "0",
+                            "fixed": event.get("fixed"),
+                            "last_affected": event.get("last_affected"),
+                        }
+                    )
                     start = None
             if start is not None:
                 ranges.append({"introduced": start, "fixed": None})
         if ranges or affected.get("versions"):
-            affects.append({"ecosystem": ecosystem, "name": name, "ranges": ranges, "versions": affected.get("versions") or []})
+            affects.append(
+                {"ecosystem": ecosystem, "name": name, "ranges": ranges, "versions": affected.get("versions") or []}
+            )
     score = None
     for rated in vuln.get("severity") or []:
         try:
@@ -225,20 +301,45 @@ def osv_item(vuln) -> dict:
         except (TypeError, ValueError):
             score = cvss3_score(rated.get("score") or "") if str(rated.get("type", "")).startswith("CVSS_V3") else score
     word = str((vuln.get("database_specific") or {}).get("severity") or "").lower()
-    return item(vuln["id"], "osv", title=squeeze(vuln.get("summary") or (vuln.get("details") or "")[:120] or vuln["id"]),
-                severity=WORDS.get(word) or severity_of_score(score), cvss=score, published=vuln.get("published"),
-                modified=vuln.get("modified"), url=f"https://osv.dev/vulnerability/{vuln['id']}", affects=affects,
-                fix={"versions": sorted({span["fixed"] for affect in affects for span in affect["ranges"] if span.get("fixed")})},
-                text=squeeze(vuln.get("details") or ""), aliases=vuln.get("aliases") or [])
+    return item(
+        vuln["id"],
+        "osv",
+        title=squeeze(vuln.get("summary") or (vuln.get("details") or "")[:120] or vuln["id"]),
+        severity=WORDS.get(word) or severity_of_score(score),
+        cvss=score,
+        published=vuln.get("published"),
+        modified=vuln.get("modified"),
+        url=f"https://osv.dev/vulnerability/{vuln['id']}",
+        affects=affects,
+        fix={
+            "versions": sorted({span["fixed"] for affect in affects for span in affect["ranges"] if span.get("fixed")})
+        },
+        text=squeeze(vuln.get("details") or ""),
+        aliases=vuln.get("aliases") or [],
+    )
 
 
 def osv_fetch(manifest, cache) -> list:
-    wanted = sorted({(row["ecosystem"], row["name"], row["version"]) for row in (manifest or {}).get("components") or []
-                     if row["kind"] == "package" and row["ecosystem"] in OSV_ECO})
-    queries = [{"package": {"name": name, "ecosystem": OSV_ECO[ecosystem]}, "version": version} for ecosystem, name, version in wanted]
+    wanted = sorted(
+        {
+            (row["ecosystem"], row["name"], row["version"])
+            for row in (manifest or {}).get("components") or []
+            if row["kind"] == "package" and row["ecosystem"] in OSV_ECO
+        }
+    )
+    queries = [
+        {"package": {"name": name, "ecosystem": OSV_ECO[ecosystem]}, "version": version}
+        for ecosystem, name, version in wanted
+    ]
     modified = {}
     for start in range(0, len(queries), 1000):
-        answer = json.loads(cache.get(f"batch-{start // 1000}", OSV_BATCH, data=json.dumps({"queries": queries[start:start + 1000]}).encode()))
+        answer = json.loads(
+            cache.get(
+                f"batch-{start // 1000}",
+                OSV_BATCH,
+                data=json.dumps({"queries": queries[start : start + 1000]}).encode(),
+            )
+        )
         for result in answer.get("results") or []:
             for vuln in result.get("vulns") or []:
                 modified[vuln["id"]] = vuln.get("modified")
@@ -260,12 +361,24 @@ def kev_items(data) -> list:
     """Every KEV entry (exploited); affects by name for the products in the watch list — the rest only lend their CVE."""
     found = []
     for vuln in data.get("vulnerabilities") or []:
-        names = {KEV_NAMES[key] for key in (str(vuln.get("vendorProject", "")).lower(), str(vuln.get("product", "")).lower()) if key in KEV_NAMES}
-        found.append(item(vuln["cveID"], "kev", title=vuln.get("vulnerabilityName") or vuln["cveID"], published=vuln.get("dateAdded"),
-                          modified=vuln.get("dateAdded"),
-                          url=f"https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext={vuln['cveID']}",
-                          affects=[{"ecosystem": None, "name": name} for name in sorted(names)], exploited=True,
-                          text=squeeze(vuln.get("shortDescription") or "")))
+        names = {
+            KEV_NAMES[key]
+            for key in (str(vuln.get("vendorProject", "")).lower(), str(vuln.get("product", "")).lower())
+            if key in KEV_NAMES
+        }
+        found.append(
+            item(
+                vuln["cveID"],
+                "kev",
+                title=vuln.get("vulnerabilityName") or vuln["cveID"],
+                published=vuln.get("dateAdded"),
+                modified=vuln.get("dateAdded"),
+                url=f"https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext={vuln['cveID']}",
+                affects=[{"ecosystem": None, "name": name} for name in sorted(names)],
+                exploited=True,
+                text=squeeze(vuln.get("shortDescription") or ""),
+            )
+        )
     return found
 
 
@@ -286,11 +399,17 @@ def php_affects(text, title="") -> tuple:
         minors.setdefault(minor, []).append(f"{minor}.{patch}")
     for minor in re.findall(r"\b(\d\.\d+)\.x\b", title + " " + text):
         minors.setdefault(minor, [])
-    released = bool(re.search(r"\breleased\b", title, re.I)) or bool(re.search(r"\b(?:is|are) (?:now )?available\b|\bhas been released\b", text, re.I))
+    released = bool(re.search(r"\breleased\b", title, re.I)) or bool(
+        re.search(r"\b(?:is|are) (?:now )?available\b|\bhas been released\b", text, re.I)
+    )
     affects, fixed = [], []
     for minor, patches in sorted(minors.items()):
         top = max(patches, key=version_key) if patches else None
-        span = {"introduced": minor + ".0", "fixed": top} if released and top else {"introduced": minor + ".0", "fixed": None, "last_affected": minor + ".9999"}
+        span = (
+            {"introduced": minor + ".0", "fixed": top}
+            if released and top
+            else {"introduced": minor + ".0", "fixed": None, "last_affected": minor + ".9999"}
+        )
         affects.append({"ecosystem": "php", "name": "php", "ranges": [span]})
         if released and top:
             fixed.append(top)
@@ -308,9 +427,19 @@ def php_item(title, link, text, when, id):
     affects, fixed = php_affects(text, title)
     if not affects:
         return None
-    return item(id, "php.net", title=title, severity=severity_in_text(blob, "high"), published=feed_time(when) if when else None,
-                modified=feed_time(when) if when else None, url=link, affects=affects,
-                fix={"time": None if fixed else fix_time(text, _day(when)), "versions": fixed}, text=squeeze(text)[:600], aliases=cves_in(blob))
+    return item(
+        id,
+        "php.net",
+        title=title,
+        severity=severity_in_text(blob, "high"),
+        published=feed_time(when) if when else None,
+        modified=feed_time(when) if when else None,
+        url=link,
+        affects=affects,
+        fix={"time": None if fixed else fix_time(text, _day(when)), "versions": fixed},
+        text=squeeze(text)[:600],
+        aliases=cves_in(blob),
+    )
 
 
 def php_archive_items(page, year) -> list:
@@ -323,8 +452,13 @@ def php_archive_items(page, year) -> list:
         when = re.search(r'datetime="([^"]+)"', body) or re.search(r"(\d{4}-\d{2}-\d{2})", body)
         anchor = re.search(r'id="([^"]+)"', head) or re.search(r'#([\w-]+)"', head)
         url = link.group(1) if link else PHP_ARCHIVE.format(year=year)
-        made = php_item(title, url if url.startswith("http") else "https://www.php.net" + url, text, when.group(1) if when else "",
-                        "php.net:" + (anchor.group(1) if anchor else hashlib.sha1(title.encode()).hexdigest()[:10]))
+        made = php_item(
+            title,
+            url if url.startswith("http") else "https://www.php.net" + url,
+            text,
+            when.group(1) if when else "",
+            "php.net:" + (anchor.group(1) if anchor else hashlib.sha1(title.encode()).hexdigest()[:10]),
+        )
         if made:
             found.append(made)
     return found
@@ -333,9 +467,20 @@ def php_archive_items(page, year) -> list:
 def php_fetch(manifest, cache) -> list:
     if not _has_runtime(manifest, "php"):
         return []
-    found = [made for entry in feed_entries(cache.get("releases.xml", PHP_FEED))
-             for made in [php_item(entry["title"], entry["link"], entry["content"], entry["updated"],
-                                   "php.net:" + re.sub(r"\W+", "-", entry["title"].lower()).strip("-"))] if made]
+    found = [
+        made
+        for entry in feed_entries(cache.get("releases.xml", PHP_FEED))
+        for made in [
+            php_item(
+                entry["title"],
+                entry["link"],
+                entry["content"],
+                entry["updated"],
+                "php.net:" + re.sub(r"\W+", "-", entry["title"].lower()).strip("-"),
+            )
+        ]
+        if made
+    ]
     year = datetime.date.today().year
     return found + php_archive_items(cache.get(f"archive-{year}.html", PHP_ARCHIVE.format(year=year)), year)
 
@@ -343,7 +488,7 @@ def php_fetch(manifest, cache) -> list:
 # ---- the Node.js vulnerability blog
 
 NODE_FEED = "https://nodejs.org/en/feed/vulnerability.xml"
-NODE_POSTS = 8   # the feed is title-only: the newest posts are read for their text
+NODE_POSTS = 8  # the feed is title-only: the newest posts are read for their text
 
 
 def node_item(entry):
@@ -351,23 +496,46 @@ def node_item(entry):
     majors = {}
     for major, minor, patch in re.findall(r"\bv?(\d{2})\.(\d+)\.(\d+)\b", blob):
         majors.setdefault(major, []).append(f"{major}.{minor}.{patch}")
-    for major in re.findall(r"\b(\d{2})\.x\b", blob) + re.findall(r"\bNode\.js\s+v?(\d{2})\b", blob) + re.findall(r"\bv(\d{2})\b", blob):
+    for major in (
+        re.findall(r"\b(\d{2})\.x\b", blob)
+        + re.findall(r"\bNode\.js\s+v?(\d{2})\b", blob)
+        + re.findall(r"\bv(\d{2})\b", blob)
+    ):
         majors.setdefault(major, [])
     if not majors:
         return None
-    released = bool(re.search(r"\breleases? (?:are|is) (?:now )?available\b|\bhave been released\b|\bwas released\b", blob, re.I)) \
+    released = (
+        bool(
+            re.search(
+                r"\breleases? (?:are|is) (?:now )?available\b|\bhave been released\b|\bwas released\b", blob, re.I
+            )
+        )
         or "(Update)" in entry["title"]
+    )
     affects, fixed = [], []
     for major, versions in sorted(majors.items()):
         top = max(versions, key=version_key) if versions else None
-        span = {"introduced": major + ".0.0", "fixed": top} if released and top else {"introduced": major + ".0.0", "fixed": None, "last_affected": major + ".9999.9999"}
+        span = (
+            {"introduced": major + ".0.0", "fixed": top}
+            if released and top
+            else {"introduced": major + ".0.0", "fixed": None, "last_affected": major + ".9999.9999"}
+        )
         affects.append({"ecosystem": "node", "name": "node", "ranges": [span]})
         if released and top:
             fixed.append(top)
-    return item("nodejs:" + re.sub(r"\W+", "-", entry["title"].lower()).strip("-"), "nodejs", title=entry["title"],
-                severity=severity_in_text(blob, "high"), published=feed_time(entry["updated"]), modified=feed_time(entry["updated"]),
-                url=entry["link"], affects=affects, fix={"time": None if fixed else fix_time(entry["content"], _day(entry["updated"])), "versions": fixed},
-                text=squeeze(entry["content"])[:600], aliases=cves_in(blob))
+    return item(
+        "nodejs:" + re.sub(r"\W+", "-", entry["title"].lower()).strip("-"),
+        "nodejs",
+        title=entry["title"],
+        severity=severity_in_text(blob, "high"),
+        published=feed_time(entry["updated"]),
+        modified=feed_time(entry["updated"]),
+        url=entry["link"],
+        affects=affects,
+        fix={"time": None if fixed else fix_time(entry["content"], _day(entry["updated"])), "versions": fixed},
+        text=squeeze(entry["content"])[:600],
+        aliases=cves_in(blob),
+    )
 
 
 def node_fetch(manifest, cache) -> list:
@@ -379,7 +547,7 @@ def node_fetch(manifest, cache) -> list:
             slug = re.sub(r"\W+", "-", entry["link"].rsplit("/", 1)[-1])
             try:
                 page = cache.get(f"post-{slug}.html", entry["link"], reuse=True)
-            except Exception:   # one unreadable post does not fail the source
+            except Exception:  # one unreadable post does not fail the source
                 continue
             entry["content"] = squeeze(strip_html(re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", page, flags=re.S)))
         made = node_item(entry)
@@ -402,7 +570,9 @@ def nginx_items(page) -> list:
         title = lines[0]
         severity = next((severity_in_text(line) for line in lines if line.lower().startswith("severity")), "unknown")
         link, cves = re.search(r'href="([^"]+)"', block), cves_in(block)
-        safe = re.findall(r"\d+\.\d+\.\d+", next((line for line in lines if line.lower().startswith("not vulnerable")), ""))
+        safe = re.findall(
+            r"\d+\.\d+\.\d+", next((line for line in lines if line.lower().startswith("not vulnerable")), "")
+        )
         vulnerable = next((line for line in lines if line.lower().startswith("vulnerable")), "")
         ranges = []
         for low, high in re.findall(r"(\d+\.\d+\.\d+)\s*-\s*(\d+\.\d+\.\d+)", vulnerable):
@@ -412,10 +582,19 @@ def nginx_items(page) -> list:
                 ranges.append({"introduced": low, "fixed": None})
         if not ranges and vulnerable:
             ranges = [{"introduced": "0", "fixed": min(safe, key=version_key) if safe else None}]
-        found.append(item(cves[0] if cves else "nginx:" + hashlib.sha1(title.encode()).hexdigest()[:10], "nginx", title=title,
-                          severity=severity, url=link.group(1) if link else NGINX_URL,
-                          affects=[{"ecosystem": "docker", "name": "nginx", "ranges": ranges}], fix={"versions": sorted(set(safe))},
-                          text=" · ".join(lines[1:5]), aliases=cves))
+        found.append(
+            item(
+                cves[0] if cves else "nginx:" + hashlib.sha1(title.encode()).hexdigest()[:10],
+                "nginx",
+                title=title,
+                severity=severity,
+                url=link.group(1) if link else NGINX_URL,
+                affects=[{"ecosystem": "docker", "name": "nginx", "ranges": ranges}],
+                fix={"versions": sorted(set(safe))},
+                text=" · ".join(lines[1:5]),
+                aliases=cves,
+            )
+        )
     return found
 
 
@@ -432,18 +611,32 @@ HN_WORDS = re.compile(r"\b(CVE-\d{4}-\d+|RCE|vulnerab\w*|security)\b", re.I)
 
 
 def hn_items(data, name) -> list:
-    return [item(f"hn:{story.get('objectID')}", "hn", title=story.get("title") or "", published=story.get("created_at"),
-                 modified=story.get("created_at"), url=story.get("url") or f"https://news.ycombinator.com/item?id={story.get('objectID')}",
-                 affects=[{"ecosystem": None, "name": name}], text=squeeze(strip_html(story.get("story_text") or ""))[:300],
-                 aliases=cves_in(story.get("title") or ""))
-            for story in data.get("hits") or []
-            if HN_WORDS.search(story.get("title") or "") and re.search(rf"\b{re.escape(name)}(?:\.js)?\b", story.get("title") or "", re.I)]
+    return [
+        item(
+            f"hn:{story.get('objectID')}",
+            "hn",
+            title=story.get("title") or "",
+            published=story.get("created_at"),
+            modified=story.get("created_at"),
+            url=story.get("url") or f"https://news.ycombinator.com/item?id={story.get('objectID')}",
+            affects=[{"ecosystem": None, "name": name}],
+            text=squeeze(strip_html(story.get("story_text") or ""))[:300],
+            aliases=cves_in(story.get("title") or ""),
+        )
+        for story in data.get("hits") or []
+        if HN_WORDS.search(story.get("title") or "")
+        and re.search(rf"\b{re.escape(name)}(?:\.js)?\b", story.get("title") or "", re.I)
+    ]
 
 
 def hn_fetch(manifest, cache) -> list:
     since = int((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=7)).timestamp())
-    return [made for name in names_in(manifest) if name in WATCH_NAMES
-            for made in hn_items(json.loads(cache.get(f"{name}.json", HN_URL.format(q=name, since=since))), name)]
+    return [
+        made
+        for name in names_in(manifest)
+        if name in WATCH_NAMES
+        for made in hn_items(json.loads(cache.get(f"{name}.json", HN_URL.format(q=name, since=since))), name)
+    ]
 
 
 REGISTRY = [

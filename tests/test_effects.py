@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Each button changes the board, the worktree, or a watcher file. Success alone is not enough."""
+
 import json
 import os
 import sqlite3
@@ -130,6 +131,7 @@ def test_answer_archive_halt_and_delete(env, monkeypatch):
         archive_card({"board": "missing-board"}, "c1")
     connection = sqlite3.connect(db_path("acme"))
     from cockpitlib import acts
+
     assert acts._columns(connection, "tasks")
     connection.close()
     assert acts._columns(connection, "tasks") == set()
@@ -176,7 +178,9 @@ def test_branches_fetch_and_worktrees(env):
     assert any(item["branch"] == branch and item["inplace"] for item in snap)
     kept, deleted = drop_branches(snap, force=False)
     assert branch in kept and not deleted
-    kept, deleted = drop_branches([{"repo": "api", "path": str(source), "branch": "HEAD", "unpushed": 0, "source": str(source)}], False)
+    kept, deleted = drop_branches(
+        [{"repo": "api", "path": str(source), "branch": "HEAD", "unpushed": 0, "source": str(source)}], False
+    )
     assert kept[0].endswith("detached")
     os.system(f"git -C {source} checkout -b {branch} >/dev/null 2>&1 || git -C {source} checkout {branch}")
     _kept, deleted = drop_branches(snapshot(pack, "TASK-100"), force=True)
@@ -198,6 +202,7 @@ def test_branches_fetch_and_worktrees(env):
         fetch_ref(pack, "missing", "main")
     no_origin = root / "repos" / "web"
     import subprocess
+
     subprocess.run(["git", "-C", str(no_origin), "remote", "remove", "origin"], check=True, capture_output=True)
     assert fetch_ref(pack, "web", "")["fetched"] is False
     described = describe_ticket(pack, "TASK-100")
@@ -220,9 +225,33 @@ def test_branches_fetch_and_worktrees(env):
 def test_bumps_base_watch_and_prs(env, monkeypatch):
     pack = _pack()
     bumps = [
-        {"number": 4, "title": "bump", "headRefName": "dependabot/npm", "headRefOid": "aaa", "baseRefName": "main", "author": {"login": "dependabot[bot]"}, "files": [{"path": "orders/a.py"}]},
-        {"number": 5, "title": "TASK-1 bump", "headRefName": "dependabot/npm", "headRefOid": "bbb", "baseRefName": "main", "author": "renovate[bot]", "files": ["jobs/a.py"]},
-        {"number": 6, "title": "feature", "headRefName": "work/TASK-1", "headRefOid": "ccc", "baseRefName": "rc", "author": {"login": "ada"}, "files": ["orders/b.py"]},
+        {
+            "number": 4,
+            "title": "bump",
+            "headRefName": "dependabot/npm",
+            "headRefOid": "aaa",
+            "baseRefName": "main",
+            "author": {"login": "dependabot[bot]"},
+            "files": [{"path": "orders/a.py"}],
+        },
+        {
+            "number": 5,
+            "title": "TASK-1 bump",
+            "headRefName": "dependabot/npm",
+            "headRefOid": "bbb",
+            "baseRefName": "main",
+            "author": "renovate[bot]",
+            "files": ["jobs/a.py"],
+        },
+        {
+            "number": 6,
+            "title": "feature",
+            "headRefName": "work/TASK-1",
+            "headRefOid": "ccc",
+            "baseRefName": "rc",
+            "author": {"login": "ada"},
+            "files": ["orders/b.py"],
+        },
     ]
     assert is_bump(bumps[0]) and is_bump({"author": "", "headRefName": "renovate/x"})
     assert taken_over(bumps[1], pack, "main")
@@ -242,7 +271,17 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
     empty = dict(pack)
     empty["repos"] = {"repos": [{"name": ""}, *pack["repos"]["repos"]]}
     assert scan_bumps(empty, runner=_runner("", code=1)).startswith("forge")
-    merged = [{"number": 8, "title": "orders", "headRefName": "work/x", "headRefOid": "ddd", "author": {"login": "ada"}, "files": ["orders/c.py"], "mergedAt": "2026-01-01"}]
+    merged = [
+        {
+            "number": 8,
+            "title": "orders",
+            "headRefName": "work/x",
+            "headRefOid": "ddd",
+            "author": {"login": "ada"},
+            "files": ["orders/c.py"],
+            "mergedAt": "2026-01-01",
+        }
+    ]
     assert scan_base(pack, runner=_runner(merged), days=3).startswith("base-watch")
     assert attribute(pack, "api", ["orders/c.py"])
     seen = mark_seen(pack, "api", 8)
@@ -258,6 +297,7 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
     assert diff_repo(str(env["workspace"]), ["orders"])["error"]
     monkeypatch.setattr("cockpitlib.acts._git", lambda _folder, _args: _Done(1, "", "bad"))
     assert diff_repo(str(env["root"] / "repos" / "api"), ["orders/**"])["diff"] == "bad"
+
     def _unknown(*_args):
         raise CockpitError("unknown")
 
@@ -265,6 +305,7 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
     assert snapshot(pack, "TASK-1") == []
     from cockpitlib.ops import watch_pr
     from tests import fakegh
+
     row = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "main", "number": 3})
     assert watch_pr(pack).startswith("forge")
     fakegh.setup(me="acme-dev", repos=["acme/api"])
@@ -281,6 +322,7 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
     with pytest.raises(CockpitError, match="bad ticket"):
         mark_pr_seen("", "api", 3)
     from cockpitlib.kanban import BoardWrites, board_cards
+
     writes = BoardWrites(pack["board"])
     writes.complete(treated_first["card_id"], result="done")
     writes.flush()
@@ -295,6 +337,7 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
         treat_pr(pack, "TASK-800", "api", 1)
     row["ci"] = {"sha": "abc", "state": "failed", "handled": False}
     from cockpitlib.intents import save
+
     save(row)
     assert dismiss_ci(pack, "TASK-100", "api", "abc")["ok"]
     with pytest.raises(CockpitError, match="bad repo"):
@@ -311,7 +354,14 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
 
 def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     pack = _pack()
-    saved = save_settings(pack, {"seats": {"slots": 1, "intake": 2, "reviewer": 1, "analyst": 1}, "budget": {"monthly_usd": 5, "plan_window_max_pct": 80}, "shared_chrome_hours": 2})
+    saved = save_settings(
+        pack,
+        {
+            "seats": {"slots": 1, "intake": 2, "reviewer": 1, "analyst": 1},
+            "budget": {"monthly_usd": 5, "plan_window_max_pct": 80},
+            "shared_chrome_hours": 2,
+        },
+    )
     assert load_settings(pack)["seats"]["intake"] == 2
     assert saved["budget"]["monthly_usd"] == 5
     with pytest.raises(CockpitError, match="numbers"):
@@ -321,9 +371,12 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     assert load_settings(pack)["shared_chrome_hours"] == 4
     path.write_text("[]", encoding="utf-8")
     assert "seats" in load_settings(pack)
-    path.write_text(json.dumps({"seats": {"intake": 3}, "budget": {"monthly_usd": 9}, "shared_chrome_hours": 6}), encoding="utf-8")
+    path.write_text(
+        json.dumps({"seats": {"intake": 3}, "budget": {"monthly_usd": 9}, "shared_chrome_hours": 6}), encoding="utf-8"
+    )
     assert load_settings(pack)["shared_chrome_hours"] == 6
     from cockpitlib.ops import vault_put
+
     with pytest.raises(CockpitError, match="not sealed"):
         vault_put(pack, "https://app.acme.test", "qa@acme.test", "s3cret")
     assert resolve_slot(pack, "auto") == 1
@@ -331,6 +384,7 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
         resolve_slot(pack, "many")
     write_owner(1, "human")
     from cockpitlib.slots import write_ticket
+
     write_ticket(1, "TASK-100")
     with pytest.raises(Conflict, match="no free slot"):
         resolve_slot(pack, "auto")
@@ -346,6 +400,7 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     with pytest.raises(CockpitError, match="was already sent"):
         standup_send(pack, "again")
     from cockpitlib.paths import platform_dir
+
     os.remove(os.path.join(platform_dir(), "standup-sent.json"))
     script = env["root"] / "notify.sh"
     script.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
@@ -356,24 +411,34 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     assert "notify.sh" in standup_send(pack, "ok")["out"]
     from cockpitlib.ops import standup_draft
+
     with pytest.raises(CockpitError, match="was already sent"):
         standup_draft(pack)
     assert standup_draft(pack, after_send="skip").endswith("already sent")
     # sent on an earlier day than today, for the window still open: the morning after gets its draft
     import cockpitlib.ops as ops_module
+
     mark = json.load(open(os.path.join(platform_dir(), "standup-sent.json"), encoding="utf-8"))
-    json.dump({**mark, "sent_on": "2000-01-01"}, open(os.path.join(platform_dir(), "standup-sent.json"), "w", encoding="utf-8"))
+    json.dump(
+        {**mark, "sent_on": "2000-01-01"},
+        open(os.path.join(platform_dir(), "standup-sent.json"), "w", encoding="utf-8"),
+    )
     assert ops_module.standup_draft(pack, after_send="skip").startswith("standup draft:")
     json.dump(mark, open(os.path.join(platform_dir(), "standup-sent.json"), "w", encoding="utf-8"))
     assert kickoff_text(pack, "TASK-100", "intake", "").startswith("TASK-100")
     with pytest.raises(CockpitError, match="watcher"):
         run_watcher("nope")
-    monkeypatch.setitem(__import__("cockpitlib.acts", fromlist=["WATCHER_ALIASES"]).WATCHER_ALIASES, "ghost", "ghost.sh")
+    monkeypatch.setitem(
+        __import__("cockpitlib.acts", fromlist=["WATCHER_ALIASES"]).WATCHER_ALIASES, "ghost", "ghost.sh"
+    )
     with pytest.raises(CockpitError, match="no watcher script"):
         run_watcher("ghost")
     assert run_watcher("ci-watch")["script"] == "ci-watch.sh"
     client = _client()
-    assert client.post("/settings", json={"seats": {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1}}).status_code == 200
+    assert (
+        client.post("/settings", json={"seats": {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1}}).status_code
+        == 200
+    )
     assert client.post("/session", json={"action": "handoff", "slot": 1, "lane": "worker-1"}).status_code == 200
     assert client.post("/session", json={"action": "close", "slot": 1}).status_code == 200
     assert client.post("/bumps-dismiss", json={"repo": "api", "numbers": [4]}).status_code == 200
@@ -381,6 +446,7 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     assert request_sweep() == "sweep"
     from cockpitlib.ops import session_open as open_session
     from cockpitlib.ops import watch_pr
+
     assert watch_pr().startswith("pr-watch")
     assert open_session(pack, 1, "TASK-500").startswith("session")
 
@@ -388,6 +454,7 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
 def test_remaining_act_branches(env, monkeypatch):
     from cockpitlib import acts
     from cockpitlib.cli import main
+
     pack = _pack()
     os.makedirs(os.path.dirname(db_path("plain")), exist_ok=True)
     bare = sqlite3.connect(db_path("plain"))
@@ -408,17 +475,22 @@ def test_remaining_act_branches(env, monkeypatch):
     card = place_card("acme", "TASK-400: analysis", "analyst", "ready")
     set_body("acme", card, "body")
     from cockpitlib.slots import write_ticket
+
     write_owner(1, "lane:worker-1")
     write_ticket(1, "TASK-400")
     assert archive_ticket(pack, "TASK-400")["slots"] == [1]
     source = env["root"] / "repos" / "api"
     os.system(f"git -C {source} checkout -b work/TASK-600 >/dev/null 2>&1")
     (source / "extra").write_text("x\n", encoding="utf-8")
-    os.system(f"git -C {source} add extra && git -C {source} -c user.email=a@b.c -c user.name=a commit -m extra >/dev/null")
+    os.system(
+        f"git -C {source} add extra && git -C {source} -c user.email=a@b.c -c user.name=a commit -m extra >/dev/null"
+    )
     snap = snapshot(pack, "TASK-600")
     kept, _deleted = drop_branches(snap, False)
     assert any("TASK-600" in item for item in kept)
-    failed = drop_branches([{"repo": "api", "path": str(source), "branch": "missing-branch", "unpushed": 0, "source": str(source)}], True)
+    failed = drop_branches(
+        [{"repo": "api", "path": str(source), "branch": "missing-branch", "unpushed": 0, "source": str(source)}], True
+    )
     assert failed[0]
     pack["repos"] = {"repos": [{"name": ""}, *pack["repos"]["repos"]]}
     assert snapshot(pack, "TASK-1") == [] or isinstance(snapshot(pack, "TASK-1"), list)
@@ -459,17 +531,43 @@ def test_remaining_act_branches(env, monkeypatch):
     monkeypatch.setattr("json.load", real_load)
     assert acts._files({"files": [{"filename": "orders/a.py"}, {}, "orders/b.py"]})
     assert acts._anchor_hit("orders/*", "orders/a.py")
-    assert "api" in scan_base({"github_org": "acme", "base_branch": "main", "repos": {"repos": [{"name": ""}, {"name": "api"}]} , "_dir": pack["_dir"]}, runner=_runner("", code=1)) or True
-    bump = [{"number": 9, "title": "bump", "headRefName": "dependabot/x", "author": {"login": "dependabot"}, "files": []}]
+    assert (
+        "api"
+        in scan_base(
+            {
+                "github_org": "acme",
+                "base_branch": "main",
+                "repos": {"repos": [{"name": ""}, {"name": "api"}]},
+                "_dir": pack["_dir"],
+            },
+            runner=_runner("", code=1),
+        )
+        or True
+    )
+    bump = [
+        {"number": 9, "title": "bump", "headRefName": "dependabot/x", "author": {"login": "dependabot"}, "files": []}
+    ]
     assert scan_base(_pack(), runner=_runner(bump)).startswith("base-watch")
     create(_pack(), "TASK-100", "infra-note", "c", "note", {"repo": "api"})
-    scan = [{"number": 4, "title": "bump", "headRefName": "dependabot/npm", "headRefOid": "aaa", "baseRefName": "dev", "author": {"login": "dependabot"}, "files": []}]
+    scan = [
+        {
+            "number": 4,
+            "title": "bump",
+            "headRefName": "dependabot/npm",
+            "headRefOid": "aaa",
+            "baseRefName": "dev",
+            "author": {"login": "dependabot"},
+            "files": [],
+        }
+    ]
     scan_bumps(_pack(), runner=_runner(scan))
     take_bumps(_pack(), "web", "c1", [4])
     assert all(row.get("number") != 4 for row in visible_bumps().get("repos", {}).get("web", []))
     state = env["workspace"] / "hermes" / "qa" / "TASK-610" / "pr" / "api-1.json"
     state.parent.mkdir(parents=True)
-    state.write_text(json.dumps({"ticket": "TASK-610", "repo": "api", "number": 1, "comments": ["a string"]}), encoding="utf-8")
+    state.write_text(
+        json.dumps({"ticket": "TASK-610", "repo": "api", "number": 1, "comments": ["a string"]}), encoding="utf-8"
+    )
     assert "a string" in treat_pr(_pack(), "TASK-610", "api", 1)["out"]
     assert main(["ticket", "archive", "TASK-700"]) == 0
     assert main(["ticket", "delete", "TASK-700", "--force"]) == 0
@@ -488,6 +586,7 @@ def test_a_plugin_can_ask_whether_a_ticket_is_halted_and_lift_it(env):
     """A plugin whose card the board refused needs to tell a halt (only the owner lifts it) from a refusal that
     clears by itself, and to offer the owner the Resume the ticket page has."""
     from cockpitlib import api
+
     pack = _pack()
     assert api.halted("TASK-100") == ""
     halt_ticket(pack, "TASK-100", "pause")
@@ -502,6 +601,7 @@ def test_every_watcher_row_the_inbox_can_show_has_a_run_now_that_runs(bare):
     from cockpitlib.acts import watchers
     from cockpitlib.setup import CRON_JOBS
     from cockpitlib.paths import PLUGIN_ROOT
+
     known = watchers()
     for name, _schedule, script in CRON_JOBS:
         assert known.get(name) == script, name
@@ -513,14 +613,24 @@ def test_every_watcher_row_the_inbox_can_show_has_a_run_now_that_runs(bare):
 def test_a_blocked_card_says_its_ask_and_shows_the_report_it_is_about_whichever_way_the_lane_blocked():
     import sqlite3 as db
     from cockpitlib.kanban import ask_and_report
+
     report = "### Unit split\n\n| Unit | AC |\n|---|---|\n| — | none |\n\n" + "evidence " * 120
     connection = db.connect(":memory:")
-    connection.execute("create table task_comments (id integer primary key, task_id text, author text, body text, created_at integer)")
-    rows = [("c1", "analyst", "an old report from the round before " * 30, 1), ("c1", "human", "Human: go with changes", 2),
-            ("c1", "analyst", report, 3), ("c2", "analyst-2", "BLOCKED: needs_input: confirm no new units", 4)]
+    connection.execute(
+        "create table task_comments (id integer primary key, task_id text, author text, body text, created_at integer)"
+    )
+    rows = [
+        ("c1", "analyst", "an old report from the round before " * 30, 1),
+        ("c1", "human", "Human: go with changes", 2),
+        ("c1", "analyst", report, 3),
+        ("c2", "analyst-2", "BLOCKED: needs_input: confirm no new units", 4),
+    ]
     connection.executemany("insert into task_comments (task_id, author, body, created_at) values (?, ?, ?, ?)", rows)
     # one line in the block, the report as a comment: the report since the owner last answered, not the older one
-    assert ask_and_report(connection, "c1", "analyst", "waiting for owner confirm") == ("waiting for owner confirm", report.strip())
+    assert ask_and_report(connection, "c1", "analyst", "waiting for owner confirm") == (
+        "waiting for owner confirm",
+        report.strip(),
+    )
     # the whole report in the block and the ask in a BLOCKED comment
     assert ask_and_report(connection, "c2", "analyst-2", report) == ("confirm no new units", report.strip())
     # a short block and nothing else: the ask alone
@@ -531,6 +641,7 @@ def test_an_intent_no_card_filed_takes_its_tickets_release_scope(env):
     """A CI rerun raised from a failing check has no card of its own; on a ticket the release is working, it is
     published by the release's policy like the release cards' own intents."""
     from cockpitlib.kanban import place_card, remember_card, ticket_scope
+
     card = place_card("acme", "TASK-700: dev", "worker", "ready")
     remember_card("acme", card, "dev", "TASK-700", scope="release")
     other = place_card("acme", "TASK-701: dev", "worker", "ready")
@@ -540,8 +651,10 @@ def test_an_intent_no_card_filed_takes_its_tickets_release_scope(env):
     assert ticket_scope("acme", "TASK-799") == "" and ticket_scope("acme", "") == ""
 
 
-FIXTURE_PACKS = tuple(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packs", name, "pack.yaml")
-                      for name in ("acme", "bravo"))
+FIXTURE_PACKS = tuple(
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packs", name, "pack.yaml")
+    for name in ("acme", "bravo")
+)
 
 
 @pytest.mark.parametrize("pack_file", FIXTURE_PACKS)
@@ -551,6 +664,7 @@ def test_a_standup_sent_after_the_next_window_opened_marks_the_drafts_window_not
     from cockpitlib.ops import standup_draft
     from cockpitlib.paths import platform_dir
     from cockpitlib.window import pack_standup, window_start
+
     pack = load(pack_file)
     script = env["root"] / "notify.sh"
     script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -560,7 +674,9 @@ def test_a_standup_sent_after_the_next_window_opened_marks_the_drafts_window_not
     os.makedirs(folder, exist_ok=True)
     hour, days, minute = pack_standup(pack)
     open_now = window_start(hour=hour, working=days, minute=minute)
-    before = window_start(open_now - __import__("datetime").timedelta(minutes=1), hour=hour, working=days, minute=minute)
+    before = window_start(
+        open_now - __import__("datetime").timedelta(minutes=1), hour=hour, working=days, minute=minute
+    )
     with open(os.path.join(folder, "standup.md"), "w", encoding="utf-8") as handle:
         handle.write("yesterday's note\n")
     with open(os.path.join(folder, "standup.json"), "w", encoding="utf-8") as handle:
@@ -568,8 +684,11 @@ def test_a_standup_sent_after_the_next_window_opened_marks_the_drafts_window_not
     assert standup_send(pack, "")["sent"] is True
     marked = json.load(open(os.path.join(folder, "standup-sent.json"), encoding="utf-8"))
     assert marked["day"] == before.date().isoformat() != open_now.date().isoformat()
-    assert standup_draft(pack, after_send="skip").startswith("standup draft:")   # the open window's note is drafted
+    assert standup_draft(pack, after_send="skip").startswith("standup draft:")  # the open window's note is drafted
     os.remove(os.path.join(folder, "standup.json"))
     os.remove(os.path.join(folder, "standup-sent.json"))
     assert standup_send(pack, "no draft behind it")["sent"] is True
-    assert json.load(open(os.path.join(folder, "standup-sent.json"), encoding="utf-8"))["day"] == open_now.date().isoformat()
+    assert (
+        json.load(open(os.path.join(folder, "standup-sent.json"), encoding="utf-8"))["day"]
+        == open_now.date().isoformat()
+    )

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """One payload for the Cockpit page. Each pane reads this. Nothing is invented."""
+
 import os
 import sqlite3
 
@@ -51,7 +52,10 @@ def build(pack, capacity) -> dict:
         "platform": _platform(),
         "usage": load_settings(pack),
         "settings": load_settings(pack),
-        "chat": {"display_name": pack["providers"]["coding"].get("display_name") or "Chat", "sessions": _chat_sessions()},
+        "chat": {
+            "display_name": pack["providers"]["coding"].get("display_name") or "Chat",
+            "sessions": _chat_sessions(),
+        },
         "panes": list(PANES),
     }
 
@@ -78,7 +82,17 @@ def _inbox(intents) -> list:
         kind = _inbox_kind(row)
         if not kind:
             continue
-        rows.append({"kind": kind, "id": row["id"], "ticket": row["ticket"], "lane": row["lane"], "summary": row["summary"], "ask": row["ask"], "options": row["options"]})
+        rows.append(
+            {
+                "kind": kind,
+                "id": row["id"],
+                "ticket": row["ticket"],
+                "lane": row["lane"],
+                "summary": row["summary"],
+                "ask": row["ask"],
+                "options": row["options"],
+            }
+        )
     return rows
 
 
@@ -100,36 +114,42 @@ def _inbox_kind(row) -> str:
 def _comment_rows() -> list:
     """New comments are one inbox row per pull request. A scan with none adds nothing."""
     from cockpitlib.prwatch import inbox_rows
+
     rows = []
     for item in inbox_rows():
         count = len(item.get("new") or [])
-        rows.append({
-            "kind": "new comments",
-            "id": f"{item['repo']}#{item['number']}",
-            "ticket": item.get("ticket") or "",
-            "lane": "",
-            "summary": f"{count} new comments on {item['repo']}#{item['number']}",
-            "ask": "",
-            "options": [],
-        })
+        rows.append(
+            {
+                "kind": "new comments",
+                "id": f"{item['repo']}#{item['number']}",
+                "ticket": item.get("ticket") or "",
+                "lane": "",
+                "summary": f"{count} new comments on {item['repo']}#{item['number']}",
+                "ask": "",
+                "options": [],
+            }
+        )
     return rows
 
 
 def _watcher_rows(pack) -> list:
     from cockpitlib.health import watcher_rows
+
     rows = []
     for item in watcher_rows(pack, watch_dir()):
         record = item["record"]
-        rows.append({
-            "kind": "fix watcher",
-            "id": item["name"],
-            "ticket": "",
-            "lane": "",
-            "summary": item["reason"],
-            "output": record.get("output") or "",
-            "ask": "",
-            "options": [],
-        })
+        rows.append(
+            {
+                "kind": "fix watcher",
+                "id": item["name"],
+                "ticket": "",
+                "lane": "",
+                "summary": item["reason"],
+                "output": record.get("output") or "",
+                "ask": "",
+                "options": [],
+            }
+        )
     return rows
 
 
@@ -168,6 +188,7 @@ def _live(pack, counts) -> list:
 
 def _tickets(intents, cards=None) -> list:
     from cockpitlib.kanban import ticket_of
+
     grouped = {}
     for row in intents:
         bucket = grouped.setdefault(row["ticket"], {"ticket": row["ticket"], "intents": [], "plan": [], "cards": []})

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit describe --json`: the kernel's verbs, intent types, kickoff modes, card kinds and marks as data, read from the
 tables the kernel runs on, on a machine with no workspace and no pack. Its top-level shape is pinned."""
+
 import json
 import os
 import subprocess
@@ -20,7 +21,9 @@ def _described(capsys) -> dict:
 
 def test_the_description_matches_its_pinned_shape(capsys):
     found = _described(capsys)
-    assert {key: type(value).__name__ for key, value in found.items()} == PINNED["keys"], "a changed shape is a contract change"
+    assert {key: type(value).__name__ for key, value in found.items()} == PINNED["keys"], (
+        "a changed shape is a contract change"
+    )
     assert all(sorted(entry) == PINNED["verb"] for entry in found["verbs"].values())
     assert all(sorted(entry) == PINNED["kickoff_mode"] for entry in found["kickoff_modes"].values())
     assert all(sorted(entry) == PINNED["card_kind"] for entry in found["card_kinds"].values())
@@ -34,29 +37,37 @@ def test_every_value_is_the_one_the_kernel_runs_on(capsys):
     for name, entry in found["verbs"].items():
         assert entry["flags"] == sorted(cli.FLAGS.get(name, ())) and entry["zero_args"] is (name in cli.ZERO_ARGS)
         assert entry["self_parsed"] is (name in cli.SELF_PARSED) and entry["example"] == cli.EXAMPLES.get(name, "")
-    assert found["verb_aliases"] == cli.VERB_ALIASES and all(new in cli.COMMANDS for new in found["verb_aliases"].values())
+    assert found["verb_aliases"] == cli.VERB_ALIASES and all(
+        new in cli.COMMANDS for new in found["verb_aliases"].values()
+    )
     assert found["intent_types"] == intents.TYPES
     assert found["kickoff_modes"] == registry.KICKOFF_MODES and found["kickoff_mode_aliases"] == registry.MODE_ALIASES
     assert found["card_kinds"] == registry.CARD_KINDS
     assert found["roles"] == list(pack.ROLES) and found["seat_kinds"] == list(registry.ROLES)
-    assert found["marks"] == {"privileged_login": lend.MARK, "two_factor": lend.TWO_FACTOR_MARK, "review": testflow.REVIEW_MARK,
-                              "no_failure_video": testflow.NO_VIDEO_MARK}
+    assert found["marks"] == {
+        "privileged_login": lend.MARK,
+        "two_factor": lend.TWO_FACTOR_MARK,
+        "review": testflow.REVIEW_MARK,
+        "no_failure_video": testflow.NO_VIDEO_MARK,
+    }
 
 
 def test_the_version_is_the_manifests(capsys):
     import yaml
+
     manifest = yaml.safe_load(open(os.path.join(ROOT, "plugin.yaml"), encoding="utf-8"))
     assert _described(capsys)["version"] == str(manifest["version"]) != ""
 
 
 def test_a_manifest_that_cannot_be_read_gives_an_empty_version(tmp_path, monkeypatch):
     import cockpitlib.paths as paths
+
     monkeypatch.setattr(paths, "PLUGIN_ROOT", str(tmp_path))
-    assert describe.describe()["version"] == ""                       # no manifest
+    assert describe.describe()["version"] == ""  # no manifest
     (tmp_path / "plugin.yaml").write_text("- a list\n", encoding="utf-8")
-    assert describe.describe()["version"] == ""                       # not a mapping
+    assert describe.describe()["version"] == ""  # not a mapping
     (tmp_path / "plugin.yaml").write_text("version: [unclosed\n", encoding="utf-8")
-    assert describe.describe()["version"] == ""                       # not YAML
+    assert describe.describe()["version"] == ""  # not YAML
 
 
 def test_the_marks_are_the_words_the_souls_tell_a_lane_to_write():
@@ -70,9 +81,15 @@ def test_the_marks_are_the_words_the_souls_tell_a_lane_to_write():
 
 def test_a_machine_with_no_workspace_and_no_pack_is_described(tmp_path):
     env = {key: value for key, value in os.environ.items() if not key.startswith("COCKPIT_")}
-    env["COCKPIT_HERMES_HOME"] = str(tmp_path / "no-home")           # no binding file, no workspace, no pack
-    done = subprocess.run([sys.executable, os.path.join(ROOT, "bin", "cockpit"), "describe", "--json"], capture_output=True, text=True,
-                          env=env, cwd=str(tmp_path), check=False)
+    env["COCKPIT_HERMES_HOME"] = str(tmp_path / "no-home")  # no binding file, no workspace, no pack
+    done = subprocess.run(
+        [sys.executable, os.path.join(ROOT, "bin", "cockpit"), "describe", "--json"],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=str(tmp_path),
+        check=False,
+    )
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)["intent_types"] == intents.TYPES
 

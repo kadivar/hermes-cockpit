@@ -4,13 +4,14 @@
 kernel's deny list, the forge command line's write rules, the push that hides behind git's options, a commit that skips
 its hooks and an HTTP write to the forge are judged first, whatever the pack lists. Doctor names an entry a kernel deny
 matches as a security error."""
+
 import pytest
 
 from cockpitlib import doctor, egress
 from cockpitlib.pack import load, policy
 from tests.both_packs import PACKS
 
-SEATS = ("worker-1", "reviewer", "")   # a seat that writes, a seat that only reads, the human
+SEATS = ("worker-1", "reviewer", "")  # a seat that writes, a seat that only reads, the human
 KERNEL_REFUSED = (
     "git push origin main",
     "git push",
@@ -58,9 +59,13 @@ def test_a_line_the_kernel_refuses_is_refused_though_the_pack_lists_it_as_a_read
 def test_a_listed_push_is_refused_with_the_words_of_an_unlisted_one(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
-    before = {command: egress.explained(egress.check_tool("terminal", {"command": command})) for command in KERNEL_REFUSED}
+    before = {
+        command: egress.explained(egress.check_tool("terminal", {"command": command})) for command in KERNEL_REFUSED
+    }
     _listing(monkeypatch, pack_file, *KERNEL_REFUSED)
-    after = {command: egress.explained(egress.check_tool("terminal", {"command": command})) for command in KERNEL_REFUSED}
+    after = {
+        command: egress.explained(egress.check_tool("terminal", {"command": command})) for command in KERNEL_REFUSED
+    }
     assert after == before and all(said.startswith("blocked: ") for said in after.values())
 
 
@@ -87,8 +92,10 @@ def test_doctor_names_an_allowed_read_a_kernel_deny_matches(env, pack_file, monk
     pack = load(pack_file)
     assert doctor.allowed_read_problems(pack) == []
     pack["allowed"] = {"reads": [*pack["allowed"]["reads"], "git push origin main", "gh pr create -t x", "git log"]}
-    assert doctor.allowed_read_problems(pack) == ["allowed.reads lists a command the kernel refuses: git push origin main",
-                                                  "allowed.reads lists a command the kernel refuses: gh pr create -t x"]
+    assert doctor.allowed_read_problems(pack) == [
+        "allowed.reads lists a command the kernel refuses: git push origin main",
+        "allowed.reads lists a command the kernel refuses: gh pr create -t x",
+    ]
     spec = doctor.CHECKS["egress.allowed-read-denied"]
     assert spec["severity"] == "error" and spec["security"] and "allowed.reads" in spec["fix"]
 

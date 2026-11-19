@@ -3,6 +3,7 @@
 """Every built-in tracker passes the one conformance suite (tests/tracker_conformance.py): Jira's REST API through the
 stand-in on a local port, the pack's command through the starter pack's example, the local tracker over its files, and
 the issues of the pack's forge twice: over the GitHub stand-in and over the forge kept in files."""
+
 import json
 import os
 
@@ -18,13 +19,19 @@ class JiraWorld(World):
 
     def __init__(self, tmp_path, monkeypatch, request):
         from tests.fakejira import Jira, serve
+
         self.jira = Jira()
         self.jira.stamps = True
         url, stop = serve(self.jira)
         request.addfinalizer(stop)
         monkeypatch.setenv("TRACKER_EMAIL", "human@example.test")
         monkeypatch.setenv("TRACKER_AUTH", "token-1")
-        self.config = {"kind": "jira", "url": url, "project": self.project, "auth_env": ["TRACKER_EMAIL", "TRACKER_AUTH"]}
+        self.config = {
+            "kind": "jira",
+            "url": url,
+            "project": self.project,
+            "auth_env": ["TRACKER_EMAIL", "TRACKER_AUTH"],
+        }
         self.tracker = trackers.make(self.config)
 
     def dry(self):
@@ -40,8 +47,13 @@ class CommandWorld(World):
     def __init__(self, tmp_path, monkeypatch, request):
         self.state = tmp_path / "starter-state"
         monkeypatch.setenv("COCKPIT_STARTER_STATE", str(self.state))
-        self.config = {"kind": "command", "command": [os.path.join(ROOT, "starter", "bin", "tracker")], "reads": ["comments", "me", "status"],
-                       "url": "https://tracker.example.test", "project": self.project}
+        self.config = {
+            "kind": "command",
+            "command": [os.path.join(ROOT, "starter", "bin", "tracker")],
+            "reads": ["comments", "me", "status"],
+            "url": "https://tracker.example.test",
+            "project": self.project,
+        }
         self.tracker = trackers.make(self.config)
 
     def dry(self):
@@ -56,7 +68,12 @@ class LocalWorld(World):
     first, then = "To Do", "In Progress"
 
     def __init__(self, tmp_path, monkeypatch, request):
-        self.config = {"kind": "local", "url": "", "project": self.project, "local": {"root": str(tmp_path / "tickets")}}
+        self.config = {
+            "kind": "local",
+            "url": "",
+            "project": self.project,
+            "local": {"root": str(tmp_path / "tickets")},
+        }
         self.tracker = trackers.make(self.config)
 
     def dry(self):
@@ -76,9 +93,14 @@ class IssuesWorld(World):
         from cockpitlib import tracker
         from cockpitlib.pack import load
         from tests import fakegh
+
         pack = load(PACK)
-        self.pack = {**pack, "forge": {**(pack.get("forge") or {}), "kind": self.forge_kind}, "tracker": {"kind": "github-issues", "project": self.project},
-                     "jira_project": self.project}
+        self.pack = {
+            **pack,
+            "forge": {**(pack.get("forge") or {}), "kind": self.forge_kind},
+            "tracker": {"kind": "github-issues", "project": self.project},
+            "jira_project": self.project,
+        }
         self.config = tracker._config(self.pack)
         self.tracker = trackers.make(self.config, pack=self.pack)
         if self.forge_kind == "github":
@@ -100,8 +122,14 @@ class LocalIssuesWorld(IssuesWorld):
     forge_kind = "local"
 
 
-WORLDS = {"jira": JiraWorld, "command": CommandWorld, "local": LocalWorld, "github-issues": IssuesWorld, "github-issues-local": LocalIssuesWorld}
-KIND = {"github-issues-local": "github-issues"}   # a kind that has a second World: the same tracker over another forge
+WORLDS = {
+    "jira": JiraWorld,
+    "command": CommandWorld,
+    "local": LocalWorld,
+    "github-issues": IssuesWorld,
+    "github-issues-local": LocalIssuesWorld,
+}
+KIND = {"github-issues-local": "github-issues"}  # a kind that has a second World: the same tracker over another forge
 
 
 def test_every_built_in_tracker_has_a_world_here_or_is_jira_by_another_road():
@@ -111,7 +139,7 @@ def test_every_built_in_tracker_has_a_world_here_or_is_jira_by_another_road():
     assert len(CHECKS) >= 8 and all(check.__name__.startswith("check_") for check in CHECKS)
 
 
-@pytest.mark.parametrize("check", CHECKS, ids=lambda check: check.__name__[len("check_"):])
+@pytest.mark.parametrize("check", CHECKS, ids=lambda check: check.__name__[len("check_") :])
 @pytest.mark.parametrize("kind", sorted(WORLDS))
 def test_a_tracker_passes_the_conformance_check(bare, kind, check, tmp_path, monkeypatch, request):
     world = WORLDS[kind](tmp_path, monkeypatch, request)

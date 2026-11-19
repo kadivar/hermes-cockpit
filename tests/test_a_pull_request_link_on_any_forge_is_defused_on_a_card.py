@@ -3,6 +3,7 @@
 """A pull-request link in a card comment becomes `repo#n` whatever forge it points at: the built-in forges' own hosts,
 the host the pack names (`forge.host`, a self-hosted forge) and the file-backed forge's `local://` links are handled as
 a github.com link always was. A link to anything else stays a link."""
+
 import pytest
 
 from cockpitlib import kanban
@@ -18,10 +19,18 @@ def test_a_link_to_the_packs_own_forge_host_is_defused_like_a_github_one(bare, p
     hosted = {**pack, "forge": {**(pack.get("forge") or {}), "host": f"forge.{pack['name']}.example.test"}}
     link = f"https://forge.{pack['name']}.example.test/team/{repo}/pull/41#discussion_r9"
     assert kanban.defuse_pr_links(f"see {link}", hosted) == f"see {repo}#41 (discussion_r9)"
-    assert kanban.defuse_pr_links(f"see https://github.com/x/{repo}/pull/7", hosted) == f"see {repo}#7", "the built-in host still counts"
-    assert kanban.defuse_pr_links(f"see {link}", pack) == f"see {link}", "a host no forge of this pack lives at is not a forge link"
-    assert kanban.defuse_pr_links(f"see {link.replace('/pull/', '/issues/')}", hosted).endswith("/issues/41#discussion_r9")
-    assert kanban.defuse_pr_links(f"see https://forge.{pack['name']}.example.test.evil.example.test/team/{repo}/pull/41", hosted).startswith("see https://")
+    assert kanban.defuse_pr_links(f"see https://github.com/x/{repo}/pull/7", hosted) == f"see {repo}#7", (
+        "the built-in host still counts"
+    )
+    assert kanban.defuse_pr_links(f"see {link}", pack) == f"see {link}", (
+        "a host no forge of this pack lives at is not a forge link"
+    )
+    assert kanban.defuse_pr_links(f"see {link.replace('/pull/', '/issues/')}", hosted).endswith(
+        "/issues/41#discussion_r9"
+    )
+    assert kanban.defuse_pr_links(
+        f"see https://forge.{pack['name']}.example.test.evil.example.test/team/{repo}/pull/41", hosted
+    ).startswith("see https://")
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -29,12 +38,19 @@ def test_a_link_of_the_file_backed_forge_is_defused(bare, pack_file, monkeypatch
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
-    assert kanban.defuse_pr_links(f"opened local://{pack['github_org']}/{repo}/pull/3 today", pack) == f"opened {repo}#3 today"
-    assert kanban.defuse_pr_links(f"local://{pack['github_org']}/{repo}", pack) == f"local://{pack['github_org']}/{repo}"
+    assert (
+        kanban.defuse_pr_links(f"opened local://{pack['github_org']}/{repo}/pull/3 today", pack)
+        == f"opened {repo}#3 today"
+    )
+    assert (
+        kanban.defuse_pr_links(f"local://{pack['github_org']}/{repo}", pack) == f"local://{pack['github_org']}/{repo}"
+    )
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_with_no_pack_given_the_bound_packs_host_is_read_and_a_missing_pack_leaves_the_built_in_hosts(bare, pack_file, monkeypatch, tmp_path):
+def test_with_no_pack_given_the_bound_packs_host_is_read_and_a_missing_pack_leaves_the_built_in_hosts(
+    bare, pack_file, monkeypatch, tmp_path
+):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     assert kanban.defuse_pr_links("https://github.com/x/y/pull/7#a-b and local://x/y/pull/8") == "y#7 (a-b) and y#8"
     assert kanban.defuse_pr_links("") == "" and kanban.defuse_pr_links(None) == ""

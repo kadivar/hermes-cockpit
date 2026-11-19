@@ -5,6 +5,7 @@ removes them; the Settings page turns a daily pass on (worktree_gc, off by defau
 passes, and each gate names itself as the reason to keep: nothing under it was touched for the period (node_modules,
 vendor and .git aside), no commit that recent, no slot holds the ticket, no open card names it, no process runs inside
 it, every checkout is clean and its commits are on a remote. Branches stay, as the rest of the kernel keeps them."""
+
 import json
 import os
 import shutil
@@ -20,7 +21,7 @@ from .paths import worktree_of
 
 DEFAULT_DAYS = 14
 DAYS_RANGE = (1, 365)
-PASS_EVERY = 86400          # the automatic pass runs once a day
+PASS_EVERY = 86400  # the automatic pass runs once a day
 SKIP = ("node_modules", "vendor", ".git")
 
 
@@ -38,7 +39,9 @@ def last_pass() -> dict:
 
 def _git(folder: str, *args, timeout: int = 20) -> tuple:
     try:
-        done = subprocess.run(["git", "-C", folder, *args], check=False, capture_output=True, text=True, timeout=timeout)
+        done = subprocess.run(
+            ["git", "-C", folder, *args], check=False, capture_output=True, text=True, timeout=timeout
+        )
     except (subprocess.TimeoutExpired, OSError) as exc:
         return 1, str(exc)
     return done.returncode, (done.stdout if done.returncode == 0 else (done.stderr or done.stdout)).strip()
@@ -80,6 +83,7 @@ def human(kb: int) -> str:
 def _held(pack) -> set:
     """The tickets the slots are bound to, whoever owns them."""
     from .slots import read_ticket
+
     count = max(1, int((pack.get("seats") or {}).get("slots") or 1))
     return {read_ticket(number) for number in range(1, count + 1)} - {""}
 
@@ -96,7 +100,9 @@ def _carded(pack) -> dict:
 def _cwds() -> list:
     """The working directory of every process lsof can see; empty when it cannot run."""
     try:
-        done = subprocess.run(["lsof", "-a", "-d", "cwd", "-Fn"], check=False, capture_output=True, text=True, timeout=15)
+        done = subprocess.run(
+            ["lsof", "-a", "-d", "cwd", "-Fn"], check=False, capture_output=True, text=True, timeout=15
+        )
     except (subprocess.TimeoutExpired, OSError):
         return []
     return [line[1:] for line in done.stdout.splitlines() if line.startswith("n")]
@@ -152,7 +158,9 @@ def inventory(pack, days: int = 0, now=None) -> list:
         if not os.path.isdir(folder):
             continue
         repos = [os.path.basename(path) for path in list_worktrees(name) if os.path.exists(os.path.join(path, ".git"))]
-        found.append({"ticket": name, "repos": repos, "keep": keep_reason(pack, name, days, held, carded, cwds, moment)})
+        found.append(
+            {"ticket": name, "repos": repos, "keep": keep_reason(pack, name, days, held, carded, cwds, moment)}
+        )
     return found
 
 
@@ -160,6 +168,7 @@ def remove(pack, ticket: str) -> list:
     """The ticket folder: each checkout through git (its branch stays), then the folder's own files. The repos' stale
     worktree records go with it."""
     from .acts import remove_worktrees
+
     removed = remove_worktrees(pack, ticket)
     sources = set()
     for repo in pack["repos"]["repos"]:
@@ -194,14 +203,19 @@ def gc(pack, days: int = 0, dry_run: bool = False, now=None) -> dict:
                 lines.append(f"keep {row['ticket']}: removal failed: {exc}")
                 continue
         removed.append({"ticket": row["ticket"], "repos": row["repos"], "kb": kb})
-        lines.append(f"{'would remove' if dry_run else 'removed'} {row['ticket']} (up to {human(kb)}; {' '.join(row['repos']) or 'no checkouts'})")
+        lines.append(
+            f"{'would remove' if dry_run else 'removed'} {row['ticket']} (up to {human(kb)}; {' '.join(row['repos']) or 'no checkouts'})"
+        )
     freed = sum(item["kb"] for item in removed)
-    lines.append(f"{'would free' if dry_run else 'freed'} up to {human(freed)}: {len(removed)} removed, {len(kept)} kept (untouched for {days} days)")
+    lines.append(
+        f"{'would free' if dry_run else 'freed'} up to {human(freed)}: {len(removed)} removed, {len(kept)} kept (untouched for {days} days)"
+    )
     return {"days": days, "dry_run": dry_run, "removed": removed, "kept": kept, "freed_kb": freed, "lines": lines}
 
 
 def settings_of(pack) -> dict:
     from .settings import load
+
     return dict(load(pack).get("worktree_gc") or {"enabled": False, "days": DEFAULT_DAYS})
 
 
@@ -222,6 +236,14 @@ def run_if_due(pack, now=None) -> str:
         return f"{last.get('summary') or 'ran'} ({int((moment - float(last['ran_at'])) / 3600)}h ago)"
     result = gc(pack, int(setting.get("days") or DEFAULT_DAYS), now=moment)
     summary = f"removed {len(result['removed'])}, kept {len(result['kept'])}, freed up to {human(result['freed_kb'])}"
-    _write_record({"ran_at": moment, "days": result["days"], "summary": summary, "removed": [item["ticket"] for item in result["removed"]],
-                   "kept": result["kept"], "freed_kb": result["freed_kb"]})
+    _write_record(
+        {
+            "ran_at": moment,
+            "days": result["days"],
+            "summary": summary,
+            "removed": [item["ticket"] for item in result["removed"]],
+            "kept": result["kept"],
+            "freed_kb": result["freed_kb"],
+        }
+    )
     return summary

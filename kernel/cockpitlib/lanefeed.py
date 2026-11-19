@@ -11,6 +11,7 @@ Another plugin may show its own Hermes profile there (the supervisor's brain, sa
 <Hermes home>/cockpit/live/<plugin>.json = {"profile": "<profile>", "label": "<how Live names it>"}. Cockpit then reads
 that profile's sessions and shows each under the ticket its first prompt names. Nothing else is learned about the plugin.
 """
+
 import json
 import os
 import re
@@ -20,13 +21,14 @@ from .store import read_db
 
 TAIL_BYTES = 64 * 1024
 LIVE_SECONDS = 30
-PER_LANE = 300       # the newest rows a job stream keeps of each lane
-CARD_ID = re.compile(r"\bt_[0-9a-f]+\b")   # a Hermes board card id, as the Desktop reads it (t_<hex>)
+PER_LANE = 300  # the newest rows a job stream keeps of each lane
+CARD_ID = re.compile(r"\bt_[0-9a-f]+\b")  # a Hermes board card id, as the Desktop reads it (t_<hex>)
 NAME = re.compile(r"[A-Za-z0-9_.-]+")
 
 
 def _connect(pack):
     from .kanban import db_path
+
     path = db_path((pack or {}).get("board") or "")
     if not os.path.isfile(path):
         return None
@@ -35,6 +37,7 @@ def _connect(pack):
 
 def logs_dir(pack) -> str:
     from .kanban import db_path
+
     return os.path.join(os.path.dirname(db_path((pack or {}).get("board") or "")), "logs")
 
 
@@ -42,6 +45,7 @@ def card(pack, card_id: str) -> dict:
     """One card: its fields, comments, events and runs."""
     from .activity import _stamp
     from .render import markdown
+
     connection = _connect(pack)
     found = {"id": card_id, "comments": [], "events": [], "runs": []}
     if connection is None or not card_id:
@@ -57,15 +61,29 @@ def card(pack, card_id: str) -> dict:
         found["result_html"] = markdown(task.get("result") or "")
         tables = {item[0] for item in connection.execute("select name from sqlite_master where type = 'table'")}
         if "task_comments" in tables:
-            found["comments"] = [{"author": item["author"], "body": item["body"], "html": markdown(item["body"]), "ts": _stamp(item["created_at"])}
-                                 for item in connection.execute("select * from task_comments where task_id = ? order by id", (card_id,))]
+            found["comments"] = [
+                {
+                    "author": item["author"],
+                    "body": item["body"],
+                    "html": markdown(item["body"]),
+                    "ts": _stamp(item["created_at"]),
+                }
+                for item in connection.execute("select * from task_comments where task_id = ? order by id", (card_id,))
+            ]
         if "task_events" in tables:
-            found["events"] = [{"kind": item["kind"], "payload": item["payload"], "ts": _stamp(item["created_at"])}
-                               for item in connection.execute("select * from task_events where task_id = ? order by id", (card_id,))]
+            found["events"] = [
+                {"kind": item["kind"], "payload": item["payload"], "ts": _stamp(item["created_at"])}
+                for item in connection.execute("select * from task_events where task_id = ? order by id", (card_id,))
+            ]
         if "task_runs" in tables:
-            found["runs"] = [{key: item[key] for key in item.keys() if key in ("id", "profile", "status", "outcome", "summary", "error",
-                                                                              "started_at", "ended_at")}
-                             for item in connection.execute("select * from task_runs where task_id = ? order by id", (card_id,))]
+            found["runs"] = [
+                {
+                    key: item[key]
+                    for key in item.keys()
+                    if key in ("id", "profile", "status", "outcome", "summary", "error", "started_at", "ended_at")
+                }
+                for item in connection.execute("select * from task_runs where task_id = ? order by id", (card_id,))
+            ]
     finally:
         connection.close()
     return found
@@ -73,6 +91,7 @@ def card(pack, card_id: str) -> dict:
 
 def _epoch(text: str) -> float:
     import datetime
+
     try:
         return datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp() if text else 0.0
     except ValueError:
@@ -84,11 +103,14 @@ def jobs(pack) -> list:
     from .activity import _stamp
     from .intents import all_intents
     from .kanban import ticket_of
+
     newest = {}
     connection = _connect(pack)
     if connection is not None:
         try:
-            for title, last in connection.execute("select t.title, max(e.created_at) from tasks t join task_events e on e.task_id = t.id group by t.id"):
+            for title, last in connection.execute(
+                "select t.title, max(e.created_at) from tasks t join task_events e on e.task_id = t.id group by t.id"
+            ):
                 ticket = ticket_of(title or "")
                 if ticket:
                     newest[ticket] = max(newest.get(ticket, 0.0), float(last or 0))
@@ -109,6 +131,7 @@ LANE_MESSAGES = 400
 
 def _profile_db(profile: str) -> str:
     from .paths import hermes_home
+
     if not NAME.fullmatch(str(profile or "")):
         return ""
     path = os.path.join(hermes_home(), "profiles", profile, "state.db")
@@ -117,13 +140,21 @@ def _profile_db(profile: str) -> str:
 
 def _openers(connection) -> dict:
     """session -> its first prompt: what the session was started for."""
-    firsts = [row[0] for row in connection.execute("select min(id) from messages where role = 'user' group by session_id")]
+    firsts = [
+        row[0] for row in connection.execute("select min(id) from messages where role = 'user' group by session_id")
+    ]
     found = {}
     for start in range(0, len(firsts), 500):
-        chunk = firsts[start:start + 500]
+        chunk = firsts[start : start + 500]
         marks = ",".join("?" * len(chunk))
-        found.update({session: str(content or "") for session, content in connection.execute(
-            f"select session_id, content from messages where id in ({marks})", tuple(chunk))})
+        found.update(
+            {
+                session: str(content or "")
+                for session, content in connection.execute(
+                    f"select session_id, content from messages where id in ({marks})", tuple(chunk)
+                )
+            }
+        )
     return found
 
 
@@ -143,15 +174,21 @@ class LaneIndex:
             else:
                 loose.append(session)
         for start in range(0, len(loose), 500):
-            chunk = loose[start:start + 500]
+            chunk = loose[start : start + 500]
             marks = ",".join("?" * len(chunk))
             for session, content in connection.execute(
-                    f"select session_id, content from messages where role = 'user' and session_id in ({marks})", tuple(chunk)):
+                f"select session_id, content from messages where role = 'user' and session_id in ({marks})",
+                tuple(chunk),
+            ):
                 for card_id in set(CARD_ID.findall(str(content or ""))):
                     if session not in self.by_card.setdefault(card_id, []):
                         self.by_card[card_id].append(session)
-        self.fresh = {row[0] for row in connection.execute(
-            "select session_id from messages group by session_id having max(timestamp) > ?", (_epoch(since),))}
+        self.fresh = {
+            row[0]
+            for row in connection.execute(
+                "select session_id from messages group by session_id having max(timestamp) > ?", (_epoch(since),)
+            )
+        }
 
     def sessions(self, card_id: str) -> list:
         return [session for session in self.by_card.get(card_id, []) if session in self.fresh]
@@ -167,6 +204,7 @@ def _entries(rows, base: dict) -> list:
     """Hermes messages (role, content, tool_calls, tool_name, timestamp) as Live entries."""
     from .activity import _stamp
     from .render import markdown
+
     found = []
     for role, content, calls, tool, stamp in rows:
         when = _stamp(stamp)
@@ -175,7 +213,15 @@ def _entries(rows, base: dict) -> list:
             found.append({**base, "kind": "tool_result", "name": tool or "", "text": text[:3000], "ts": when})
             continue
         if text.strip():
-            found.append({**base, "kind": "prompt" if role == "user" else "text", "text": text[:12000], "html": markdown(text[:12000]), "ts": when})
+            found.append(
+                {
+                    **base,
+                    "kind": "prompt" if role == "user" else "text",
+                    "text": text[:12000],
+                    "html": markdown(text[:12000]),
+                    "ts": when,
+                }
+            )
         try:
             listed = json.loads(calls) if calls else []
         except ValueError:
@@ -183,15 +229,27 @@ def _entries(rows, base: dict) -> list:
         for call in listed if isinstance(listed, list) else []:
             function = call.get("function") if isinstance(call, dict) and isinstance(call.get("function"), dict) else {}
             arguments = str(function.get("arguments") or "")
-            found.append({**base, "kind": "tool_use", "name": str(function.get("name") or "tool"), "summary": arguments[:240],
-                          "input": arguments[:8000], "text": "", "ts": when})
+            found.append(
+                {
+                    **base,
+                    "kind": "tool_use",
+                    "name": str(function.get("name") or "tool"),
+                    "summary": arguments[:240],
+                    "input": arguments[:8000],
+                    "text": "",
+                    "ts": when,
+                }
+            )
     return found
 
 
 def _messages(connection, sessions, since: str) -> list:
     marks = ",".join("?" * len(sessions))
-    rows = connection.execute(f"select role, content, tool_calls, tool_name, timestamp from messages where session_id in ({marks}) "
-                              f"and timestamp > ? order by timestamp desc, id desc limit ?", (*sessions, _epoch(since), LANE_MESSAGES)).fetchall()
+    rows = connection.execute(
+        f"select role, content, tool_calls, tool_name, timestamp from messages where session_id in ({marks}) "
+        f"and timestamp > ? order by timestamp desc, id desc limit ?",
+        (*sessions, _epoch(since), LANE_MESSAGES),
+    ).fetchall()
     return list(reversed(rows))
 
 
@@ -225,6 +283,7 @@ def live_sources() -> list:
     """The Hermes profiles other plugins asked Live to show: <Hermes home>/cockpit/live/<plugin>.json. A file that is not
     {profile, label?} with plain names is left out."""
     from .paths import hermes_home
+
     folder = os.path.join(hermes_home(), "cockpit", "live")
     found = []
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
@@ -246,6 +305,7 @@ def source_messages(source: dict, cards: list, tickets: list, since: str = "") -
     """A plugin's profile in a job stream: each of its sessions under the ticket it was started for (the card its first
     prompt names, else the first of these tickets it names); a session about none of them is left out."""
     from .kanban import mentions
+
     path = _profile_db(source.get("profile") or "")
     if not path or not tickets:
         return []
@@ -262,8 +322,15 @@ def source_messages(source: dict, cards: list, tickets: list, since: str = "") -
                 ticket = ticket_of_card.get(card_id) or next((name for name in tickets if mentions(opener, name)), "")
                 if ticket not in tickets:
                     continue
-                found += _entries(_messages(connection, [session], since), {"src": "lane", "who": source["label"], "card": card_id
-                                                                            if card_id in ticket_of_card else "", "ticket": ticket})
+                found += _entries(
+                    _messages(connection, [session], since),
+                    {
+                        "src": "lane",
+                        "who": source["label"],
+                        "card": card_id if card_id in ticket_of_card else "",
+                        "ticket": ticket,
+                    },
+                )
         finally:
             connection.close()
     except sqlite3.Error:
@@ -275,7 +342,14 @@ def per_lane(entries: list, limit: int = PER_LANE) -> list:
     """The newest `limit` rows of each lane (a row without a lane counts as its own), oldest first; one row once."""
     seen, kept, counts = set(), [], {}
     for entry in sorted(entries, key=lambda row: row["ts"], reverse=True):
-        key = (entry.get("src"), entry.get("who"), entry.get("card"), entry["ts"], entry.get("kind"), str(entry.get("text") or "")[:200])
+        key = (
+            entry.get("src"),
+            entry.get("who"),
+            entry.get("card"),
+            entry["ts"],
+            entry.get("kind"),
+            str(entry.get("text") or "")[:200],
+        )
         if key in seen:
             continue
         seen.add(key)
@@ -290,15 +364,39 @@ def per_lane(entries: list, limit: int = PER_LANE) -> list:
 def lane_stream(pack, card_id: str, since: str = "") -> dict:
     """A card's conversation on the board (its comments and events) after `since`."""
     shown = card(pack, card_id)
-    entries = [{"src": "hermes", "who": item["author"], "kind": "text", "text": item["body"], "html": item["html"], "ts": item["ts"]}
-               for item in shown["comments"]]
+    entries = [
+        {
+            "src": "hermes",
+            "who": item["author"],
+            "kind": "text",
+            "text": item["body"],
+            "html": item["html"],
+            "ts": item["ts"],
+        }
+        for item in shown["comments"]
+    ]
     from .activity import counts
-    entries += [{"src": "hermes", "who": shown.get("assignee") or "", "kind": str(item["kind"]), "text": str(item["payload"] or ""),
-                 "ts": item["ts"]} for item in shown["events"] if counts(str(item["kind"]))]
+
+    entries += [
+        {
+            "src": "hermes",
+            "who": shown.get("assignee") or "",
+            "kind": str(item["kind"]),
+            "text": str(item["payload"] or ""),
+            "ts": item["ts"],
+        }
+        for item in shown["events"]
+        if counts(str(item["kind"]))
+    ]
     entries += lane_messages({"id": card_id, "assignee": shown.get("assignee") or ""}, since)
     entries = sorted((entry for entry in entries if entry["ts"] > (since or "")), key=lambda entry: entry["ts"])
-    return {"card": card_id, "since": since, "entries": entries, "last": entries[-1]["ts"] if entries else since,
-            "running": shown.get("status") == "running"}
+    return {
+        "card": card_id,
+        "since": since,
+        "entries": entries,
+        "last": entries[-1]["ts"] if entries else since,
+        "running": shown.get("status") == "running",
+    }
 
 
 def job_stream(pack, ticket: str = "", since: str = "") -> dict:
@@ -306,17 +404,28 @@ def job_stream(pack, ticket: str = "", since: str = "") -> dict:
     from .activity import ticket_activity
     from .kanban import board_cards
     from .render import markdown
+
     cards = board_cards((pack or {}).get("board") or "")
-    tickets = [ticket] if ticket and ticket != "all" else sorted({item["ticket"] for item in cards if item.get("ticket")})
+    tickets = (
+        [ticket] if ticket and ticket != "all" else sorted({item["ticket"] for item in cards if item.get("ticket")})
+    )
     limit = ((pack or {}).get("desktop") or {}).get("live_jobs")
-    if ticket in ("", "all") and limit:   # the pack's newest jobs only
-        tickets = [row["ticket"] for row in jobs(pack)][:int(limit)]
+    if ticket in ("", "all") and limit:  # the pack's newest jobs only
+        tickets = [row["ticket"] for row in jobs(pack)][: int(limit)]
     entries = []
     for name in tickets:
         for row in ticket_activity(pack, name, since):
-            entries.append({**row, "src": "board", "ticket": name, "title": row.get("title") or row.get("text") or "",
-                            "html": markdown(row.get("text") or "") if row.get("kind") == "comment" else ""})
+            entries.append(
+                {
+                    **row,
+                    "src": "board",
+                    "ticket": name,
+                    "title": row.get("title") or row.get("text") or "",
+                    "html": markdown(row.get("text") or "") if row.get("kind") == "comment" else "",
+                }
+            )
     from .lanetranscripts import job_rows
+
     shown = [item for item in cards if item.get("ticket") in tickets]
     entries += job_rows(shown, since)
     indexes = {}
@@ -327,15 +436,27 @@ def job_stream(pack, ticket: str = "", since: str = "") -> dict:
         entries += source_messages(source, cards, tickets, since)
     entries = per_lane(entries)
     running = any(item.get("status") == "running" and item.get("ticket") in tickets for item in cards)
-    lanes = sorted({item.get("assignee") for item in shown if item.get("assignee")}) + [source["label"] for source in sources]
+    lanes = sorted({item.get("assignee") for item in shown if item.get("assignee")}) + [
+        source["label"] for source in sources
+    ]
     from .lanes import live_order
-    return {"ticket": ticket, "since": since, "entries": entries, "last": entries[-1]["ts"] if entries else since,
-            "running": running, "lanes": lanes, "per_lane": PER_LANE, "lane_order": live_order(pack)}
+
+    return {
+        "ticket": ticket,
+        "since": since,
+        "entries": entries,
+        "last": entries[-1]["ts"] if entries else since,
+        "running": running,
+        "lanes": lanes,
+        "per_lane": PER_LANE,
+        "lane_order": live_order(pack),
+    }
 
 
 def lane_tail(pack, path: str, offset: int = -1) -> dict:
     """New text of a lane's run log from `offset` (-1: the last 64 KB). A path outside the board's logs is refused."""
     from .errors import CockpitError
+
     folder = os.path.realpath(logs_dir(pack))
     real = os.path.realpath(path or "")
     if not real.startswith(folder + os.sep) or not os.path.isfile(real):

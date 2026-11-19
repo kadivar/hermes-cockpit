@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Applying an update replaces the code every seat runs: it is the human's act. A lane's command is refused by the
 kernel's own denies, its call of the verb and of the route is refused too, and the human's goes through."""
+
 import os
 
 import pytest
@@ -25,11 +26,19 @@ REFUSED = (
     "/opt/tools/bin/cockpit update apply",
     "true; cockpit update rollback 20260101",
 )
-READS = ("cockpit update check", "cockpit update status", "cockpit update", "cockpit doctor", "echo update apply", "cockpit outbox list")
+READS = (
+    "cockpit update check",
+    "cockpit update status",
+    "cockpit update",
+    "cockpit doctor",
+    "echo update apply",
+    "cockpit outbox list",
+)
 
 
 def _client():
     from dashboard.cockpit.api import router
+
     app = FastAPI()
     app.include_router(router)
     return TestClient(app)
@@ -39,7 +48,11 @@ def _client():
 def applied(monkeypatch):
     """The updater stands in: it records each call and changes nothing."""
     calls = []
-    monkeypatch.setattr(selfupdate, "apply", lambda root="", restart=True, now=None, to="": calls.append(restart) or {"ok": True, "next": {}})
+    monkeypatch.setattr(
+        selfupdate,
+        "apply",
+        lambda root="", restart=True, now=None, to="": calls.append(restart) or {"ok": True, "next": {}},
+    )
     return calls
 
 
@@ -64,7 +77,9 @@ def test_a_pack_cannot_take_the_update_deny_away(pack_file):
 
 @pytest.mark.parametrize("pack_file", PACKS)
 @pytest.mark.parametrize("lane", ("worker-1", "gatekeeper", "tester-1", "analyst"))
-def test_a_lane_cannot_apply_an_update_through_the_route_or_the_verb(env, pack_file, monkeypatch, applied, capsys, lane):
+def test_a_lane_cannot_apply_an_update_through_the_route_or_the_verb(
+    env, pack_file, monkeypatch, applied, capsys, lane
+):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", lane)
     response = _client().post("/update-apply", json={})

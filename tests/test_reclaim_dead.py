@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A card the board calls running whose worker is gone is handed back, so it and the cards behind it move again."""
+
 import os
 import sqlite3
 
@@ -9,7 +10,9 @@ from cockpitlib import housekeeping
 NOW = 1_800_000_000.0
 
 
-def _board(tmp_path, rows, columns="id text, status text, claim_expires real, worker_pid integer, last_heartbeat_at real"):
+def _board(
+    tmp_path, rows, columns="id text, status text, claim_expires real, worker_pid integer, last_heartbeat_at real"
+):
     path = tmp_path / "board.db"
     connection = sqlite3.connect(path)
     connection.execute(f"create table tasks ({columns})")
@@ -31,7 +34,9 @@ def _world(monkeypatch, path, owned=None):
 
         def flush(self):
             done.extend(self.ops)
+
     import cockpitlib.store as store
+
     monkeypatch.setattr(housekeeping, "_db", lambda pack: sqlite3.connect(path) if path else None)
     monkeypatch.setattr(housekeeping, "BoardWrites", Writes)
     monkeypatch.setattr(housekeeping, "_owned_cards", lambda pack: owned or {})
@@ -41,7 +46,7 @@ def _world(monkeypatch, path, owned=None):
 
 
 def test_a_running_card_whose_worker_is_gone_and_whose_claim_ran_out_is_handed_back(monkeypatch, tmp_path):
-    gone = 2 ** 22 + 12345   # no such process
+    gone = 2**22 + 12345  # no such process
     # fmt: off
     rows = [("t_dead", "running", NOW - 3600, gone, NOW - 3700),          # the interrupted worker
             ("t_nopid", "running", NOW - 3600, None, None),               # claimed, never bound
@@ -72,6 +77,10 @@ def test_nothing_to_hand_back_no_board_or_an_older_board_writes_nothing(monkeypa
 
 
 def test_a_board_without_a_heartbeat_column_goes_by_the_claim_and_the_process(monkeypatch, tmp_path):
-    path = _board(tmp_path, [("t_dead", "running", NOW - 3600, 2 ** 22 + 999)], columns="id text, status text, claim_expires real, worker_pid integer")
+    path = _board(
+        tmp_path,
+        [("t_dead", "running", NOW - 3600, 2**22 + 999)],
+        columns="id text, status text, claim_expires real, worker_pid integer",
+    )
     done, _lines, _woken = _world(monkeypatch, path)
     assert housekeeping.reclaim_dead({"board": "acme"}, now=NOW) == "1" and done[0][0] == "t_dead"

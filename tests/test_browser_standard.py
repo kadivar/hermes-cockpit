@@ -3,6 +3,7 @@
 """The browser model for every cockpit consumer: Hermes 0.23's built-in browser is every lane's; the external browser
 (Chrome MCP, the human's or the agents' own-CDP Chrome) is only a test kickoff's option; `cockpit record` makes the
 failure videos of a test kickoff. Both fixture packs."""
+
 import base64
 import hashlib
 import json
@@ -25,6 +26,7 @@ FFMPEG = shutil.which("ffmpeg") and shutil.which("ffprobe")
 
 def _remote(pack) -> str:
     from cockpitlib.environments import environments
+
     return next(item["name"] for item in environments(pack) if not item["slot"])
 
 
@@ -32,6 +34,7 @@ def _test_kickoff(pack, ticket: str, chrome: bool) -> str:
     from cockpitlib.kickoff import start
     from cockpitlib.plan import init
     from cockpitlib.settings import load as load_settings, save as save_settings
+
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 3}})
     init(ticket, "plan", "go")
     return start(pack, "test", ticket=ticket, chrome=chrome, environment=_remote(pack))["card_id"]
@@ -46,11 +49,13 @@ def _on_card(monkeypatch, pack, card: str, lane: str = "tester-1") -> None:
 
 # ---------- kickoff: the external browser is a test kickoff's option only ----------
 
+
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_only_a_test_kickoff_may_choose_the_external_browser_and_never_a_supervisor_card(env, pack_file, monkeypatch):
     from cockpitlib.kanban import board_cards, card_entry
     from cockpitlib.kickoff import start
     from cockpitlib.paths import watch_dir
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-401"
@@ -59,7 +64,7 @@ def test_only_a_test_kickoff_may_choose_the_external_browser_and_never_a_supervi
             start(pack, mode, ticket=ticket, prompt="why", chrome=True)
     with pytest.raises(Conflict, match="never a supervisor card's"):
         start(pack, "test", ticket=ticket, chrome=True, policy="release", environment=_remote(pack))
-    assert not os.path.isfile(os.path.join(watch_dir(), "shared-chrome.json"))     # a refusal lends nothing
+    assert not os.path.isfile(os.path.join(watch_dir(), "shared-chrome.json"))  # a refusal lends nothing
     card = _test_kickoff(pack, ticket, chrome=True)
     assert card_entry(pack["board"], card)["browser"] == "external"
     body = next(row["body"] for row in board_cards(pack["board"]) if row["id"] == card)
@@ -74,23 +79,27 @@ def test_the_kickoff_page_offers_the_external_browser_on_the_test_flow_only():
     built = open(os.path.join(ROOT, "desktop", "plugin.js"), encoding="utf-8").read()
     for text in (source, built):
         assert "['intake', 'test', 'analyst'].includes(mode)" not in text.replace('"', "'")
-        assert "mode === 'test' && chrome" in text.replace('"', "'") or "chrome && mode === 'test'" in text.replace('"', "'")
+        assert "mode === 'test' && chrome" in text.replace('"', "'") or "chrome && mode === 'test'" in text.replace(
+            '"', "'"
+        )
 
 
 # ---------- the fence: Chrome MCP only on an external-option test kickoff card ----------
+
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_chrome_mcp_runs_only_on_a_test_kickoff_card_started_with_the_external_browser(env, pack_file, monkeypatch):
     from cockpitlib.egress import check_tool
     from cockpitlib.kanban import mark_card, place_card
     from tests.boards import set_body
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-411"
     external = _test_kickoff(pack, ticket, chrome=True)
     for tool in ("mcp__chrome__click", "mcp__chrome_devtools__take_snapshot", "mcp__chrome_mcp__navigate_page"):
         monkeypatch.delenv("COCKPIT_LANE", raising=False)
-        assert check_tool(tool, {"uid": "1"}) == ""                       # the human's own session: untouched
+        assert check_tool(tool, {"uid": "1"}) == ""  # the human's own session: untouched
         _on_card(monkeypatch, pack, external)
         assert check_tool(tool, {"uid": "1"}) == "", tool
     # the browser_exec session rule stays: a lane's built-in browser runs in its own named session
@@ -105,14 +114,24 @@ def test_chrome_mcp_runs_only_on_a_test_kickoff_card_started_with_the_external_b
         refused = check_tool("mcp__chrome__click", {"uid": "1"})
         assert "test kickoff only" in refused and "browser_exec with session" in refused, card
     # a supervisor card (policy release) never, even when it names the choice
-    release = place_card(pack["board"], f"{ticket}: chrome-qa", "tester-1", "ready", kind="test", ticket=ticket,
-                         pack=pack, scope="release", body="policy: release\nbrowser lent for 4h\n")
+    release = place_card(
+        pack["board"],
+        f"{ticket}: chrome-qa",
+        "tester-1",
+        "ready",
+        kind="test",
+        ticket=ticket,
+        pack=pack,
+        scope="release",
+        body="policy: release\nbrowser lent for 4h\n",
+    )
     mark_card(pack["board"], release, browser="external")
     _on_card(monkeypatch, pack, release)
     assert "supervisor card never uses it" in check_tool("mcp__chrome__click", {"uid": "1"})
     # the loan ends: the external card is refused too; other MCP servers are not the external browser
     _on_card(monkeypatch, pack, external)
     from cockpitlib.paths import watch_dir
+
     path = os.path.join(watch_dir(), "shared-chrome.json")
     record = json.load(open(path, encoding="utf-8"))
     json.dump({**record, "at": 1, "until": 1}, open(path, "w", encoding="utf-8"))
@@ -125,6 +144,7 @@ def test_the_human_browser_port_answers_only_the_external_test_kickoff_card(env,
     from cockpitlib.egress import check_bound
     from cockpitlib.kanban import place_card
     from tests.boards import set_body
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     port = pack.get("human_browser_port")
@@ -142,7 +162,15 @@ def test_the_human_browser_port_answers_only_the_external_test_kickoff_card(env,
 
 def test_the_lane_rules_name_hermes_0_23s_browser_and_no_0_22_tool():
     from cockpitlib.browsercard import chrome_mcp
-    gone = ("browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_vision", "browser_console")
+
+    gone = (
+        "browser_navigate",
+        "browser_snapshot",
+        "browser_click",
+        "browser_type",
+        "browser_vision",
+        "browser_console",
+    )
     for name in sorted(os.listdir(os.path.join(ROOT, "souls"))):
         text = open(os.path.join(ROOT, "souls", name), encoding="utf-8").read()
         assert not [tool for tool in gone if tool in text], name
@@ -160,12 +188,14 @@ def test_the_lane_rules_name_hermes_0_23s_browser_and_no_0_22_tool():
 
 # ---------- cockpit record ----------
 
+
 class FakeTarget:
     """A page target on loopback that speaks enough CDP for a recording: /json/list, /json/version, a page socket
     that answers captureScreenshot and pushes screencast frames until stopScreencast."""
 
     def __init__(self, frames):
         from cockpitlib.cdpws import decode_frame, encode_frame
+
         self.decode, self.encode = decode_frame, encode_frame
         self.frames = [base64.b64encode(frame).decode() for frame in frames]
         self.server = socket.socket()
@@ -197,15 +227,31 @@ class FakeTarget:
         path = lines[0].split()[1]
         headers = {line.split(":", 1)[0].lower(): line.split(":", 1)[1].strip() for line in lines[1:] if ":" in line}
         if headers.get("upgrade", "").lower() == "websocket":
-            accept = base64.b64encode(hashlib.sha1((headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
-            conn.sendall(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n".encode())
+            accept = base64.b64encode(
+                hashlib.sha1((headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+            ).decode()
+            conn.sendall(
+                f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n".encode()
+            )
             self._socket(conn, rest)
             return
         page = f"ws://127.0.0.1:{self.port}/devtools/page/P1"
-        body = json.dumps([{"type": "page", "url": "about:blank", "title": "", "webSocketDebuggerUrl": f"ws://127.0.0.1:{self.port}/devtools/page/P0"},
-                           {"type": "page", "url": "https://app.test/editor", "title": "Editor", "webSocketDebuggerUrl": page}]
-                          if path.startswith("/json/list") else {"webSocketDebuggerUrl": f"ws://127.0.0.1:{self.port}/devtools/browser/B"})
-        conn.sendall(f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n{body}".encode())
+        body = json.dumps(
+            [
+                {
+                    "type": "page",
+                    "url": "about:blank",
+                    "title": "",
+                    "webSocketDebuggerUrl": f"ws://127.0.0.1:{self.port}/devtools/page/P0",
+                },
+                {"type": "page", "url": "https://app.test/editor", "title": "Editor", "webSocketDebuggerUrl": page},
+            ]
+            if path.startswith("/json/list")
+            else {"webSocketDebuggerUrl": f"ws://127.0.0.1:{self.port}/devtools/browser/B"}
+        )
+        conn.sendall(
+            f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n{body}".encode()
+        )
         conn.close()
 
     def _socket(self, conn, buffer):
@@ -219,7 +265,12 @@ class FakeTarget:
         def push():
             number = 0
             while pushing["on"]:
-                send({"method": "Page.screencastFrame", "params": {"data": self.frames[number % len(self.frames)], "sessionId": number, "metadata": {}}})
+                send(
+                    {
+                        "method": "Page.screencastFrame",
+                        "params": {"data": self.frames[number % len(self.frames)], "sessionId": number, "metadata": {}},
+                    }
+                )
                 number += 1
                 time.sleep(0.15)
 
@@ -261,14 +312,31 @@ class FakeTarget:
 
 
 def _jpegs(folder) -> list:
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=321x241:rate=1",
-                    "-frames:v", "3", "-q:v", "4", os.path.join(folder, "f%02d.jpg")], check=True)
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=321x241:rate=1",
+            "-frames:v",
+            "3",
+            "-q:v",
+            "4",
+            os.path.join(folder, "f%02d.jpg"),
+        ],
+        check=True,
+    )
     return [open(os.path.join(folder, f"f{n:02d}.jpg"), "rb").read() for n in (1, 2, 3)]
 
 
 def _session_browser(lane: str, session: str, port: int) -> None:
     """Lay out the DevToolsActivePort Hermes 0.23's launcher leaves for a named browser_exec session of this seat."""
     from cockpitlib.lanes import profile_dir
+
     home = os.path.normcase(os.path.realpath(profile_dir(lane)))
     os.makedirs(home, exist_ok=True)
     digest = hashlib.sha256(f"{home}\0bu-named-{session}".encode()).hexdigest()[:16]
@@ -280,6 +348,7 @@ def _session_browser(lane: str, session: str, port: int) -> None:
 def _run_dir(pack, ticket: str) -> str:
     from cockpitlib.paths import qa
     from cockpitlib.testflow import next_run_dir
+
     folder = next_run_dir(pack, os.path.join(qa(), ticket))
     os.makedirs(folder)
     return folder
@@ -290,6 +359,7 @@ def test_record_refuses_every_card_but_a_test_kickoff_and_keeps_to_its_run_folde
     from cockpitlib import record
     from cockpitlib.kanban import place_card
     from cockpitlib.paths import qa, workspace
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-431"
@@ -298,20 +368,39 @@ def test_record_refuses_every_card_but_a_test_kickoff_and_keeps_to_its_run_folde
     videos = os.path.join(run, "evidences", "videos")
     good = os.path.relpath(os.path.join(videos, "s3-save-button-repro.mp4"), workspace())
     chain = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready", kind="tester", ticket=ticket, pack=pack)
-    release = place_card(pack["board"], f"{ticket}: chrome-qa", "tester-1", "ready", kind="test", ticket=ticket,
-                         pack=pack, scope="release")
+    release = place_card(
+        pack["board"],
+        f"{ticket}: chrome-qa",
+        "tester-1",
+        "ready",
+        kind="test",
+        ticket=ticket,
+        pack=pack,
+        scope="release",
+    )
     worker = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready", ticket=ticket, pack=pack)
-    for other, lane, why in ((chain, "tester-1", "only on a test kickoff card"), (worker, "worker-1", "only on a test kickoff card"),
-                             (release, "tester-1", "not for supervisor cards")):
+    for other, lane, why in (
+        (chain, "tester-1", "only on a test kickoff card"),
+        (worker, "worker-1", "only on a test kickoff card"),
+        (release, "tester-1", "not for supervisor cards"),
+    ):
         _on_card(monkeypatch, pack, other, lane=lane)
         with pytest.raises(CockpitError, match=why):
             record.start(pack, f"{lane}-{ticket}", good, "order 1", "the editor")
     _on_card(monkeypatch, pack, card)
     session = f"tester-1-{ticket}"
-    for out, why in (("../outside.mp4", "under the records"), (os.path.join(qa(), ticket, "x.mp4"), "evidences/videos"),
-                     (os.path.join(videos, "save-button.mp4"), "named <scenario>-<slug>-repro.mp4"),
-                     (os.path.join(qa(), ticket, "notarun", "evidences", "videos", "s3-x-repro.mp4"), "not a test run folder"),
-                     (os.path.join(qa(), f"{pack['jira_project']}-999", os.path.basename(run), "evidences", "videos", "s3-x-repro.mp4"), "not this card's ticket")):
+    for out, why in (
+        ("../outside.mp4", "under the records"),
+        (os.path.join(qa(), ticket, "x.mp4"), "evidences/videos"),
+        (os.path.join(videos, "save-button.mp4"), "named <scenario>-<slug>-repro.mp4"),
+        (os.path.join(qa(), ticket, "notarun", "evidences", "videos", "s3-x-repro.mp4"), "not a test run folder"),
+        (
+            os.path.join(
+                qa(), f"{pack['jira_project']}-999", os.path.basename(run), "evidences", "videos", "s3-x-repro.mp4"
+            ),
+            "not this card's ticket",
+        ),
+    ):
         with pytest.raises(CockpitError, match=why):
             record.video_path(pack, out, ticket)
     with pytest.raises(CockpitError, match="own browser session"):
@@ -332,6 +421,7 @@ def test_record_refuses_every_card_but_a_test_kickoff_and_keeps_to_its_run_folde
 
 def test_record_refuses_a_secret_in_its_arguments(bare, monkeypatch):
     from cockpitlib import record
+
     monkeypatch.setattr("cockpitlib.scrub.holds_secret", lambda texts: any("hunter2" in text for text in texts))
     with pytest.raises(CockpitError, match="secret"):
         record.start(load(os.environ["COCKPIT_PACK"]), "tester-1-TASK-1", "x.mp4", "order 1", "password hunter2 typed")
@@ -339,15 +429,34 @@ def test_record_refuses_a_secret_in_its_arguments(bare, monkeypatch):
 
 def test_the_record_cli_checks_its_shape_before_it_runs(bare, capsys):
     from cockpitlib.cli import main
+
     assert main(["record"]) == 2
     assert main(["record", "start", "--session", "tester-1-TASK-1"]) == 2
-    assert "needs --out" in capsys.readouterr().err                  # --record-id and --on-screen are optional
+    assert "needs --out" in capsys.readouterr().err  # --record-id and --on-screen are optional
     assert main(["record", "stop"]) == 2
     assert main(["record", "start", "--bogus", "x"]) == 2
-    assert main(["record", "start", "--session", "a", "--out", "b", "--record-id", "c", "--on-screen", "d", "--max-seconds", "x"]) == 2
+    assert (
+        main(
+            [
+                "record",
+                "start",
+                "--session",
+                "a",
+                "--out",
+                "b",
+                "--record-id",
+                "c",
+                "--on-screen",
+                "d",
+                "--max-seconds",
+                "x",
+            ]
+        )
+        == 2
+    )
     assert main(["record", "status"]) == 0
     assert json.loads(capsys.readouterr().out) == {"recordings": []}
-    assert main(["record", "stop", "--session", "tester-1-TASK-1"]) == 1     # nothing running: the reason, exit 1
+    assert main(["record", "stop", "--session", "tester-1-TASK-1"]) == 1  # nothing running: the reason, exit 1
 
 
 @pytest.mark.skipif(not FFMPEG, reason="ffmpeg and ffprobe make and check the video")
@@ -356,6 +465,7 @@ def test_record_start_and_stop_make_a_playable_video_and_its_readme_line(env, pa
     from cockpitlib import record
     from cockpitlib.cli import main
     from cockpitlib.paths import workspace
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-441"
@@ -380,11 +490,13 @@ def test_record_start_and_stop_make_a_playable_video_and_its_readme_line(env, pa
     video = os.path.join(workspace(), out)
     assert record.playable(video) == ""
     probe = record._probe(video)
-    assert probe["rate"] == "8/1" and probe["pix_fmt"] == "yuv420p" and probe["codec"] == "h264" and probe["duration"] >= 1
+    assert (
+        probe["rate"] == "8/1" and probe["pix_fmt"] == "yuv420p" and probe["codec"] == "h264" and probe["duration"] >= 1
+    )
     readme = open(os.path.join(os.path.dirname(video), "README.md"), encoding="utf-8").read()
     assert "## s7-totals-wrong-repro.mp4" in readme and "Test record: order 4711" in readme
     assert "On screen at start: the saved order with the form open" in readme and "Scenario: #s7" in readme
-    assert record.status()["recordings"] == []                       # the frames and the state are gone
+    assert record.status()["recordings"] == []  # the frames and the state are gone
     # a second take of the same scenario never replaces the first
     target = FakeTarget(_jpegs(str(tmp_path)))
     shutil.rmtree(os.path.join(os.path.realpath(os.path.join(env["home"], "profiles", "tester-1")), "cache"))
@@ -403,6 +515,7 @@ def test_record_start_and_stop_make_a_playable_video_and_its_readme_line(env, pa
 @pytest.mark.skipif(not FFMPEG, reason="ffmpeg and ffprobe check the video")
 def test_a_video_that_does_not_play_is_refused(tmp_path):
     from cockpitlib import record
+
     broken = tmp_path / "x.mp4"
     broken.write_bytes(b"\0" * 64)
     assert record.playable(str(broken)) != ""
@@ -411,8 +524,10 @@ def test_a_video_that_does_not_play_is_refused(tmp_path):
 
 # ---------- edges: what makes a card external, the loan, the session, leftovers ----------
 
+
 def _comment(pack, card: str, text: str) -> None:
     from cockpitlib.kanban import BoardWrites
+
     writes = BoardWrites(pack["board"])
     writes.comment(card, "tester-1", text)
     writes.flush()
@@ -421,6 +536,7 @@ def _comment(pack, card: str, text: str) -> None:
 def _set_status(pack, card: str, status: str) -> None:
     import sqlite3
     from cockpitlib.kanban import db_path
+
     connection = sqlite3.connect(db_path(pack["board"]))
     connection.execute("update tasks set status = ? where id = ?", (status, card))
     connection.commit()
@@ -433,11 +549,12 @@ def test_a_comment_never_makes_a_card_external_and_record_needs_the_running_loan
     from cockpitlib.browsercard import facts
     from cockpitlib.egress import check_tool
     from cockpitlib.paths import watch_dir, workspace
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-451"
     plain = _test_kickoff(pack, ticket, chrome=False)
-    _comment(pack, plain, "browser lent for 4h\nchrome: shared")       # a lane can write this: it counts for nothing
+    _comment(pack, plain, "browser lent for 4h\nchrome: shared")  # a lane can write this: it counts for nothing
     assert facts(pack, plain)["external"] is False
     _on_card(monkeypatch, pack, plain)
     assert "test kickoff only" in check_tool("mcp__chrome__click", {"uid": "1"})
@@ -465,11 +582,12 @@ def test_a_comment_never_makes_a_card_external_and_record_needs_the_running_loan
 def test_the_plan_card_follows_only_its_own_open_run_card(env, pack_file, monkeypatch):
     from cockpitlib.acts import post_test_plan
     from cockpitlib.browsercard import facts
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-461"
     old = _test_kickoff(pack, ticket, chrome=True)
-    _set_status(pack, old, "done")                                    # an old finished external test of the ticket
+    _set_status(pack, old, "done")  # an old finished external test of the ticket
     fresh = _test_kickoff(pack, ticket, chrome=False)
     _on_card(monkeypatch, pack, fresh)
     plan = post_test_plan(pack, ticket, "plain plan\n")["card"]
@@ -479,22 +597,28 @@ def test_the_plan_card_follows_only_its_own_open_run_card(env, pack_file, monkey
     _on_card(monkeypatch, pack, run)
     plan = post_test_plan(pack, ticket, "external plan\n")["card"]
     assert facts(pack, plan)["external"] is True
-    _set_status(pack, run, "done")                                    # its run card ended: the plan card no longer
+    _set_status(pack, run, "done")  # its run card ended: the plan card no longer
     assert facts(pack, plan)["external"] is False
 
 
 def test_the_session_is_the_exact_lane_and_the_cards_ticket():
     from cockpitlib.record import _session_name
+
     assert _session_name("tester-1-TASK-1", "tester-1", "TASK-1") == "tester-1-TASK-1"
-    for session, lane in (("tester-1-TASK-1", "tester"), ("tester-1-TASK-2", "tester-1"), ("tester-1-TASK-1x", "tester-1")):
+    for session, lane in (
+        ("tester-1-TASK-1", "tester"),
+        ("tester-1-TASK-2", "tester-1"),
+        ("tester-1-TASK-1x", "tester-1"),
+    ):
         with pytest.raises(CockpitError, match="own browser session"):
             _session_name(session, lane, "TASK-1")
-    assert _session_name("anything-1", "", "") == "anything-1"           # the human names any session
+    assert _session_name("anything-1", "", "") == "anything-1"  # the human names any session
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_sweep_stops_recorders_of_ended_cards_and_removes_old_frames(env, pack_file, monkeypatch):
     from cockpitlib import record
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-471"
@@ -507,8 +631,14 @@ def test_the_sweep_stops_recorders_of_ended_cards_and_removes_old_frames(env, pa
     for name, card, pid in (("tester-1-A", ended, child.pid), ("tester-1-B", live, 0)):
         frames = os.path.join(folder, f"{name}.frames")
         os.makedirs(frames)
-        states[name] = {"session": name, "card": card, "board": str(pack["board"]), "frames": frames, "pid": pid,
-                        "started": time.time()}
+        states[name] = {
+            "session": name,
+            "card": card,
+            "board": str(pack["board"]),
+            "frames": frames,
+            "pid": pid,
+            "started": time.time(),
+        }
         record._write_json(record._state_file(name), states[name])
     orphan = os.path.join(folder, "tester-1-C.frames")
     os.makedirs(orphan)
@@ -526,17 +656,19 @@ def test_the_sweep_stops_recorders_of_ended_cards_and_removes_old_frames(env, pa
     called = []
     monkeypatch.setattr("cockpitlib.record.sweep", lambda pack: called.append(pack))
     from cockpitlib.ops import slot_gc
+
     slot_gc(pack)
-    assert called                                                     # the hourly slot-gc runs the sweep
+    assert called  # the hourly slot-gc runs the sweep
 
 
 def test_a_video_never_lands_on_a_taken_name(tmp_path, monkeypatch):
     from cockpitlib import record
-    monkeypatch.setenv("COCKPIT_WORKSPACE", str(tmp_path))            # a taken name also counts the recordings still running
+
+    monkeypatch.setenv("COCKPIT_WORKSPACE", str(tmp_path))  # a taken name also counts the recordings still running
     temp = tmp_path / ".part.mp4"
     temp.write_bytes(b"new")
     out = tmp_path / "s1-x-repro.mp4"
-    out.write_bytes(b"old")                                           # taken between the check and the link
+    out.write_bytes(b"old")  # taken between the check and the link
     final = record._place(str(temp), str(out))
     assert final.endswith("s1-x-repro-take2.mp4") and out.read_bytes() == b"old"
     assert open(final, "rb").read() == b"new"

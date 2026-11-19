@@ -11,6 +11,7 @@ is what the rest of the kernel imports: the pack's tracker section read once (`_
 
 Every write is read back. A dry run reads (so what it prints carries real ids) and records the writes instead.
 """
+
 import json
 import os
 
@@ -25,7 +26,7 @@ from .trackers.jira import MOVE_THROUGH_TRIES, ConnectorTracker, JiraTracker, ad
 def _config(pack) -> dict:
     tracker = dict((pack or {}).get("tracker") or {})
     for field, other in (("url", tracker_url), ("project", tracker_project)):
-        if not tracker.get(field):   # a key written with no value is an absent key, never the text "None"
+        if not tracker.get(field):  # a key written with no value is an absent key, never the text "None"
             tracker[field] = other(pack) or ""
     tracker["url"] = str(tracker["url"]).rstrip("/")
     return tracker
@@ -67,7 +68,7 @@ def browse(pack, issue: str) -> str:
     config = _config(pack)
     try:
         return _made(pack, config).browse_url(issue)
-    except CockpitError:   # a tracker that cannot be made still has the page its settings spell
+    except CockpitError:  # a tracker that cannot be made still has the page its settings spell
         return trackers.link(config, issue)
 
 
@@ -79,6 +80,7 @@ def titles(pack, tickets, refresh: bool = False, now=None) -> dict:
     tracker that cannot answer leaves the cache as it was."""
     import time
     from .paths import watch_dir
+
     moment = time.time() if now is None else now
     path = os.path.join(watch_dir(), "tracker-titles.json")
     try:

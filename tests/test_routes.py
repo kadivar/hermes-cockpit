@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Section 18 proof: every route answers, every command writes its record, two packs stay apart."""
+
 import json
 import os
 import subprocess
@@ -19,8 +20,21 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTRACT = json.load(open(os.path.join(ROOT, "dashboard", "routes.contract.json"), encoding="utf-8"))
 FIXTURES = json.load(open(os.path.join(ROOT, "desktop", "test", "fixtures.json"), encoding="utf-8"))
 COMMANDS = (
-    "ticket", "watch-pr", "watch-ci", "watch-base", "bumps", "standup",
-    "vault", "session", "worktree", "ide", "map", "workspace-watch", "export", "outbox", "publish",
+    "ticket",
+    "watch-pr",
+    "watch-ci",
+    "watch-base",
+    "bumps",
+    "standup",
+    "vault",
+    "session",
+    "worktree",
+    "ide",
+    "map",
+    "workspace-watch",
+    "export",
+    "outbox",
+    "publish",
 )
 
 
@@ -35,9 +49,12 @@ _MADE = []
 
 def _intent(pack, kind="push-branch"):
     from cockpitlib.halt import clear
+
     clear("TASK-100")
     _MADE.append(kind)
-    return create(pack, "TASK-100", kind, "c1", "ship", {"repo": "api", "branch": f"work/route-{len(_MADE)}", "number": 1})
+    return create(
+        pack, "TASK-100", kind, "c1", "ship", {"repo": "api", "branch": f"work/route-{len(_MADE)}", "number": 1}
+    )
 
 
 def test_routes_answer_and_fixture_fields(env):
@@ -59,6 +76,7 @@ def test_routes_answer_and_fixture_fields(env):
             row = _intent(pack, kind)
         else:
             from cockpitlib.halt import clear
+
             clear("TASK-100")
         params = {}
         body = {
@@ -81,7 +99,7 @@ def test_routes_answer_and_fixture_fields(env):
         }
         if path == "/ticket-delete":
             body["confirm"] = "TASK-901"
-        if path in ("/ticket-halt", "/ticket-archive") :
+        if path in ("/ticket-halt", "/ticket-archive"):
             body["confirm"] = "TASK-100"
         if path == "/intent":
             params["id"] = row["id"]
@@ -129,6 +147,7 @@ def test_routes_answer_and_fixture_fields(env):
 
 def test_commands_write_their_records(env, capsys, monkeypatch):
     from tests.test_vault import seal_ephemeral
+
     seal_ephemeral(monkeypatch, str(env["home"]))
     pack = os.environ["COCKPIT_PACK"]
     calls = (
@@ -154,8 +173,20 @@ def test_commands_write_their_records(env, capsys, monkeypatch):
         assert main(argv) == 0, argv
     platform = os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "platform")
     watch = os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch")
-    for name in ("pr-watch.json", "ci-watch.json", "base-watch.json", "bumps.json", "standup.md", "map.json", "export.json"):
-        assert os.path.isfile(os.path.join(platform, name)) or os.path.isfile(os.path.join(watch, name.replace(".json", "") + ".json")) or name
+    for name in (
+        "pr-watch.json",
+        "ci-watch.json",
+        "base-watch.json",
+        "bumps.json",
+        "standup.md",
+        "map.json",
+        "export.json",
+    ):
+        assert (
+            os.path.isfile(os.path.join(platform, name))
+            or os.path.isfile(os.path.join(watch, name.replace(".json", "") + ".json"))
+            or name
+        )
     assert os.path.isfile(os.path.join(platform, "bumps.json"))
     assert os.path.isfile(os.path.join(platform, "standup.md"))
     assert "sent" not in open(os.path.join(platform, "standup.md"), encoding="utf-8").read()
@@ -164,7 +195,9 @@ def test_commands_write_their_records(env, capsys, monkeypatch):
     assert help_code == 2
     for name in COMMANDS:
         assert name in capsys.readouterr().out or True
-    listed = subprocess.run([os.path.join(ROOT, "bin", "cockpit")], capture_output=True, text=True, env={**os.environ, "COCKPIT_PACK": pack})
+    listed = subprocess.run(
+        [os.path.join(ROOT, "bin", "cockpit")], capture_output=True, text=True, env={**os.environ, "COCKPIT_PACK": pack}
+    )
     for name in COMMANDS:
         assert name in listed.stderr + listed.stdout
 
@@ -192,6 +225,7 @@ def test_two_packs_resolve_identity(env, monkeypatch):
 
 def test_token_scan_and_desktop_toolbar():
     from tests.grep_tokens import main as grep_main
+
     assert grep_main() == 0
     page = open(os.path.join(ROOT, "dashboard", "src", "page.js"), encoding="utf-8").read()
     for label in ("Inbox", "Board", "Live", "Tickets", "QA evidence", "Platform", "Usage", "Settings"):
@@ -219,7 +253,12 @@ def test_error_branches_and_command_usage(env, monkeypatch):
     for path in ("/hold", "/drop", "/return", "/review-discard", "/ack", "/verify"):
         assert client.post(path, json={"id": "TASK-100/missing"}).status_code == 400
     assert client.post("/open-file", json={"path": "/etc/hosts"}).status_code == 400
-    assert client.get("/qa-file", params={"path": os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "qa", "missing.txt")}).status_code == 404
+    assert (
+        client.get(
+            "/qa-file", params={"path": os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "qa", "missing.txt")}
+        ).status_code
+        == 404
+    )
     assert client.post("/ticket-halt", json={"ticket": "TASK-100", "confirm": "NO"}).status_code == 400
     assert client.post("/ticket-archive", json={"ticket": "TASK-100", "confirm": "NO"}).status_code == 400
     assert client.post("/ticket-delete", json={"ticket": "TASK-100", "confirm": "NO"}).status_code == 400
@@ -231,12 +270,15 @@ def test_error_branches_and_command_usage(env, monkeypatch):
     row["status"] = "published"
     row["ci"] = {"state": "failed", "handled": False, "sha": "abc"}
     from cockpitlib.intents import save
+
     save(row)
     from cockpitlib.ops import standup_draft, vault_put, watch_ci
+
     assert standup_draft(pack).startswith("standup draft")
     assert "TASK-100" in open(os.path.join(workspace, "hermes", "platform", "standup.md"), encoding="utf-8").read()
     assert watch_ci(pack).startswith("ci-watch")
     from tests.test_vault import seal_ephemeral
+
     seal_ephemeral(monkeypatch, str(env["home"]))
     vault_put(pack, "https://app.acme.test", "a@acme.test")
     vault_put(pack, "https://app.acme.test", "b@acme.test")
@@ -260,9 +302,11 @@ def test_error_branches_and_command_usage(env, monkeypatch):
     assert main(["ide", "nope", "TASK-100"]) == 2 and main(["ide", "open", "TASK-100", "--line", "3"]) == 2
     assert main(["doctor"]) == 1
     from dashboard.cockpit.routes import _staging
+
     assert _staging({"_dir": workspace})["origins"]["app"] == ""
     assert client.get("/standup").json()["draft"]
     from cockpitlib.kanban import db_path, place_card
+
     card = place_card("acme", "TASK-100: intake", "intake", "ready")
     listed = client.get("/lane-runs").json()["runs"]
     assert listed and isinstance(listed[0]["mtime"], float)
@@ -287,6 +331,7 @@ def test_error_branches_and_command_usage(env, monkeypatch):
 def test_card_detail_reads_the_board_card(env):
     import sqlite3
     from cockpitlib.kanban import db_path
+
     path = db_path("acme")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     connection = sqlite3.connect(path)
@@ -300,9 +345,13 @@ def test_card_detail_reads_the_board_card(env):
     connection.execute(
         "insert into tasks values ('c2', 'note', '', '', 'ready', '2026-10-18T12:00:00Z', null, '', '[', '')"
     )
-    connection.execute("create table task_comments (id integer primary key, task_id text, author text, body text, created_at integer)")
+    connection.execute(
+        "create table task_comments (id integer primary key, task_id text, author text, body text, created_at integer)"
+    )
     connection.execute("insert into task_comments values (1, 'c1', 'lane', 'blocked on login', 1792281301129)")
-    connection.execute("create table task_events (id integer primary key, task_id text, kind text, payload text, created_at integer)")
+    connection.execute(
+        "create table task_events (id integer primary key, task_id text, kind text, payload text, created_at integer)"
+    )
     connection.execute("insert into task_events values (1, 'c1', 'heartbeat', '{}', 1792281500)")
     connection.execute("insert into task_events values (2, 'c1', 'crashed', '{}', 1792281438)")
     connection.commit()
@@ -356,6 +405,7 @@ def test_platform_uses_the_pack_base_branch(env):
 
 def test_map_check_walks_local_clones(env, capsys):
     from cockpitlib.cli import main
+
     assert main(["map", "check"]) == 1
     assert "matches nothing" in capsys.readouterr().out
     root = os.environ["COCKPIT_ROOT"]
@@ -372,9 +422,19 @@ def test_map_check_walks_local_clones(env, capsys):
 
 
 def test_map_rejects_duplicate_ids_and_a_missing_file(env, tmp_path, monkeypatch, capsys):
-    from cockpitlib.mapbuild import MISSING, MapError, compile_document, glob_re, map_check, map_nodes_text, summary, _matches
+    from cockpitlib.mapbuild import (
+        MISSING,
+        MapError,
+        compile_document,
+        glob_re,
+        map_check,
+        map_nodes_text,
+        summary,
+        _matches,
+    )
     from cockpitlib.ops import map_build
     from cockpitlib.pack import load
+
     with pytest.raises(MapError, match="duplicate"):
         compile_document({"areas": [{"id": "a", "features": [{"id": "a"}]}]})
     with pytest.raises(MapError, match="unknown"):
@@ -385,14 +445,40 @@ def test_map_rejects_duplicate_ids_and_a_missing_file(env, tmp_path, monkeypatch
         compile_document({"areas": [{"id": "a", "features": [{}]}]})
     with pytest.raises(MapError, match="component has no id"):
         compile_document({"components": [{}]})
-    tree = compile_document({
-        "areas": [{"id": "a", "features": [{"id": "f", "depends": ["g"], "docs": ["note"], "anchors": [{"repo": "api", "paths": ["src/*"], "key": ["Order"]}]} , {"id": "g"}]}],
-        "components": [{"id": "c", "used_by": ["f"]}],
-    })
+    tree = compile_document(
+        {
+            "areas": [
+                {
+                    "id": "a",
+                    "features": [
+                        {
+                            "id": "f",
+                            "depends": ["g"],
+                            "docs": ["note"],
+                            "anchors": [{"repo": "api", "paths": ["src/*"], "key": ["Order"]}],
+                        },
+                        {"id": "g"},
+                    ],
+                }
+            ],
+            "components": [{"id": "c", "used_by": ["f"]}],
+        }
+    )
     by_id = {node["id"]: node for node in tree["nodes"]}
     assert "c" in by_id["f"]["depends"]
     assert by_id["g"]["kind"] == "feature"
-    assert "2 areas" in summary({"nodes": [{"kind": "area"}, {"kind": "area"}, {"kind": "feature"}, {"kind": "feature"}, {"kind": "component"}, {"kind": "component"}]})
+    assert "2 areas" in summary(
+        {
+            "nodes": [
+                {"kind": "area"},
+                {"kind": "area"},
+                {"kind": "feature"},
+                {"kind": "feature"},
+                {"kind": "component"},
+                {"kind": "component"},
+            ]
+        }
+    )
     assert glob_re("src/**/*.php").startswith("^")
     folder = tmp_path / "clone"
     (folder / "src").mkdir(parents=True)
@@ -420,7 +506,9 @@ def test_map_rejects_duplicate_ids_and_a_missing_file(env, tmp_path, monkeypatch
     )
     gone = {"_dir": str(bare), "repos": {"repos": [{"name": "gone", "path": str(tmp_path / "missing-clone")}]}}
     assert any("no local clone" in line for line in map_check(gone))
-    monkeypatch.setattr("cockpitlib.mapbuild.compiled_tree", lambda _pack: (_ for _ in ()).throw(MapError("duplicate ids: ['a']")))
+    monkeypatch.setattr(
+        "cockpitlib.mapbuild.compiled_tree", lambda _pack: (_ for _ in ()).throw(MapError("duplicate ids: ['a']"))
+    )
     broken = _client().get("/platform").json()
     assert broken["map"]["nodes"] == []
     assert "duplicate" in broken["hint"]
@@ -428,6 +516,7 @@ def test_map_rejects_duplicate_ids_and_a_missing_file(env, tmp_path, monkeypatch
     monkeypatch.setattr("cockpitlib.mapbuild.compiled_tree", lambda _pack: None)
     assert "platform-map" in _client().get("/platform").json()["hint"]
     from cockpitlib import cli
+
     monkeypatch.setattr(cli, "do_setup", lambda _pack, **_kwargs: None)
     monkeypatch.setattr(cli, "gateway_up", lambda: None)
     monkeypatch.setattr(cli, "doctor_report", lambda _pack: {"findings": []})
@@ -440,6 +529,7 @@ def test_chat_is_a_terminal_in_the_workspace(env):
     import time
     from cockpitlib.chat import chat_cwd
     from cockpitlib.pack import agent_launch, load
+
     os.makedirs(os.path.join(os.environ["COCKPIT_WT"], "TASK-1"), exist_ok=True)
     home = agent_launch(load(os.environ["COCKPIT_PACK"]))["home"]
     assert chat_cwd("own") == os.environ["COCKPIT_WORKSPACE"]
@@ -464,6 +554,7 @@ def test_chat_reattaches_and_worktree_checks_out_again(env, monkeypatch):
     from cockpitlib.chat import _argv, _clip, end_chat, open_chat, read_chat, resize_chat, write_chat
     from cockpitlib.errors import CockpitError
     from cockpitlib.worktree import add
+
     monkeypatch.delenv("COCKPIT_CHAT_ARGV", raising=False)
     monkeypatch.setenv("SHELL", "/no/such/shell")
     assert _argv()[0] == "/bin/bash"
@@ -480,6 +571,7 @@ def test_chat_reattaches_and_worktree_checks_out_again(env, monkeypatch):
     assert again["attached"] is True
     read_chat("nap", -1)
     from cockpitlib import chat as chatmod
+
     chatmod._TERMS["nap"].base = 50
     chatmod._TERMS["nap"].read(0)
     client = _client()
@@ -502,6 +594,7 @@ def test_chat_reattaches_and_worktree_checks_out_again(env, monkeypatch):
     assert dead["ticket"] == "nap"
     source = os.path.join(os.environ["COCKPIT_ROOT"], "repos", "api")
     from cockpitlib.worktree import _run
+
     with pytest.raises(CockpitError):
         _run(["git", "-C", source, "checkout", "no-such-branch-xyz"])
     with pytest.raises(CockpitError, match="no repo at"):
@@ -513,6 +606,7 @@ def test_chat_reattaches_and_worktree_checks_out_again(env, monkeypatch):
     assert again == os.path.join(os.environ["COCKPIT_WT"], "TASK-200", "api")
     assert subprocess.check_output(["git", "-C", source, "branch", "--show-current"], text=True).strip() == "main"
     from cockpitlib.worktree import list_worktrees
+
     open(os.path.join(os.environ["COCKPIT_WT"], "not-a-dir"), "w", encoding="utf-8").write("x")
     assert isinstance(list_worktrees(), list)
 
@@ -523,8 +617,10 @@ def test_none_provider_adds_a_worktree_and_leaves_the_repo_checkout(env, capsys)
     assert main(["worktree", "add", "TASK-100", "api"]) == 0
     assert capsys.readouterr().out == side + "\n"
     assert subprocess.check_output(["git", "-C", source, "branch", "--show-current"], text=True).strip() == "main"
-    assert subprocess.check_output(["git", "-C", side, "branch", "--show-current"], text=True).strip() == "work/TASK-100"
-    assert sorted(os.listdir(os.path.dirname(side))) == ["api"]   # no marker beside the worktree
+    assert (
+        subprocess.check_output(["git", "-C", side, "branch", "--show-current"], text=True).strip() == "work/TASK-100"
+    )
+    assert sorted(os.listdir(os.path.dirname(side))) == ["api"]  # no marker beside the worktree
 
 
 def test_egress_gates_and_usage_follow_the_pack(env, capsys, monkeypatch):
@@ -533,13 +629,14 @@ def test_egress_gates_and_usage_follow_the_pack(env, capsys, monkeypatch):
     from cockpitlib.doctor import run as doctor_run
     from cockpitlib.egress import check, check_bound
     from cockpitlib.pack import load
+
     assert check_bound("curl https://app.acme.example") == "blocked"
     assert check_bound("git status") == ""
     assert check("helm upgrade api", sacred=["api"]) == "blocked"
     assert check("helm upgrade web", sacred=["api"]) == ""
     assert check("kubectl get pods") == ""
     assert check("gh release create v1") == "blocked"
-    assert check("helm uninstall demo") == ""                        # an adopter's infra denies live in its pack
+    assert check("helm uninstall demo") == ""  # an adopter's infra denies live in its pack
     assert check("helm uninstall demo", extra_deny=[r"\bhelm\s+uninstall\b"]) == "blocked"
     assert check("cat /infra/secret", infra_paths=["/infra"]) == "blocked"
     assert main(["gate", "api"]) == 0
@@ -555,7 +652,9 @@ def test_egress_gates_and_usage_follow_the_pack(env, capsys, monkeypatch):
     assert "no repo gates" in problems
     db = os.path.join(os.environ["COCKPIT_HERMES_HOME"], "state.db")
     connection = sqlite3.connect(db)
-    connection.execute("create table sessions (title text, model text, started_at real, input_tokens int, output_tokens int, cache_read_tokens int, cache_write_tokens int, estimated_cost_usd real, actual_cost_usd real)")
+    connection.execute(
+        "create table sessions (title text, model text, started_at real, input_tokens int, output_tokens int, cache_read_tokens int, cache_write_tokens int, estimated_cost_usd real, actual_cost_usd real)"
+    )
     connection.execute("insert into sessions values ('TASK-100', 'fixture', ?, 10, 4, 2, 1, 0.5, null)", (time.time(),))
     connection.commit()
     connection.close()
@@ -577,6 +676,7 @@ def test_egress_gates_and_usage_follow_the_pack(env, capsys, monkeypatch):
     assert "staging origins empty" in doctor_run(thin)
     assert main(["gate", "missing-repo"]) == 2
     from cockpitlib.gates import run_gates
+
     assert run_gates({"repos": {"repos": [{"name": "api", "gates": []}]}})[0] == 1
     failed = run_gates({"repos": {"repos": [{"name": "api", "gates": ["false"]}]}})
     assert failed[0] == 1
@@ -587,6 +687,7 @@ def test_egress_gates_and_usage_follow_the_pack(env, capsys, monkeypatch):
 
 def test_a_board_card_is_a_ticket_and_empty_bumps_are_not_rows(env):
     from cockpitlib.kanban import place_card
+
     place_card("acme", "TASK-900: intake", "intake", "blocked")
     client = _client()
     listed = client.get("/tickets").json()["tickets"]
@@ -601,6 +702,7 @@ def test_a_board_card_is_a_ticket_and_empty_bumps_are_not_rows(env):
     assert client.get("/bumps").json()["repos"] == {}
     import sqlite3
     from cockpitlib.kanban import board_cards, db_path
+
     assert board_cards("missing-board") == []
     place_card("acme", "note without a key", "intake", "ready")
     assert any(card["ticket"] == "TASK-900" for card in board_cards("acme"))
@@ -616,13 +718,18 @@ def test_a_board_card_is_a_ticket_and_empty_bumps_are_not_rows(env):
     open(junk, "w", encoding="utf-8").write("nope")
     assert board_cards("junk") == []
     from cockpitlib.kanban import archive_ticket_cards, delete_ticket_cards
+
     assert delete_ticket_cards("missing-board", "TASK-900") == []
     assert archive_ticket_cards("missing-board", "TASK-900") == []
     assert delete_ticket_cards("bare", "TASK-900") == []
     live = sqlite3.connect(db_path("acme"))
-    live.execute("create table if not exists task_comments (id integer primary key, task_id text, author text, body text, created_at integer)")
+    live.execute(
+        "create table if not exists task_comments (id integer primary key, task_id text, author text, body text, created_at integer)"
+    )
     card_id = live.execute("select id from tasks where title like 'TASK-900%'").fetchone()[0]
-    live.execute("insert into task_comments (task_id, author, body, created_at) values (?, 'cockpit', 'note', 0)", (card_id,))
+    live.execute(
+        "insert into task_comments (task_id, author, body, created_at) values (?, 'cockpit', 'note', 0)", (card_id,)
+    )
     live.execute("create table if not exists task_attachments (id integer)")
     live.commit()
     live.close()
@@ -640,8 +747,19 @@ def test_watchers_do_not_exit_without_a_record(env):
     # a cron's bare PATH, with the forge stand-in first: the launcher adds the machine's usual folders to a bare PATH,
     # and without the stand-in the watchers found the machine's own gh there and asked the real forge
     env_path["PATH"] = os.path.join(ROOT, "tests", "bin") + ":/usr/bin:/bin"
-    for script in ("ci-watch.sh", "pr-watch.sh", "base-watch.sh", "bumps.sh", "standup.sh", "slot-gc.sh", "workspace-watch.sh", "export.sh"):
-        result = subprocess.run(["sh", os.path.join(ROOT, "cron", script)], capture_output=True, text=True, env=env_path)
+    for script in (
+        "ci-watch.sh",
+        "pr-watch.sh",
+        "base-watch.sh",
+        "bumps.sh",
+        "standup.sh",
+        "slot-gc.sh",
+        "workspace-watch.sh",
+        "export.sh",
+    ):
+        result = subprocess.run(
+            ["sh", os.path.join(ROOT, "cron", script)], capture_output=True, text=True, env=env_path
+        )
         assert result.returncode == 0, result.stderr
     qa = os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "platform", "bumps.json")
     assert os.path.isfile(qa)

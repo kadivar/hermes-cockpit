@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The quiet branches of the kernel's commands and the dashboard's routes: a wrong shape that is refused, a record that
 cannot be read, a board that is not there, a helper that fails. Each one has an outcome a human or a lane sees."""
+
 import io
 import json
 import os
@@ -29,19 +30,25 @@ def _stdin(monkeypatch, text: str) -> None:
 
 def _board_status(board, card) -> str:
     from cockpitlib.kanban import board_cards
+
     return {item["id"]: item["status"] for item in board_cards(board)}[card]
 
 
 def _comments(board, card) -> list:
     from cockpitlib.kanban import db_path
+
     connection = sqlite3.connect(f"file:{db_path(board)}?mode=ro", uri=True)
-    rows = [row[0] for row in connection.execute("select body from task_comments where task_id = ? order by created_at", (card,))]
+    rows = [
+        row[0]
+        for row in connection.execute("select body from task_comments where task_id = ? order by created_at", (card,))
+    ]
     connection.close()
     return rows
 
 
 def _qa(ticket: str) -> str:
     from cockpitlib.paths import qa
+
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     return folder
@@ -49,8 +56,10 @@ def _qa(ticket: str) -> str:
 
 # ---------------------------------------------------------------------------------------------------------------- cli
 
+
 def test_parse_command_refuses_an_unknown_name():
     from cockpitlib.cli import parse_command
+
     assert parse_command(["doctor"]) == "doctor"
     with pytest.raises(CockpitError, match="unknown nope"):
         parse_command(["nope"])
@@ -67,11 +76,15 @@ def test_a_command_that_needs_a_migration_exits_with_its_own_code(bare, monkeypa
     monkeypatch.setitem(cli.COMMANDS, "doctor", needs)
     code = cli.main(["doctor"])
     assert code == NeedMigrate.exit_code == 2
-    assert 'cockpit: no workspace is bound: run "cockpit init" (replacing an older pipeline: skill cockpit-migrate)' in capsys.readouterr().err
+    assert (
+        'cockpit: no workspace is bound: run "cockpit init" (replacing an older pipeline: skill cockpit-migrate)'
+        in capsys.readouterr().err
+    )
 
 
 def test_setup_command_prints_the_doctor_problems_and_fails(bare, monkeypatch, capsys):
     from cockpitlib import cli
+
     ran = []
     monkeypatch.setattr(cli, "do_setup", lambda data, rerender, seat: ran.append(("setup", rerender, seat)))
     monkeypatch.setattr(cli, "gateway_up", lambda: ran.append(("up",)))
@@ -85,6 +98,7 @@ def test_setup_command_prints_the_doctor_problems_and_fails(bare, monkeypatch, c
 
 def test_plan_init_refuses_a_decision_passed_twice(capsys):
     from cockpitlib.cli import _plan_words
+
     assert _plan_words(["init", "TASK-1", "the plan", "go", "--decision", "wait"]) is None
     assert "pass the decision once" in capsys.readouterr().err
     assert _plan_words(["init", "TASK-1", "the plan", "--decision", "wait"]) == ["init", "TASK-1", "the plan", "wait"]
@@ -92,12 +106,14 @@ def test_plan_init_refuses_a_decision_passed_twice(capsys):
 
 def test_migrate_plan_refuses_a_stray_argument(capsys):
     from cockpitlib.cli import cmd_migrate
+
     assert cmd_migrate(["plan", "extra"]) == 2
     assert "stray argument" in capsys.readouterr().err
 
 
 def test_migrate_rollback_of_a_draft_name_uses_the_draft_rollback(bare, monkeypatch, capsys):
     from cockpitlib.cli import cmd_migrate
+
     monkeypatch.setattr("cockpitlib.migrate.rollback", lambda name: [f"removed {name}", "kept the legacy files"])
     assert cmd_migrate(["rollback", "draft-7"]) == 0
     assert capsys.readouterr().out.splitlines() == ["removed draft-7", "kept the legacy files"]
@@ -105,6 +121,7 @@ def test_migrate_rollback_of_a_draft_name_uses_the_draft_rollback(bare, monkeypa
 
 def test_resume_context_without_a_transcript_prints_nothing(bare, monkeypatch, capsys):
     from cockpitlib.cli import cmd_resume
+
     _stdin(monkeypatch, "  \n")
     monkeypatch.setattr("cockpitlib.resume.latest_transcript", lambda: "")
     assert cmd_resume([]) == 0
@@ -113,12 +130,14 @@ def test_resume_context_without_a_transcript_prints_nothing(bare, monkeypatch, c
 
 def test_vault_import_refuses_a_stray_argument(capsys):
     from cockpitlib.cli import cmd_vault
+
     assert cmd_vault(["import", "extra"]) == 2
     assert "stray argument" in capsys.readouterr().err
 
 
 def test_guard_without_a_readable_pack_still_judges_the_command(bare, monkeypatch):
     from cockpitlib import cli
+
     _stdin(monkeypatch, json.dumps({"command": "ls -la", "cwd": "/"}))
     monkeypatch.setattr("cockpitlib.fence.outside", lambda cwd=None: True)
     seen = []
@@ -134,14 +153,18 @@ def test_guard_without_a_readable_pack_still_judges_the_command(bare, monkeypatc
 
 def test_gate_in_the_background_prints_the_run_it_started(bare, monkeypatch, capsys):
     from cockpitlib.cli import cmd_gate
+
     asked = []
-    monkeypatch.setattr("cockpitlib.gates.start_background", lambda pack, repo, baseline: asked.append((repo, baseline)) or "run-42")
+    monkeypatch.setattr(
+        "cockpitlib.gates.start_background", lambda pack, repo, baseline: asked.append((repo, baseline)) or "run-42"
+    )
     assert cmd_gate(["api", "--background", "--baseline"]) == 0
     assert capsys.readouterr().out.strip() == "run-42" and asked == [("api", True)]
 
 
 def test_record_refuses_a_flag_without_its_value(capsys):
     from cockpitlib.cli import cmd_record
+
     assert cmd_record(["start", "--session"]) == 2
     assert "--session takes a value" in capsys.readouterr().err
     assert cmd_record(["start", "--session", "--out"]) == 2
@@ -150,6 +173,7 @@ def test_record_refuses_a_flag_without_its_value(capsys):
 def test_record_start_passes_every_value_to_the_recorder(bare, monkeypatch, capsys):
     from cockpitlib import record
     from cockpitlib.cli import cmd_record
+
     seen = []
 
     def start(pack, session, out, record_id, on_screen, seconds, url):
@@ -157,8 +181,23 @@ def test_record_start_passes_every_value_to_the_recorder(bare, monkeypatch, caps
         return {"ok": True, "pid": 7}
 
     monkeypatch.setattr(record, "start", start)
-    code = cmd_record(["start", "--session", "s1", "--out", "/tmp/x.webm", "--record-id", "r9", "--on-screen", "the total",
-                       "--max-seconds", "30", "--url-contains", "/report"])
+    code = cmd_record(
+        [
+            "start",
+            "--session",
+            "s1",
+            "--out",
+            "/tmp/x.webm",
+            "--record-id",
+            "r9",
+            "--on-screen",
+            "the total",
+            "--max-seconds",
+            "30",
+            "--url-contains",
+            "/report",
+        ]
+    )
     assert code == 0 and json.loads(capsys.readouterr().out) == {"ok": True, "pid": 7}
     assert seen == [("s1", "/tmp/x.webm", "r9", "the total", 30, "/report")]
     cmd_record(["start", "--session", "s1", "--out", "/tmp/x.webm"])
@@ -167,6 +206,7 @@ def test_record_start_passes_every_value_to_the_recorder(bare, monkeypatch, caps
 
 def test_pace_reports_a_wrong_shape_in_its_error_and_exits_zero(bare, capsys):
     from cockpitlib.cli import cmd_pace
+
     assert cmd_pace(["--days", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["error"] == "--days takes a value"
     assert cmd_pace(["--json", "sometime"]) == 0
@@ -186,8 +226,19 @@ def test_pace_without_a_pack_says_so_and_exits_zero(bare, monkeypatch, capsys):
 
 def test_pace_without_json_prints_one_line_per_window(bare, monkeypatch, capsys):
     from cockpitlib.cli import cmd_pace
-    window = {"name": "week", "used": 40, "ideal": 50, "verdict": "under", "projected": 80, "budget_per_hour": 1.5, "active_hours_left": 40}
-    monkeypatch.setattr("cockpitlib.pace.pace", lambda pack, **kw: {"error": "the plan is a day old", "windows": [window]})
+
+    window = {
+        "name": "week",
+        "used": 40,
+        "ideal": 50,
+        "verdict": "under",
+        "projected": 80,
+        "budget_per_hour": 1.5,
+        "active_hours_left": 40,
+    }
+    monkeypatch.setattr(
+        "cockpitlib.pace.pace", lambda pack, **kw: {"error": "the plan is a day old", "windows": [window]}
+    )
     assert cmd_pace([]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "pace: the plan is a day old",
@@ -197,9 +248,11 @@ def test_pace_without_json_prints_one_line_per_window(bare, monkeypatch, capsys)
 
 # --------------------------------------------------------------------------------------------------------------- acts
 
+
 def test_blocking_a_scheduled_card_goes_through_ready_and_lands_blocked(bare):
     from cockpitlib import acts
     from cockpitlib.kanban import BoardWrites, place_card
+
     pack = _pack()
     card = place_card(pack["board"], "TASK-310: work", "worker-1", "ready")
     writes = BoardWrites(pack["board"])
@@ -218,6 +271,7 @@ def test_blocking_a_scheduled_card_goes_through_ready_and_lands_blocked(bare):
 def test_fail_login_survives_an_unreadable_record_and_a_missing_board(bare):
     from cockpitlib.acts import fail_login
     from cockpitlib.paths import watch_dir
+
     pack = _pack()
     os.makedirs(watch_dir(), exist_ok=True)
     path = os.path.join(watch_dir(), "login-blocks.json")
@@ -229,6 +283,7 @@ def test_fail_login_survives_an_unreadable_record_and_a_missing_board(bare):
 
 def test_a_fail_mark_without_a_numbered_row_needs_a_recording(bare):
     from cockpitlib.acts import _require_fail_recordings
+
     folder = _qa("TASK-311")
     open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write("the run ended ❌ somewhere\n")
     with pytest.raises(CockpitError, match="a fail needs one recording"):
@@ -237,6 +292,7 @@ def test_a_fail_mark_without_a_numbered_row_needs_a_recording(bare):
 
 def test_attach_evidence_skips_files_that_are_not_evidence(bare, monkeypatch):
     from cockpitlib import acts
+
     pack = _pack()
     folder = _qa("TASK-312")
     os.makedirs(os.path.join(folder, "evidences"))
@@ -244,7 +300,9 @@ def test_attach_evidence_skips_files_that_are_not_evidence(bare, monkeypatch):
     open(os.path.join(folder, "evidences", "notes.txt"), "w").write("not a picture")
     open(os.path.join(folder, "evidences", "1-total.png"), "wb").write(b"png")
     open(os.path.join(folder, "created", "README.md"), "w").write("not a record")
-    open(os.path.join(folder, "created", "a.json"), "w").write(json.dumps({"link": "https://public.example.test/video/1"}))
+    open(os.path.join(folder, "created", "a.json"), "w").write(
+        json.dumps({"link": "https://public.example.test/video/1"})
+    )
     monkeypatch.setattr(acts, "_public_origin", lambda pack: "https://public.example.test")
     links = acts.attach_evidence(pack, "TASK-312")
     assert links == ["https://public.example.test/evidence/TASK-312/1-total.png", "https://public.example.test/video/1"]
@@ -253,6 +311,7 @@ def test_attach_evidence_skips_files_that_are_not_evidence(bare, monkeypatch):
 @pytest.mark.parametrize("stored", ["{broken", "[1, 2]"])
 def test_cleanup_settings_restores_nothing_from_an_unusable_snapshot(bare, stored):
     from cockpitlib.acts import cleanup_settings
+
     folder = _qa("TASK-313")
     open(os.path.join(folder, "settings-before.json"), "w", encoding="utf-8").write(stored)
     cleanup_settings("TASK-313")
@@ -261,12 +320,14 @@ def test_cleanup_settings_restores_nothing_from_an_unusable_snapshot(bare, store
 
 def test_finish_intake_without_a_board_names_the_card(bare):
     from cockpitlib.acts import finish_intake
+
     with pytest.raises(CockpitError, match="no card card-9"):
         finish_intake(dict(_pack(), board="no-such-board"), "card-9", "the proposal")
 
 
 def test_continue_needs_a_ticket_and_takes_one_evidence_path_as_text(env):
     from cockpitlib.acts import continue_ticket
+
     pack = _pack()
     with pytest.raises(CockpitError, match="no ticket"):
         continue_ticket(pack, "  ", "again")
@@ -278,34 +339,56 @@ def test_continue_needs_a_ticket_and_takes_one_evidence_path_as_text(env):
 def test_a_lanes_rework_is_queued_when_the_board_is_closed_to_it(env, monkeypatch):
     from cockpitlib import acts
     from cockpitlib.store import read_json
+
     pack = _pack()
 
     def closed(*_args):
         raise CockpitError("kanban helper failed: child contexts cannot mutate tasks")
 
     monkeypatch.setattr(acts, "_rework_per_repo", closed)
-    with pytest.raises(CockpitError, match="helper failed"):   # the human's own command sees the failure
+    with pytest.raises(CockpitError, match="helper failed"):  # the human's own command sees the failure
         acts.continue_ticket(pack, "TASK-315", "CS: early returns", kind="rework", repos=["api"])
     monkeypatch.setenv("COCKPIT_LANE", "reviewer-1")
     made = acts.continue_ticket(pack, "TASK-315", "CS: early returns", kind="rework", repos=["api"], chain=False)
     assert made["queued"] is True and made["cards"] == [] and "is queued" in made["out"]
     waiting = read_json(acts._rework_queue_path())
-    assert [(row["ticket"], row["repos"], row["chain"], row["instruction"]) for row in waiting] == [("TASK-315", ["api"], False, "CS: early returns")]
+    assert [(row["ticket"], row["repos"], row["chain"], row["instruction"]) for row in waiting] == [
+        ("TASK-315", ["api"], False, "CS: early returns")
+    ]
 
 
 def test_grooming_is_proved_only_by_an_intent_with_the_rules_field_and_event(bare, monkeypatch):
     from cockpitlib import acts
-    pack = dict(_pack(), grooming_rules=[
-        {"name": "labelled", "intent": "pr-label", "field": "labels", "event": ""},
-        {"name": "approved", "intent": "pr-review", "field": "", "event": "APPROVE"},
-    ])
+
+    pack = dict(
+        _pack(),
+        grooming_rules=[
+            {"name": "labelled", "intent": "pr-label", "field": "labels", "event": ""},
+            {"name": "approved", "intent": "pr-review", "field": "", "event": "APPROVE"},
+        ],
+    )
     os.makedirs(os.path.dirname(acts.bumps_path()), exist_ok=True)
     acts._write(acts.bumps_path(), {"started": {"api#7": {"acts": []}, "api#8": {"acts": []}}})
     intents = [
         {"id": "i1", "type": "pr-label", "status": "published", "payload": {"repo": "api", "number": 7, "labels": []}},
-        {"id": "i2", "type": "pr-review", "status": "published", "payload": {"repo": "api", "number": 7, "event": "COMMENT"}},
-        {"id": "i3", "type": "pr-label", "status": "published", "payload": {"repo": "api", "number": 8, "labels": ["dependencies"]}},
-        {"id": "i4", "type": "pr-review", "status": "published", "payload": {"repo": "api", "number": 8, "event": "APPROVE"}},
+        {
+            "id": "i2",
+            "type": "pr-review",
+            "status": "published",
+            "payload": {"repo": "api", "number": 7, "event": "COMMENT"},
+        },
+        {
+            "id": "i3",
+            "type": "pr-label",
+            "status": "published",
+            "payload": {"repo": "api", "number": 8, "labels": ["dependencies"]},
+        },
+        {
+            "id": "i4",
+            "type": "pr-review",
+            "status": "published",
+            "payload": {"repo": "api", "number": 8, "event": "APPROVE"},
+        },
     ]
     monkeypatch.setattr("cockpitlib.intents.all_intents", lambda *a: intents)
     assert acts.derive_grooming(pack) == [("api#8", "labelled"), ("api#8", "approved")]
@@ -315,6 +398,7 @@ def test_grooming_is_proved_only_by_an_intent_with_the_rules_field_and_event(bar
 
 def test_ordered_changes_reads_only_the_change_records(bare):
     from cockpitlib import acts
+
     folder = acts.changes_dir()
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, "notes.txt"), "w").write("not a record")
@@ -324,6 +408,7 @@ def test_ordered_changes_reads_only_the_change_records(bare):
 
 def test_acknowledge_closed_skips_intents_without_a_ticket_and_other_kinds(bare, monkeypatch):
     from cockpitlib import acts
+
     intents = [
         {"id": "i1", "ticket": "", "type": "ticket-done", "status": "published", "payload": {}},
         {"id": "i2", "ticket": "TASK-316", "type": "jira-comment", "status": "published", "payload": {}},
@@ -339,6 +424,7 @@ def test_acknowledge_closed_skips_intents_without_a_ticket_and_other_kinds(bare,
 def test_a_blocked_treat_card_with_an_intent_is_past_its_plan(bare, monkeypatch):
     from cockpitlib import acts
     from cockpitlib.kanban import place_card
+
     pack = _pack()
     card = place_card(pack["board"], "TASK-317: treat api#4", "worker-1", "blocked")
     monkeypatch.setattr("cockpitlib.intents.all_intents", lambda *a: [{"id": "i1", "card_id": card}])
@@ -350,6 +436,7 @@ def test_a_blocked_treat_card_with_an_intent_is_past_its_plan(bare, monkeypatch)
 def test_folding_a_treat_card_that_cannot_be_closed_is_a_conflict(bare, monkeypatch):
     from cockpitlib import acts
     from cockpitlib.kanban import BoardWrites, place_card
+
     pack = _pack()
     card = place_card(pack["board"], "TASK-318: treat api#4", "worker-1", "blocked")
     monkeypatch.setattr(BoardWrites, "flush", lambda self: [False])
@@ -360,6 +447,7 @@ def test_folding_a_treat_card_that_cannot_be_closed_is_a_conflict(bare, monkeypa
 
 def test_went_is_false_without_a_board_or_a_comments_table(bare, monkeypatch):
     from cockpitlib import acts
+
     pack = _pack()
     assert acts._went(dict(pack, board="no-such-board"), "card-1") is False
 
@@ -379,12 +467,15 @@ def test_went_is_false_without_a_board_or_a_comments_table(bare, monkeypatch):
 
 def test_diagnosis_cards_keep_an_order_when_the_board_cannot_be_read(bare, monkeypatch):
     from cockpitlib import acts
+
     pack = dict(_pack(), board="no-such-board")
-    index = {"no-such-board": {
-        "c-a": {"kind": "ci", "ticket": "TASK-319", "key": "abcdef123:build"},
-        "c-b": {"kind": "ci", "ticket": "TASK-319", "key": "abcdef123:lint"},
-        "c-c": {"kind": "ci", "ticket": "TASK-999", "key": "abcdef123:lint"},
-    }}
+    index = {
+        "no-such-board": {
+            "c-a": {"kind": "ci", "ticket": "TASK-319", "key": "abcdef123:build"},
+            "c-b": {"kind": "ci", "ticket": "TASK-319", "key": "abcdef123:lint"},
+            "c-c": {"kind": "ci", "ticket": "TASK-999", "key": "abcdef123:lint"},
+        }
+    }
     monkeypatch.setattr("cockpitlib.kanban._index", lambda: index)
     assert acts._diagnosis_cards(pack, "TASK-319", "abcdef1234567") == ["c-b", "c-a"]
 
@@ -407,6 +498,7 @@ def test_a_failed_session_command_of_the_pack_is_an_error(bare, monkeypatch):
 
 def test_handoff_stops_the_humans_browser_and_gives_the_slot_to_the_named_lane(bare, monkeypatch):
     from cockpitlib import acts, slots
+
     stopped = []
     monkeypatch.setattr(slots, "read_owner", lambda number: "human")
     monkeypatch.setattr(slots, "read_ticket", lambda number: "")
@@ -421,18 +513,27 @@ def test_handoff_stops_the_humans_browser_and_gives_the_slot_to_the_named_lane(b
 
 # --------------------------------------------------------------------------------------------------------------- chat
 
+
 def test_a_coding_provider_that_is_not_a_table_or_climbs_out_gives_no_transcripts(bare, monkeypatch):
     from cockpitlib import chat
+
     monkeypatch.setattr(chat, "_providers", lambda: {"coding": "claude -p"})
     assert chat._coding_spec() == ([], "")
-    monkeypatch.setattr(chat, "_providers", lambda: {"coding": {"command": ["claude", "-p"], "transcript_glob": "{root}/../elsewhere/*.jsonl"}})
+    monkeypatch.setattr(
+        chat,
+        "_providers",
+        lambda: {"coding": {"command": ["claude", "-p"], "transcript_glob": "{root}/../elsewhere/*.jsonl"}},
+    )
     assert chat._coding_spec() == (["claude", "-p"], "")
-    monkeypatch.setattr(chat, "_providers", lambda: {"coding": {"command": ["claude"], "transcript_glob": "runs/{ticket}/*.jsonl"}})
-    assert chat._pattern("TASK-1") == ""   # a glob that does not start at the root or at / names no folder
+    monkeypatch.setattr(
+        chat, "_providers", lambda: {"coding": {"command": ["claude"], "transcript_glob": "runs/{ticket}/*.jsonl"}}
+    )
+    assert chat._pattern("TASK-1") == ""  # a glob that does not start at the root or at / names no folder
 
 
 def test_the_chat_runs_the_command_the_environment_names(monkeypatch):
     from cockpitlib import chat
+
     monkeypatch.setenv("COCKPIT_CHAT_ARGV", "talk  --model big")
     assert chat._argv("TASK-1") == ["talk", "--model", "big"]
 
@@ -463,12 +564,17 @@ def test_the_chat_child_says_why_its_command_did_not_start_and_exits_127(monkeyp
             chat.Term(["no-such-tool", "--chat"], str(tmp_path), 80, 24, fork="session-1", env={"CHAT_EXTRA": "yes"})
         assert left.value.args == (127,)
         assert os.path.realpath(os.getcwd()) == os.path.realpath(str(tmp_path))
-        assert (os.environ["TERM"], os.environ["COCKPIT_FORK_FROM"], os.environ["CHAT_EXTRA"]) == ("xterm-256color", "session-1", "yes")
+        assert (os.environ["TERM"], os.environ["COCKPIT_FORK_FROM"], os.environ["CHAT_EXTRA"]) == (
+            "xterm-256color",
+            "session-1",
+            "yes",
+        )
     assert "No such file or directory" in capfd.readouterr().err
 
 
 def _bare_term(fd, pid=999999):
     from cockpitlib import chat
+
     term = object.__new__(chat.Term)
     term.alive, term.fd, term.pid = True, fd, pid
     return term
@@ -502,13 +608,19 @@ def test_killing_a_terminal_whose_process_cannot_be_signalled_still_ends_it(monk
         patch.setattr(type(term), "_still_running", lambda self: True)
         term.kill()
     import signal
+
     assert signals == [signal.SIGHUP, signal.SIGTERM, signal.SIGKILL] and term.alive is False
 
 
 def test_a_transcripts_ticket_is_its_folder_when_no_key_stands_there(bare, monkeypatch):
     from cockpitlib import chat
     from cockpitlib.paths import root
-    monkeypatch.setattr(chat, "_providers", lambda: {"coding": {"command": ["claude"], "transcript_glob": "{root}/runs/{ticket}/*.jsonl"}})
+
+    monkeypatch.setattr(
+        chat,
+        "_providers",
+        lambda: {"coding": {"command": ["claude"], "transcript_glob": "{root}/runs/{ticket}/*.jsonl"}},
+    )
     base = os.path.join(root(), "runs")
     assert chat.ticket_of_transcript(os.path.join(base, "TASK-12-api", "a.jsonl")) == "TASK-12"
     assert chat.ticket_of_transcript(os.path.join(base, "scratch", "a.jsonl")) == "scratch"
@@ -517,10 +629,13 @@ def test_a_transcripts_ticket_is_its_folder_when_no_key_stands_there(bare, monke
 
 def test_lane_sessions_come_from_the_boards_cards_and_a_failure_shows_none(bare, monkeypatch):
     from cockpitlib import chat
-    assert chat._lane_sessions() == []   # the pack names no lane transcripts
+
+    assert chat._lane_sessions() == []  # the pack names no lane transcripts
     monkeypatch.setattr(chat, "_lane_glob", lambda: "/somewhere/{card}/*.jsonl")
     seen = []
-    monkeypatch.setattr("cockpitlib.lanetranscripts.sessions", lambda cards: seen.append(cards) or [{"id": "lane-1", "mtime": 5}])
+    monkeypatch.setattr(
+        "cockpitlib.lanetranscripts.sessions", lambda cards: seen.append(cards) or [{"id": "lane-1", "mtime": 5}]
+    )
     assert chat._lane_sessions() == [{"id": "lane-1", "mtime": 5}] and isinstance(seen[0], list)
 
     def broken(cards):
@@ -532,36 +647,45 @@ def test_lane_sessions_come_from_the_boards_cards_and_a_failure_shows_none(bare,
 
 def test_a_message_block_that_is_not_a_table_is_skipped():
     from cockpitlib.chat import _message_entries
-    found = _message_entries({"timestamp": "t1", "message": {"content": ["loose text", {"type": "thinking", "thinking": "weigh it"}]}})
+
+    found = _message_entries(
+        {"timestamp": "t1", "message": {"content": ["loose text", {"type": "thinking", "thinking": "weigh it"}]}}
+    )
     assert [(row["kind"], row["text"]) for row in found] == [("thinking", "weigh it")]
 
 
 # ------------------------------------------------------------------------------------------------------------- egress
 
+
 def test_the_legacy_reading_follows_a_cd_and_skips_an_empty_segment():
     from cockpitlib.egress import _legacy_targets
+
     assert _legacy_targets("cd /srv/app ; ; echo x > out.txt") == ["/srv/app/out.txt"]
 
 
 def test_an_escaped_operator_is_masked_like_a_quoted_one():
     from cockpitlib.egress import _mask
+
     assert ">" not in _mask(r"echo a\>b") and ">" in _mask("echo a > b")
 
 
 def test_a_line_continued_past_the_end_of_the_text_is_still_read():
     from cockpitlib.egress import _read_lines
+
     entries = _read_lines("echo one \\")
     assert [tokens for tokens, _raw, _inner in entries] == [["echo", "one"]]
 
 
 def test_git_is_found_behind_a_wrapper():
     from cockpitlib.egress import _git_verb
+
     verb, rest = _git_verb(["exec", "nohup", "git", "push", "origin", "main"])
     assert verb == "push" and rest[-2:] == ["origin", "main"]
 
 
 def test_a_variable_the_line_sets_itself_is_not_expanded(monkeypatch):
     from cockpitlib.egress import _expand
+
     monkeypatch.setenv("TARGET", "/srv/data")
     assert _expand("$TARGET/file", redefined=("TARGET",)) == "$TARGET/file"
     assert _expand("$TARGET/file") == "/srv/data/file"
@@ -569,6 +693,7 @@ def test_a_variable_the_line_sets_itself_is_not_expanded(monkeypatch):
 
 def test_an_unresolved_write_is_inside_no_root_and_refused_for_a_worker(bare, monkeypatch):
     from cockpitlib import egress
+
     target = egress.UNRESOLVED + "$OUT/report.txt"
     assert egress._inside(target, ["/"]) is False
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
@@ -578,6 +703,7 @@ def test_an_unresolved_write_is_inside_no_root_and_refused_for_a_worker(bare, mo
 
 def test_a_reviewers_write_is_not_noted_as_a_read(bare, monkeypatch):
     from cockpitlib import egress
+
     noted = []
     monkeypatch.setenv("COCKPIT_LANE", "reviewer-1")
     monkeypatch.setattr("cockpitlib.skilllog.current_ticket", lambda: "TASK-330")
@@ -590,41 +716,48 @@ def test_a_reviewers_write_is_not_noted_as_a_read(bare, monkeypatch):
 
 def test_a_tool_input_that_is_neither_text_nor_a_table_runs_nothing():
     from cockpitlib.egress import _exec_texts
+
     assert _exec_texts("terminal", 5) == [] and _exec_texts("terminal", "ls") == ["ls"]
 
 
 def test_the_browser_is_not_lent_when_the_board_cannot_say_so(bare, monkeypatch):
     from cockpitlib import egress
     from cockpitlib.kanban import db_path
+
     assert egress._card_says_lent({}, "TASK-331") is False and egress._card_says_lent(_pack(), "") is False
-    monkeypatch.setattr("cockpitlib.kanban.board_cards", lambda slug: [{"id": "c1", "ticket": "TASK-331", "body": "plain"}])
-    assert egress._card_says_lent({"board": "ghost"}, "TASK-331") is False          # no board file
+    monkeypatch.setattr(
+        "cockpitlib.kanban.board_cards", lambda slug: [{"id": "c1", "ticket": "TASK-331", "body": "plain"}]
+    )
+    assert egress._card_says_lent({"board": "ghost"}, "TASK-331") is False  # no board file
     path = db_path("ghost")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     connection = sqlite3.connect(path)
     connection.execute("create table tasks (id text primary key)")
     connection.commit()
     connection.close()
-    assert egress._card_says_lent({"board": "ghost"}, "TASK-331") is False          # an older board: no comments table
+    assert egress._card_says_lent({"board": "ghost"}, "TASK-331") is False  # an older board: no comments table
     open(path, "wb").write(b"this is not a database, only bytes" * 40)
-    assert egress._card_says_lent({"board": "ghost"}, "TASK-331") is False          # an unreadable board
+    assert egress._card_says_lent({"board": "ghost"}, "TASK-331") is False  # an unreadable board
 
 
 def test_a_loan_falls_back_to_its_own_hours_when_the_setting_is_missing(bare, monkeypatch):
     from cockpitlib import egress
+
     monkeypatch.setattr("cockpitlib.settings.load", lambda pack: {})
     now = int(time.time())
     assert egress._loan_expired({"at": now - 3600, "hours": 2}, _pack()) is False
     assert egress._loan_expired({"at": now - 3 * 3600, "hours": 2}, _pack()) is True
-    assert egress._loan_expired({"at": now}, _pack()) is True                         # no duration anywhere: not lent
+    assert egress._loan_expired({"at": now}, _pack()) is True  # no duration anywhere: not lent
 
 
 # ---------------------------------------------------------------------------------------------- routes and the screen
+
 
 def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from dashboard.cockpit.api import router
+
     app = FastAPI()
     app.include_router(router)
     return TestClient(app)
@@ -632,6 +765,7 @@ def _client():
 
 def test_a_stored_login_in_a_text_is_a_secret_and_an_empty_text_is_not(monkeypatch):
     from dashboard.cockpit import routes
+
     monkeypatch.setattr("cockpitlib.vault._items", lambda: ["loose", {"secret": "hunter2-long", "otp": ""}])
     assert routes._vault_secret("") is False
     assert routes._vault_secret("nothing stored stands here") is False
@@ -641,12 +775,14 @@ def test_a_stored_login_in_a_text_is_a_secret_and_an_empty_text_is_not(monkeypat
 def test_a_tickets_chat_record_is_named_after_it(bare):
     from cockpitlib.paths import chat_dir
     from dashboard.cockpit import routes
+
     assert routes._chat_path("TASK-340") == os.path.join(chat_dir(), "TASK-340.json")
 
 
 def test_card_detail_is_empty_without_a_board_and_when_the_board_fails(bare, monkeypatch):
     from cockpitlib.kanban import place_card
     from dashboard.cockpit import routes
+
     pack = _pack()
     assert routes._card_detail(dict(pack, board="no-such-board"), "c1") == routes._empty_card("c1")
     card = place_card(pack["board"], "TASK-341: work", "worker-1", "ready")
@@ -661,7 +797,10 @@ def test_card_detail_is_empty_without_a_board_and_when_the_board_fails(bare, mon
 def test_apply_note_needs_its_id_echoed_and_reports_the_commit(bare, monkeypatch):
     client = _client()
     assert client.post("/apply-note", json={"id": "n1", "confirm": "other"}).status_code == 400
-    monkeypatch.setattr("cockpitlib.infranote.apply", lambda pack, note: {"commit": "abcdef1234567890", "files": ["a", "b"], "push": "held"})
+    monkeypatch.setattr(
+        "cockpitlib.infranote.apply",
+        lambda pack, note: {"commit": "abcdef1234567890", "files": ["a", "b"], "push": "held"},
+    )
     done = client.post("/apply-note", json={"id": "n1", "confirm": "n1"}).json()
     assert done["ok"] is True and done["out"] == "abcdef123 committed (2 file(s)); its push is held"
 
@@ -676,7 +815,10 @@ def test_apply_note_needs_its_id_echoed_and_reports_the_commit(bare, monkeypatch
 def test_a_reply_that_stopped_part_way_is_not_ok(bare, monkeypatch):
     client = _client()
     monkeypatch.setattr("cockpitlib.gate.reply", lambda pack, text: ["1 published", "stopped here: 2 is held"])
-    assert client.post("/reply", json={"text": "publish all"}).json() == {"ok": False, "lines": ["1 published", "stopped here: 2 is held"]}
+    assert client.post("/reply", json={"text": "publish all"}).json() == {
+        "ok": False,
+        "lines": ["1 published", "stopped here: 2 is held"],
+    }
     monkeypatch.setattr("cockpitlib.gate.reply", lambda pack, text: ["1 published"])
     assert client.post("/reply", json={"text": "publish 1"}).json()["ok"] is True
 
@@ -684,6 +826,7 @@ def test_a_reply_that_stopped_part_way_is_not_ok(bare, monkeypatch):
 def test_an_uploaded_text_over_the_limit_is_refused(bare, monkeypatch):
     from cockpitlib.paths import qa
     from dashboard.cockpit import routes
+
     monkeypatch.setattr(routes, "MAX_BYTES", 8)
     answer = _client().post("/upload", json={"ticket": "TASK-342", "name": "note.txt", "text": "more than eight bytes"})
     assert answer.status_code == 400 and answer.json()["detail"] == "file is over 40 MB"
@@ -701,7 +844,10 @@ def test_reopening_a_halted_ticket_is_a_conflict(bare, monkeypatch):
 
 def test_an_intents_diff_without_a_checkout_says_so_and_another_failure_is_refused(env, monkeypatch):
     from cockpitlib.outbox import create
-    row = create(_pack(), "TASK-344", "push-branch", "c1", "ship", {"repo": "api", "branch": "work/cov-344", "number": 1})
+
+    row = create(
+        _pack(), "TASK-344", "push-branch", "c1", "ship", {"repo": "api", "branch": "work/cov-344", "number": 1}
+    )
     client = _client()
 
     def none_yet(pack, intent, rows, mode):
@@ -709,7 +855,12 @@ def test_an_intents_diff_without_a_checkout_says_so_and_another_failure_is_refus
 
     monkeypatch.setattr("cockpitlib.diffs.intent_diff", none_yet)
     pane = client.get("/diff", params={"id": row["id"]}).json()
-    assert (pane["diff"], pane["note"], pane["ticket"], pane["repo"]) == ("", "no worktree for TASK-344 in api", "TASK-344", "api")
+    assert (pane["diff"], pane["note"], pane["ticket"], pane["repo"]) == (
+        "",
+        "no worktree for TASK-344 in api",
+        "TASK-344",
+        "api",
+    )
 
     def broken(pack, intent, rows, mode):
         raise CockpitError("unknown mode sideways")
@@ -739,15 +890,23 @@ def test_an_ide_that_does_not_start_is_a_server_error(bare, monkeypatch):
 
 def test_the_standup_draft_names_the_day_it_counts_from(bare, monkeypatch):
     from cockpitlib.paths import platform_dir
+
     monkeypatch.setattr("cockpitlib.setup.standup_enabled", lambda pack: True)
     os.makedirs(platform_dir(), exist_ok=True)
-    open(os.path.join(platform_dir(), "standup.md"), "w", encoding="utf-8").write("Standup\nSince Monday 09:00 \nSince never\n- merged api#4\n")
+    open(os.path.join(platform_dir(), "standup.md"), "w", encoding="utf-8").write(
+        "Standup\nSince Monday 09:00 \nSince never\n- merged api#4\n"
+    )
     answer = _client().get("/standup").json()
-    assert (answer["since"], answer["status"], answer["items"]) == ("Monday 09:00", "draft", 1)   # the first Since line counts
+    assert (answer["since"], answer["status"], answer["items"]) == (
+        "Monday 09:00",
+        "draft",
+        1,
+    )  # the first Since line counts
 
 
 def test_lane_runs_skips_a_log_that_cannot_be_read(bare):
     from cockpitlib.kanban import db_path, place_card
+
     pack = _pack()
     card = place_card(pack["board"], "TASK-346: work", "worker-1", "ready")
     logs = os.path.join(os.path.dirname(db_path(pack["board"])), "logs")
@@ -761,22 +920,36 @@ def test_lane_runs_skips_a_log_that_cannot_be_read(bare):
 
 def test_new_comments_are_one_inbox_row_per_pull_request(monkeypatch):
     from dashboard.cockpit import screen
-    monkeypatch.setattr("cockpitlib.prwatch.inbox_rows", lambda: [{"repo": "api", "number": 4, "ticket": "TASK-347", "new": [{"id": 1}, {"id": 2}]}])
+
+    monkeypatch.setattr(
+        "cockpitlib.prwatch.inbox_rows",
+        lambda: [{"repo": "api", "number": 4, "ticket": "TASK-347", "new": [{"id": 1}, {"id": 2}]}],
+    )
     rows = screen._comment_rows()
-    assert [(row["kind"], row["id"], row["ticket"], row["summary"]) for row in rows] == [("new comments", "api#4", "TASK-347", "2 new comments on api#4")]
+    assert [(row["kind"], row["id"], row["ticket"], row["summary"]) for row in rows] == [
+        ("new comments", "api#4", "TASK-347", "2 new comments on api#4")
+    ]
 
 
 def test_open_cards_are_counted_per_lane_and_an_unassigned_one_is_left_out(monkeypatch):
     from dashboard.cockpit import screen
+
     status = sorted(screen.OPEN)[0]
-    monkeypatch.setattr(screen, "_cards", lambda slug: [
-        {"id": "a", "lane": "worker-1", "status": status}, {"id": "b", "lane": "", "status": status},
-        {"id": "c", "lane": "worker-1", "status": status}, {"id": "d", "lane": "tester-1", "status": "done"},
-    ])
+    monkeypatch.setattr(
+        screen,
+        "_cards",
+        lambda slug: [
+            {"id": "a", "lane": "worker-1", "status": status},
+            {"id": "b", "lane": "", "status": status},
+            {"id": "c", "lane": "worker-1", "status": status},
+            {"id": "d", "lane": "tester-1", "status": "done"},
+        ],
+    )
     assert screen._card_counts("any") == {"worker-1": 2}
 
 
 # -------------------------------------------------------------------------------------------------------------- setup
+
 
 def test_the_analyst_seat_has_a_name_even_when_the_pack_counts_none(monkeypatch):
     from cockpitlib import setup
@@ -790,6 +963,7 @@ def test_the_analyst_seat_has_a_name_even_when_the_pack_counts_none(monkeypatch)
 
 def test_desktop_refresh_needs_the_entry_and_survives_a_file_it_cannot_stat(tmp_path):
     from cockpitlib.setup import desktop_refresh
+
     assert desktop_refresh(str(tmp_path / "plugin")) is False
     base = tmp_path / "plugin" / "desktop"
     (base / "src").mkdir(parents=True)
@@ -797,7 +971,7 @@ def test_desktop_refresh_needs_the_entry_and_survives_a_file_it_cannot_stat(tmp_
     entry.write_text("// bundle\n")
     os.utime(entry, (1000, 1000))
     os.symlink(str(base / "src" / "gone.js"), str(base / "src" / "link.js"))
-    assert desktop_refresh(str(tmp_path / "plugin")) is False          # only an unreadable file beside it: nothing newer
+    assert desktop_refresh(str(tmp_path / "plugin")) is False  # only an unreadable file beside it: nothing newer
     (base / "src" / "panel.js").write_text("// newer\n")
     assert desktop_refresh(str(tmp_path / "plugin")) is True and os.path.getmtime(entry) > 1000
 
@@ -805,6 +979,7 @@ def test_desktop_refresh_needs_the_entry_and_survives_a_file_it_cannot_stat(tmp_
 def test_an_unreadable_desktop_marker_is_not_a_stale_copy(bare, tmp_path):
     from cockpitlib.paths import hermes_home
     from cockpitlib.setup import desktop_copy_stale
+
     root = tmp_path / "cockpit"
     (root / "desktop").mkdir(parents=True)
     (root / "desktop" / "plugin.js").write_text("// bundle\n")
@@ -818,20 +993,28 @@ def test_an_unreadable_desktop_marker_is_not_a_stale_copy(bare, tmp_path):
 
 def test_the_resume_hook_is_added_to_a_config_that_does_not_end_in_a_newline(monkeypatch):
     from cockpitlib import setup
+
     merged = setup._ensure_resume("model: big")
-    assert merged.startswith("model: big\nhooks:\n  pre_llm_call:\n    - command: ") and merged.endswith("resume-context.sh\n")
+    assert merged.startswith("model: big\nhooks:\n  pre_llm_call:\n    - command: ") and merged.endswith(
+        "resume-context.sh\n"
+    )
     assert setup._ensure_resume(merged) == merged
-    assert setup._ensure_resume(merged.rstrip("\n")) == merged          # registered already: only the newline is put back
+    assert setup._ensure_resume(merged.rstrip("\n")) == merged  # registered already: only the newline is put back
 
 
 def test_the_plugin_is_enabled_before_the_next_key_of_the_plugins_block():
     from cockpitlib.setup import _ensure_plugin
+
     text = "plugins:\n  enabled:\n    - other\n  disabled:\n    - noisy\nmodel: big\n"
-    assert _ensure_plugin(text) == "plugins:\n  enabled:\n    - other\n    - cockpit\n  disabled:\n    - noisy\nmodel: big\n"
+    assert (
+        _ensure_plugin(text)
+        == "plugins:\n  enabled:\n    - other\n    - cockpit\n  disabled:\n    - noisy\nmodel: big\n"
+    )
 
 
 def test_a_jobs_file_without_a_list_retires_nothing(tmp_path):
     from cockpitlib.setup import retired_job_ids
+
     path = tmp_path / "jobs.json"
     path.write_text(json.dumps({"jobs": "none"}))
     assert retired_job_ids(str(path), names=("old-watch",)) == []
@@ -841,6 +1024,7 @@ def test_a_jobs_file_without_a_list_retires_nothing(tmp_path):
 
 def test_a_watcher_the_pack_turned_off_is_removed_from_hermes(bare, monkeypatch):
     from cockpitlib import setup
+
     pack = _pack()
     ran = []
 
@@ -849,7 +1033,13 @@ def test_a_watcher_the_pack_turned_off_is_removed_from_hermes(bare, monkeypatch)
 
     monkeypatch.setattr(setup.shutil, "which", lambda name: "/opt/hermes/bin/hermes")
     monkeypatch.setattr(setup, "registered_jobs", lambda pack: [])
-    monkeypatch.setattr(setup, "cron_plan", lambda jobs, pack: [{"op": "remove", "name": "standup", "id": "job-7", "schedule": "0 9 * * *", "script": "standup.sh"}])
+    monkeypatch.setattr(
+        setup,
+        "cron_plan",
+        lambda jobs, pack: [
+            {"op": "remove", "name": "standup", "id": "job-7", "schedule": "0 9 * * *", "script": "standup.sh"}
+        ],
+    )
     monkeypatch.setattr(setup.subprocess, "run", lambda argv, **kw: ran.append(argv) or Done())
     setup._register_crons(pack)
     assert len(ran) == 1 and ran[0][0] == "/opt/hermes/bin/hermes" and ran[0][-3:] == ["cron", "remove", "job-7"]
@@ -857,6 +1047,7 @@ def test_a_watcher_the_pack_turned_off_is_removed_from_hermes(bare, monkeypatch)
 
 def test_a_missing_cursor_hooks_file_means_the_hook_is_not_installed(tmp_path):
     from cockpitlib.setup import cursor_hook_command, cursor_hook_installed
+
     path = tmp_path / "hooks.json"
     assert cursor_hook_installed(str(path)) is False
     path.write_text("{not json")
@@ -877,6 +1068,7 @@ def test_linked_lanes_are_the_seats_in_force_when_the_counts_cannot_be_read(bare
 
 # ------------------------------------------------------------------------------------------------------- housekeeping
 
+
 def _memory_board(*statements):
     connection = sqlite3.connect(":memory:")
     for statement in statements:
@@ -888,6 +1080,7 @@ def _memory_board(*statements):
 def test_a_tester_sent_back_for_a_missing_video_is_told_how_to_record_it(bare, monkeypatch):
     from cockpitlib import housekeeping
     from cockpitlib.kanban import place_card
+
     pack = dict(_pack(), testflow={"send_back": 0})
     card = place_card(pack["board"], "TASK-350: test", "tester-1", "blocked")
     row = {"id": card, "status": "blocked", "assignee": "tester-1", "not_ready": ["3·video"], "blocked_at": 0}
@@ -902,6 +1095,7 @@ def test_a_tester_sent_back_for_a_missing_video_is_told_how_to_record_it(bare, m
 
 def test_a_stored_list_that_is_not_a_list_reads_as_empty(tmp_path):
     from cockpitlib.housekeeping import _load_list
+
     path = tmp_path / "cleared.json"
     path.write_text(json.dumps({"c1": True}))
     assert _load_list(str(path)) == []
@@ -911,33 +1105,48 @@ def test_a_stored_list_that_is_not_a_list_reads_as_empty(tmp_path):
 
 def test_a_shared_login_is_not_the_lanes_own_account(monkeypatch):
     from cockpitlib import housekeeping
-    rows = [{"lane": "tester-1", "email": "t1@example.test"}, {"lane": "", "email": "shared@example.test"}, {"lane": "tester-2", "email": "t2@example.test"}]
+
+    rows = [
+        {"lane": "tester-1", "email": "t1@example.test"},
+        {"lane": "", "email": "shared@example.test"},
+        {"lane": "tester-2", "email": "t2@example.test"},
+    ]
     monkeypatch.setattr("cockpitlib.vault.login_metadata", lambda lane: rows)
     assert housekeeping._own_emails("tester-1") == {"t1@example.test"}
 
 
 def test_session_text_and_login_blocks_read_an_older_board_without_comment_bodies(monkeypatch):
     from cockpitlib import housekeeping
+
     monkeypatch.setattr(housekeeping, "block_reason", lambda connection, card: "")
-    board = _memory_board("create table tasks (id text, status text, body text)", "create table task_comments (id text)",
-                          "insert into tasks values ('c1', 'blocked', 'already in another session')")
+    board = _memory_board(
+        "create table tasks (id text, status text, body text)",
+        "create table task_comments (id text)",
+        "insert into tasks values ('c1', 'blocked', 'already in another session')",
+    )
     assert housekeeping._card_session_text(board, "c1", {"id", "status", "body"}) == "already in another session"
     assert housekeeping._credential_cards(board, {"id", "status", "body"}) == []
 
 
 def test_a_login_block_said_in_a_comment_is_found(monkeypatch):
     from cockpitlib import housekeeping
+
     monkeypatch.setattr(housekeeping, "block_reason", lambda connection, card: "")
-    board = _memory_board("create table tasks (id text, status text)", "create table task_comments (task_id text, body text)",
-                          "insert into tasks values ('c1', 'blocked')", "insert into tasks values ('c2', 'ready')",
-                          "insert into task_comments values ('c1', 'CREDENTIALS NEEDED staging admin')",
-                          "insert into task_comments values ('c1', 'CREDENTIALS NEEDED staging admin, still')",
-                          "insert into task_comments values ('c2', 'CREDENTIALS NEEDED earlier')")
+    board = _memory_board(
+        "create table tasks (id text, status text)",
+        "create table task_comments (task_id text, body text)",
+        "insert into tasks values ('c1', 'blocked')",
+        "insert into tasks values ('c2', 'ready')",
+        "insert into task_comments values ('c1', 'CREDENTIALS NEEDED staging admin')",
+        "insert into task_comments values ('c1', 'CREDENTIALS NEEDED staging admin, still')",
+        "insert into task_comments values ('c2', 'CREDENTIALS NEEDED earlier')",
+    )
     assert housekeeping._credential_cards(board, {"id", "status"}) == ["c1"]
 
 
 def test_other_session_blocks_are_left_on_a_board_without_lanes(bare, monkeypatch):
     from cockpitlib import housekeeping
+
     monkeypatch.setattr(housekeeping, "_db", lambda pack: _memory_board("create table tasks (id text, status text)"))
     assert housekeeping._answer_other_session(_pack()) == 0
 
@@ -945,6 +1154,7 @@ def test_other_session_blocks_are_left_on_a_board_without_lanes(bare, monkeypatc
 def test_a_plugins_stale_rate_limited_card_is_left_to_the_plugin(bare, monkeypatch):
     from cockpitlib import housekeeping
     from cockpitlib.kanban import place_card
+
     pack = _pack()
     card = place_card(pack["board"], "TASK-351: work", "worker-1", "ready")
     monkeypatch.setattr(housekeeping, "_stale_failures", lambda connection, columns, moment: [card])
@@ -954,11 +1164,13 @@ def test_a_plugins_stale_rate_limited_card_is_left_to_the_plugin(bare, monkeypat
 
 def test_a_plugins_guarded_card_is_left_to_the_plugin(bare, monkeypatch):
     from cockpitlib import housekeeping
+
     board = _memory_board(
         "create table tasks (id text, assignee text, status text)",
         "create table task_events (id integer primary key, task_id text, kind text, payload text, created_at integer)",
         "insert into tasks values ('c1', 'worker-1', 'ready')",
-        "insert into task_events (task_id, kind, payload, created_at) values ('c1', 'respawn_guarded', 'active_pr', 100)")
+        "insert into task_events (task_id, kind, payload, created_at) values ('c1', 'respawn_guarded', 'active_pr', 100)",
+    )
     monkeypatch.setattr(housekeeping, "_db", lambda pack: board)
     woken = []
     monkeypatch.setattr(housekeeping, "_hand_over", lambda owned, card: woken.append(card) or True)
@@ -968,9 +1180,12 @@ def test_a_plugins_guarded_card_is_left_to_the_plugin(bare, monkeypatch):
 def test_a_card_that_waited_for_a_push_carries_on_once_when_it_is_out(bare, monkeypatch):
     from cockpitlib import housekeeping
     from cockpitlib.kanban import place_card
+
     pack = _pack()
     card = place_card(pack["board"], "TASK-352: work", "worker-1", "blocked")
-    monkeypatch.setattr("cockpitlib.gate.publish_wait", lambda reason, card_id: {"open": [], "out": ["push api work/352"]})
+    monkeypatch.setattr(
+        "cockpitlib.gate.publish_wait", lambda reason, card_id: {"open": [], "out": ["push api work/352"]}
+    )
     assert housekeeping.unblock_published(pack) == "1"
     assert _comments(pack["board"], card)[-1] == "Published: push api work/352. Carry on with what waited for it."
     assert _board_status(pack["board"], card) in ("ready", "todo")
@@ -979,14 +1194,16 @@ def test_a_card_that_waited_for_a_push_carries_on_once_when_it_is_out(bare, monk
 
 # ---------------------------------------------------------------------------------------------------------------- ops
 
+
 def test_a_moment_in_a_text_is_read_and_compared_in_utc():
     import datetime
     from cockpitlib import ops
+
     assert ops._stamp("nothing dated here") is None
     found = ops._stamp("merged at 2026-11-01T10:00:00Z by a human")
     assert found == datetime.datetime(2026, 11, 1, 10, 0, tzinfo=datetime.timezone.utc)
     assert ops._since(None, found) is False
-    assert ops._since(datetime.datetime(2026, 11, 1, 10, 0), found) is True           # a moment without a zone is UTC
+    assert ops._since(datetime.datetime(2026, 11, 1, 10, 0), found) is True  # a moment without a zone is UTC
     assert ops._since(datetime.datetime(2026, 11, 1, 9, 59), found) is False
 
 
@@ -1007,17 +1224,22 @@ def test_the_collection_reports_its_count_even_when_the_recorder_sweep_fails(bar
 
 # -------------------------------------------------------------------------------------------------------------- gates
 
+
 def test_a_gate_running_elsewhere_is_found_through_proc(monkeypatch, tmp_path):
     """A machine with /proc: the gate command counts only when its process works inside one of the checkouts."""
     from cockpitlib import gates
+
     checkout = tmp_path / "wt" / "api"
     checkout.mkdir(parents=True)
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     me = str(os.getpid())
     table = {
-        "self": None, me: (b"make\0test\0", str(checkout)), "11": None,
-        "12": (b"make\0test\0", str(elsewhere)), "13": (b"vim\0Makefile\0", str(checkout)),
+        "self": None,
+        me: (b"make\0test\0", str(checkout)),
+        "11": None,
+        "12": (b"make\0test\0", str(elsewhere)),
+        "13": (b"vim\0Makefile\0", str(checkout)),
     }
     real_isdir, real_listdir = os.path.isdir, os.listdir
 
@@ -1039,7 +1261,9 @@ def test_a_gate_running_elsewhere_is_found_through_proc(monkeypatch, tmp_path):
         patch.setattr(os, "listdir", lambda path: list(table) if path == "/proc" else real_listdir(path))
         patch.setattr(os, "readlink", lambda path: table[path.split(os.sep)[2]][1])
         patch.setattr(gates, "open", opened, raising=False)
-        assert gates._outside("make test", [str(checkout)]) is False    # this process itself, another folder, another command
+        assert (
+            gates._outside("make test", [str(checkout)]) is False
+        )  # this process itself, another folder, another command
         table["14"] = (b"bash\0-c\0make test\0", str(checkout / "."))
         assert gates._outside("make test", [str(checkout)]) is True
 
@@ -1056,8 +1280,10 @@ def test_ps_lines_without_a_pid_are_not_processes(monkeypatch):
 
 # -------------------------------------------------------------------------------------------------------------- slots
 
+
 def test_reap_counts_a_process_that_is_gone_without_being_its_child(monkeypatch):
     from cockpitlib import slots
+
     with monkeypatch.context() as patch:
         patch.setattr(slots.os, "waitpid", lambda pid, flags: (0, 0))
         patch.setattr(slots, "_pid_alive", lambda pid: False)
@@ -1067,6 +1293,7 @@ def test_reap_counts_a_process_that_is_gone_without_being_its_child(monkeypatch)
 def test_stop_pid_gives_up_quietly_when_the_process_ends_between_the_signals(monkeypatch):
     import signal
     from cockpitlib import slots
+
     sent = []
 
     def kill(pid, sig):
@@ -1112,15 +1339,19 @@ def test_a_bringup_whose_command_is_refused_ends_failed_with_the_reason_in_its_l
     monkeypatch.setattr(slots, "provider_for", lambda name, pack: Provider())
     os.makedirs(slots.state_dir(1), exist_ok=True)
     assert slots.bringup(1, _pack()) == "failed"
-    assert "the pack's up command is not executable" in open(os.path.join(slots.state_dir(1), "bringup.log"), encoding="utf-8").read()
+    assert (
+        "the pack's up command is not executable"
+        in open(os.path.join(slots.state_dir(1), "bringup.log"), encoding="utf-8").read()
+    )
 
 
 def test_a_dead_holders_lock_is_cleared_and_taken(bare, monkeypatch):
     from cockpitlib import slots
+
     path = slots._lock_path(2)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, "w").write("0:1")
-    assert slots._acquire(2) is True                                     # the dead holder's lock went, this one took it
+    assert slots._acquire(2) is True  # the dead holder's lock went, this one took it
     assert open(path).read() == slots._lock_token()
     open(path, "w").write("0:1")
     real_remove = os.remove
@@ -1130,13 +1361,14 @@ def test_a_dead_holders_lock_is_cleared_and_taken(bare, monkeypatch):
 
     with monkeypatch.context() as patch:
         patch.setattr(slots.os, "remove", stuck)
-        assert slots._holder(2) is None                                  # a lock that cannot be removed still has no live holder
+        assert slots._holder(2) is None  # a lock that cannot be removed still has no live holder
     assert os.remove is real_remove
 
 
 def test_a_release_claim_that_changed_under_the_lock_frees_nothing(bare, monkeypatch):
     import contextlib
     from cockpitlib import slots
+
     freed = []
 
     class Provider:
@@ -1157,8 +1389,10 @@ def test_a_release_claim_that_changed_under_the_lock_frees_nothing(bare, monkeyp
 
 # ------------------------------------------------------------------------------------------------------------- doctor
 
+
 def test_a_provider_plugin_without_a_readable_manifest_declares_no_dependencies(tmp_path):
     from cockpitlib.doctor import _dependencies
+
     assert _dependencies({"path": str(tmp_path / "missing")}) == []
     (tmp_path / "plugin.yaml").write_text("- just\n- a list\n")
     assert _dependencies({"path": str(tmp_path)}) == []
@@ -1169,6 +1403,7 @@ def test_a_provider_plugin_without_a_readable_manifest_declares_no_dependencies(
 def test_doctor_names_each_thing_that_is_wrong(bare, monkeypatch):
     from cockpitlib import doctor
     from cockpitlib.lanes import seats_from
+
     pack = _pack()
     lane = next(name for names in seats_from(pack).values() for name in names)
     folder = doctor.profile_dir(lane)
@@ -1180,49 +1415,70 @@ def test_doctor_names_each_thing_that_is_wrong(bare, monkeypatch):
     monkeypatch.setattr(doctor, "cron_plan", lambda jobs, pack: [{"op": "remove", "name": "standup"}])
     monkeypatch.setattr(doctor, "hermes_version_problem", lambda: "")
     monkeypatch.setattr("cockpitlib.setup.desktop_copy_stale", lambda: "Desktop runs a stale copy of the plugin UI")
-    monkeypatch.setattr("cockpitlib.pack.agent_launch", lambda pack: {"home": "/no/such/agent/home", "router": "/no/such/router.md"})
+    monkeypatch.setattr(
+        "cockpitlib.pack.agent_launch", lambda pack: {"home": "/no/such/agent/home", "router": "/no/such/router.md"}
+    )
     problems = doctor.run(pack)
-    for expected in ("git status blocked", f"{lane} MEMORY.md not writable", "agent home missing", "gateway state unreadable",
-                     "standup cron is registered but the pack turns it off: run setup", "Desktop runs a stale copy of the plugin UI"):
+    for expected in (
+        "git status blocked",
+        f"{lane} MEMORY.md not writable",
+        "agent home missing",
+        "gateway state unreadable",
+        "standup cron is registered but the pack turns it off: run setup",
+        "Desktop runs a stale copy of the plugin UI",
+    ):
         assert expected in problems
     assert "git push NOT blocked" not in problems
 
 
 # ---------------------------------------------------------------------------------------------------------------- api
 
+
 def test_start_card_refuses_repos_that_are_not_a_list():
     from cockpitlib.api import start_card
+
     with pytest.raises(CockpitError, match="repos is a list of repo names, not 5"):
         start_card("dev", "TASK-370", repos=5, pack={"name": "acme"})
 
 
 def test_a_card_without_a_lane_has_no_other_seat_to_go_to(bare, monkeypatch):
     from cockpitlib import api
+
     monkeypatch.setattr("cockpitlib.lanefeed.card", lambda pack, card: {})
     assert api.hand_over_card("c1", pack=_pack()) == ""
 
 
 def test_a_push_to_a_protected_branch_stays_with_the_human(bare, monkeypatch):
     from cockpitlib import api
+
     pack = _pack()
     monkeypatch.setattr("cockpitlib.gitpush.protected", lambda pack, repo: ["main", "release"])
     assert api._protected_target({"type": "push-branch", "payload": {"repo": "api", "branch": "release"}}, pack) is True
-    assert api._protected_target({"type": "push-branch", "payload": {"repo": "api", "branch": "work/x", "publish_as": "main"}}, pack) is True
+    assert (
+        api._protected_target(
+            {"type": "push-branch", "payload": {"repo": "api", "branch": "work/x", "publish_as": "main"}}, pack
+        )
+        is True
+    )
     assert api._protected_target({"type": "push-branch", "payload": {"repo": "api", "branch": "work/x"}}, pack) is False
 
     def unreadable(pack=None):
         raise RuntimeError("no pack")
 
     monkeypatch.setattr(api, "_pack", unreadable)
-    assert api._protected_target({"type": "jira-comment", "payload": {}}) is True     # unknown: the human decides
+    assert api._protected_target({"type": "jira-comment", "payload": {}}) is True  # unknown: the human decides
 
 
 def test_a_held_item_is_sent_back_by_name_and_another_decision_is_refused(bare, monkeypatch):
     from cockpitlib import api
+
     held = {"id": "i-1", "status": "held", "type": "jira-comment", "payload": {}}
     monkeypatch.setattr("cockpitlib.outbox.load", lambda iid: dict(held))
     sent = []
-    monkeypatch.setattr("cockpitlib.gate.return_intent", lambda pack, iid, note, actor="": sent.append((iid, note, actor)) or {"id": iid, "status": "returned"})
+    monkeypatch.setattr(
+        "cockpitlib.gate.return_intent",
+        lambda pack, iid, note, actor="": sent.append((iid, note, actor)) or {"id": iid, "status": "returned"},
+    )
     assert api.decide_intent("i-1", "send_back", by="bumps", pack=_pack())["status"] == "returned"
     assert api.decide_intent("i-1", "send_back", note="wrong base", by="bumps", pack=_pack())["id"] == "i-1"
     assert sent == [("i-1", "sent back by bumps", "bumps"), ("i-1", "wrong base", "bumps")]
@@ -1232,24 +1488,33 @@ def test_a_held_item_is_sent_back_by_name_and_another_decision_is_refused(bare, 
 
 # ------------------------------------------------------------------------------------------------- the smaller modules
 
+
 def test_a_flag_setting_takes_one_and_zero():
     from cockpitlib.settings import _flag
+
     assert _flag(1) is True and _flag(0) is False and _flag(True) is True
 
 
 def test_a_pack_without_a_card_body_uses_the_default_one():
     from cockpitlib import decompose
+
     assert decompose.body_template({"skills": {"cards": {}}}) == decompose.DEFAULT_BODY
 
 
 def test_a_pull_request_that_is_not_named_has_no_watch_record():
     from cockpitlib.outbox import _pr_state
+
     assert _pr_state("TASK-380", "api", 0) == {} and _pr_state("", "api", 4) == {}
 
 
 def test_a_hold_that_asks_a_question_is_not_confirmed(bare, monkeypatch):
     from cockpitlib import outbox
-    held = {"id": "i-1", "status": "held", "hold": {"waits": "human", "ask": "which base branch?", "reason": "two bases"}}
+
+    held = {
+        "id": "i-1",
+        "status": "held",
+        "hold": {"waits": "human", "ask": "which base branch?", "reason": "two bases"},
+    }
     monkeypatch.setattr(outbox, "load", lambda iid: dict(held))
     with pytest.raises(CockpitError, match="i-1 asks a question: answer it in its decision form"):
         outbox.confirm("i-1")
@@ -1257,11 +1522,14 @@ def test_a_hold_that_asks_a_question_is_not_confirmed(bare, monkeypatch):
 
 def test_two_presses_of_one_button_landing_together_queue_one_request(bare, monkeypatch):
     from cockpitlib import inbox
+
     folder = inbox._folder("bumps")
     os.makedirs(folder, exist_ok=True)
     row = {"id": "api-4", "what": "requeue", "detail": {"actions": [{"label": "Requeue", "act": {"do": "requeue"}}]}}
     json.dump(row, open(os.path.join(folder, "api-4.json"), "w", encoding="utf-8"))
-    monkeypatch.setattr(inbox, "pending_presses", lambda plugin, ident: [])   # both presses read "nothing pending" at once
+    monkeypatch.setattr(
+        inbox, "pending_presses", lambda plugin, ident: []
+    )  # both presses read "nothing pending" at once
     first = inbox.queue_act("bumps", "api-4", 0)
     second = inbox.queue_act("bumps", "api-4", 0, client={"pane": "inbox"})
     assert first["queued"] and second == {"queued": "", "already": True, "plugin": "bumps", "label": "Requeue"}
@@ -1270,15 +1538,18 @@ def test_two_presses_of_one_button_landing_together_queue_one_request(bare, monk
 
 def test_discover_puts_the_editors_skills_first_and_a_planted_secret_removes_the_draft(bare, monkeypatch, tmp_path):
     from cockpitlib import migrate
+
     workspace = tmp_path / "legacy"
     (workspace / ".cursor" / "skills").mkdir(parents=True)
     found = migrate.discover(str(workspace))
     assert found["skills_dir"] == [os.path.realpath(str(workspace / ".cursor" / "skills"))]
     dest = tmp_path / "draft"
-    monkeypatch.setattr(migrate, "secrets_scan", lambda text: "token" if "The repositories a ticket may touch" in text else "")
+    monkeypatch.setattr(
+        migrate, "secrets_scan", lambda text: "token" if "The repositories a ticket may touch" in text else ""
+    )
     with pytest.raises(CockpitError, match="secret in draft"):
         migrate.draft(found, str(dest))
-    assert not os.path.exists(dest)                                    # the hit came before the first write: nothing was made
+    assert not os.path.exists(dest)  # the hit came before the first write: nothing was made
 
 
 def test_a_forge_pause_that_cannot_be_written_does_not_fail_the_call(monkeypatch):
@@ -1294,32 +1565,51 @@ def test_a_forge_pause_that_cannot_be_written_does_not_fail_the_call(monkeypatch
 
 def test_ci_watches_the_heads_of_open_pull_requests_and_counts_flaky_runs_per_repo(bare):
     from cockpitlib import ciwatch
+
     folder = os.path.join(_qa("TASK-382"), "pr")
     os.makedirs(folder)
-    json.dump({"number": 1}, open(os.path.join(folder, "api-1.json"), "w"))                                   # no repo, no head
-    json.dump({"repo": "api", "head_sha": "abc", "rows": []}, open(os.path.join(folder, "api-2.json"), "w"))   # another record kind
+    json.dump({"number": 1}, open(os.path.join(folder, "api-1.json"), "w"))  # no repo, no head
+    json.dump(
+        {"repo": "api", "head_sha": "abc", "rows": []}, open(os.path.join(folder, "api-2.json"), "w")
+    )  # another record kind
     json.dump({"repo": "api", "head_sha": "def", "head": "work/382"}, open(os.path.join(folder, "api-3.json"), "w"))
     assert ciwatch.commits(_pack()) == [("TASK-382", "api", "def", "work/382")]
     runs = ciwatch._folder("TASK-382")
     os.makedirs(runs)
-    json.dump({"repo": "web", "runs": [{"name": "build", "passed_after_rerun": True}]}, open(os.path.join(runs, "web-1.json"), "w"))
-    json.dump({"repo": "api", "runs": [{"name": "build", "passed_after_rerun": True}, {"name": "lint", "passed_after_rerun": True}]},
-              open(os.path.join(runs, "api-1.json"), "w"))
+    json.dump(
+        {"repo": "web", "runs": [{"name": "build", "passed_after_rerun": True}]},
+        open(os.path.join(runs, "web-1.json"), "w"),
+    )
+    json.dump(
+        {
+            "repo": "api",
+            "runs": [{"name": "build", "passed_after_rerun": True}, {"name": "lint", "passed_after_rerun": True}],
+        },
+        open(os.path.join(runs, "api-1.json"), "w"),
+    )
     assert ciwatch._flaky("TASK-382", "api", "build") == 1
 
 
 def test_the_first_stage_of_a_bump_batch_waits_for_nothing(bare, monkeypatch):
     from cockpitlib import sequence
-    stages = {"stages": [{"name": "rebase", "intent": "push-branch", "fields": [], "event": "", "after": ""},
-                         {"name": "approve", "intent": "pr-review-submit", "fields": [], "event": "APPROVE", "after": "rebase"}]}
+
+    stages = {
+        "stages": [
+            {"name": "rebase", "intent": "push-branch", "fields": [], "event": "", "after": ""},
+            {"name": "approve", "intent": "pr-review-submit", "fields": [], "event": "APPROVE", "after": "rebase"},
+        ]
+    }
     monkeypatch.setattr(sequence, "_sequence", lambda pack, ticket: stages)
     assert sequence.check_order(_pack(), "TASK-383", "push-branch", {"repo": "api"}) is None
     with pytest.raises(CockpitError):
-        sequence.check_order(_pack(), "TASK-383", "pr-review-submit", {"repo": "api", "event": "APPROVE"})   # names no stage before it
+        sequence.check_order(
+            _pack(), "TASK-383", "pr-review-submit", {"repo": "api", "event": "APPROVE"}
+        )  # names no stage before it
 
 
 def test_a_release_claim_seated_on_another_lane_gives_that_lane_the_claimed_place(bare, monkeypatch):
     from cockpitlib import kickoff
+
     owners, marked = [], []
     monkeypatch.setattr("cockpitlib.acts.claim_slot", lambda pack, ticket, lane: {"slot": 2})
     monkeypatch.setattr("cockpitlib.halt.refuse", lambda ticket: None)
@@ -1334,6 +1624,7 @@ def test_a_release_claim_seated_on_another_lane_gives_that_lane_the_claimed_plac
 
 def test_digest_numbers_tolerate_a_trailing_comma():
     from cockpitlib.gate import _numbered
+
     assert _numbered("1, 3,", {"1": "i-a", "2": "i-b", "3": "i-c"}) == [("i-a", True), ("i-c", True)]
 
 
@@ -1341,6 +1632,7 @@ def test_an_auto_send_that_is_refused_is_recorded_on_the_intent(bare, monkeypatc
     from cockpitlib import gate
     from cockpitlib.intents import load
     from cockpitlib.outbox import create
+
     pack = dict(_pack(), outbox={"auto": [{"scope": "release", "types": ["jira-comment"]}]})
     row = create(pack, "TASK-385", "jira-comment", "c1", "say it", {"body": "Done."})
     monkeypatch.setattr("cockpitlib.kanban.card_scope", lambda board, card: "release")
@@ -1376,45 +1668,79 @@ class _FakeForge:
         return "dev"
 
     def pr(self, repo, number):
-        return {"html_url": "https://forge.example.test/pr/4", "title": "A change", "head": {"ref": "work/4", "sha": "abc"},
-                "base": {"ref": "main"}, "user": {"login": "dev"}, "state": "open"}
+        return {
+            "html_url": "https://forge.example.test/pr/4",
+            "title": "A change",
+            "head": {"ref": "work/4", "sha": "abc"},
+            "base": {"ref": "main"},
+            "user": {"login": "dev"},
+            "state": "open",
+        }
 
     def threads(self, repo, number):
         return []
 
     def get(self, url):
         if "/issues/" in url:
-            return [{"id": 5, "user": {"login": "rev"}, "body": "Why this default?", "created_at": "2026-11-01T10:00:00Z"}]
+            return [
+                {"id": 5, "user": {"login": "rev"}, "body": "Why this default?", "created_at": "2026-11-01T10:00:00Z"}
+            ]
         if url.endswith("/reviews?per_page=100"):
-            return [{"id": 7, "state": "PENDING", "user": {"login": "rev"}, "body": "draft"},
-                    {"id": 8, "state": "COMMENTED", "user": {"login": "rev"}, "body": "See inline.", "submitted_at": "2026-11-01T11:00:00Z"}]
+            return [
+                {"id": 7, "state": "PENDING", "user": {"login": "rev"}, "body": "draft"},
+                {
+                    "id": 8,
+                    "state": "COMMENTED",
+                    "user": {"login": "rev"},
+                    "body": "See inline.",
+                    "submitted_at": "2026-11-01T11:00:00Z",
+                },
+            ]
         return []
 
 
 def test_a_review_still_being_written_is_not_a_comment_yet():
     from cockpitlib import prwatch
+
     rows = prwatch._comments(_FakeForge(), "api", 4)
     assert [row["id"] for row in rows] == ["issue:5", "review:8"]
 
 
 def test_kept_comments_are_read_again_once_each_and_one_gone_from_the_forge_keeps_its_text(bare, monkeypatch):
     from cockpitlib import prwatch
+
     path = prwatch.record_path("TASK-387", "api", 4)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    json.dump({"ticket": "TASK-387", "repo": "api", "number": 4, "role": "author", "ids": ["issue:5", "inline:9", "review:8"], "head_sha": "abc",
-               "new": ["a loose line", {"id": "issue:5", "kind": "comment", "body": "old text"}, {"id": "issue:5", "kind": "comment", "body": "twice"},
-                       {"id": "inline:9", "kind": "review-comment", "author": "rev", "body": "This line was deleted since."}]},
-              open(path, "w", encoding="utf-8"))
+    json.dump(
+        {
+            "ticket": "TASK-387",
+            "repo": "api",
+            "number": 4,
+            "role": "author",
+            "ids": ["issue:5", "inline:9", "review:8"],
+            "head_sha": "abc",
+            "new": [
+                "a loose line",
+                {"id": "issue:5", "kind": "comment", "body": "old text"},
+                {"id": "issue:5", "kind": "comment", "body": "twice"},
+                {"id": "inline:9", "kind": "review-comment", "author": "rev", "body": "This line was deleted since."},
+            ],
+        },
+        open(path, "w", encoding="utf-8"),
+    )
     monkeypatch.setattr(prwatch, "_skip", lambda pack, me, comment, closed=None: "")
     monkeypatch.setattr(prwatch, "_since_review", lambda forge, repo, record, previous: {})
     record = prwatch.read(_pack(), _FakeForge(), "TASK-387", "api", 4, time.time())
     assert [(row["id"], row["kind"], row["body"]) for row in record["new"]] == [
-        ("issue:5", "comment", "Why this default?"), ("inline:9", "inline", "This line was deleted since.")]
+        ("issue:5", "comment", "Why this default?"),
+        ("inline:9", "inline", "This line was deleted since."),
+    ]
 
 
 def test_a_ticket_no_longer_owed_its_done_row_leaves_the_owed_list(bare, monkeypatch):
     from cockpitlib import prwatch
     from cockpitlib.paths import watch_dir
+
     os.makedirs(watch_dir(), exist_ok=True)
     owed = os.path.join(watch_dir(), "ticket-done-owed.json")
     json.dump({"tickets": ["TASK-388"]}, open(owed, "w", encoding="utf-8"))
@@ -1428,6 +1754,7 @@ def test_a_ticket_no_longer_owed_its_done_row_leaves_the_owed_list(bare, monkeyp
 
 def test_a_migration_without_a_login_exporter_counts_and_imports_nothing(bare):
     from cockpitlib import migration
+
     pack = _pack()
     assert migration._count(pack, {"exporters": {}}) == 0
     assert migration._import_vault(pack, {}, None) == {"imported": 0, "kept": 0}
@@ -1435,14 +1762,19 @@ def test_a_migration_without_a_login_exporter_counts_and_imports_nothing(bare):
 
 def test_a_move_inside_one_repo_is_seen_even_when_its_source_folder_is_gone(env, tmp_path):
     from cockpitlib import migration
+
     repo = str(env["root"] / "repos" / "api")
     found = migration._same_repo(os.path.join(repo, "gone", "deeper", "note.md"), os.path.join(repo, "qa", "note.md"))
     assert found and os.path.samefile(found, repo)
-    assert migration._same_repo(os.path.join(repo, "gone", "deeper", "note.md"), str(tmp_path / "elsewhere" / "note.md")) == ""
+    assert (
+        migration._same_repo(os.path.join(repo, "gone", "deeper", "note.md"), str(tmp_path / "elsewhere" / "note.md"))
+        == ""
+    )
 
 
 def test_only_readable_intent_files_are_converted(bare, tmp_path):
     from cockpitlib import migration
+
     folder = tmp_path / "outbox"
     folder.mkdir()
     (folder / "1-comment.md").write_text("the comment body kept beside its intent\n")
@@ -1457,6 +1789,7 @@ def test_rolling_back_puts_the_snapshots_board_in_place_without_the_newer_write_
     import shutil
     from cockpitlib import migration
     from cockpitlib.kanban import db_path, place_card
+
     pack = _pack()
     card = place_card(pack["board"], "TASK-389: work", "worker-1", "ready")
     board = db_path(pack["board"])

@@ -3,6 +3,7 @@
 """The stack advisory watch: what the pack's shipped repos build and run (manifest), public advisory sources (sources),
 matching and state (match), and the scan that writes the platform's advisories.json (scan). A component format is one
 entry in manifest.READERS; a source is one entry in sources.REGISTRY."""
+
 import os
 
 from ..paths import platform_dir

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Commit cockpit records in the workspace. Local only. Never pushes."""
+
 import os
 import subprocess
 import time
@@ -32,7 +33,15 @@ def _busy(root) -> str:
     git_dir = _git(root, ["rev-parse", "--git-dir"]).stdout.strip()
     if not os.path.isabs(git_dir):
         git_dir = os.path.join(root, git_dir)
-    for name in ("index.lock", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG"):
+    for name in (
+        "index.lock",
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "rebase-merge",
+        "rebase-apply",
+        "BISECT_LOG",
+    ):
         if os.path.exists(os.path.join(git_dir, name)):
             return name
     return ""
@@ -52,8 +61,8 @@ def _concern(path) -> str:
     prefix = records_name().rstrip("/") + "/"
     if not path.startswith(prefix):
         return ""
-    parts = path[len(prefix):].split("/")
-    if len(parts) < 2 or scratch(parts[-1]):   # a lock or a temp file of store's is no record: never committed
+    parts = path[len(prefix) :].split("/")
+    if len(parts) < 2 or scratch(parts[-1]):  # a lock or a temp file of store's is no record: never committed
         return ""
     kind = parts[0]
     if kind == "outbox" and parts[1].startswith("_"):

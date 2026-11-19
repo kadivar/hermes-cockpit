@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Tracker bodies must not name files that exist only on this machine."""
+
 import os
 import re
 
@@ -19,6 +20,7 @@ def _bound_pack():
     from .errors import NeedMigrate, PackError
     from .pack import load
     from .paths import pack_path
+
     try:
         return load(pack_path())
     except (PackError, NeedMigrate, FileNotFoundError):
@@ -28,6 +30,7 @@ def _bound_pack():
 def _pack_patterns(pack) -> list:
     """The pack's own local domains, the records folder, and this machine's slot and worktree folders."""
     from .paths import records_name, volumes, wt
+
     found = []
     for domain in ((pack or {}).get("egress") or {}).get("local_domains") or []:
         found.append((re.compile(domain), "a local domain"))

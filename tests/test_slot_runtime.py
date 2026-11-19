@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A slot's runtime: its verbs, its lock, its helpers, and when a ticket's copy is warmed or stopped."""
+
 import json
 import os
 import re
@@ -17,19 +18,29 @@ from tests.both_packs import PACKS, _client
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_ticket_that_has_a_slot_is_not_warmed_again(env, pack_file, monkeypatch):
     import time
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     store = pack["stores"][0]["name"]
     assert store != other["stores"][0]["name"]
     from cockpitlib.housekeeping import _has_slot, warm_waiting
+
     assert _has_slot("", 2) is False
     from cockpitlib.kanban import place_card
     from cockpitlib.slots import read_owner, read_ticket, write_owner, write_ticket
+
     shaped = dict(pack)
     shaped["seats"] = dict(pack["seats"])
     shaped["seats"]["slots"] = 2
-    shaped["stores"] = [dict(pack["stores"][0], present=True, capacity=pack["stores"][0]["capacity"], have=list(pack["stores"][0].get("names") or pack["stores"][0].get("have") or ["app"]))]
+    shaped["stores"] = [
+        dict(
+            pack["stores"][0],
+            present=True,
+            capacity=pack["stores"][0]["capacity"],
+            have=list(pack["stores"][0].get("names") or pack["stores"][0].get("have") or ["app"]),
+        )
+    ]
     place_card(shaped["board"], "TASK-8870: work", "worker-1", "ready")
     time.sleep(0.01)
     place_card(shaped["board"], "TASK-8871: test", "tester-1", "ready")
@@ -49,6 +60,7 @@ def test_a_ticket_that_has_a_slot_is_not_warmed_again(env, pack_file, monkeypatc
     assert read_owner(2) == "lane:tester-1"
     assert read_owner(1) == "lane:worker-1"
     from cockpitlib.slots import check_access, provider_for
+
     with pytest.raises(CockpitError, match="pipeline"):
         check_access(2, "TASK-8871")
     assert 2 not in provider_for(pack.get("slot_provider") or "none").gc(60, 2)
@@ -92,6 +104,7 @@ def test_a_person_row_is_handed_over_last(env, pack_file):
     from cockpitlib.acts import post_test_plan
     from cockpitlib.paths import qa
     from cockpitlib.slots import state_dir, write_ticket
+
     ticket = "TASK-1025"
     write_ticket(1, ticket)
     login = os.path.join(state_dir(1), "login.json")
@@ -121,6 +134,7 @@ def test_an_empty_copy_is_not_warmed(env, pack_file):
     from cockpitlib.housekeeping import warm_waiting
     from cockpitlib.kanban import place_card
     from cockpitlib.slots import _stores_path, read_ticket, write_owner, write_ticket
+
     shaped = dict(pack)
     shaped["seats"] = dict(pack["seats"])
     shaped["seats"]["slots"] = 1
@@ -152,6 +166,7 @@ def test_session_open_stays_unmarked_when_the_copy_is_empty(env, pack_file, monk
     from cockpitlib.acts import session_open
     from cockpitlib.paths import qa
     from cockpitlib.slots import _stores_path, read_ticket
+
     monkeypatch.setattr("cockpitlib.ops.worktree_add", lambda *_args, **_kwargs: [])
     quiet = dict(pack)
     quiet["slot_browser"] = []
@@ -186,20 +201,26 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
     write_owner(1, "lane:worker-1")
     write_ticket(1, ticket)
     from cockpitlib.slots import start_slot_runtime
+
     seconds = str(int(pack["hours"]["standup"]))
     assert seconds != str(int(other["hours"]["standup"]))
     pack["slot_browser"] = ["sleep", seconds]
-    pack["dev_servers"] = [["python3", "-c", "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)"]]
+    pack["dev_servers"] = [
+        ["python3", "-c", "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)"]
+    ]
     started = start_slot_runtime(pack, 1)
     assert started["browser_command"] == ["sleep", seconds]
     checkout = dest(ticket, "api")
     os.makedirs(checkout, exist_ok=True)
     open(os.path.join(checkout, "README"), "w", encoding="utf-8").write("kept\n")
-    intent = create(pack, ticket, "push-branch", card, "ship", {"repo": pack["repos"]["repos"][0]["name"], "branch": "main"})
+    intent = create(
+        pack, ticket, "push-branch", card, "ship", {"repo": pack["repos"]["repos"][0]["name"], "branch": "main"}
+    )
     evidence = os.path.join(qa(), ticket, "note.txt")
     os.makedirs(os.path.dirname(evidence), exist_ok=True)
     open(evidence, "w", encoding="utf-8").write("evidence\n")
     import time
+
     time.sleep(0.01)
     intake = put_card(pack["board"], f"{ticket}: intake", "intake", "running")
     try:
@@ -213,6 +234,7 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
             os.kill(started["servers"][0], 0)
     finally:
         import signal
+
         for pid in [started["browser"], *started["servers"]]:
             try:
                 os.kill(pid, signal.SIGKILL)
@@ -223,13 +245,19 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
     import sqlite3
     from cockpitlib.intents import load as load_held
     from cockpitlib.kanban import db_path
+
     connection = sqlite3.connect(db_path(pack["board"]))
-    kinds = [row[0] for row in connection.execute("select kind from task_events where task_id = ? order by id", (card,))]
+    kinds = [
+        row[0] for row in connection.execute("select kind from task_events where task_id = ? order by id", (card,))
+    ]
     connection.close()
-    assert "reclaimed" in kinds and kinds.index("reclaimed") < kinds.index("completed")   # the running worker is stopped first
+    assert "reclaimed" in kinds and kinds.index("reclaimed") < kinds.index(
+        "completed"
+    )  # the running worker is stopped first
     assert load_held(intent["id"])["status"] == "held" and load_held(intent["id"])["hold"]["waits"] == "human"
     from cockpitlib.acts import finish_intake
     from cockpitlib.errors import Conflict
+
     with pytest.raises(Conflict, match="halted"):
         finish_intake(pack, intake, f"proposal {pack['name']}")
     assert any(item["id"] == intake and item["status"] == "done" for item in board_cards(pack["board"]))
@@ -237,6 +265,7 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
     blocked = _client().post("/kickoff", json={"ticket": ticket, "mode": "intake"})
     assert blocked.status_code == 409 and "halted" in blocked.text
     from cockpitlib.errors import Conflict
+
     repo = pack["repos"]["repos"][0]["name"]
     other_repo = other["repos"]["repos"][0]["name"]
     assert repo != other_repo
@@ -244,6 +273,7 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
         create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "branch": "main"})
     from cockpitlib.ops import worktree_add as add_checkout
     from cockpitlib.slots import slot_up
+
     with pytest.raises(Conflict, match="halted"):
         add_checkout(pack, ticket, repo)
     with pytest.raises(Conflict, match="halted"):
@@ -260,6 +290,7 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
     assert kept["ticket"] == other_ticket and kept["status"] == "pending"
     assert other_repo not in kept["payload"]["repo"]
     from cockpitlib.acts import begin_change, post_test_plan, session_handoff, session_open
+
     with pytest.raises(Conflict, match="halted"):
         begin_change(pack, ticket, f"read {pack['name']}", "intake")
     assert not os.path.isfile(os.path.join(qa(), ticket, "ticket.md"))
@@ -278,6 +309,7 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
     assert read_owner(1) == "human" and read_ticket(1) == ticket
     assert not os.path.isfile(os.path.join(qa(), ticket, "session.json"))
     from cockpitlib.acts import mark_ci, open_analyst
+
     before_cards = len(board_cards(pack["board"]))
     assert open_analyst(pack, "ci", ticket, sha="abc") == ""
     assert len(board_cards(pack["board"])) == before_cards
@@ -307,17 +339,20 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
 def test_open_starts_the_pack_browser(env, pack_file):
     import signal
     import subprocess
+
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert pack["slot_browser"] != other["slot_browser"]
     assert pack["dev_servers"] != other["dev_servers"]
     git_env = os.environ.copy()
-    git_env.update({
-        "GIT_AUTHOR_NAME": "Dev",
-        "GIT_AUTHOR_EMAIL": "dev@example.test",
-        "GIT_COMMITTER_NAME": "Dev",
-        "GIT_COMMITTER_EMAIL": "dev@example.test",
-    })
+    git_env.update(
+        {
+            "GIT_AUTHOR_NAME": "Dev",
+            "GIT_AUTHOR_EMAIL": "dev@example.test",
+            "GIT_COMMITTER_NAME": "Dev",
+            "GIT_COMMITTER_EMAIL": "dev@example.test",
+        }
+    )
     for repo in pack["repos"]["repos"]:
         source = env["root"] / "repos" / repo["name"]
         source.mkdir(parents=True, exist_ok=True)
@@ -329,15 +364,19 @@ def test_open_starts_the_pack_browser(env, pack_file):
         subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
     from cockpitlib.acts import session_close, session_open
     from cockpitlib.slots import _read_runtime, _runtime_path
+
     pids = []
     try:
         assert session_open(pack, 1, "TASK-9964").startswith("session")
         from cockpitlib.slots import bringup
+
         assert bringup(1, pack) == "ready"
         record = _read_runtime(1)
         assert record["browser_command"] == [str(part) for part in pack["slot_browser"]]
         assert record["server_commands"] == [[str(part) for part in command] for command in pack["dev_servers"]]
-        assert other["slot_browser"][0] not in record["browser_command"] or pack["slot_browser"] == other["slot_browser"]
+        assert (
+            other["slot_browser"][0] not in record["browser_command"] or pack["slot_browser"] == other["slot_browser"]
+        )
         assert other["name"] not in " ".join(record["browser_command"])
         pids = [record.get("browser"), *(record.get("servers") or [])]
         assert session_close(pack, 1).startswith("closed")
@@ -392,6 +431,7 @@ def test_change_kickoff_warms_after_the_read_and_before_the_trace(env, pack_file
 
 def test_stop_clears_a_bad_runtime_record(env, monkeypatch):
     from cockpitlib.slots import _stop_pid, state_dir, stop_slot_runtime
+
     folder = state_dir(2)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "runtime.json")
@@ -456,18 +496,24 @@ def test_the_next_up_applies_the_pack_store_rules(env, pack_file, monkeypatch):
     store = pack["stores"][0]
     assert store["name"] != other["stores"][0]["name"]
     from cockpitlib.slots import _stores_path, data_ready, slot_up, state_dir
+
     folder = state_dir(1)
     os.makedirs(folder, exist_ok=True)
     have = [str(label) for label in (store.get("have") or [])]
     have.append(f"kept-{pack['name']}")
-    json.dump([{
-        "name": store["name"],
-        "present": True,
-        "capacity": 0,
-        "minimum": 99,
-        "names": ["stale"],
-        "have": have,
-    }], open(_stores_path(1), "w", encoding="utf-8"))
+    json.dump(
+        [
+            {
+                "name": store["name"],
+                "present": True,
+                "capacity": 0,
+                "minimum": 99,
+                "names": ["stale"],
+                "have": have,
+            }
+        ],
+        open(_stores_path(1), "w", encoding="utf-8"),
+    )
     ticket = f"{pack['jira_project']}-1046"
     slot_up(1, ticket, pack)
     written = json.load(open(_stores_path(1), encoding="utf-8"))
@@ -516,6 +562,7 @@ def test_reset_restores_the_provider_baseline(env, pack_file, monkeypatch):
     assert restored[0]["names"] == [str(label) for label in (pack["stores"][0].get("names") or [])]
     assert restored[0]["have"] == [str(label) for label in (pack["stores"][0].get("have") or [])]
     from cockpitlib.slots import data_ready
+
     assert data_ready(pack, 1) == "ready"
     assert open(os.path.join(state_dir(1), "state"), encoding="utf-8").read().strip() == "ready"
     log = os.path.join(qa(), "TASK-994", "reset.log")
@@ -554,20 +601,43 @@ def test_origin_probe_reports_up_and_down(monkeypatch):
 
     monkeypatch.setattr("socket.create_connection", down)
     assert _origin_probe("http://down.example") is False
-    assert origins_up({"app": "https://app.example", "portal": ""}, probe=lambda url: url.startswith("https://app.")) == {"app": True, "portal": False}
+    assert origins_up(
+        {"app": "https://app.example", "portal": ""}, probe=lambda url: url.startswith("https://app.")
+    ) == {"app": True, "portal": False}
 
 
 # Each fixture's runtime: its log, how slot 1's line reads, its status fields, its refused pattern, its own verb.
 RUNTIMES = {
-    "acme": {"log": "acme-slot.log", "up": "up slot=1 env=1 ticket={ticket} owner={owner} lane={lane} args={ticket} 8101",
-             "status": {"db": "up", "app_port": 8101}, "refused": ["ledger", "wipe", "all"], "verb": "ledger-check",
-             "verb_out": "ledger ok in {root}/acme-data/1", "verb_who": "lane", "toggle": "mail", "password": "demo-acme-1",
-             "marker": "acme-slot", "probe": ["bin/slot", "probe", "{slot}"], "capacity": ["bin/slot", "capacity", "{slot}"], "has": "app"},
-    "bravo": {"log": "north-runtime.log", "up": "start slot=1 env=1 ticket={ticket} owner={owner} lane={lane} port=7201 args=",
-              "status": {"web": "up", "web_port": 7201}, "refused": ["site", "--purge"], "verb": "cache-warm",
-              "verb_out": "cache warm on 9401", "verb_who": "both", "toggle": "cdn", "password": "demo-north-1",
-              "marker": "north", "probe": ["bin/runtime", "--slot", "{slot}", "--do", "probe"],
-              "capacity": ["bin/runtime", "--slot", "{slot}", "--do", "capacity"], "has": "site"},
+    "acme": {
+        "log": "acme-slot.log",
+        "up": "up slot=1 env=1 ticket={ticket} owner={owner} lane={lane} args={ticket} 8101",
+        "status": {"db": "up", "app_port": 8101},
+        "refused": ["ledger", "wipe", "all"],
+        "verb": "ledger-check",
+        "verb_out": "ledger ok in {root}/acme-data/1",
+        "verb_who": "lane",
+        "toggle": "mail",
+        "password": "demo-acme-1",
+        "marker": "acme-slot",
+        "probe": ["bin/slot", "probe", "{slot}"],
+        "capacity": ["bin/slot", "capacity", "{slot}"],
+        "has": "app",
+    },
+    "bravo": {
+        "log": "north-runtime.log",
+        "up": "start slot=1 env=1 ticket={ticket} owner={owner} lane={lane} port=7201 args=",
+        "status": {"web": "up", "web_port": 7201},
+        "refused": ["site", "--purge"],
+        "verb": "cache-warm",
+        "verb_out": "cache warm on 9401",
+        "verb_who": "both",
+        "toggle": "cdn",
+        "password": "demo-north-1",
+        "marker": "north",
+        "probe": ["bin/runtime", "--slot", "{slot}", "--do", "probe"],
+        "capacity": ["bin/runtime", "--slot", "{slot}", "--do", "capacity"],
+        "has": "site",
+    },
 }
 
 
@@ -579,7 +649,15 @@ def test_the_packs_commands_run_each_slot_verb_with_its_ports_and_variables(env,
     other = RUNTIMES["bravo" if pack["name"] == "acme" else "acme"]
     from cockpitlib.cli import main
     from cockpitlib.paths import qa
-    from cockpitlib.slots import CommandProvider, data_ready, provider_for, start_slot_runtime, stop_slot_runtime, write_owner
+    from cockpitlib.slots import (
+        CommandProvider,
+        data_ready,
+        provider_for,
+        start_slot_runtime,
+        stop_slot_runtime,
+        write_owner,
+    )
+
     root = str(env["root"])
     log = env["root"] / own["log"]
     provider = provider_for(pack.get("slot_provider"), pack)
@@ -587,7 +665,9 @@ def test_the_packs_commands_run_each_slot_verb_with_its_ports_and_variables(env,
     ticket = f"{pack['jira_project']}-120"
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     provider.up(1, ticket)
-    assert log.read_text(encoding="utf-8").splitlines()[-1] == own["up"].format(ticket=ticket, owner="lane:worker-1", lane="worker-1")
+    assert log.read_text(encoding="utf-8").splitlines()[-1] == own["up"].format(
+        ticket=ticket, owner="lane:worker-1", lane="worker-1"
+    )
     assert provider.ready(1)["state"] == "ok"
     (env["root"] / f"{own['marker']}-1.warming").write_text("", encoding="utf-8")
     assert provider.ready(1)["state"] == "working" and main(["slot", "ready", "1"]) == 2
@@ -623,7 +703,10 @@ def test_the_packs_commands_run_each_slot_verb_with_its_ports_and_variables(env,
         with pytest.raises(CockpitError, match="is a lane's"):
             provider.run(own["verb"], 1)
     assert provider.login(ticket, "qa@x.test")["password"] == own["password"]
-    assert provider.toggle(own["toggle"], "on", 1)["out"] == "on" and main(["slot", "toggle", own["toggle"], "status", "1"]) == 0
+    assert (
+        provider.toggle(own["toggle"], "on", 1)["out"] == "on"
+        and main(["slot", "toggle", own["toggle"], "status", "1"]) == 0
+    )
     with pytest.raises(CockpitError, match="no slot toggle"):
         provider.toggle(own["toggle"], "sideways", 1)
 
@@ -646,16 +729,27 @@ def test_the_packs_commands_run_each_slot_verb_with_its_ports_and_variables(env,
     assert data_ready(probed, 1) == "not ready data"
 
     # The slot browser and dev servers get this slot's ports and folder.
-    shaped = {**pack, "slot_browser": ["sh", "-c", "echo {slot}:{port." + next(iter(pack["slots"]["ports"])) + "} > {state_dir}.browser"]}
+    shaped = {
+        **pack,
+        "slot_browser": [
+            "sh",
+            "-c",
+            "echo {slot}:{port." + next(iter(pack["slots"]["ports"])) + "} > {state_dir}.browser",
+        ],
+    }
     os.makedirs(CommandProvider(pack).values(2)["state_dir"].rsplit("/", 1)[0], exist_ok=True)
     started = start_slot_runtime(shaped, 2)
     import time
+
     for _ in range(100):
         if os.path.isfile(CommandProvider(pack).values(2)["state_dir"] + ".browser"):
             break
         time.sleep(0.05)
     base = next(iter(pack["slots"]["ports"].values()))
-    assert open(CommandProvider(pack).values(2)["state_dir"] + ".browser", encoding="utf-8").read().strip() == f"2:{base + 2}"
+    assert (
+        open(CommandProvider(pack).values(2)["state_dir"] + ".browser", encoding="utf-8").read().strip()
+        == f"2:{base + 2}"
+    )
     stop_slot_runtime(2)
     assert started["browser"]
 
@@ -664,14 +758,26 @@ def test_the_packs_commands_run_each_slot_verb_with_its_ports_and_variables(env,
 def test_a_slot_comes_up_detached_under_one_lock_for_one_ticket_and_stays_while_used(env, pack_file, monkeypatch):
     import threading
     import time
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     own = RUNTIMES[pack["name"]]
     from cockpitlib import slots
     from cockpitlib.egress import check_tool
     from cockpitlib.kanban import place_card
-    from cockpitlib.slots import (_acquire, bringup, lock_busy, provider_for, read_owner, ready_answer, slot_up, state_dir,
-                                  warm_slot, write_owner)
+    from cockpitlib.slots import (
+        _acquire,
+        bringup,
+        lock_busy,
+        provider_for,
+        read_owner,
+        ready_answer,
+        slot_up,
+        state_dir,
+        warm_slot,
+        write_owner,
+    )
+
     project = pack["jira_project"]
     marker = lambda slot, kind: env["root"] / f"{own['marker']}-{slot}.{kind}"
 
@@ -755,6 +861,7 @@ def test_a_slot_comes_up_detached_under_one_lock_for_one_ticket_and_stays_while_
     place_card(pack["board"], f"{project}-130: work", "worker-1", "ready")
     card = place_card(pack["board"], f"{project}-136: test", "tester-1", "ready")
     from tests.boards import raw
+
     connection = raw(pack["board"])
     connection.execute("update tasks set status = 'done' where id = ?", (card,))
     connection.commit()
@@ -771,6 +878,7 @@ def test_a_slot_comes_up_detached_under_one_lock_for_one_ticket_and_stays_while_
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_waiting_card_hears_once_and_a_session_hands_over_and_closes_cleanly(env, pack_file, monkeypatch):
     import subprocess
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     own = RUNTIMES[pack["name"]]
@@ -779,6 +887,7 @@ def test_a_waiting_card_hears_once_and_a_session_hands_over_and_closes_cleanly(e
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.slots import read_owner, write_owner, write_ticket
     from tests.boards import raw
+
     project = pack["jira_project"]
     slots = pack["seats"]["slots"]
 
@@ -809,7 +918,10 @@ def test_a_waiting_card_hears_once_and_a_session_hands_over_and_closes_cleanly(e
             subprocess.run(["git", "init", "-q", str(source)], check=True)
             (source / "README").write_text("x\n", encoding="utf-8")
             subprocess.run(["git", "-C", str(source), "add", "README"], check=True)
-            subprocess.run(["git", "-C", str(source), "-c", "user.name=Dev", "-c", "user.email=d@x.test", "commit", "-qm", "init"], check=True)
+            subprocess.run(
+                ["git", "-C", str(source), "-c", "user.name=Dev", "-c", "user.email=d@x.test", "commit", "-qm", "init"],
+                check=True,
+            )
     ticket = f"{project}-160"
     session_open(pack, 1, ticket)
     log = env["root"] / own["log"]
@@ -836,6 +948,7 @@ def test_the_tester_uses_the_slot_that_holds_the_ticket(env, pack_file, monkeypa
     from cockpitlib.acts import start_manual_plan
     from cockpitlib.paths import qa
     from cockpitlib.slots import _slot_count, _tester_slot_for, state_dir, tester_slot, write_owner, write_ticket
+
     assert _slot_count({"seats": {"slots": 0}}) == 1
     shaped = dict(pack)
     shaped["seats"] = dict(pack["seats"], slots=2)
@@ -873,9 +986,11 @@ def test_the_tester_uses_the_slot_that_holds_the_ticket(env, pack_file, monkeypa
 def test_up_reset_and_down_share_the_slot_lock(env, pack_file, monkeypatch):
     import subprocess
     import threading
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.slots import NoneProvider, lock_busy, read_owner, state_dir
+
     provider = NoneProvider()
     folder = state_dir(1)
     os.makedirs(folder, exist_ok=True)
@@ -912,6 +1027,7 @@ def test_up_reset_and_down_share_the_slot_lock(env, pack_file, monkeypatch):
     os.remove(lock)
     os.remove(os.path.join(folder, "down"))
     from cockpitlib.slots import _finish, ready_answer
+
     open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
     open(os.path.join(folder, "down"), "w", encoding="utf-8").write("1\n")
     assert _finish(1, "ready") == "down"
@@ -932,6 +1048,7 @@ def test_ready_answers_the_log_tail_when_bringup_failed(env, pack_file, monkeypa
     store = pack["stores"][0]["name"]
     assert store != other["stores"][0]["name"]
     from cockpitlib.slots import _stores_path, ready_answer, state_dir
+
     folder = state_dir(1)
     os.makedirs(folder, exist_ok=True)
     stores = _stores_path(1)
@@ -966,6 +1083,7 @@ def test_a_capacity_change_applies_on_the_next_up(env, pack_file, monkeypatch):
     assert store["name"] != other["stores"][0]["name"]
     assert store["capacity"] != other["stores"][0]["capacity"]
     from cockpitlib.slots import NoneProvider, _stores_path, data_ready
+
     path = _stores_path(4)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump([], open(path, "w", encoding="utf-8"))
@@ -984,6 +1102,7 @@ def test_a_capacity_change_applies_on_the_next_up(env, pack_file, monkeypatch):
     open(path, "w", encoding="utf-8").write("{")
     assert data_ready(pack, 4) == "ready"
     from cockpitlib.slots import apply_capacity, ready_answer
+
     apply_capacity(pack, 4)
     state = os.path.join(os.path.dirname(path), "state")
     log = os.path.join(os.path.dirname(path), "bringup.log")
@@ -995,23 +1114,52 @@ def test_a_capacity_change_applies_on_the_next_up(env, pack_file, monkeypatch):
 # Each fixture's helpers: the one with the longest chain, its start and stop verbs, the dependency that fails,
 # the composite, the helper that takes a choice (verb, choices, who), the status group and its rows.
 HELPER_CASES = {
-    "acme": {"target": "web", "up": "start", "down": "stop", "chain": ["queue", "ledger-db", "web"], "failing": "ledger-db",
-             "fail": "acme-helper-ledger-db.fail", "composite": "everything", "members": ["queue", "ledger-db", "web"],
-             "choice": ("model", "use", ["small", "large"], "both"), "group": "stack", "confirm": "everything",
-             "rows": [("queue", "running", "pid 41", "queue"), ("ledger-db", "stopped", "", "ledger-db"),
-                      ("web local", "skipped", "ledger-db is stopped", "web")]},
-    "bravo": {"target": "tunnel", "up": "up", "down": "down", "chain": ["cache", "api", "tunnel"], "failing": "api",
-              "fail": "bravo-svc-api.fail", "composite": "fleet", "members": ["cache", "api", "tunnel"],
-              "choice": ("profile", "switch", ["quarter", "full"], "lane"), "group": "services", "confirm": "tunnel",
-              "rows": [("cache", "running", "hit rate 0.9", "cache"), ("api", "failed", "port 7200 busy", "api"),
-                       ("tunnel", "skipped", "", "tunnel")]},
+    "acme": {
+        "target": "web",
+        "up": "start",
+        "down": "stop",
+        "chain": ["queue", "ledger-db", "web"],
+        "failing": "ledger-db",
+        "fail": "acme-helper-ledger-db.fail",
+        "composite": "everything",
+        "members": ["queue", "ledger-db", "web"],
+        "choice": ("model", "use", ["small", "large"], "both"),
+        "group": "stack",
+        "confirm": "everything",
+        "rows": [
+            ("queue", "running", "pid 41", "queue"),
+            ("ledger-db", "stopped", "", "ledger-db"),
+            ("web local", "skipped", "ledger-db is stopped", "web"),
+        ],
+    },
+    "bravo": {
+        "target": "tunnel",
+        "up": "up",
+        "down": "down",
+        "chain": ["cache", "api", "tunnel"],
+        "failing": "api",
+        "fail": "bravo-svc-api.fail",
+        "composite": "fleet",
+        "members": ["cache", "api", "tunnel"],
+        "choice": ("profile", "switch", ["quarter", "full"], "lane"),
+        "group": "services",
+        "confirm": "tunnel",
+        "rows": [
+            ("cache", "running", "hit rate 0.9", "cache"),
+            ("api", "failed", "port 7200 busy", "api"),
+            ("tunnel", "skipped", "", "tunnel"),
+        ],
+    },
 }
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_helpers_start_in_dependency_order_and_a_failed_dependency_stops_its_dependents(env, pack_file, monkeypatch, capsys):
+def test_helpers_start_in_dependency_order_and_a_failed_dependency_stops_its_dependents(
+    env, pack_file, monkeypatch, capsys
+):
     import time
     from cockpitlib import api, helpers
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
@@ -1049,17 +1197,21 @@ def test_helpers_start_in_dependency_order_and_a_failed_dependency_stops_its_dep
     with pytest.raises(CockpitError, match=f"helper {case['target']} is the human's"):
         helpers.run(pack, case["target"], case["up"])
     monkeypatch.delenv("COCKPIT_LANE")
-    for bad, message in (((case["target"], "explode"), f"helper {case['target']} takes"), (("absent", case["up"]), "no helper absent"),
-                         ((case["target"], case["up"], "small"), f"helper {case['target']} takes no choice"),
-                         ((other["target"], other["up"]), f"no helper {other['target']}")):
+    for bad, message in (
+        ((case["target"], "explode"), f"helper {case['target']} takes"),
+        (("absent", case["up"]), "no helper absent"),
+        ((case["target"], case["up"], "small"), f"helper {case['target']} takes no choice"),
+        ((other["target"], other["up"]), f"no helper {other['target']}"),
+    ):
         with pytest.raises(CockpitError, match=message):
             helpers.run(pack, *bad)
 
     from cockpitlib.helpers import _record_path, _write
+
     _write(_record_path(case["target"]), {"id": "busy", "pid": os.getpid(), "status": "running"})
     again = helpers.run(pack, case["target"], case["up"])
     assert again["already"] and again["run"] == "busy" and again["code"] == 2
-    _write(_record_path(case["target"]), {"id": "gone", "pid": 2 ** 22 + 7, "status": "running"})
+    _write(_record_path(case["target"]), {"id": "gone", "pid": 2**22 + 7, "status": "running"})
     stale = {row["name"]: row for row in helpers.status(pack)["helpers"]}[case["target"]]["last"]
     assert stale["status"] == "ended" and stale["code"] == 1
     started = api.helper_run(case["target"], case["up"], pack=pack)
@@ -1105,7 +1257,12 @@ def test_helpers_start_in_dependency_order_and_a_failed_dependency_stops_its_dep
     assert client.get("/helpers", params={"group": "nope"}).status_code == 404
     refused = client.post("/helper", json={"name": case["confirm"], "verb": case["up"]})
     assert refused.status_code == 400 and f"confirm={case['confirm']} required" in refused.json()["detail"]
-    assert client.post("/helper", json={"name": case["confirm"], "verb": case["up"], "confirm": case["confirm"]}).json()["code"] == 2
+    assert (
+        client.post("/helper", json={"name": case["confirm"], "verb": case["up"], "confirm": case["confirm"]}).json()[
+            "code"
+        ]
+        == 2
+    )
     assert client.post("/helper", json={"name": "absent", "verb": "x"}).status_code == 409
 
 
@@ -1114,6 +1271,7 @@ def test_a_helpers_file_that_cannot_run_is_refused_at_load(env, pack_file, tmp_p
     import shutil
     import yaml
     from cockpitlib.errors import PackError
+
     name = os.path.basename(os.path.dirname(pack_file))
     copied = tmp_path / "packs" / name
     shutil.copytree(os.path.dirname(pack_file), copied)
@@ -1144,11 +1302,17 @@ def test_a_helpers_file_that_cannot_run_is_refused_at_load(env, pack_file, tmp_p
     broken(lambda d: d["groups"][case["group"]].update(icon="x"), "takes label and status")
     broken(lambda d: d.update(extra={}), "helpers.yaml takes groups and helpers")
     pack_raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
-    for value, message in (("/abs/helpers.yaml", "helpers is a file beside pack.yaml"), ("absent.yaml", "helpers: missing absent.yaml")):
-        (copied / "pack.yaml").write_text(yaml.safe_dump({**pack_raw, "helpers": value}, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    for value, message in (
+        ("/abs/helpers.yaml", "helpers is a file beside pack.yaml"),
+        ("absent.yaml", "helpers: missing absent.yaml"),
+    ):
+        (copied / "pack.yaml").write_text(
+            yaml.safe_dump({**pack_raw, "helpers": value}, sort_keys=False, allow_unicode=True), encoding="utf-8"
+        )
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
     from cockpitlib.helpers import problems
+
     assert problems(load(pack_file)) == []
     (copied / "pack.yaml").write_text(yaml.safe_dump(pack_raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
     data = json.loads(json.dumps(raw))
@@ -1169,32 +1333,56 @@ def test_a_helpers_file_that_cannot_run_is_refused_at_load(env, pack_file, tmp_p
 def test_a_helper_command_that_misbehaves_reads_as_failed_not_as_a_crash(env, pack_file, monkeypatch, tmp_path, capsys):
     import time
     from cockpitlib import helpers
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     script = tmp_path / f"odd-{pack['name']}"
-    script.write_text("#!/bin/sh\ncase \"$1\" in\n  seven) exit 7;;\n  brace) echo '{not json'; exit 0;;\n"
-                      "  slow) sleep 2;;\n  nonzero) exit 1;;\n  badjson) echo '[oops';;\n  list) printf 'one\\n\\ntwo\\n';;\n"
-                      "  report) echo 'nope: running'; echo 'wrong' >&2; exit 1;;\nesac\n", encoding="utf-8")
+    script.write_text(
+        "#!/bin/sh\ncase \"$1\" in\n  seven) exit 7;;\n  brace) echo '{not json'; exit 0;;\n"
+        "  slow) sleep 2;;\n  nonzero) exit 1;;\n  badjson) echo '[oops';;\n  list) printf 'one\\n\\ntwo\\n';;\n"
+        "  report) echo 'nope: running'; echo 'wrong' >&2; exit 1;;\nesac\n",
+        encoding="utf-8",
+    )
     script.chmod(0o755)
     odd = str(script)
 
     def helper(name, argv, **extra):
-        return {"name": name, "label": name, "group": extra.get("group", ""), "who": "human", "warn": "", "self": False,
-                "verbs": ["go"], "depends_on": [], "composite": [], "status_names": [name], "argv": argv,
-                "options": extra.get("options")}
+        return {
+            "name": name,
+            "label": name,
+            "group": extra.get("group", ""),
+            "who": "human",
+            "warn": "",
+            "self": False,
+            "verbs": ["go"],
+            "depends_on": [],
+            "composite": [],
+            "status_names": [name],
+            "argv": argv,
+            "options": extra.get("options"),
+        }
 
     pack["_helpers"] = {
-        "groups": {"first": {"name": "first", "label": "First", "status": {"argv": [odd, "report"], "parse": "lines"}},
-                   "second": {"name": "second", "label": "Second", "status": {"argv": [odd, "badjson"], "parse": "json"}},
-                   "third": {"name": "third", "label": "Third", "status": {"argv": [str(tmp_path / "absent")], "parse": "lines"}}},
-        "helpers": {"seven": helper("seven", [odd, "seven"]), "brace": helper("brace", [odd, "brace"]),
-                    "missing": helper("missing", [str(tmp_path / "absent")]),
-                    "plain": helper("plain", [odd, "{verb}"], options=None),
-                    "listed": helper("listed", [odd, "slow", "{choice}"], options={"argv": [odd, "list"], "parse": "lines"}),
-                    "refusing": helper("refusing", [odd, "{choice}"], options={"argv": [odd, "nonzero"], "parse": "lines"}),
-                    "garbled": helper("garbled", [odd, "{choice}"], options={"argv": [odd, "badjson"], "parse": "json"}),
-                    "gone": helper("gone", [odd, "{choice}"], options={"argv": [str(tmp_path / "absent")], "parse": "lines"})},
+        "groups": {
+            "first": {"name": "first", "label": "First", "status": {"argv": [odd, "report"], "parse": "lines"}},
+            "second": {"name": "second", "label": "Second", "status": {"argv": [odd, "badjson"], "parse": "json"}},
+            "third": {
+                "name": "third",
+                "label": "Third",
+                "status": {"argv": [str(tmp_path / "absent")], "parse": "lines"},
+            },
+        },
+        "helpers": {
+            "seven": helper("seven", [odd, "seven"]),
+            "brace": helper("brace", [odd, "brace"]),
+            "missing": helper("missing", [str(tmp_path / "absent")]),
+            "plain": helper("plain", [odd, "{verb}"], options=None),
+            "listed": helper("listed", [odd, "slow", "{choice}"], options={"argv": [odd, "list"], "parse": "lines"}),
+            "refusing": helper("refusing", [odd, "{choice}"], options={"argv": [odd, "nonzero"], "parse": "lines"}),
+            "garbled": helper("garbled", [odd, "{choice}"], options={"argv": [odd, "badjson"], "parse": "json"}),
+            "gone": helper("gone", [odd, "{choice}"], options={"argv": [str(tmp_path / "absent")], "parse": "lines"}),
+        },
     }
     assert helpers.run(pack, "seven", "go")["code"] == 1
     assert helpers.run(pack, "brace", "go")["steps"][0]["out"] == "{not json"

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The pack names the coding-tool home, its arguments, and an optional skill router."""
+
 import os
 import shutil
 
@@ -47,10 +48,13 @@ def test_agent_launch_router_and_seat_env(env):
 
 def test_a_missing_agent_home_uses_the_ticket_folder(env, monkeypatch):
     from cockpitlib import chat
+
     monkeypatch.setattr("cockpitlib.pack.load", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("down")))
     assert chat._agent_home() == ""
     monkeypatch.setattr("cockpitlib.pack.load", lambda *_a, **_k: {})
-    monkeypatch.setattr("cockpitlib.pack.agent_launch", lambda _pack: {"home": os.path.join(str(env["workspace"]), "missing-home")})
+    monkeypatch.setattr(
+        "cockpitlib.pack.agent_launch", lambda _pack: {"home": os.path.join(str(env["workspace"]), "missing-home")}
+    )
     assert chat._agent_home() == ""
     monkeypatch.setattr(chat, "_agent_home", lambda: "")
     folder = os.path.join(os.environ["COCKPIT_WT"], "TASK-9")
@@ -96,8 +100,12 @@ def test_bad_agent_and_migrate_draft(env):
     repos_text = open(os.path.join(env["workspace"], "cockpit-pack", "repos.yaml"), encoding="utf-8").read()
     assert "demo" not in repos_text
     assert "repos: []" in repos_text
-    assert "  project: PROJECT\n" in pack_text and "\njira_project:" not in pack_text   # a draft is written in the block spellings
-    assert "hermes_provider: fixture-a" in pack_text and "fixture-b" not in pack_text   # the Hermes home's own first provider
+    assert (
+        "  project: PROJECT\n" in pack_text and "\njira_project:" not in pack_text
+    )  # a draft is written in the block spellings
+    assert (
+        "hermes_provider: fixture-a" in pack_text and "fixture-b" not in pack_text
+    )  # the Hermes home's own first provider
     assert "fixture-large" not in pack_text and "fixture-fast" not in pack_text
     assert "project: TASK" not in pack_text
     assert "project: NORTH" not in pack_text

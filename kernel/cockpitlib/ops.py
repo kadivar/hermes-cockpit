@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Commands the page and the watchers run. Each one writes its record."""
+
 import datetime
 import json
 import os
@@ -23,7 +24,15 @@ def _write(path, data):
 
 
 def _health(name, detail):
-    record = {"name": name, "ok": True, "last_run": int(time.time()), "last_ok": int(time.time()), "detail": detail, "summary": "ok", "fails": 0}
+    record = {
+        "name": name,
+        "ok": True,
+        "last_run": int(time.time()),
+        "last_ok": int(time.time()),
+        "detail": detail,
+        "summary": "ok",
+        "fails": 0,
+    }
     _write(os.path.join(watch_dir(), f"{name}.json"), record)
     return record
 
@@ -31,6 +40,7 @@ def _health(name, detail):
 def record_crash(name: str) -> None:
     """A watcher that raised is a red row. The sentence is plain. The traceback stays behind it."""
     import traceback
+
     record = _health_hold(name, "the watcher crashed")
     record["trace"] = True
     record["output"] = traceback.format_exc()
@@ -67,11 +77,12 @@ def watch_pr(pack=None, now=None):
     from .pack import load
     from .paths import pack_path
     from .prwatch import SpecUnreadable, watch
+
     if pack is None:
         pack = load(pack_path())
     try:
         done = watch(pack, now=now)
-    except SpecUnreadable as exc:   # no pass ran: health says why, and the next pass runs once the file reads
+    except SpecUnreadable as exc:  # no pass ran: health says why, and the next pass runs once the file reads
         _health_hold("pr-watch", f"pr-watch did not run: {exc}")
         return f"pr-watch did not run: {exc}"
     done["acknowledged"] = acknowledge_closed(pack)
@@ -84,17 +95,24 @@ def watch_pr(pack=None, now=None):
 def watch_ci(pack=None, now=None):
     """The CI watch (cockpitlib.ciwatch), then housekeeping, which the same cron runs."""
     from .ciwatch import watch
+
     done = watch(pack, now=now)
     _write(os.path.join(platform_dir(), "ci-watch.json"), done)
     from .housekeeping import run as house
+
     house(pack)
     record = _read_json(os.path.join(watch_dir(), "housekeeping.json"))
     house_failed = record.get("summary") or "housekeeping failed" if record.get("ok") is False else ""
     if done["errors"] or house_failed:
-        detail = "; ".join(([f"forge {'; '.join(done['errors'])}"] if done["errors"] else []) + ([house_failed] if house_failed else []))
+        detail = "; ".join(
+            ([f"forge {'; '.join(done['errors'])}"] if done["errors"] else [])
+            + ([house_failed] if house_failed else [])
+        )
         _health_hold("ci-watch", detail)
         return detail
-    detail = f"{len(done['failed'])} failures" + (f" announced {' '.join(sha[:9] for sha in done['green'])}" if done["green"] else "")
+    detail = f"{len(done['failed'])} failures" + (
+        f" announced {' '.join(sha[:9] for sha in done['green'])}" if done["green"] else ""
+    )
     _health("ci-watch", detail)
     return f"ci-watch {len(done['failed'])}"
 
@@ -103,9 +121,11 @@ def _once(action, pack=None):
     """A timeout or a 5xx gets one more try, after the pack's hours.retry_seconds (default at once). Any other result is
     returned as it is."""
     from .health import transient
+
     message = action()
     if transient(str(message)):
         import time as _time
+
         _time.sleep(float(((pack or {}).get("hours") or {}).get("retry_seconds") or 0))
         return action()
     return message
@@ -113,6 +133,7 @@ def _once(action, pack=None):
 
 def _finish(name, message) -> str:
     from .health import transient
+
     if str(message).startswith("forge ") or transient(str(message)):
         _health_hold(name, message)
         return message
@@ -122,11 +143,13 @@ def _finish(name, message) -> str:
 
 def watch_base(pack):
     from .acts import scan_base
+
     return _finish("base-watch", _once(lambda: scan_base(pack), pack))
 
 
 def bumps_scan(pack):
     from .acts import scan_bumps
+
     return _finish("bumps", _once(lambda: scan_bumps(pack), pack))
 
 
@@ -135,6 +158,7 @@ def advisories_scan(pack, fetch=None) -> str:
     announced once (notify.advisory)."""
     from .advisories.scan import config, run
     from .notify import notify
+
     if not config(pack):
         _health("advisories", "off: the pack has no advisories block")
         return "off: the pack has no advisories block"
@@ -144,8 +168,11 @@ def advisories_scan(pack, fetch=None) -> str:
         notify(pack, "advisory", line.split(":", 1)[0].replace("NEW ALERT ", ""), line + "\n", ticket="")
     sources = output["sources"]
     failed = [f"{name}: {row['error']}" for name, row in sources.items() if not row["ok"]]
-    message = (f"advisories {len(output['advisories'])} · alerts {sum(1 for row in output['advisories'] if row['alert'])} · "
-               f"sources ok {len(sources) - len(failed)} of {len(sources)}" + (f" · failed {'; '.join(failed)}" if failed else ""))
+    message = (
+        f"advisories {len(output['advisories'])} · alerts {sum(1 for row in output['advisories'] if row['alert'])} · "
+        f"sources ok {len(sources) - len(failed)} of {len(sources)}"
+        + (f" · failed {'; '.join(failed)}" if failed else "")
+    )
     if result["failed"]:
         _health_hold("advisories", "every advisory source failed: " + "; ".join(failed))
         return message
@@ -157,6 +184,7 @@ def _stamp(text: str):
     """An ISO moment named in the text. None when the text has no moment."""
     import datetime
     import re
+
     match = re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})", str(text or ""))
     if not match:
         return None
@@ -184,6 +212,7 @@ def standup_draft(pack, after_send: str = "refuse"):
     from .setup import standup_enabled
     from .standupnote import draft
     from .window import pack_standup, window_start
+
     if not standup_enabled(pack):
         if after_send == "skip":
             return "the standup note is off (standup_enabled: false)"
@@ -206,11 +235,22 @@ def standup_draft(pack, after_send: str = "refuse"):
     os.makedirs(folder, exist_ok=True)
     write_text(os.path.join(folder, "standup.md"), built["markdown"])
     from .standupnote import chat_file
+
     write_text(os.path.join(folder, chat_file(pack)), built["slack"])
     import datetime as _datetime
-    _write(os.path.join(folder, "standup.json"), {"day": _datetime.date.fromtimestamp(now).isoformat(), "since": built["since"], "until": built["until"],
-                                                  "items": built["items"], "drafted_at": _datetime.datetime.fromtimestamp(now).astimezone().isoformat(timespec="minutes"),
-                                                  "titles": built["titles"], "waiting": built["waiting"]})
+
+    _write(
+        os.path.join(folder, "standup.json"),
+        {
+            "day": _datetime.date.fromtimestamp(now).isoformat(),
+            "since": built["since"],
+            "until": built["until"],
+            "items": built["items"],
+            "drafted_at": _datetime.datetime.fromtimestamp(now).astimezone().isoformat(timespec="minutes"),
+            "titles": built["titles"],
+            "waiting": built["waiting"],
+        },
+    )
     _health("standup", f"draft: {built['items']} item(s)")
     return f"standup draft: {built['items']} item(s) since {built['since']}"
 
@@ -218,16 +258,19 @@ def standup_draft(pack, after_send: str = "refuse"):
 def vault_put(pack, origin, email, password="", otp=None, lane=""):
     """The credentials form: a login for its owning lane, or for the seats a shared login names."""
     from .vault import store_login
+
     return store_login(origin, email, password, forge_org(pack) or "", otp=otp, lane=lane, pack=pack)
 
 
 def session_open(pack, slot, ticket):
     from .acts import session_open as open_session
+
     return open_session(pack, slot, ticket)
 
 
 def worktree_add(pack, ticket, repo="", branch_from=""):
     from .halt import refuse
+
     refuse(ticket)
     names = [repo] if repo else [item["name"] for item in _repos(pack)]
     made = []
@@ -247,8 +290,17 @@ def worktree_add(pack, ticket, repo="", branch_from=""):
                     # is looked for next.
                     source = beside if os.path.exists(os.path.join(beside, ".git")) else repo_source(pack, name)
         if source:
-            made.append(add(ticket, name, pack.get("branch_prefix") or "work", source, branch_from=branch_from,
-                            base=setup.get("base") or pack.get("base_branch") or "", setup=setup))
+            made.append(
+                add(
+                    ticket,
+                    name,
+                    pack.get("branch_prefix") or "work",
+                    source,
+                    branch_from=branch_from,
+                    base=setup.get("base") or pack.get("base_branch") or "",
+                    setup=setup,
+                )
+            )
     return made or list_worktrees(ticket)
 
 
@@ -269,10 +321,16 @@ def ide_argv(pack, key: str, **fields) -> list:
     """The pack's ide.<key> with {ticket}, {path}, {workspace} and {root} filled in; a relative first word is a
     file in the pack folder. Empty when the pack names none."""
     from .paths import root, workspace
+
     argv = ((pack.get("ide") or {}).get(key)) or []
     if not argv:
         return []
-    values = {"ticket": fields.get("ticket") or "", "path": fields.get("path") or "", "workspace": workspace(), "root": root()}
+    values = {
+        "ticket": fields.get("ticket") or "",
+        "path": fields.get("path") or "",
+        "workspace": workspace(),
+        "root": root(),
+    }
     out = []
     for part in argv:
         text = part
@@ -289,20 +347,29 @@ def ide_launch(pack, key: str, **fields) -> str:
     """Start the IDE command detached. The command line when it started, empty when the pack names none."""
     import subprocess
     from .paths import workspace
+
     argv = ide_argv(pack, key, **fields)
     if not argv:
         return ""
     try:
-        subprocess.Popen(argv, cwd=workspace(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+        subprocess.Popen(
+            argv,
+            cwd=workspace(),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
     except OSError as exc:
         from .errors import CockpitError
+
         raise CockpitError(f"ide.{key} did not start: {exc}") from exc
     return " ".join(argv)
 
 
 def map_build(pack):
     from .mapbuild import MISSING, compiled_tree, summary
+
     path = os.path.join(platform_dir(), "map.json")
     record = _read_json(path)
     tree = compiled_tree(pack)
@@ -340,8 +407,18 @@ def workspace_watch(pack):
     from .kanban import OPEN_STATUSES, board_cards
     from .statecommit import state_commit as commit_state
     from .tracker import titles
-    titles(pack, sorted({card["ticket"] for card in board_cards(pack["board"]) if card.get("ticket") and card.get("status") in OPEN_STATUSES}),
-           refresh=True)
+
+    titles(
+        pack,
+        sorted(
+            {
+                card["ticket"]
+                for card in board_cards(pack["board"])
+                if card.get("ticket") and card.get("status") in OPEN_STATUSES
+            }
+        ),
+        refresh=True,
+    )
     message = commit_state(pack)
     if message.startswith("HOLD "):
         text = message[5:]
@@ -368,6 +445,7 @@ def with_retry(action):
     """A weekly job retries once on a timeout or a 5xx. The second result is returned as it is."""
     import subprocess
     from .health import should_retry, transient
+
     try:
         message = action()
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -382,7 +460,10 @@ def with_retry(action):
 def morning_digest(pack) -> str:
     """One screen: pending outbox, blocked cards, and the review column."""
     from .kanban import board_cards
-    pending = [row for row in all_intents() if row.get("status") in ("pending", "endorsed", "held", "returned", "posted")]
+
+    pending = [
+        row for row in all_intents() if row.get("status") in ("pending", "endorsed", "held", "returned", "posted")
+    ]
     cards = board_cards(pack["board"])
     blocked = [card for card in cards if card.get("status") == "blocked"]
     review = [card for card in cards if card.get("status") == "review"]
@@ -416,6 +497,7 @@ def _review_news(pack) -> tuple:
     from .errors import CockpitError
     from .forges import seam
     from .publish import forge_for
+
     forge = seam(forge_for(pack))
     requested = []
     try:
@@ -426,15 +508,19 @@ def _review_news(pack) -> tuple:
     replies = []
     from .paths import qa
     from .prwatch import prs_of
+
     for ticket in sorted(os.listdir(qa())) if os.path.isdir(qa()) else []:
         for pr in prs_of(ticket):
             for reply in pr.get("replies") or []:
-                replies.append(f"- reply {pr['repo']}#{pr['number']} by {reply.get('author')}: {str(reply.get('body') or '')[:80]}")
+                replies.append(
+                    f"- reply {pr['repo']}#{pr['number']} by {reply.get('author')}: {str(reply.get('body') or '')[:80]}"
+                )
     return requested, replies
 
 
 def _approvals() -> list:
     from .paths import qa
+
     found = []
     root = qa()
     if not os.path.isdir(root):
@@ -450,12 +536,14 @@ def _approvals() -> list:
             sha = str(record.get("reviewed_sha") or "")
             if not sha:
                 continue
-            found.append({
-                "ticket": ticket,
-                "repo": record.get("repo") or "",
-                "number": record.get("number") or 0,
-                "sha": sha,
-            })
+            found.append(
+                {
+                    "ticket": ticket,
+                    "repo": record.get("repo") or "",
+                    "number": record.get("number") or 0,
+                    "sha": sha,
+                }
+            )
     return found
 
 
@@ -469,18 +557,23 @@ def perf_sync(pack) -> str:
         if kind.startswith("jira-"):
             tracker.append({"ticket": row.get("ticket") or "", "type": kind})
         if kind == "open-pr":
-            pull_requests.append({
-                "ticket": row.get("ticket") or "",
-                "repo": payload.get("repo") or "",
-                "number": payload.get("number") or 0,
-            })
+            pull_requests.append(
+                {
+                    "ticket": row.get("ticket") or "",
+                    "repo": payload.get("repo") or "",
+                    "number": payload.get("number") or 0,
+                }
+            )
     path = os.path.join(platform_dir(), "perf.json")
-    _write(path, {
-        "name": pack["name"],
-        "tracker": tracker[:20],
-        "pull_requests": pull_requests[:20],
-        "approvals": _approvals()[:20],
-    })
+    _write(
+        path,
+        {
+            "name": pack["name"],
+            "tracker": tracker[:20],
+            "pull_requests": pull_requests[:20],
+            "approvals": _approvals()[:20],
+        },
+    )
     command = ((pack.get("perf") or {}).get("command")) or []
     if command:
         failed = _pack_command(pack, command, path)
@@ -495,6 +588,7 @@ def _pack_command(pack, argv, record_path="") -> str:
     reason it failed, or empty."""
     import subprocess
     from .paths import records
+
     words = [str(word).replace("{records}", records()).replace("{record}", record_path) for word in argv]
     if "/" in words[0] and not os.path.isabs(words[0]):
         words[0] = os.path.join(pack["_dir"], words[0])
@@ -509,6 +603,7 @@ def _pack_command(pack, argv, record_path="") -> str:
 
 def export_keep(pack, keep=None):
     from .vault import backup_vault, needs_seal
+
     keep = keep if keep is not None else int(((pack.get("export") or {}).get("keep")) or 4)
 
     def go():
@@ -517,12 +612,14 @@ def export_keep(pack, keep=None):
         return backup_vault(keep)
 
     import subprocess
+
     try:
         copied = with_retry(go)
     except (OSError, subprocess.TimeoutExpired) as exc:
         _health_hold("export", str(exc))
         return "export"
     from .health import transient
+
     if transient(str(copied)):
         _health_hold("export", str(copied))
         return "export"
@@ -546,12 +643,14 @@ def export_keep(pack, keep=None):
 
 def slot_gc(pack):
     from .slots import provider_for
+
     provider = provider_for(pack.get("slot_provider"), pack)
-    idle = ((pack.get("slots") or {}).get("idle_minutes"))
+    idle = (pack.get("slots") or {}).get("idle_minutes")
     collected = provider.gc(60 if idle is None else idle, max(1, pack["seats"]["slots"]))
     from . import record
+
     try:
-        record.sweep(pack)   # recorders of ended cards, frames older than a day
+        record.sweep(pack)  # recorders of ended cards, frames older than a day
     except OSError:
         pass
     _health("slot-gc", f"{len(collected)} collected")

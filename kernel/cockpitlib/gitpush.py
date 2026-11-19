@@ -6,6 +6,7 @@ A push leaves from the repo's main checkout, as the human: a lane's worktree can
 pushes with --force-with-lease on the remote tip recorded when the intent was written, then reads the remote back.
 A rebase-only push re-applies the same patches on a new base; its proof compares patch-ids.
 """
+
 import os
 import re
 import subprocess
@@ -32,12 +33,14 @@ def repo_entry(pack, name: str) -> dict:
 
 def source(pack, name: str) -> str:
     from .worktree import repo_source
+
     return repo_source(pack, name)
 
 
 def checkout(pack, ticket: str, name: str) -> str:
     """The ticket's checkout of the repo, else the repo's main checkout."""
     from .worktree import _checkout
+
     try:
         return _checkout(ticket, name, pack)
     except CockpitError:
@@ -71,7 +74,7 @@ def publish_name(pack, name: str, branch: str) -> str:
     """The remote branch a local branch publishes as: the repo's held-branch suffix comes off."""
     suffix = repo_entry(pack, name).get("branch_suffix_when_held") or ""
     if suffix and branch.endswith(suffix):
-        return branch[:-len(suffix)]
+        return branch[: -len(suffix)]
     return branch
 
 
@@ -84,8 +87,13 @@ def remote_url(folder: str) -> str:
 
 
 def remote_tip(folder: str, branch: str) -> str:
-    done = subprocess.run(["git", "-C", folder, "ls-remote", "--heads", REMOTE, branch], capture_output=True, text=True,
-                          check=False, timeout=60)
+    done = subprocess.run(
+        ["git", "-C", folder, "ls-remote", "--heads", REMOTE, branch],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
     if done.returncode != 0:
         raise CockpitError(f"git ls-remote {REMOTE} {branch}: {(done.stderr or '').strip()[-200:]}")
     words = (done.stdout or "").split()
@@ -114,6 +122,7 @@ def _worktree_facts(pack, ticket: str, repo: str, branch: str):
     worktree HEAD, so an intent filed from the primary ref could never pass it. The checks here refuse early what
     `verify`/`push` would refuse later, so no new intent is rejected."""
     from .worktree import _checkout
+
     try:
         wt = _checkout(ticket, repo, pack)
     except CockpitError:
@@ -129,8 +138,10 @@ def _worktree_facts(pack, ticket: str, repo: str, branch: str):
     if not tip:
         return branch, ""
     if tip != head:
-        raise WorktreeMismatch(f"branch {branch} is at {tip[:10]} but the ticket worktree is at {head[:10]}: check the worktree out at "
-                               f"{tip[:10]}, or move {branch} to {head[:10]}, then file again")
+        raise WorktreeMismatch(
+            f"branch {branch} is at {tip[:10]} but the ticket worktree is at {head[:10]}: check the worktree out at "
+            f"{tip[:10]}, or move {branch} to {head[:10]}, then file again"
+        )
     return branch, head
 
 
@@ -145,8 +156,11 @@ def probe(pack, ticket: str, payload: dict) -> dict:
         if wt_sha:
             payload["branch"] = branch
             payload["sha"] = wt_sha
-    sha = payload.get("sha") or _git(source(pack, repo), "rev-parse", "--verify", f"refs/heads/{branch}", check=False) \
+    sha = (
+        payload.get("sha")
+        or _git(source(pack, repo), "rev-parse", "--verify", f"refs/heads/{branch}", check=False)
         or _git(folder, "rev-parse", "HEAD")
+    )
     full = _git(folder, "rev-parse", "--verify", "-q", f"{sha}^{{commit}}", check=False)
     if not re.fullmatch(r"[0-9a-f]{40}", full or ""):
         raise CockpitError(f"--sha {sha} is not a commit of {folder}")
@@ -158,7 +172,9 @@ def probe(pack, ticket: str, payload: dict) -> dict:
         rows = _range(folder, base, full)
         payload["commits"] = [f"{commit[:9]} {subject}" for commit, _email, subject in rows]
         payload["diffstat"] = _git(folder, "diff", "--shortstat", f"{base}...{full}", check=False)
-        payload["files"] = [line for line in _git(folder, "diff", "--name-only", f"{base}...{full}", check=False).splitlines() if line]
+        payload["files"] = [
+            line for line in _git(folder, "diff", "--name-only", f"{base}...{full}", check=False).splitlines() if line
+        ]
         me = _git(folder, "config", "user.email", check=False)
         mine = {me, *(((pack or {}).get("forge") or {}).get("human_emails") or [])}
         payload["foreign"] = sorted({email for _commit, email, _subject in rows if me and email not in mine})
@@ -170,7 +186,9 @@ def probe(pack, ticket: str, payload: dict) -> dict:
 def _patch_ids(folder, rng) -> list:
     found = []
     for commit in _git(folder, "rev-list", "--reverse", rng, check=False).splitlines():
-        shown = subprocess.run(["git", "-C", folder, "show", "--no-color", "--format=", commit], capture_output=True, check=False)
+        shown = subprocess.run(
+            ["git", "-C", folder, "show", "--no-color", "--format=", commit], capture_output=True, check=False
+        )
         pid = subprocess.run(["git", "patch-id", "--stable"], input=shown.stdout, capture_output=True, check=False)
         words = pid.stdout.decode("utf-8", "replace").split()
         found.append(words[0] if words else "")
@@ -189,8 +207,10 @@ def rebase_proof(folder: str, payload: dict) -> str:
         raise CockpitError("rebase-only: the base did not move, so this is not a rebase")
     old_ids, new_ids = _patch_ids(folder, f"{before}..{old}"), _patch_ids(folder, f"{after}..{payload['sha']}")
     if old_ids != new_ids:
-        raise CockpitError(f"rebase-only: the patches differ ({len(old_ids)} on the remote, {len(new_ids)} on the branch); "
-                           "put content changes in a second push after this one")
+        raise CockpitError(
+            f"rebase-only: the patches differ ({len(old_ids)} on the remote, {len(new_ids)} on the branch); "
+            "put content changes in a second push after this one"
+        )
     payload["base_before"], payload["base_after"] = before, after
     return f"rebase of {len(new_ids)} commit(s) from {before[:9]} to {after[:9]}; patches identical"
 
@@ -204,7 +224,9 @@ def push(pack, intent: dict, dry_run: bool = False) -> str:
     if not head:
         raise CockpitError(f"no branch {payload['branch']} in {repo}")
     if head != payload.get("sha"):
-        raise CockpitError(f"branch {payload['branch']} is at {head[:10]}, not the intent's {str(payload.get('sha'))[:10]}: amend the intent")
+        raise CockpitError(
+            f"branch {payload['branch']} is at {head[:10]}, not the intent's {str(payload.get('sha'))[:10]}: amend the intent"
+        )
     base = payload.get("base") or base_ref(pack, payload["repo"])
     fixups = [subject for _commit, _email, subject in _range(repo, base, head) if FIXUP.match(subject)]
     if fixups:
@@ -215,15 +237,34 @@ def push(pack, intent: dict, dry_run: bool = False) -> str:
         rebase_proof(repo, {**payload, "remote_sha": tip, "base": base})
     if tip == head:
         return "already on the remote (nothing pushed)"
-    if not tip or subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", tip, head], capture_output=True).returncode == 0:
+    if (
+        not tip
+        or subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", tip, head], capture_output=True).returncode
+        == 0
+    ):
         argv, how = ["git", "-C", repo, "push", url, f"{head}:refs/heads/{target}"], "fast-forward"
     else:
         lease = payload.get("remote_sha")
         if lease is None:
-            raise CockpitError(f"{REMOTE}/{target} is not an ancestor of {head[:10]} and the intent has no lease: amend it after rebasing")
+            raise CockpitError(
+                f"{REMOTE}/{target} is not an ancestor of {head[:10]} and the intent has no lease: amend it after rebasing"
+            )
         if lease != tip:
-            raise CockpitError(f"{REMOTE}/{target} moved since the intent was written ({lease[:10] or 'absent'} → {tip[:10]}): rebase and amend")
-        argv, how = ["git", "-C", repo, "push", f"--force-with-lease=refs/heads/{target}:{lease}", url, f"{head}:refs/heads/{target}"], f"force-with-lease on {lease[:10]}"
+            raise CockpitError(
+                f"{REMOTE}/{target} moved since the intent was written ({lease[:10] or 'absent'} → {tip[:10]}): rebase and amend"
+            )
+        argv, how = (
+            [
+                "git",
+                "-C",
+                repo,
+                "push",
+                f"--force-with-lease=refs/heads/{target}:{lease}",
+                url,
+                f"{head}:refs/heads/{target}",
+            ],
+            f"force-with-lease on {lease[:10]}",
+        )
     if dry_run:
         return f"would push ({how}): {REMOTE} {argv[-1]}"
     done = subprocess.run(argv, capture_output=True, text=True, check=False)

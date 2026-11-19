@@ -8,6 +8,7 @@ with today's value, as YAML to paste into the pack. It only prints: the pack is 
 wrote the lines keeps today's behaviour whatever the default becomes. Nothing here changes what a key means; the list
 is data for that later release and for a reader of the dump.
 """
+
 import json
 import os
 
@@ -30,6 +31,7 @@ def pending() -> dict:
 
 def _taken(row) -> bool:
     from .packeffective import DEFAULT, DEFAULT_FALSY
+
     return row["source"] in (DEFAULT, DEFAULT_FALSY)
 
 
@@ -48,6 +50,7 @@ def awaited(rows: dict) -> set:
 def _placed(files: dict, file: str, path: str) -> bool:
     """True when the pack already writes every block above that key, so adding the key adds no block."""
     from .packeffective import _raw_at
+
     if file != packkeys.PACK and not files[file]:
         return False
     above = path.rsplit(".", 1)[0] if "." in path else ""
@@ -63,6 +66,7 @@ def lines(pack, every: bool = False) -> list:
     out is still unset). With `every`, each key taken from a default; such a key inside a list item, or under a block
     the pack does not have, is listed with as_yaml false, since adding the block could itself change something."""
     from .packeffective import _files, rows_of
+
     listed = pending()
     files = _files(pack)
     found = []
@@ -71,15 +75,21 @@ def lines(pack, every: bool = False) -> list:
         if entry is None or "default" not in entry or not _taken(row) or "*" in key or "[]" in key:
             continue
         if isinstance(entry["default"], packkeys.Key):
-            continue   # the value is another key's, which the pack wrote or pins under that key
+            continue  # the value is another key's, which the pack wrote or pins under that key
         name = packkeys.label(entry)
         if name not in listed and not every:
             continue
         if packkeys.defaulted(entry, True, row["value"]):
             continue
         file, path = packkeys.split(key)
-        one = {"file": file, "key": path, "value": row["value"], "doc": entry["doc"], "pending": name in listed,
-               "as_yaml": name in listed or ("[" not in path and _placed(files, file, path))}
+        one = {
+            "file": file,
+            "key": path,
+            "value": row["value"],
+            "doc": entry["doc"],
+            "pending": name in listed,
+            "as_yaml": name in listed or ("[" not in path and _placed(files, file, path)),
+        }
         if name in listed:
             one.update(listed[name])
         found.append(one)
@@ -89,7 +99,8 @@ def lines(pack, every: bool = False) -> list:
 def _inline(value) -> str:
     """A value on one line, as YAML reads it back: plain where that fits on a line, else as JSON, which YAML reads too."""
     import yaml
-    text = yaml.safe_dump(value, default_flow_style=True, allow_unicode=True, width=10 ** 9)
+
+    text = yaml.safe_dump(value, default_flow_style=True, allow_unicode=True, width=10**9)
     if text.endswith("\n...\n"):
         text = text[:-5]
     text = text.strip()
@@ -134,7 +145,9 @@ def render(pack, every: bool = False, as_json: bool = False) -> str:
         _emit(tree, 0, out)
         for one in mine:
             if not one["as_yaml"]:
-                out.append(f"# not printed as a line (inside a list item, or under a block the pack does not have): "
-                           f"{one['key']} = {_inline(one['value'])}")
+                out.append(
+                    f"# not printed as a line (inside a list item, or under a block the pack does not have): "
+                    f"{one['key']} = {_inline(one['value'])}"
+                )
         documents.append("\n".join(out))
     return "\n---\n".join(documents)

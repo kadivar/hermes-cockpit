@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A halt marker stops every creator until the human resumes."""
+
 import json
 import os
 
@@ -52,4 +53,5 @@ def refuse(ticket: str) -> None:
     if not record:
         return
     from .errors import Conflict
+
     raise Conflict(describe(ticket, record))

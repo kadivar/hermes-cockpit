@@ -5,6 +5,7 @@
 Read-only and straight from the board's database and the lanes' transcripts, so it works when the gateway or the
 Desktop does not. `live` reads only the cards that are open, and each poll only what is newer than the last one.
 """
+
 import calendar
 import json
 import os
@@ -26,16 +27,50 @@ BOARD_SECONDS = 3.0
 HISTORY_MINUTES = 5
 RECENT_CLOSED = 8
 SEEN_ROWS = 6000
-SESSION_REFRESH = 15   # seconds before a card's sessions are looked up again (a retry opens a new one)
+SESSION_REFRESH = 15  # seconds before a card's sessions are looked up again (a retry opens a new one)
 TEXT_LINES = 4
-EVENTS = {"created": "new", "claimed": "claimed", "spawned": "started", "completed": "done", "crashed": "crashed",
-          "blocked": "blocked", "unblocked": "unblocked", "gave_up": "gave up", "worker_lost": "worker lost", "timed_out": "timed out"}
+EVENTS = {
+    "created": "new",
+    "claimed": "claimed",
+    "spawned": "started",
+    "completed": "done",
+    "crashed": "crashed",
+    "blocked": "blocked",
+    "unblocked": "unblocked",
+    "gave_up": "gave up",
+    "worker_lost": "worker lost",
+    "timed_out": "timed out",
+}
 BAD_EVENTS = {"crashed", "gave_up", "worker_lost", "timed_out", "blocked"}
-GLYPHS = {"running": "●", "ready": "○", "claimed": "◐", "blocked": "⊘", "review": "◇", "triage": "◌", "scheduled": "◷",
-          "todo": "○", "in_progress": "●", "done": "✓", "archived": "▪", "cancelled": "✗"}
+GLYPHS = {
+    "running": "●",
+    "ready": "○",
+    "claimed": "◐",
+    "blocked": "⊘",
+    "review": "◇",
+    "triage": "◌",
+    "scheduled": "◷",
+    "todo": "○",
+    "in_progress": "●",
+    "done": "✓",
+    "archived": "▪",
+    "cancelled": "✗",
+}
 ORDER = ("running", "in_progress", "claimed", "ready", "todo", "blocked", "review", "triage", "scheduled")
-STATUS_TONE = {"running": 42, "in_progress": 42, "claimed": 45, "ready": 75, "todo": 75, "blocked": 203, "review": 180,
-               "triage": 180, "scheduled": 245, "done": 244, "archived": 240, "cancelled": 240}
+STATUS_TONE = {
+    "running": 42,
+    "in_progress": 42,
+    "claimed": 45,
+    "ready": 75,
+    "todo": 75,
+    "blocked": 203,
+    "review": 180,
+    "triage": 180,
+    "scheduled": 245,
+    "done": 244,
+    "archived": 240,
+    "cancelled": 240,
+}
 LANE_TONES = (39, 208, 141, 44, 214, 170, 78, 111, 216, 147)
 # Agent text is untrusted: an escape sequence in it must not reach the terminal.
 CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\ud800-\udfff]")
@@ -64,7 +99,7 @@ def _width() -> int:
 
 
 def _clip(text: str, room: int) -> str:
-    return text if len(text) <= room else text[:max(room - 1, 1)] + "…"
+    return text if len(text) <= room else text[: max(room - 1, 1)] + "…"
 
 
 def _ago(seconds) -> str:
@@ -111,7 +146,9 @@ def _open_cards(pack, also=()) -> list:
     extra = ",".join("?" * len(also))
     where = f"status in ({marks})" + (f" or id in ({extra})" if also else "")
     try:
-        rows = connection.execute(f"select id, title, status, assignee, created_at from tasks where {where}", (*OPEN, *also)).fetchall()
+        rows = connection.execute(
+            f"select id, title, status, assignee, created_at from tasks where {where}", (*OPEN, *also)
+        ).fetchall()
     except sqlite3.Error:
         return []
     finally:
@@ -140,7 +177,7 @@ def board_rows(pack, now=None) -> list:
     try:
         for row in connection.execute("select * from task_runs order by id"):
             runs.setdefault(row["task_id"], []).append(row)
-    except sqlite3.Error:   # a board from before runs were kept
+    except sqlite3.Error:  # a board from before runs were kept
         runs = {}
     finally:
         connection.close()
@@ -156,17 +193,32 @@ def board_rows(pack, now=None) -> list:
         beat = _field(last, "last_heartbeat_at", 0)
         note = _field(last, "error", "") or _field(last, "summary", "")
         reason = _field(task, "block_reason", "")
-        rows.append({"id": _clean(task["id"]), "status": status, "lane": _clean(_field(task, "assignee", "")).replace("\n", " "), "ticket": ticket,
-                     "step": _step(title, ticket), "age": (end if status not in OPEN and end else now) - start,
-                     "closed": end or start, "beat": now - beat if beat and status in OPEN else None, "runs": len(mine),
-                     "crashes": sum(1 for run in mine if _field(run, "status") in ("crashed", "timed_out", "failed")),
-                     "note": _clean(reason or note).replace("\n", " ")})
+        rows.append(
+            {
+                "id": _clean(task["id"]),
+                "status": status,
+                "lane": _clean(_field(task, "assignee", "")).replace("\n", " "),
+                "ticket": ticket,
+                "step": _step(title, ticket),
+                "age": (end if status not in OPEN and end else now) - start,
+                "closed": end or start,
+                "beat": now - beat if beat and status in OPEN else None,
+                "runs": len(mine),
+                "crashes": sum(1 for run in mine if _field(run, "status") in ("crashed", "timed_out", "failed")),
+                "note": _clean(reason or note).replace("\n", " "),
+            }
+        )
     return rows
 
 
 def _filtered(rows, ticket="", lane="", status="") -> list:
-    return [row for row in rows if (not ticket or row["ticket"] == ticket) and (not lane or row["lane"] == lane)
-            and (not status or row["status"] == status)]
+    return [
+        row
+        for row in rows
+        if (not ticket or row["ticket"] == ticket)
+        and (not lane or row["lane"] == lane)
+        and (not status or row["status"] == status)
+    ]
 
 
 def _row_line(row, style, width) -> str:
@@ -176,7 +228,9 @@ def _row_line(row, style, width) -> str:
     if row["crashes"]:
         runs += style(f" !{row['crashes']}", 203)
     fixed = f"{row['id']:<11}{row['ticket']:<14}{_clip(row['step'], 16):<17}{_ago(row['age']):>6} {beat:<7}"
-    head = f" {style(GLYPHS.get(row['status'], '·'), tone)} {style(fixed[:11], 244)}{style.lane(row['lane'])} {fixed[11:]}"
+    head = (
+        f" {style(GLYPHS.get(row['status'], '·'), tone)} {style(fixed[:11], 244)}{style.lane(row['lane'])} {fixed[11:]}"
+    )
     room = width - 64 - len(re.sub(r"\033\[[0-9;]*m", "", runs))
     return f"{head}{runs} {style(_clip(row['note'], room), 245)}" if room > 8 and row["note"] else f"{head}{runs}"
 
@@ -275,12 +329,22 @@ class Feed:
         marks = ",".join("?" * len(EVENTS))
         try:
             if self.event_id is None:
-                rows = connection.execute(f"select e.*, t.title, t.assignee from task_events e join tasks t on t.id = e.task_id "
-                                          f"where e.kind in ({marks}) and e.created_at > ? order by e.id", (*EVENTS, self.start)).fetchall()
-                self.event_id = rows[-1]["id"] if rows else connection.execute("select coalesce(max(id), 0) from task_events").fetchone()[0]
+                rows = connection.execute(
+                    f"select e.*, t.title, t.assignee from task_events e join tasks t on t.id = e.task_id "
+                    f"where e.kind in ({marks}) and e.created_at > ? order by e.id",
+                    (*EVENTS, self.start),
+                ).fetchall()
+                self.event_id = (
+                    rows[-1]["id"]
+                    if rows
+                    else connection.execute("select coalesce(max(id), 0) from task_events").fetchone()[0]
+                )
             else:
-                rows = connection.execute(f"select e.*, t.title, t.assignee from task_events e join tasks t on t.id = e.task_id "
-                                          f"where e.kind in ({marks}) and e.id > ? order by e.id", (*EVENTS, self.event_id)).fetchall()
+                rows = connection.execute(
+                    f"select e.*, t.title, t.assignee from task_events e join tasks t on t.id = e.task_id "
+                    f"where e.kind in ({marks}) and e.id > ? order by e.id",
+                    (*EVENTS, self.event_id),
+                ).fetchall()
                 self.event_id = rows[-1]["id"] if rows else self.event_id
         except sqlite3.Error:
             return []
@@ -289,9 +353,17 @@ class Feed:
         found = []
         for row in rows:
             ticket = ticket_of(row["title"] or "") or ""
-            found.append({"kind": "event", "who": row["assignee"] or "board", "ticket": ticket, "card": row["task_id"], "bad": row["kind"] in BAD_EVENTS,
-                          "text": f"{EVENTS[row['kind']]} · {_step(row['title'] or '', ticket)}",
-                          "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["created_at"]))})
+            found.append(
+                {
+                    "kind": "event",
+                    "who": row["assignee"] or "board",
+                    "ticket": ticket,
+                    "card": row["task_id"],
+                    "bad": row["kind"] in BAD_EVENTS,
+                    "text": f"{EVENTS[row['kind']]} · {_step(row['title'] or '', ticket)}",
+                    "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["created_at"])),
+                }
+            )
         return found
 
     def _sessions(self, connection, card) -> list:
@@ -299,11 +371,19 @@ class Feed:
         if known and time.time() - known[0] < SESSION_REFRESH:
             return known[1]
         named = "%" + card["id"].replace("\\", "\\\\").replace("_", "\\_").replace("%", "\\%") + "%"
-        candidates = [row[0] for row in connection.execute("select distinct session_id from messages where role = 'user' and timestamp >= ? "
-                                                           "and content like ? escape '\\'", (float(card.get("created_at") or 0) - 60, named))]
+        candidates = [
+            row[0]
+            for row in connection.execute(
+                "select distinct session_id from messages where role = 'user' and timestamp >= ? "
+                "and content like ? escape '\\'",
+                (float(card.get("created_at") or 0) - 60, named),
+            )
+        ]
         found = []
-        for session in candidates:   # a session belongs to the card its first prompt names, as on the Live page
-            opener = connection.execute("select content from messages where session_id = ? and role = 'user' order by id limit 1", (session,)).fetchone()
+        for session in candidates:  # a session belongs to the card its first prompt names, as on the Live page
+            opener = connection.execute(
+                "select content from messages where session_id = ? and role = 'user' order by id limit 1", (session,)
+            ).fetchone()
             if _owner(str(opener[0] or "")) in ("", card["id"]):
                 found.append(session)
         self.sessions[card["id"]] = (time.time(), found)
@@ -327,7 +407,11 @@ class Feed:
     def poll(self) -> list:
         # one last read of a card that has just closed, for what it said at the end
         cards = _open_cards(self.pack, tuple(self.watching))
-        cards = [card for card in cards if (not self.ticket or card["ticket"] == self.ticket) and (not self.lane or card["assignee"] == self.lane)]
+        cards = [
+            card
+            for card in cards
+            if (not self.ticket or card["ticket"] == self.ticket) and (not self.lane or card["assignee"] == self.lane)
+        ]
         self.watching = {card["id"]: card for card in cards if card["status"] in OPEN}
         shown = cards
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(max(self.start, time.time() - 30)))
@@ -340,8 +424,14 @@ class Feed:
                 entries.append(event)
         fresh = []
         for entry in sorted(entries, key=lambda row: str(row.get("ts") or "")):
-            key = (entry.get("card"), entry.get("ts"), entry.get("kind"), str(entry.get("name") or ""), str(entry.get("text") or "")[:120],
-                   str(entry.get("summary") or "")[:120])
+            key = (
+                entry.get("card"),
+                entry.get("ts"),
+                entry.get("kind"),
+                str(entry.get("name") or ""),
+                str(entry.get("text") or "")[:120],
+                str(entry.get("summary") or "")[:120],
+            )
             if self._remember(key):
                 fresh.append(entry)
         self.since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 30))
@@ -353,7 +443,9 @@ def _status_line(rows, style, width, ticket="") -> str:
     waiting = sum(1 for row in rows if row["status"] in ("ready", "todo", "claimed"))
     blocked = sum(1 for row in rows if row["status"] == "blocked")
     parts = [f"{style.lane(row['lane']).rstrip()} {row['ticket']} {row['step']} {_ago(row['age'])}" for row in running]
-    left = f" {style('●', 42 if running else 244)} {len(running)} running · {waiting} waiting · {blocked} blocked" + (f" · {ticket}" if ticket else "")
+    left = f" {style('●', 42 if running else 244)} {len(running)} running · {waiting} waiting · {blocked} blocked" + (
+        f" · {ticket}" if ticket else ""
+    )
     tail = "   ".join(parts) or style("no card running", 244)
     used = len(re.sub(r"\033\[[0-9;]*m", "", left)) + 14
     plain = re.sub(r"\033\[[0-9;]*m", "", tail)
@@ -397,12 +489,12 @@ def run_board(pack, argv) -> int:
     if "--watch" not in flags or not tty:
         print("\n".join(render_board(pack, pick(), style, _width(), "--all" in flags)))
         return 0
-    signal.signal(signal.SIGTERM, _quit)   # the terminal comes back however it ends
+    signal.signal(signal.SIGTERM, _quit)  # the terminal comes back however it ends
     sys.stdout.write("\033[?1049h\033[?25l")
     try:
         while True:
             size = shutil.get_terminal_size((120, 30))
-            lines = render_board(pack, pick(), style, _width(), "--all" in flags)[:size.lines - 1]
+            lines = render_board(pack, pick(), style, _width(), "--all" in flags)[: size.lines - 1]
             sys.stdout.write("\033[H\033[J" + "\n".join(lines))
             sys.stdout.flush()
             time.sleep(BOARD_SECONDS)
@@ -456,7 +548,9 @@ def run_live(pack, argv) -> int:
                 return 0
             if pinned:
                 rows_on_screen = shutil.get_terminal_size((120, 30)).lines
-                line = _status_line(_filtered(board_rows(pack), ticket, found.get("--lane", "")), style, _width(), ticket)
+                line = _status_line(
+                    _filtered(board_rows(pack), ticket, found.get("--lane", "")), style, _width(), ticket
+                )
                 sys.stdout.write(f"\0337\033[{rows_on_screen};1H\033[2K{line}\0338")
                 sys.stdout.flush()
             time.sleep(POLL_SECONDS)

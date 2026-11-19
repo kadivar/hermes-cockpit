@@ -8,6 +8,7 @@ needs only the index, so masking works while the GPG key is locked. The index is
 restored and when a seat's store changes (a lane that ran Hermes's save_login). Current authenticator codes are
 masked from the seeds in the seat stores, where Hermes's own code can read them.
 """
+
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ MASK = "[secret]"
 
 def index_path() -> str:
     from .vault import vault_dir
+
     return os.path.join(vault_dir(), "scrub.index")
 
 
@@ -32,7 +34,11 @@ def seat_homes() -> list:
     homes = [hermes_home()]
     folder = os.path.join(hermes_home(), "profiles")
     if os.path.isdir(folder):
-        homes += [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if os.path.isdir(os.path.join(folder, name))]
+        homes += [
+            os.path.join(folder, name)
+            for name in sorted(os.listdir(folder))
+            if os.path.isdir(os.path.join(folder, name))
+        ]
     return homes
 
 
@@ -52,7 +58,10 @@ def _hermes_side():
         return None
     import importlib.util
     from .paths import PLUGIN_ROOT
-    spec = importlib.util.spec_from_file_location("cockpit_hermes_vault", os.path.join(PLUGIN_ROOT, "hermes_side", "vault.py"))
+
+    spec = importlib.util.spec_from_file_location(
+        "cockpit_hermes_vault", os.path.join(PLUGIN_ROOT, "hermes_side", "vault.py")
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -66,11 +75,15 @@ def _seat_sources(salt: str) -> list:
     if side is not None:
         return side.fingerprints(homes, salt, MIN_LEN)
     from .hermesrt import run_helper
-    return run_helper("vault", {"ops": [{"op": "fingerprints", "homes": homes, "salt": salt, "min_len": MIN_LEN}]})["results"][0]
+
+    return run_helper("vault", {"ops": [{"op": "fingerprints", "homes": homes, "salt": salt, "min_len": MIN_LEN}]})[
+        "results"
+    ][0]
 
 
 def _gpg_mtime() -> float:
     from .vault import _blob_path, _entry_paths
+
     paths = [_blob_path(), *_entry_paths()]
     return max((os.path.getmtime(path) for path in paths if os.path.isfile(path)), default=0.0)
 
@@ -82,6 +95,7 @@ def _gpg_source(salt: str, previous: dict, learned=(), wrote: bool = False) -> d
     init's empty vault adds nothing). A change nobody taught it marks the source locked."""
     from .errors import CockpitError
     from .vault import _items, sealed_to
+
     mtime = _gpg_mtime()
     if not sealed_to() or not mtime:
         return {"source": "gpg", "mtime": mtime, "entries": [], "locked": False}
@@ -91,15 +105,23 @@ def _gpg_source(salt: str, previous: dict, learned=(), wrote: bool = False) -> d
         kept = dict(previous or {"entries": []})
         fresh = [_entry(salt, value) for value in learned if len(str(value or "")) >= MIN_LEN]
         if fresh or wrote:
-            entries = list(kept.get("entries") or []) + [entry for entry in fresh if entry not in (kept.get("entries") or [])]
-            if kept.get("locked"):   # something entered the vault untaught before this write (a restore): the index stays behind, and says so
+            entries = list(kept.get("entries") or []) + [
+                entry for entry in fresh if entry not in (kept.get("entries") or [])
+            ]
+            if kept.get(
+                "locked"
+            ):  # something entered the vault untaught before this write (a restore): the index stays behind, and says so
                 return {**kept, "source": "gpg", "entries": entries, "locked": True, "mtime_now": mtime}
             return {"source": "gpg", "mtime": mtime, "entries": entries, "locked": False}
         kept.update({"source": "gpg", "locked": True, "mtime_now": mtime})
         return kept
     entries = []
     for item in items:
-        held = [(item or {}).get("secret"), (item or {}).get("otp"), *[row.get("secret") for row in (item or {}).get("history") or [] if isinstance(row, dict)]]
+        held = [
+            (item or {}).get("secret"),
+            (item or {}).get("otp"),
+            *[row.get("secret") for row in (item or {}).get("history") or [] if isinstance(row, dict)],
+        ]
         for raw in held:
             value = str(raw or "").split("|", 1)[0]
             if len(value) >= MIN_LEN:
@@ -138,14 +160,18 @@ def _stale(index: dict) -> bool:
             return True
         if not os.path.isfile(path) and path in known:
             return True
-    return known.get("gpg", 0.0) != _gpg_mtime() and not any(source.get("locked") for source in index.get("sources") or [])
+    return known.get("gpg", 0.0) != _gpg_mtime() and not any(
+        source.get("locked") for source in index.get("sources") or []
+    )
 
 
 def current() -> dict:
     """The index, rebuilt first when a store changed since it was written. No store at all is an empty index."""
     index = load()
     if not index or _stale(index):
-        has_store = any(os.path.isfile(os.path.join(home, "vault", "vault.json.enc")) for home in seat_homes()) or _gpg_mtime()
+        has_store = (
+            any(os.path.isfile(os.path.join(home, "vault", "vault.json.enc")) for home in seat_homes()) or _gpg_mtime()
+        )
         if not has_store and not index:
             return {}
         index = rebuild(index)
@@ -176,11 +202,11 @@ def spans(text: str, index=None) -> list:
     found = []
     body = text[:SCAN_LIMIT]
     for start in range(0, len(body) - width + 1):
-        candidates = by_prefix.get(_hash(salt, body[start:start + width]))
+        candidates = by_prefix.get(_hash(salt, body[start : start + width]))
         if not candidates:
             continue
         for length, digest in candidates:
-            if _hash(salt, body[start:start + length]) == digest:
+            if _hash(salt, body[start : start + length]) == digest:
                 found.append((start, start + length))
     return found
 
@@ -201,6 +227,7 @@ def _codes() -> list:
 def scrub(text: str) -> str:
     """The text with every stored secret and every current authenticator code masked."""
     import re
+
     if not isinstance(text, str) or not text:
         return text
     merged = []

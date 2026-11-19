@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Setup renders every seat from the pack (profile, soul, skills, plugins, crons) and doctor names what differs."""
+
 import io
 import json
 import os
@@ -15,10 +16,13 @@ from cockpitlib.pack import load
 from tests.both_packs import PACKS, ROOT, _client, _other, _plugged
 
 
-@pytest.mark.parametrize("pack_file,key,kind,raised", (
-    (PACKS[0], "slots", "worker", "worker-2"),
-    (PACKS[1], "reviewer", "reviewer", "reviewer-2"),
-))
+@pytest.mark.parametrize(
+    "pack_file,key,kind,raised",
+    (
+        (PACKS[0], "slots", "worker", "worker-2"),
+        (PACKS[1], "reviewer", "reviewer", "reviewer-2"),
+    ),
+)
 def test_lowering_a_seat_keeps_the_profile_and_assigns_no_card(env, pack_file, key, kind, raised, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -26,6 +30,7 @@ def test_lowering_a_seat_keeps_the_profile_and_assigns_no_card(env, pack_file, k
     from cockpitlib.lanes import free_lane, profile_dir
     from cockpitlib.settings import frozen
     from cockpitlib.setup import setup
+
     setup(pack)
     client = _client()
     intake_config = os.path.join(profile_dir("intake"), "config.yaml")
@@ -60,10 +65,12 @@ def test_lowering_a_seat_keeps_the_profile_and_assigns_no_card(env, pack_file, k
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_second_setup_fills_a_missing_seat_and_a_changed_schedule(env, pack_file, monkeypatch):
     import shutil
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import CRON_JOBS, cron_plan, cron_schedule, job_schedule, setup, _register_crons
+
     setup(pack)
     soul = os.path.join(profile_dir("worker-1"), "SOUL.md")
     open(soul, "w", encoding="utf-8").write("kept\n")
@@ -107,10 +114,12 @@ def test_second_setup_fills_a_missing_seat_and_a_changed_schedule(env, pack_file
 
     def run(argv, **_kwargs):
         calls.append(argv)
+
         class Result:
             returncode = 0
             stdout = ""
             stderr = ""
+
         return Result()
 
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
@@ -146,6 +155,7 @@ def test_second_setup_fills_a_missing_seat_and_a_changed_schedule(env, pack_file
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_one_setup_registers_the_cron_table_and_doctor_sees_it(env, pack_file, monkeypatch):
     import subprocess
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
@@ -190,7 +200,9 @@ def test_one_setup_registers_the_cron_table_and_doctor_sees_it(env, pack_file, m
     assert again["bumps"]["id"] == ids["bumps"]
     assert job_schedule(again["bumps"]) == cron_schedule(pack, "bumps", "0 0 * * 1-5")
     assert again["perf-sync"]["id"] != ids["perf-sync"]
-    assert {name: job["id"] for name, job in again.items() if name != "perf-sync"} == {name: ident for name, ident in ids.items() if name != "perf-sync"}
+    assert {name: job["id"] for name, job in again.items() if name != "perf-sync"} == {
+        name: ident for name, ident in ids.items() if name != "perf-sync"
+    }
 
     monkeypatch.setenv("PATH", "/nonexistent")
     with pytest.raises(CockpitError, match="hermes not found"):
@@ -201,6 +213,7 @@ def test_one_setup_registers_the_cron_table_and_doctor_sees_it(env, pack_file, m
 def test_every_seat_loads_the_plugin_and_doctor_names_one_that_does_not(env, pack_file, monkeypatch):
     import shutil
     import yaml
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.doctor import run as doctor_run
@@ -247,12 +260,16 @@ def test_every_seat_loads_the_plugin_and_doctor_names_one_that_does_not(env, pac
     root_link = env["home"] / "plugins" / "cockpit"
     os.remove(root_link)
     root_config = env["home"] / "config.yaml"
-    root_config.write_text(root_config.read_text(encoding="utf-8") + "platform_toolsets:\n  cli: []\n", encoding="utf-8")
+    root_config.write_text(
+        root_config.read_text(encoding="utf-8") + "platform_toolsets:\n  cli: []\n", encoding="utf-8"
+    )
     assert calls_tools(str(env["home"])) is False
     setup(pack)
     assert not os.path.lexists(root_link)
     assert not any(item.startswith("root ") for item in doctor_run(pack))
-    root_config.write_text(root_config.read_text(encoding="utf-8").replace("  cli: []\n", "  cli: [terminal]\n"), encoding="utf-8")
+    root_config.write_text(
+        root_config.read_text(encoding="utf-8").replace("  cli: []\n", "  cli: [terminal]\n"), encoding="utf-8"
+    )
     assert "root plugins/ lacks cockpit" in doctor_run(pack)
     root_config.write_text("plugins: [\n", encoding="utf-8")
     assert calls_tools(str(env["home"])) is True and plugin_enabled(str(env["home"])) is False
@@ -264,9 +281,18 @@ def test_every_seat_loads_the_plugin_and_doctor_names_one_that_does_not(env, pac
 
 # What each fixture attaches: acme a root plugin and a skill on every seat, bravo a plugin and a skill on some seats.
 EXTRAS = {
-    "acme": {"root": ["ledger-view"], "plugins": {}, "skills": {kind: ["house-style"] for kind in
-             ("intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")}},
-    "bravo": {"root": [], "plugins": {"worker": ["trace-tap"], "tester": ["trace-tap"]}, "skills": {"worker": ["bench-notes"]}},
+    "acme": {
+        "root": ["ledger-view"],
+        "plugins": {},
+        "skills": {
+            kind: ["house-style"] for kind in ("intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")
+        },
+    },
+    "bravo": {
+        "root": [],
+        "plugins": {"worker": ["trace-tap"], "tester": ["trace-tap"]},
+        "skills": {"worker": ["bench-notes"]},
+    },
 }
 
 
@@ -279,6 +305,7 @@ def test_extra_plugins_and_seat_skills_land_where_the_pack_puts_them(env, pack_f
     from cockpitlib.lanes import profile_dir, seats_from
     from cockpitlib.pack import _listed_providers, _plugin_providers, check_known_providers
     from cockpitlib.setup import plugin_enabled, plugin_present, setup
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     expected = EXTRAS[pack["name"]]
@@ -306,8 +333,11 @@ def test_extra_plugins_and_seat_skills_land_where_the_pack_puts_them(env, pack_f
                 assert plugin_present(folder, name) is attached and plugin_enabled(folder, name) is attached
                 if attached:
                     assert os.path.realpath(os.path.join(folder, "plugins", name)) == paths[name]
-            skills = sorted(entry for entry in os.listdir(os.path.join(folder, "skills"))
-                            if entry in {*sum(expected["skills"].values(), []), *sum(other["skills"].values(), [])})
+            skills = sorted(
+                entry
+                for entry in os.listdir(os.path.join(folder, "skills"))
+                if entry in {*sum(expected["skills"].values(), []), *sum(other["skills"].values(), [])}
+            )
             assert skills == expected["skills"].get(kind, [])
     assert doctor_run(pack) == []
 
@@ -320,8 +350,10 @@ def test_extra_plugins_and_seat_skills_land_where_the_pack_puts_them(env, pack_f
     skill = expected["skills"][skill_kind][0]
     os.remove(os.path.join(profile_dir(skill_lane), "skills", skill))
     label = seats_from(pack)[kind][0] if kind != "root" else "root"
-    assert {item for item in doctor_run(pack) if "lacks" in item} == {f"{label} plugins/ lacks {plugin}",
-                                                                       f"{skill_lane} skills/ lacks {skill}"}
+    assert {item for item in doctor_run(pack) if "lacks" in item} == {
+        f"{label} plugins/ lacks {plugin}",
+        f"{skill_lane} skills/ lacks {skill}",
+    }
     setup(pack)
     assert doctor_run(pack) == []
 
@@ -370,6 +402,7 @@ def test_a_provider_moved_off_a_kind_leaves_its_seats(env, pack_file, monkeypatc
     import yaml
     from cockpitlib.lanes import profile_dir, seats_from
     from cockpitlib.setup import plugin_present, setup
+
     ident = "relay-" + load(pack_file)["name"][0]
     copied = tmp_path / "packs" / "moved"
     shutil.copytree(os.path.dirname(pack_file), copied)
@@ -406,6 +439,7 @@ def test_a_pack_skill_and_a_cockpit_skill_of_one_name_both_resolve(env, pack_fil
     from cockpitlib.pack import find_skill, plugin_root
     from cockpitlib.paths import qa
     from cockpitlib.setup import setup
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     own = os.path.join(os.path.dirname(pack_file), "skills", "outbox", "SKILL.md")
@@ -457,6 +491,7 @@ def test_the_board_anchors_worktree_cards_where_the_pack_says(env, pack_file, mo
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.setup import setup
+
     expected = {"acme": str(env["workspace"]), "bravo": str(env["root"] / "repos" / "ledger")}[pack["name"]]
     marker = env["home"] / "kanban" / "boards" / pack["board"] / "board.json"
     setup(pack)
@@ -470,12 +505,15 @@ def test_the_board_anchors_worktree_cards_where_the_pack_says(env, pack_file, mo
     setup(pack)
     assert marker.stat().st_mtime_ns == stamp
     from cockpitlib.setup import _set_board_workdir
+
     marker.write_text("{not json", encoding="utf-8")
     _set_board_workdir(pack, str(marker))
     assert json.loads(marker.read_text(encoding="utf-8"))["default_workdir"] == expected
     meta["default_workdir"] = None
     marker.write_text(json.dumps(meta), encoding="utf-8")
-    with pytest.MonkeyPatch.context() as mp:   # nested: undo() on the fixture's monkeypatch would drop the env fixture's COCKPIT_* too
+    with (
+        pytest.MonkeyPatch.context() as mp
+    ):  # nested: undo() on the fixture's monkeypatch would drop the env fixture's COCKPIT_* too
         mp.setattr("cockpitlib.setup.shutil.which", lambda _name: None)
         with pytest.raises(CockpitError, match="board_workdir needs the hermes command"):
             _set_board_workdir(pack, str(marker))
@@ -486,12 +524,35 @@ def test_the_board_anchors_worktree_cards_where_the_pack_says(env, pack_file, mo
 
 # What each fixture renders: its MCP servers by seat kind, and its plain env values by seat kind.
 SEAT_RENDER = {
-    "acme": {"mcp": {"reviewer": {"docs": {"command": "fixture-docs-mcp", "args": ["--stdio"], "env": {"DOCS_TOKEN": "${DOCS_TOKEN}"},
-                                           "tools": {"include": ["search", "get_page"]}}}},
-             "env": {kind: {"ACME_REGION": "eu-1"} for kind in ("intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")}},
-    "bravo": {"mcp": {kind: {"fleet": {"url": "https://mcp.north.test/sse", "headers": {"Authorization": "${NORTH_MCP_AUTH}"},
-                                       "tools": {"exclude": ["deploy_*"]}}} for kind in ("intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")},
-              "env": {"worker": {"NORTH_ZONE": "b"}}},
+    "acme": {
+        "mcp": {
+            "reviewer": {
+                "docs": {
+                    "command": "fixture-docs-mcp",
+                    "args": ["--stdio"],
+                    "env": {"DOCS_TOKEN": "${DOCS_TOKEN}"},
+                    "tools": {"include": ["search", "get_page"]},
+                }
+            }
+        },
+        "env": {
+            kind: {"ACME_REGION": "eu-1"}
+            for kind in ("intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")
+        },
+    },
+    "bravo": {
+        "mcp": {
+            kind: {
+                "fleet": {
+                    "url": "https://mcp.north.test/sse",
+                    "headers": {"Authorization": "${NORTH_MCP_AUTH}"},
+                    "tools": {"exclude": ["deploy_*"]},
+                }
+            }
+            for kind in ("intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")
+        },
+        "env": {"worker": {"NORTH_ZONE": "b"}},
+    },
 }
 
 
@@ -500,6 +561,7 @@ def test_seats_get_the_packs_mcp_servers_and_env_and_no_secret_value(env, pack_f
     import shutil
     import subprocess
     import yaml
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     expected = SEAT_RENDER[pack["name"]]
@@ -507,6 +569,7 @@ def test_seats_get_the_packs_mcp_servers_and_env_and_no_secret_value(env, pack_f
     from cockpitlib.errors import PackError
     from cockpitlib.lanes import profile_dir, seats_from
     from cockpitlib.setup import _pack_env_names, seat_drift, setup
+
     setup(pack)
     for kind, lanes in seats_from(pack).items():
         for lane in lanes:
@@ -531,7 +594,10 @@ def test_seats_get_the_packs_mcp_servers_and_env_and_no_secret_value(env, pack_f
     open(path, "w", encoding="utf-8").write(text.replace(f"{key}=changed\n", ""))
     assert seat_drift(pack) == [f"seat drift {lane} (cockpit setup --rerender --seat {lane})"]
     setup(pack, rerender=True, seat=lane)
-    assert f"{key}={values[key]}" in open(path, encoding="utf-8").read() and "MINE=kept" in open(path, encoding="utf-8").read()
+    assert (
+        f"{key}={values[key]}" in open(path, encoding="utf-8").read()
+        and "MINE=kept" in open(path, encoding="utf-8").read()
+    )
 
     # Secrets come from an env file outside every git tree, mode 600; doctor says when one is not.
     copied = tmp_path / "packs" / pack["name"]
@@ -547,7 +613,10 @@ def test_seats_get_the_packs_mcp_servers_and_env_and_no_secret_value(env, pack_f
     secured = load(str(copied / "pack.yaml"))
     assert _env_file_problems(secured) == []
     setup(secured, rerender=True, seat="tester-1")
-    assert f"TRACKER_TOKEN=tok-{pack['name']}" in open(os.path.join(profile_dir("tester-1"), ".env"), encoding="utf-8").read()
+    assert (
+        f"TRACKER_TOKEN=tok-{pack['name']}"
+        in open(os.path.join(profile_dir("tester-1"), ".env"), encoding="utf-8").read()
+    )
     assert f"tok-{pack['name']}" not in (copied / "pack.yaml").read_text(encoding="utf-8")
     secret_file.chmod(0o644)
     assert _env_file_problems(secured) == [f"env file {secret_file} is readable by others (chmod 600)"]
@@ -568,8 +637,10 @@ def test_seats_get_the_packs_mcp_servers_and_env_and_no_secret_value(env, pack_f
 
 
 # Each fixture's block for its own extra plugin, as that plugin's validator returns it.
-PLUGIN_BLOCKS = {"acme": ("ledger-view", {"pages": 3, "currency": "EUR"}, {"pages": "many"}, "pages must be a whole number"),
-                 "bravo": ("trace-tap", {"sample_rate": 0.25}, {"sample_rate": 3}, "sample_rate is between 0 and 1")}
+PLUGIN_BLOCKS = {
+    "acme": ("ledger-view", {"pages": 3, "currency": "EUR"}, {"pages": "many"}, "pages must be a whole number"),
+    "bravo": ("trace-tap", {"sample_rate": 0.25}, {"sample_rate": 3}, "sample_rate is between 0 and 1"),
+}
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -580,6 +651,7 @@ def test_another_plugins_block_is_checked_by_that_plugin(env, pack_file, monkeyp
     from cockpitlib.errors import PackError
     from cockpitlib.pack import plugin_block
     from cockpitlib.setup import setup
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     name, normalized, wrong, message = PLUGIN_BLOCKS[pack["name"]]
@@ -587,7 +659,10 @@ def test_another_plugins_block_is_checked_by_that_plugin(env, pack_file, monkeyp
     copied = tmp_path / "packs" / pack["name"]
     shutil.copytree(os.path.dirname(pack_file), copied)
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
-    for block, expected in ((wrong, f"plugins.{name}: {message}"), ({"cockpit": {}}, "plugins maps another plugin's name to its block")):
+    for block, expected in (
+        (wrong, f"plugins.{name}: {message}"),
+        ({"cockpit": {}}, "plugins maps another plugin's name to its block"),
+    ):
         raw["plugins"] = {name: block} if "cockpit" not in block else block
         (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(expected)):
@@ -614,14 +689,30 @@ def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file
         return open(os.path.join(profile_dir(lane), "SOUL.md"), encoding="utf-8").read()
 
     worker = soul("worker-1")
-    for phrase in ("`cockpit gate --background`", "`cockpit gate --wait <id>`", "`cockpit gate --baseline`", "Never start a second run",
-                   "Never pipe it through `tail`"):
+    for phrase in (
+        "`cockpit gate --background`",
+        "`cockpit gate --wait <id>`",
+        "`cockpit gate --baseline`",
+        "Never start a second run",
+        "Never pipe it through `tail`",
+    ):
         assert phrase in worker
     reviewer = soul("reviewer")
-    for phrase in ("`delegate_task`", "up to three subagents", "never for a verdict", "read its cited lines yourself with `read_file`"):
+    for phrase in (
+        "`delegate_task`",
+        "up to three subagents",
+        "never for a verdict",
+        "read its cited lines yourself with `read_file`",
+    ):
         assert phrase in reviewer
     tester = soul("tester-1")
-    for phrase in ("Log out of your own account", "do exactly the approved step and nothing else", "log in again with your own account", "the human's own session", "An undo is a new request."):
+    for phrase in (
+        "Log out of your own account",
+        "do exactly the approved step and nothing else",
+        "log in again with your own account",
+        "the human's own session",
+        "An undo is a new request.",
+    ):
         assert phrase in tester
     assert "PRIVILEGED LOGIN NEEDED · <environment> · <step> · <why>" in tester
 
@@ -633,8 +724,10 @@ def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file
         names.update(str(store["name"]) for store in each["stores"])
     names.discard("master")
     import re
+
     # Cockpit's own soul text names no adopter. A pack's soul additions may; they are its own words.
     import glob
+
     for path in glob.glob(os.path.join(ROOT, "souls", "*.md")):
         text = open(path, encoding="utf-8").read()
         assert not [name for name in names if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text)], path
@@ -647,6 +740,7 @@ def test_a_seat_carries_the_packs_settings_under_the_ones_cockpit_owns(env, pack
     from cockpitlib.errors import PackError
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import seat_drift, setup
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
@@ -684,8 +778,14 @@ def test_a_seat_carries_the_packs_settings_under_the_ones_cockpit_owns(env, pack
     text = (copied / "pack.yaml").read_text(encoding="utf-8")
     assert "  intake:\n" not in text
     for bad, message in (
-        ("  intake:\n    hermes:\n      hooks_auto_accept: true\n", "intake.hermes: hooks_auto_accept is set by cockpit"),
-        ("  intake:\n    hermes:\n      model:\n        provider: other\n", "intake.hermes: model.provider is set by cockpit"),
+        (
+            "  intake:\n    hermes:\n      hooks_auto_accept: true\n",
+            "intake.hermes: hooks_auto_accept is set by cockpit",
+        ),
+        (
+            "  intake:\n    hermes:\n      model:\n        provider: other\n",
+            "intake.hermes: model.provider is set by cockpit",
+        ),
         ("  planner:\n    hermes: {}\n", "seat_config planner: not a seat kind"),
         ("  intake:\n    mood: calm\n", "seat_config intake: mood is not a seat field"),
         ("  intake: nope\n", "seat_config intake must be a mapping"),
@@ -706,6 +806,7 @@ def test_a_seat_soul_carries_the_packs_text_and_a_rerender_brings_it_back(env, p
     from cockpitlib.errors import CockpitError
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import ROOT_SOUL_BEGIN, seat_drift, setup
+
     copied = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
     shutil.copytree(os.path.dirname(pack_file), copied)
     pack_path = str(copied / "pack.yaml")
@@ -719,7 +820,9 @@ def test_a_seat_soul_carries_the_packs_text_and_a_rerender_brings_it_back(env, p
     def soul(lane):
         return open(os.path.join(profile_dir(lane), "SOUL.md"), encoding="utf-8").read()
 
-    own_kind = next(kind for kind, block in pack["seat_config"].items() if kind not in ("_common", "root") and block.get("soul"))
+    own_kind = next(
+        kind for kind, block in pack["seat_config"].items() if kind not in ("_common", "root") and block.get("soul")
+    )
     lane = {"tester": "tester-1", "worker": "worker-1"}.get(own_kind, own_kind)
     text = soul(lane)
     assert f"for the {pack['name']} fixture" in text and f"for the {other['name']} fixture" not in text
@@ -746,7 +849,10 @@ def test_a_seat_soul_carries_the_packs_text_and_a_rerender_brings_it_back(env, p
     assert len(backups) == 1 and backups[0].read_text(encoding="utf-8") == before
     assert not list((env["home"] / "backups" / "profiles").glob("*/gatekeeper"))
 
-    (copied / "pack.yaml").write_text((copied / "pack.yaml").read_text(encoding="utf-8").replace("  root:\n    soul: souls/root.md\n", ""), encoding="utf-8")
+    (copied / "pack.yaml").write_text(
+        (copied / "pack.yaml").read_text(encoding="utf-8").replace("  root:\n    soul: souls/root.md\n", ""),
+        encoding="utf-8",
+    )
     setup(load(pack_path))
     assert root_soul.read_text(encoding="utf-8") == "The human's own words stay.\n"
     assert main(["setup", "--seat", lane]) == 2
@@ -759,6 +865,7 @@ def test_a_seat_memory_starts_from_the_packs_seed_and_keeps_what_the_lane_wrote(
     import shutil
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import KERNEL_SEED, setup
+
     copied = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
     shutil.copytree(os.path.dirname(pack_file), copied)
     pack_path = str(copied / "pack.yaml")
@@ -802,6 +909,7 @@ def test_the_resume_hook_is_the_pre_model_call(env, pack_file, monkeypatch):
     from cockpitlib.paths import hermes_home
     from cockpitlib.resume import hook_registered
     from cockpitlib.setup import setup
+
     path = os.path.join(hermes_home(), "config.yaml")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, "w", encoding="utf-8").write("hooks:\n  pre_tool_call:\n    - command: /tmp/resume-context.sh\n")
@@ -819,11 +927,13 @@ def test_the_resume_hook_is_the_pre_model_call(env, pack_file, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_doctor_lists_every_seat_whose_profile_differs(env, pack_file, monkeypatch):
     import copy
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import _render_seat, seat_drift
+
     changed = copy.deepcopy(pack)
     changed["providers"]["judgment"]["model"] = f"model-{pack['name']}"
     changed["providers"]["judgment"]["context_length"] = 4096
@@ -837,19 +947,28 @@ def test_doctor_lists_every_seat_whose_profile_differs(env, pack_file, monkeypat
     folder = profile_dir("intake")
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, "SOUL.md"), "w", encoding="utf-8").write(rendered["soul"])
-    open(os.path.join(folder, "config.yaml"), "w", encoding="utf-8").write(rendered["config"].replace(f"model-{pack['name']}", other_model))
+    open(os.path.join(folder, "config.yaml"), "w", encoding="utf-8").write(
+        rendered["config"].replace(f"model-{pack['name']}", other_model)
+    )
     review = _render_seat(changed, "reviewer", "reviewer")
     reviewer = profile_dir("reviewer")
     os.makedirs(reviewer, exist_ok=True)
     open(os.path.join(reviewer, "SOUL.md"), "w", encoding="utf-8").write("other soul\n")
     open(os.path.join(reviewer, "config.yaml"), "w", encoding="utf-8").write(review["config"])
     drifted = seat_drift(changed)
-    assert "seat drift intake (cockpit setup --rerender --seat intake)" in drifted and "seat drift reviewer (cockpit setup --rerender --seat reviewer)" in drifted
+    assert (
+        "seat drift intake (cockpit setup --rerender --seat intake)" in drifted
+        and "seat drift reviewer (cockpit setup --rerender --seat reviewer)" in drifted
+    )
     open(os.path.join(folder, "config.yaml"), "w", encoding="utf-8").write(rendered["config"])
     from cockpitlib.setup import _write_seat_env
+
     _write_seat_env(changed, "intake", os.path.join(folder, ".env"), "intake")
     fixed = seat_drift(changed)
-    assert "seat drift intake (cockpit setup --rerender --seat intake)" not in fixed and "seat drift reviewer (cockpit setup --rerender --seat reviewer)" in fixed
+    assert (
+        "seat drift intake (cockpit setup --rerender --seat intake)" not in fixed
+        and "seat drift reviewer (cockpit setup --rerender --seat reviewer)" in fixed
+    )
     broken = copy.deepcopy(changed)
     broken["providers"]["judgment"] = "nope"
     failed = seat_drift(broken)
@@ -866,6 +985,7 @@ def test_a_missing_calendar_does_not_copy_the_other_pack(env, pack_file):
     from cockpitlib.pack import policy
     from cockpitlib.settings import load as load_settings
     from cockpitlib.setup import cron_schedule
+
     assert pack["working_days"] != other["working_days"]
     assert load_settings(pack)["shared_chrome_hours"] == pack["shared_chrome_hours"]
     assert load_settings(pack)["shared_chrome_hours"] != other["shared_chrome_hours"]
@@ -881,6 +1001,7 @@ def test_cron_hours_come_from_the_pack(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     from cockpitlib.setup import CRON_JOBS, cron_schedule
+
     timed = {"standup", "bumps", "export", "morning-digest", "perf-sync", "advisories"}
     for name, default, _script in CRON_JOBS:
         for hour in (8, 9, 11, 12, 15):
@@ -895,7 +1016,9 @@ def test_cron_hours_come_from_the_pack(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS[:1])
-def test_a_seat_raised_in_the_settings_is_set_up_the_same_as_one_the_pack_declares(env, pack_file, monkeypatch, tmp_path):
+def test_a_seat_raised_in_the_settings_is_set_up_the_same_as_one_the_pack_declares(
+    env, pack_file, monkeypatch, tmp_path
+):
     """A seat is its config *and* its plugins, and the config names a provider only a plugin supplies.
 
     The Settings page writes the owner's seat count to the settings, and dispatch reads it from there,
@@ -906,6 +1029,7 @@ def test_a_seat_raised_in_the_settings_is_set_up_the_same_as_one_the_pack_declar
     from cockpitlib.lanes import profile_dir, seats_from
     from cockpitlib.settings import ensure_seat_profiles, load as settings_load, save
     from cockpitlib.setup import setup
+
     plugged = _plugged(pack_file, tmp_path)
     monkeypatch.setenv("COCKPIT_PACK", plugged)
     pack = load(plugged)
@@ -935,6 +1059,7 @@ def test_an_hh_mm_time_gives_the_cron_its_minute_and_a_bad_time_is_refused(env, 
     from cockpitlib.errors import PackError
     from cockpitlib.setup import cron_schedule
     from cockpitlib.window import clock
+
     pack = load(pack_file)
     hour, minute = clock(pack["hours"]["bumps"])
     assert cron_schedule(pack, "bumps", "x").startswith(f"{minute} {hour} ") and minute != 0
@@ -944,18 +1069,27 @@ def test_an_hh_mm_time_gives_the_cron_its_minute_and_a_bad_time_is_refused(env, 
     copied = tmp_path / "packs" / name
     shutil.copytree(os.path.dirname(pack_file), copied)
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
-    for value, message in (({"bumps": "25:00"}, "hours.bumps: a time is a whole hour or HH:MM"), ({"perf": "noon"}, "hours.perf"),
-                           ({"ci_settle_minutes": 0}, "hours.ci_settle_minutes is a number above zero")):
-        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "hours": {**raw["hours"], **value}}, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    for value, message in (
+        ({"bumps": "25:00"}, "hours.bumps: a time is a whole hour or HH:MM"),
+        ({"perf": "noon"}, "hours.perf"),
+        ({"ci_settle_minutes": 0}, "hours.ci_settle_minutes is a number above zero"),
+    ):
+        (copied / "pack.yaml").write_text(
+            yaml.safe_dump({**raw, "hours": {**raw["hours"], **value}}, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
+        )
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_named_prompts_fill_souls_and_kickoff_text_and_a_missing_one_turns_doctor_red(env, pack_file, monkeypatch, tmp_path):
+def test_named_prompts_fill_souls_and_kickoff_text_and_a_missing_one_turns_doctor_red(
+    env, pack_file, monkeypatch, tmp_path
+):
     import shutil
     import yaml
     from cockpitlib.errors import PackError
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = _other(pack)
@@ -964,25 +1098,33 @@ def test_named_prompts_fill_souls_and_kickoff_text_and_a_missing_one_turns_docto
     from cockpitlib.paths import records_name
     from cockpitlib.prompts import path_of, resolve
     from cockpitlib.setup import _soul
+
     own = open(pack["prompts"]["plan-format"], encoding="utf-8").read().strip()
     theirs = open(other["prompts"]["plan-format"], encoding="utf-8").read().strip()
     assert own != theirs
     soul = _soul(pack, "intake", "intake")
-    assert own in soul and theirs not in soul and "{{prompt:" not in soul and "{{RECORDS}}" not in _soul(pack, "worker-1", "worker")
+    assert (
+        own in soul
+        and theirs not in soul
+        and "{{prompt:" not in soul
+        and "{{RECORDS}}" not in _soul(pack, "worker-1", "worker")
+    )
     assert f"`{records_name()}/qa`" in _soul(pack, "reviewer", "reviewer")
     named = "handover" if "handover" in pack["prompts"] else "plan-format"
     assert own in kickoff_text(pack, "TASK-1", "intake", f"please {{{{prompt:{named}}}}}")
     with pytest.raises(CockpitError, match="no prompt nowhere"):
         resolve(pack, "{{prompt:nowhere}}")
     bare = {key: value for key, value in pack.items() if key != "prompts"}
-    assert path_of(bare, "plan-format").endswith(os.path.join("prompts", "plan-format.md"))      # cockpit's own default
+    assert path_of(bare, "plan-format").endswith(os.path.join("prompts", "plan-format.md"))  # cockpit's own default
     assert path_of(bare, "nowhere") == ""
     assert not any(item.startswith("prompt ") for item in doctor_run(pack))
     name = os.path.basename(os.path.dirname(pack_file))
     copied = tmp_path / "packs" / name
     shutil.copytree(os.path.dirname(pack_file), copied)
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
-    (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "prompts": {"plan-format": "prompts/gone.md"}}, sort_keys=False), encoding="utf-8")
+    (copied / "pack.yaml").write_text(
+        yaml.safe_dump({**raw, "prompts": {"plan-format": "prompts/gone.md"}}, sort_keys=False), encoding="utf-8"
+    )
     broken = load(str(copied / "pack.yaml"))
     assert f"prompt plan-format missing: {copied / 'prompts' / 'gone.md'}" in doctor_run(broken)
     for value in ({"Bad Name": "x"}, ["x"], {"ok": ""}):
@@ -995,9 +1137,11 @@ def test_named_prompts_fill_souls_and_kickoff_text_and_a_missing_one_turns_docto
 def test_two_seats_of_every_role_render_every_seat(env, pack_file, monkeypatch, tmp_path):
     import shutil
     import yaml
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     from cockpitlib.lanes import profile_dir, seats_from
     from cockpitlib.setup import setup
+
     name = os.path.basename(os.path.dirname(pack_file))
     copied = tmp_path / "packs" / name
     shutil.copytree(os.path.dirname(pack_file), copied)
@@ -1006,7 +1150,11 @@ def test_two_seats_of_every_role_render_every_seat(env, pack_file, monkeypatch, 
     (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
     pack = load(str(copied / "pack.yaml"))
     seats = seats_from(pack)
-    assert seats["intake"] == ["intake", "intake-2"] and seats["worker"] == ["worker-1", "worker-2"] and seats["tester"] == ["tester-1", "tester-2"]
+    assert (
+        seats["intake"] == ["intake", "intake-2"]
+        and seats["worker"] == ["worker-1", "worker-2"]
+        and seats["tester"] == ["tester-1", "tester-2"]
+    )
     setup(pack)
     for lane in [lane for names in seats.values() for lane in names]:
         assert os.path.isfile(os.path.join(profile_dir(lane), "config.yaml")), lane
@@ -1019,18 +1167,32 @@ def test_the_advisories_block_and_its_schedule_come_from_the_pack(env, pack_file
     import yaml
     from cockpitlib.errors import PackError
     from cockpitlib.setup import cron_schedule
+
     pack = load(pack_file)
-    assert cron_schedule(pack, "advisories", "30m") == f"{pack['advisories']['minutes']}m" != cron_schedule(_other(pack), "advisories", "30m")
+    assert (
+        cron_schedule(pack, "advisories", "30m")
+        == f"{pack['advisories']['minutes']}m"
+        != cron_schedule(_other(pack), "advisories", "30m")
+    )
     assert cron_schedule({**pack, "advisories": None}, "advisories", "30m") == "30m"
     name = os.path.basename(os.path.dirname(pack_file))
     copied = tmp_path / "packs" / name
     shutil.copytree(os.path.dirname(pack_file), copied)
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
-    for value, message in (([], "advisories takes sources"), ({"feeds": []}, "advisories takes sources"),
-                           ({"sources": ["mailing-list"]}, "advisories.sources names sources"), ({"sources": []}, "advisories.sources names sources"),
-                           ({"alert": {"critical": "yes"}}, "advisories.alert takes"), ({"alert": {"high_days": -1}}, "advisories.alert takes"),
-                           ({"alert": {"loud": True}}, "advisories.alert takes"), ({"minutes": 1}, "advisories.minutes"), ({"minutes": True}, "advisories.minutes")):
-        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "advisories": value}, sort_keys=False), encoding="utf-8")
+    for value, message in (
+        ([], "advisories takes sources"),
+        ({"feeds": []}, "advisories takes sources"),
+        ({"sources": ["mailing-list"]}, "advisories.sources names sources"),
+        ({"sources": []}, "advisories.sources names sources"),
+        ({"alert": {"critical": "yes"}}, "advisories.alert takes"),
+        ({"alert": {"high_days": -1}}, "advisories.alert takes"),
+        ({"alert": {"loud": True}}, "advisories.alert takes"),
+        ({"minutes": 1}, "advisories.minutes"),
+        ({"minutes": True}, "advisories.minutes"),
+    ):
+        (copied / "pack.yaml").write_text(
+            yaml.safe_dump({**raw, "advisories": value}, sort_keys=False), encoding="utf-8"
+        )
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
 
@@ -1043,19 +1205,26 @@ def test_the_daily_standup_note_is_on_by_default_and_the_pack_can_turn_it_off(en
     from cockpitlib.errors import CockpitError, PackError
     from cockpitlib.ops import standup_draft
     from cockpitlib.setup import CRON_JOBS, cron_plan, cron_schedule, standup_enabled
+
     pack = load(pack_file)
     assert standup_enabled(pack) is True, "on by default"
     copied = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
     shutil.copytree(os.path.dirname(pack_file), copied)
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
-    (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "standup_enabled": "no"}, sort_keys=False), encoding="utf-8")
+    (copied / "pack.yaml").write_text(
+        yaml.safe_dump({**raw, "standup_enabled": "no"}, sort_keys=False), encoding="utf-8"
+    )
     with pytest.raises(PackError, match="standup_enabled"):
         load(str(copied / "pack.yaml"))
-    (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "standup_enabled": False}, sort_keys=False), encoding="utf-8")
+    (copied / "pack.yaml").write_text(
+        yaml.safe_dump({**raw, "standup_enabled": False}, sort_keys=False), encoding="utf-8"
+    )
     off = load(str(copied / "pack.yaml"))
     assert standup_enabled(off) is False
-    jobs = [{"name": name, "id": f"id-{name}", "schedule": {"kind": "cron", "expr": cron_schedule(off, name, default)}}
-            for name, default, _script in CRON_JOBS]
+    jobs = [
+        {"name": name, "id": f"id-{name}", "schedule": {"kind": "cron", "expr": cron_schedule(off, name, default)}}
+        for name, default, _script in CRON_JOBS
+    ]
     planned = cron_plan(jobs, off)
     assert planned == [{"op": "remove", "name": "standup", "schedule": "", "script": "standup.sh", "id": "id-standup"}]
     assert all(row["name"] != "standup" for row in cron_plan(None, off)), "never created while off"
@@ -1065,7 +1234,9 @@ def test_the_daily_standup_note_is_on_by_default_and_the_pack_can_turn_it_off(en
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_dependency(env, pack_file, monkeypatch, tmp_path):
+def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_dependency(
+    env, pack_file, monkeypatch, tmp_path
+):
     # Two plugins can claim one provider id; nothing errors, the seat just runs on the wrong one. Its root sessions show
     # it two in a row; one session elsewhere is a fallback or a /model switch, and a delegated child may run elsewhere.
     import sqlite3
@@ -1074,6 +1245,7 @@ def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_depen
     from cockpitlib import doctor
     from cockpitlib.lanes import profile_dir, seats_from
     from cockpitlib.setup import setup
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     setup(pack)
@@ -1090,40 +1262,56 @@ def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_depen
 
     def resolver(name, request):
         # Hermes's alias table, as hermes_side/plugins.py `canonical` answers from it.
-        return {"results": [{item: {"an-alias": configured.lower()}.get(item.lower(), item.lower()) for item in request["ops"][0]["names"]}]}
+        return {
+            "results": [
+                {
+                    item: {"an-alias": configured.lower()}.get(item.lower(), item.lower())
+                    for item in request["ops"][0]["names"]
+                }
+            ]
+        }
+
     monkeypatch.setattr("cockpitlib.hermesrt.run_helper", resolver)
-    session("old", "someone-else", -10 ** 6 - 60)
+    session("old", "someone-else", -(10**6) - 60)
     session("one", "someone-else", 1)
-    assert doctor.provider_problems(pack) == []          # one session elsewhere is not a claim
-    session("child", configured, 2, parent="one")        # a delegated child does not count either way
+    assert doctor.provider_problems(pack) == []  # one session elsewhere is not a claim
+    session("child", configured, 2, parent="one")  # a delegated child does not count either way
     session("two", "Someone-Else", 3)
     session("empty", "", 4)
-    expected = (f"{lane} ran its last two sessions on provider Someone-Else, configured {configured}: "
-                f"another provider plugin may claim {configured}")
+    expected = (
+        f"{lane} ran its last two sessions on provider Someone-Else, configured {configured}: "
+        f"another provider plugin may claim {configured}"
+    )
     assert doctor.provider_problems(pack) == [expected]
     assert expected in doctor.run(pack)
-    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", lambda name, request: (_ for _ in ()).throw(RuntimeError("no hermes")))
+    monkeypatch.setattr(
+        "cockpitlib.hermesrt.run_helper", lambda name, request: (_ for _ in ()).throw(RuntimeError("no hermes"))
+    )
     assert doctor.provider_problems(pack) == [expected]  # Hermes cannot resolve the names: still reported
     monkeypatch.setattr("cockpitlib.hermesrt.run_helper", resolver)
     config_path = os.path.join(folder, "config.yaml")
     aliased = yaml.safe_load(open(config_path, encoding="utf-8"))
     aliased["model"]["provider"] = "someone-else-alias"
     resolved = {"someone-else-alias": "someone-else"}
-    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", lambda name, request: {"results": [
-        {item: resolved.get(item.lower(), item.lower()) for item in request["ops"][0]["names"]}]})
+    monkeypatch.setattr(
+        "cockpitlib.hermesrt.run_helper",
+        lambda name, request: {
+            "results": [{item: resolved.get(item.lower(), item.lower()) for item in request["ops"][0]["names"]}]
+        },
+    )
     stamp = os.path.getmtime(config_path)
     open(config_path, "w", encoding="utf-8").write(yaml.safe_dump(aliased))
     os.utime(config_path, (stamp, stamp))
-    assert doctor.provider_problems(pack) == []          # an alias Hermes resolves to the provider it ran on
+    assert doctor.provider_problems(pack) == []  # an alias Hermes resolves to the provider it ran on
     aliased["model"]["provider"] = configured
     open(config_path, "w", encoding="utf-8").write(yaml.safe_dump(aliased))
     os.utime(config_path, (stamp, stamp))
     monkeypatch.setattr("cockpitlib.hermesrt.run_helper", resolver)
     session("back", configured.upper(), 5)
-    assert doctor.provider_problems(pack) == []          # case is not a different provider
+    assert doctor.provider_problems(pack) == []  # case is not a different provider
     session("c1", "custom", 6)
     session("c2", "custom", 7)
-    assert doctor.provider_problems(pack) == []          # custom is stored without its name
+    assert doctor.provider_problems(pack) == []  # custom is stored without its name
     db.close()
     assert doctor.provider_drift(str(tmp_path), "x") == "" and doctor.last_providers(str(tmp_path)) == []
     (tmp_path / "state.db").write_text("not a database")
@@ -1137,30 +1325,43 @@ def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_depen
 
     provider = tmp_path / "sdk-provider"
     provider.mkdir()
-    (provider / "plugin.yaml").write_text("name: sdk\nkind: model-provider\npython_dependencies:\n  - cursor-sdk>=1.0.32,<2\n"
-                                          "pip_dependencies: [PyYAML]\n", encoding="utf-8")
-    pack["extra_plugins"] = [*pack["extra_plugins"], {"name": "sdk", "path": str(provider), "where": ["reviewer"], "provider": True}]
+    (provider / "plugin.yaml").write_text(
+        "name: sdk\nkind: model-provider\npython_dependencies:\n  - cursor-sdk>=1.0.32,<2\n"
+        "pip_dependencies: [PyYAML]\n",
+        encoding="utf-8",
+    )
+    pack["extra_plugins"] = [
+        *pack["extra_plugins"],
+        {"name": "sdk", "path": str(provider), "where": ["reviewer"], "provider": True},
+    ]
     asked = []
 
     def helper(name, request):
         asked.append((name, request["ops"][0]))
         return {"results": [{"cursor-sdk>=1.0.32,<2": True, "PyYAML": False}]}
+
     monkeypatch.setattr("cockpitlib.hermesrt.run_helper", helper)
     assert doctor.provider_problems(pack)[-1] == "Hermes's environment lacks PyYAML, a provider plugin's dependency"
     assert asked == [("plugins", {"op": "installed", "requirements": ["PyYAML", "cursor-sdk>=1.0.32,<2"]})]
 
     def broken(name, request):
         raise RuntimeError("hermes not found")
+
     monkeypatch.setattr("cockpitlib.hermesrt.run_helper", broken)
     assert doctor.provider_problems(pack)[-1] == "provider dependencies not checked: hermes not found"
-    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", lambda name, request: {"results": [{"error": "bad requirement"}]})
+    monkeypatch.setattr(
+        "cockpitlib.hermesrt.run_helper", lambda name, request: {"results": [{"error": "bad requirement"}]}
+    )
     assert doctor.provider_problems(pack)[-1].startswith("provider dependencies not checked:")
 
 
 def test_the_plugins_helper_resolves_provider_aliases_as_hermes_does(monkeypatch):
     import runpy
     import types
-    helper = runpy.run_path(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hermes_side", "plugins.py"))
+
+    helper = runpy.run_path(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hermes_side", "plugins.py")
+    )
     providers = types.ModuleType("hermes_cli.providers")
     providers.normalize_provider = lambda name: {"claude": "anthropic"}.get(name.strip().lower(), name.strip().lower())
     auth = types.ModuleType("hermes_cli.auth")
@@ -1169,7 +1370,11 @@ def test_the_plugins_helper_resolves_provider_aliases_as_hermes_does(monkeypatch
     monkeypatch.setitem(sys.modules, "hermes_cli", package)
     monkeypatch.setitem(sys.modules, "hermes_cli.providers", providers)
     monkeypatch.setitem(sys.modules, "hermes_cli.auth", auth)
-    assert helper["_canonical"]({"names": ["Claude", "cursor-cli", "cursor"]}) == {"Claude": "anthropic", "cursor-cli": "cursor-agent", "cursor": "cursor"}
+    assert helper["_canonical"]({"names": ["Claude", "cursor-cli", "cursor"]}) == {
+        "Claude": "anthropic",
+        "cursor-cli": "cursor-agent",
+        "cursor": "cursor",
+    }
     del auth._plugin_aliases
     assert helper["_canonical"]({"names": ["cursor-cli"]}) == {"cursor-cli": "cursor-cli"}
 
@@ -1177,54 +1382,88 @@ def test_the_plugins_helper_resolves_provider_aliases_as_hermes_does(monkeypatch
 def test_the_plugins_helper_says_which_requirements_hermes_has(monkeypatch, capsys):
     # By distribution, not a guessed import name: PyYAML imports as yaml.
     import runpy
-    helper = runpy.run_path(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hermes_side", "plugins.py"))
+
+    helper = runpy.run_path(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hermes_side", "plugins.py")
+    )
     wanted = ["PyYAML", "pytest>=1", "pytest>=999", "no-such-dist-x", "foo; python_version < '3'"]
-    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"ops": [{"op": "installed", "requirements": wanted}, {"op": "missing"}]})))
+    monkeypatch.setattr(
+        "sys.stdin", io.StringIO(json.dumps({"ops": [{"op": "installed", "requirements": wanted}, {"op": "missing"}]}))
+    )
     assert helper["main"]() == 0
     results = json.loads(capsys.readouterr().out)["results"]
-    assert results[0] == {"PyYAML": True, "pytest>=1": True, "pytest>=999": False, "no-such-dist-x": False,
-                          "foo; python_version < '3'": None}
+    assert results[0] == {
+        "PyYAML": True,
+        "pytest>=1": True,
+        "pytest>=999": False,
+        "no-such-dist-x": False,
+        "foo; python_version < '3'": None,
+    }
     assert "error" in results[1]
     import builtins
+
     real = builtins.__import__
 
     def no_packaging(name, *args, **kwargs):
         if name.startswith("packaging"):
             raise ImportError(name)
         return real(name, *args, **kwargs)
+
     monkeypatch.setattr(builtins, "__import__", no_packaging)
     assert helper["_installed"]({"requirements": ["PyYAML>=999", "no-such-dist-x", "foo; python_version < '3'"]}) == {
-        "PyYAML>=999": True, "no-such-dist-x": False, "foo; python_version < '3'": None}
+        "PyYAML>=999": True,
+        "no-such-dist-x": False,
+        "foo; python_version < '3'": None,
+    }
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_pack_that_still_names_more_worker_branch_prefixes_is_refused(pack_file, tmp_path):
     import shutil
     from cockpitlib.errors import PackError
+
     key = "worker_branch_prefixes"
     copied = tmp_path / "pack"
     shutil.copytree(os.path.dirname(pack_file), copied)
     with open(copied / "pack.yaml", "a", encoding="utf-8") as handle:
         handle.write(f"\n{key}: [agent]\n")
-    with pytest.raises(PackError, match=f"^unknown key {key}: it was removed; a ticket's code lives only in its worktree, on branch_prefix/<ticket>$"):
+    with pytest.raises(
+        PackError,
+        match=f"^unknown key {key}: it was removed; a ticket's code lives only in its worktree, on branch_prefix/<ticket>$",
+    ):
         load(str(copied / "pack.yaml"))
 
 
-@pytest.mark.parametrize("provider, expected", [
-    ("fixture-b", ("fixture-strong", "high")),                          # any Hermes provider: Hermes's own effort field
-    ("cursor", ("fixture-strong@reasoning_effort=high", None)),         # Cursor's SDK names the parameter in the model id
-    ("cursor-subscription-directsdk", ("fixture-strong@reasoning_effort=high", None)),
-])
+@pytest.mark.parametrize(
+    "provider, expected",
+    [
+        ("fixture-b", ("fixture-strong", "high")),  # any Hermes provider: Hermes's own effort field
+        ("cursor", ("fixture-strong@reasoning_effort=high", None)),  # Cursor's SDK names the parameter in the model id
+        ("cursor-subscription-directsdk", ("fixture-strong@reasoning_effort=high", None)),
+    ],
+)
 def test_a_card_model_names_its_effort_whatever_provider_runs_the_lane(env, monkeypatch, provider, expected):
     """`model@reasoning_effort=high` on a card (a supervisor card model) runs at that effort on any provider: a
     pack that moves its seats from one provider to another keeps its plan cards at high effort."""
     import sqlite3
     from cockpitlib.kanban import db_path, place_card
+
     pack = load(PACKS[0])
     pack["providers"]["worker"]["hermes_provider"] = provider
-    card = place_card(pack["board"], "ACME-1: plan", "analyst", body="plan", pack=pack,
-                      model_override="fixture-strong@reasoning_effort=high")
+    card = place_card(
+        pack["board"],
+        "ACME-1: plan",
+        "analyst",
+        body="plan",
+        pack=pack,
+        model_override="fixture-strong@reasoning_effort=high",
+    )
     db = sqlite3.connect(db_path(pack["board"]))
     assert db.execute("select model_override, reasoning_effort from tasks where id = ?", (card,)).fetchone() == expected
-    plain = place_card(pack["board"], "ACME-2: plan", "analyst-2", body="plan", pack=pack, model_override="fixture-fast")
-    assert db.execute("select model_override, reasoning_effort from tasks where id = ?", (plain,)).fetchone() == ("fixture-fast", None)
+    plain = place_card(
+        pack["board"], "ACME-2: plan", "analyst-2", body="plan", pack=pack, model_override="fixture-fast"
+    )
+    assert db.execute("select model_override, reasoning_effort from tasks where id = ?", (plain,)).fetchone() == (
+        "fixture-fast",
+        None,
+    )

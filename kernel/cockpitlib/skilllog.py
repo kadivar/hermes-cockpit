@@ -6,6 +6,7 @@ Hermes loads a skill two ways: the lane calls skill_view, or the card names it a
 --skills. The first is recorded here from the skill_view result, one log per ticket and lane, so one lane's
 load never answers for another. The second is read off the card.
 """
+
 import json
 import os
 
@@ -79,12 +80,14 @@ def current_card(env=None) -> tuple:
     if card and not board:
         from .pack import load
         from .paths import pack_path
+
         board = str(load(pack_path())["board"])
     return board, card
 
 
 def card_of(board: str, card: str) -> dict:
     from .kanban import board_cards
+
     return next((row for row in board_cards(board) if row["id"] == card), {}) if board and card else {}
 
 
@@ -119,10 +122,19 @@ def missing(pack, intent, cards=None) -> list:
     have = set(loaded(intent["ticket"], lane))
     # the cards that produced this content: the intent's own card, and the rework card a return or a treatment made (its run
     # amended the draft, so the skills it carried count)
-    produced = [intent.get("card_id") or "", (intent.get("returned") or {}).get("card") or "",
-                *[str(row.get("card") or "") for row in intent.get("treatments") or [] if isinstance(row, dict)]]
+    produced = [
+        intent.get("card_id") or "",
+        (intent.get("returned") or {}).get("card") or "",
+        *[str(row.get("card") or "") for row in intent.get("treatments") or [] if isinstance(row, dict)],
+    ]
     for card_id in produced:
-        card = {} if not card_id else cards.get(card_id) or {} if cards is not None else card_of(str(pack["board"]), card_id)
+        card = (
+            {}
+            if not card_id
+            else cards.get(card_id) or {}
+            if cards is not None
+            else card_of(str(pack["board"]), card_id)
+        )
         if card.get("assignee") == lane:
             have.update(card.get("skills") or [])
     gaps = []

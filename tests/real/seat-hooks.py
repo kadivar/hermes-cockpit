@@ -1,8 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 import os, sys
+
 sys.path.insert(0, os.environ.get("HERMES_AGENT") or os.path.expanduser("~/.hermes/hermes-agent"))
 from hermes_cli.plugins import discover_plugins, get_plugin_manager
+
 discover_plugins(force=True)
 manager = get_plugin_manager()
 mine = []

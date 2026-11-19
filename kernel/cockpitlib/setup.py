@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Create every seat, the board, the crons, and the local gateway marker. Idempotent."""
+
 import json
 import os
 import shutil
@@ -42,6 +43,7 @@ SEAT_JOBS = ("morning-digest",)
 def _analyst_seat(pack) -> str:
     """The pack's first analyst seat. A missing pack still names the analyst profile."""
     from .lanes import seats_from
+
     names = []
     if pack:
         try:
@@ -82,7 +84,9 @@ def cron_schedule(pack, name: str, default: str) -> str:
     """Hours and working days come from the pack. The kernel does not hardcode an adopter hour."""
     if name == "advisories" and ((pack or {}).get("advisories") or {}).get("minutes"):
         return f"{pack['advisories']['minutes']}m"
-    if name == "slot-gc" and ((pack or {}).get("slots") or {}).get("gc_minutes"):   # how soon a finished ticket's slot is freed
+    if name == "slot-gc" and ((pack or {}).get("slots") or {}).get(
+        "gc_minutes"
+    ):  # how soon a finished ticket's slot is freed
         return f"{pack['slots']['gc_minutes']}m"
     hours = (pack or {}).get("hours") or {}
     hour = None
@@ -98,6 +102,7 @@ def cron_schedule(pack, name: str, default: str) -> str:
     if not isinstance(days, list) or not days:
         return default
     from .window import clock
+
     span = ",".join(str((int(day) + 1) % 7) for day in days)
     hour, minute = clock(hour)
     if name == "standup":
@@ -128,6 +133,7 @@ def desktop_refresh(root: str = "") -> bool:
     copy. A change under desktop/src alone would never reach the Desktop: setup bumps plugin.js when any file beside
     it is newer. True when it did; the Desktop picks the change up at its next start."""
     from .paths import PLUGIN_ROOT
+
     base = os.path.join(root or PLUGIN_ROOT, "desktop")
     entry = os.path.join(base, "plugin.js")
     if not os.path.isfile(entry):
@@ -152,6 +158,7 @@ def desktop_copy_stale(root: str = "") -> str:
     """The Desktop's copy of the UI half is older than the source: the finding, or empty."""
     import json
     from .paths import PLUGIN_ROOT, hermes_home
+
     base = root or PLUGIN_ROOT
     entry = os.path.join(base, "desktop", "plugin.js")
     marker = os.path.join(hermes_home(), "desktop-plugins", os.path.basename(base), ".hermes-package.json")
@@ -181,6 +188,7 @@ def setup(pack, rerender=False, seat="") -> list:
     # provider a card needs lives in that lane's plugins/, so every one of them crashed before the
     # agent existed. A seat cockpit will dispatch to is a seat cockpit sets up.
     from .settings import load as _settings
+
     seats = [(kind, lane) for kind, names in seats_from(pack, _settings(pack)["seats"]).items() for lane in names]
     if seat and seat not in [lane for _kind, lane in seats]:
         raise CockpitError(f"no seat {seat}")
@@ -251,11 +259,15 @@ def _seat_settings(pack, lane: str, kind: str) -> dict:
     owned = {
         "model": model,
         "kanban": {"auto_decompose": False, "review_dispatch": False},
-        "hooks": {"pre_tool_call": [{"command": os.path.join(plugin_root(), "hooks", "egress.py"), "fail_closed": True}]},
+        "hooks": {
+            "pre_tool_call": [{"command": os.path.join(plugin_root(), "hooks", "egress.py"), "fail_closed": True}]
+        },
         "hooks_auto_accept": False,
         "approvals": {
             "deny": ["git push*", "cockpit publish*"],
-            "unattended_mode": "deny", "cron_mode": "deny", "single_query_mode": "deny",
+            "unattended_mode": "deny",
+            "cron_mode": "deny",
+            "single_query_mode": "deny",
         },
         "plugins": {"enabled": enabled_plugins(pack, kind)},
     }
@@ -265,15 +277,17 @@ def _seat_settings(pack, lane: str, kind: str) -> dict:
     if servers:
         owned["mcp_servers"] = servers
     from .egress import DELEGATE_SEATS, MAX_DELEGATES
+
     if kind in DELEGATE_SEATS:
         owned["delegation"] = {"max_concurrent_children": MAX_DELEGATES, "inherit_mcp_toolsets": False}
     if kind == "advisor":
-        owned["platform_toolsets"] = {"cli": []}   # a saved empty list: the advisor answers and calls no tool
+        owned["platform_toolsets"] = {"cli": []}  # a saved empty list: the advisor answers and calls no tool
     return _merged(_seat_overlay(pack, kind), owned)
 
 
 def _config_text(pack, lane: str, kind: str) -> str:
     import yaml
+
     return yaml.safe_dump(_seat_settings(pack, lane, kind), sort_keys=False)
 
 
@@ -318,8 +332,16 @@ def _seed_memory(pack, folder: str, kind: str) -> None:
     The seed cockpit wrote is fingerprinted beside it, so a later seed replaces only a memory nobody has touched.
     """
     import hashlib
+
     config = (pack or {}).get("seat_config") or {}
-    path = next((block.get("memory_seed") for block in (config.get(kind) or {}, config.get("_common") or {}) if block.get("memory_seed")), "")
+    path = next(
+        (
+            block.get("memory_seed")
+            for block in (config.get(kind) or {}, config.get("_common") or {})
+            if block.get("memory_seed")
+        ),
+        "",
+    )
     seed = open(path, encoding="utf-8").read() if path else KERNEL_SEED
     memory = os.path.join(folder, "memories", "MEMORY.md")
     marker = os.path.join(folder, "memories", ".cockpit-seed")
@@ -385,6 +407,7 @@ def _write_seat_env(pack, lane, env_path, kind="") -> None:
     added stay. The file is 0600: env files carry secrets."""
     import shlex
     from .pack import agent_launch
+
     text = open(env_path, encoding="utf-8").read() if os.path.isfile(env_path) else ""
     kept = []
     inside = False
@@ -393,7 +416,12 @@ def _write_seat_env(pack, lane, env_path, kind="") -> None:
         if line in (ENV_BEGIN, ENV_END):
             inside = line == ENV_BEGIN
             continue
-        if inside or line.startswith("COCKPIT_LANE=") or line.startswith("HERMES_CURSOR_AGENT_ARGS=") or (harness and line == harness):
+        if (
+            inside
+            or line.startswith("COCKPIT_LANE=")
+            or line.startswith("HERMES_CURSOR_AGENT_ARGS=")
+            or (harness and line == harness)
+        ):
             continue
         kept.append(line)
     kept.append(f"COCKPIT_LANE={lane}")
@@ -402,7 +430,7 @@ def _write_seat_env(pack, lane, env_path, kind="") -> None:
         kept.append("HERMES_CURSOR_AGENT_ARGS=" + shlex.join(args))
     values = seat_env(pack, kind)
     if harness and "BH_HOME" not in values and not any(line.startswith("BH_HOME=") for line in kept):
-        kept.append(harness)   # a person's own BH_HOME line, or the pack's, stands
+        kept.append(harness)  # a person's own BH_HOME line, or the pack's, stands
     if values:
         kept += [ENV_BEGIN, *[f"{key}={value}" for key, value in values.items()], ENV_END]
     _write(env_path, "\n".join(kept) + "\n")
@@ -411,6 +439,7 @@ def _write_seat_env(pack, lane, env_path, kind="") -> None:
 
 def _config_data(home) -> dict:
     import yaml
+
     path = os.path.join(home, "config.yaml")
     if not os.path.isfile(path):
         return {}
@@ -471,6 +500,7 @@ def _link_plugin(home, plugin=None) -> None:
 def _enable(text, names) -> str:
     """Add each name to plugins.enabled: in the parsed config when it parses, else as text."""
     import yaml
+
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError:
@@ -496,7 +526,9 @@ def _unlink_dropped_providers(home, pack, kind) -> None:
     folder = os.path.join(home, "plugins", "model-providers")
     if not os.path.isdir(folder):
         return
-    declared = {os.path.realpath(plugin["path"]) for plugin in (pack or {}).get("extra_plugins") or [] if plugin["provider"]}
+    declared = {
+        os.path.realpath(plugin["path"]) for plugin in (pack or {}).get("extra_plugins") or [] if plugin["provider"]
+    }
     kept = {plugin["name"] for plugin in extra_plugins_for(pack, kind) if plugin["provider"]}
     for name in sorted(os.listdir(folder)):
         link = os.path.join(folder, name)
@@ -544,13 +576,16 @@ def _unlink_bundled_skills(folder) -> None:
     local skill, which made a pack skill of the same name ambiguous: that link goes."""
     for name in os.listdir(os.path.join(folder, "skills")) if os.path.isdir(os.path.join(folder, "skills")) else []:
         link = os.path.join(folder, "skills", name)
-        if os.path.islink(link) and os.path.dirname(os.path.realpath(link)) == os.path.realpath(os.path.join(plugin_root(), "skills")):
+        if os.path.islink(link) and os.path.dirname(os.path.realpath(link)) == os.path.realpath(
+            os.path.join(plugin_root(), "skills")
+        ):
             os.remove(link)
 
 
 def _render_seat(pack, lane: str, kind: str) -> dict:
     """Render one seat from the pack into a temporary file. A broken value raises instead of returning empty."""
     import tempfile
+
     config = _config_text(pack, lane, kind)
     soul = _soul(pack, lane, kind)
     if not config.strip() or not soul.strip():
@@ -573,6 +608,7 @@ HERMES_STAMPED = ("_config_version",)
 def _settings_of(text: str):
     """A profile's settings as data, without the keys Hermes stamps. Unreadable text is itself, so it drifts."""
     import yaml
+
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError:
@@ -585,6 +621,7 @@ def _settings_of(text: str):
 def seat_drift(pack) -> list:
     """Render every seat into a temporary file. A failed render is an error. Every drift is listed."""
     from .lanes import profile_dir, seats_from
+
     problems = []
     try:
         seats = seats_from(pack)
@@ -603,7 +640,9 @@ def seat_drift(pack) -> list:
             if os.path.isfile(soul_path) and open(soul_path, encoding="utf-8").read() != rendered["soul"]:
                 problems.append(f"seat drift {lane} (cockpit setup --rerender --seat {lane})")
                 continue
-            if os.path.isfile(config_path) and _settings_of(open(config_path, encoding="utf-8").read()) != _settings_of(rendered["config"]):
+            if os.path.isfile(config_path) and _settings_of(open(config_path, encoding="utf-8").read()) != _settings_of(
+                rendered["config"]
+            ):
                 problems.append(f"seat drift {lane} (cockpit setup --rerender --seat {lane})")
                 continue
             if os.path.isfile(config_path) and seat_cockpit(lane):
@@ -635,6 +674,7 @@ def _soul(pack, lane, kind) -> str:
     slot = lane.rsplit("-", 1)[1] if kind in ("worker", "tester") and "-" in lane else ""
     from .paths import records_name
     from .prompts import resolve
+
     text = "\n".join(parts).replace("{{LANE}}", lane).replace("{{SLOT}}", slot).replace("{{RECORDS}}", records_name())
     return resolve(pack, text)
 
@@ -683,9 +723,14 @@ def _merge_kanban(text) -> str:
         return text + "kanban:\n  auto_decompose: false\n  review_dispatch: false\n"
     extras = []
     for _name, start, end in spans[1:]:
-        for line in lines[start + 1:end]:
+        for line in lines[start + 1 : end]:
             stripped = line.strip()
-            if line.startswith("  ") and not line.startswith("   ") and ":" in stripped and not stripped.startswith("#"):
+            if (
+                line.startswith("  ")
+                and not line.startswith("   ")
+                and ":" in stripped
+                and not stripped.startswith("#")
+            ):
                 extras.append((stripped.split(":", 1)[0], line))
     for _name, start, end in reversed(spans[1:]):
         del lines[start:end]
@@ -714,6 +759,7 @@ def _merge_kanban(text) -> str:
 def _ensure_resume(text) -> str:
     """Register the resume hook on the pre-model call. A mention anywhere else is not registration."""
     from .resume import resume_registered
+
     if resume_registered(text):
         if text and not text.endswith("\n"):
             return text + "\n"
@@ -768,7 +814,7 @@ def _ensure_plugin(text, name="cockpit") -> str:
             insert_at = index + 1
             continue
         if line.startswith("    - ") or line.startswith("  - "):
-            item = line[:line.index("-") + 2]
+            item = line[: line.index("-") + 2]
             insert_at = index + 1
             if line.strip() == f"- {name}":
                 has = True
@@ -810,6 +856,7 @@ def _ensure_board(pack) -> str:
 def _set_board_workdir(pack, marker) -> None:
     """Hermes's own command sets the board's default workdir; it is only run when the pack's value differs."""
     from .pack import board_workdir
+
     wanted = board_workdir(pack)
     try:
         current = json.load(open(marker, encoding="utf-8")).get("default_workdir") or ""
@@ -820,8 +867,13 @@ def _set_board_workdir(pack, marker) -> None:
     hermes = shutil.which("hermes")
     if not hermes:
         raise CockpitError("board_workdir needs the hermes command")
-    done = subprocess.run([hermes, "kanban", "boards", "set-default-workdir", str(pack["board"]), wanted],
-                          env={**os.environ, "HERMES_HOME": hermes_home()}, capture_output=True, text=True, check=False)
+    done = subprocess.run(
+        [hermes, "kanban", "boards", "set-default-workdir", str(pack["board"]), wanted],
+        env={**os.environ, "HERMES_HOME": hermes_home()},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     if done.returncode != 0:
         raise CockpitError(f"board_workdir: {(done.stderr or done.stdout).strip()}")
 
@@ -911,7 +963,9 @@ def registered_jobs(pack) -> list:
     """Root jobs, plus each seat job from the seat home that records it."""
     jobs = [job for job in _cron_jobs() if not (isinstance(job, dict) and job.get("name") in SEAT_JOBS)]
     for name in SEAT_JOBS:
-        jobs.extend(job for job in _cron_jobs(cron_home(pack, name)) if isinstance(job, dict) and job.get("name") == name)
+        jobs.extend(
+            job for job in _cron_jobs(cron_home(pack, name)) if isinstance(job, dict) and job.get("name") == name
+        )
     return jobs
 
 
@@ -945,20 +999,24 @@ def cron_plan(jobs, pack) -> list:
         if name == "standup" and not standup_enabled(pack):
             # the pack turned the daily standup note off: no job, and one a setup made before goes
             if current is not None and current.get("id"):
-                planned.append({"op": "remove", "name": name, "schedule": "", "script": script, "id": str(current["id"])})
+                planned.append(
+                    {"op": "remove", "name": name, "schedule": "", "script": script, "id": str(current["id"])}
+                )
             continue
         if current is None:
             planned.append({"op": "create", "name": name, "schedule": schedule, "script": script, "id": ""})
             continue
         recorded = job_schedule(current)
         if recorded and recorded != schedule:
-            planned.append({
-                "op": "update",
-                "name": name,
-                "schedule": schedule,
-                "script": script,
-                "id": str(current.get("id") or ""),
-            })
+            planned.append(
+                {
+                    "op": "update",
+                    "name": name,
+                    "schedule": schedule,
+                    "script": script,
+                    "id": str(current.get("id") or ""),
+                }
+            )
     return planned
 
 
@@ -1056,7 +1114,10 @@ def cursor_hook_installed(path: str = "") -> bool:
     except (OSError, json.JSONDecodeError):
         return False
     entries = ((data.get("hooks") or {}).get("preToolUse") or []) if isinstance(data, dict) else []
-    return any(isinstance(item, dict) and item.get("command") == cursor_hook_command() and not item.get("matcher") for item in entries)
+    return any(
+        isinstance(item, dict) and item.get("command") == cursor_hook_command() and not item.get("matcher")
+        for item in entries
+    )
 
 
 def _cursor_hook(pack) -> str:
@@ -1071,20 +1132,29 @@ def _cursor_hook(pack) -> str:
         data = json.loads(open(path, encoding="utf-8").read()) if os.path.isfile(path) else {}
     except (OSError, json.JSONDecodeError) as exc:
         if not wanted:
-            return ""   # a file cockpit cannot read holds no entry of cockpit's: a pack that did not opt in is not stopped
+            return (
+                ""  # a file cockpit cannot read holds no entry of cockpit's: a pack that did not opt in is not stopped
+            )
         raise CockpitError(f"{path} is not JSON, so cockpit cannot add its hook: {exc}") from exc
     if not isinstance(data, dict):
         if not wanted:
             return ""
         raise CockpitError(f"{path} is not a hooks file")
     hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
-    entries = [item for item in hooks.get("preToolUse") or [] if not (isinstance(item, dict) and item.get("command") == cursor_hook_command())]
+    entries = [
+        item
+        for item in hooks.get("preToolUse") or []
+        if not (isinstance(item, dict) and item.get("command") == cursor_hook_command())
+    ]
     if wanted:
         entries.insert(0, {"command": cursor_hook_command()})
     if entries == (hooks.get("preToolUse") or []):
         return ""
-    data = {"version": data.get("version", 1), **{k: v for k, v in data.items() if k not in ("version", "hooks")},
-            "hooks": {**hooks, "preToolUse": entries}}
+    data = {
+        "version": data.get("version", 1),
+        **{k: v for k, v in data.items() if k not in ("version", "hooks")},
+        "hooks": {**hooks, "preToolUse": entries},
+    }
     _write(path, json.dumps(data, indent=2) + "\n")
     return path
 
@@ -1123,12 +1193,14 @@ def _allow_hook_at(home) -> str:
     if os.path.isfile(command):
         stamp = datetime.fromtimestamp(os.path.getmtime(command), tz=timezone.utc)
         mtime = stamp.isoformat().replace("+00:00", "Z")
-    kept.append({
-        "approved_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-        "command": command,
-        "event": "pre_tool_call",
-        "script_mtime_at_approval": mtime,
-    })
+    kept.append(
+        {
+            "approved_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "command": command,
+            "event": "pre_tool_call",
+            "script_mtime_at_approval": mtime,
+        }
+    )
     data["approvals"] = kept
     _write(path, json.dumps(data, indent=2, sort_keys=True) + "\n")
     os.chmod(path, 0o600)
@@ -1143,17 +1215,22 @@ def _bin_link(lanes=()) -> None:
         try:
             _place_cockpit(os.path.join(folder, "bin"))
         except OSError:
-            continue   # a seat it could not reach shows as drift in doctor; setup itself goes on
+            continue  # a seat it could not reach shows as drift in doctor; setup itself goes on
 
 
 def _linked_lanes(pack, in_force) -> list:
     """The seats in force, and every seat of the pack's counts that has a profile: doctor checks the second list, so a
     seat left over after the owner lowered a count must get its link too, or it drifts for good."""
     from .lanes import seats_from
+
     lanes = list(in_force)
     try:
-        lanes += [lane for names in seats_from(pack).values() for lane in names
-                  if os.path.isfile(os.path.join(profile_dir(lane), "config.yaml"))]
+        lanes += [
+            lane
+            for names in seats_from(pack).values()
+            for lane in names
+            if os.path.isfile(os.path.join(profile_dir(lane), "config.yaml"))
+        ]
     except Exception:
         pass
     return list(dict.fromkeys(lanes))
@@ -1169,15 +1246,18 @@ def _place_cockpit(dest_dir: str) -> str:
         python = python if os.path.isfile(python) else "py"
         shim = os.path.join(dest_dir, "cockpit.cmd")
         _write(shim, f'@"{python.replace("%", "%%")}" "{target.replace("%", "%%")}" %*\r\n')
-        _write(os.path.join(dest_dir, "cockpit"), f'#!/bin/sh\nexec "{python.replace(os.sep, "/")}" "{target.replace(os.sep, "/")}" "$@"\n')
+        _write(
+            os.path.join(dest_dir, "cockpit"),
+            f'#!/bin/sh\nexec "{python.replace(os.sep, "/")}" "{target.replace(os.sep, "/")}" "$@"\n',
+        )
         return shim
     link = os.path.join(dest_dir, "cockpit")
     if os.path.islink(link) and os.readlink(link) == target:
         return link
     if os.path.lexists(link):
         if not os.path.islink(link):
-            return link   # a file someone put there on purpose stays
-        os.remove(link)   # a link to an old checkout or a dangling one is replaced
+            return link  # a file someone put there on purpose stays
+        os.remove(link)  # a link to an old checkout or a dangling one is replaced
     os.symlink(target, link)
     return link
 
@@ -1190,7 +1270,10 @@ def seat_cockpit(lane: str) -> str:
         shims = [os.path.join(folder, name) for name in ("cockpit.cmd", "cockpit")]
         if not all(os.path.isfile(shim) for shim in shims):
             return f"{lane}: no bin/cockpit.cmd and bin/cockpit"
-        if any(target.replace(os.sep, "/") not in open(shim, encoding="utf-8").read().replace(os.sep, "/") for shim in shims):
+        if any(
+            target.replace(os.sep, "/") not in open(shim, encoding="utf-8").read().replace(os.sep, "/")
+            for shim in shims
+        ):
             return f"{lane}: bin/cockpit shims run another checkout"
         return ""
     link = os.path.join(folder, "cockpit")

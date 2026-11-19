@@ -5,11 +5,12 @@
 Each step a publisher finishes is saved on the intent (receipt_steps), so a publish that fails half-way resumes at the
 next step instead of posting twice. An intent that follows another (`after`) publishes it first, as one act.
 """
+
 import os
 import re
 
 from .errors import CockpitError
-from .intents import MANUAL_TYPES, advance, claimed, settle as save   # what left has left: its record is never refused
+from .intents import MANUAL_TYPES, advance, claimed, settle as save  # what left has left: its record is never refused
 from .store import log
 from .timeutil import iso
 
@@ -25,11 +26,13 @@ def _refuse_lane() -> None:
 def forge_for(pack, dry_run: bool = False):
     """The pack's forge (forge.kind), as the human: the one place a forge is made."""
     from .forges import make
+
     return make(pack, dry_run=dry_run)
 
 
 def _seam(forge):
     from .forges import seam
+
     return seam(forge)
 
 
@@ -38,12 +41,14 @@ def _pack(pack):
         return pack
     from .pack import load
     from .paths import pack_path
+
     return load(pack_path())
 
 
 def _text(payload) -> str:
     """The intent's body: its draft file, or inline text."""
     from .paths import workspace
+
     if payload.get("body_file"):
         return open(os.path.join(workspace(), payload["body_file"]), encoding="utf-8").read()
     return str(payload.get("body") or "")
@@ -52,6 +57,7 @@ def _text(payload) -> str:
 def _json_file(path):
     import json
     from .paths import workspace
+
     return json.load(open(os.path.join(workspace(), path), encoding="utf-8"))
 
 
@@ -68,6 +74,7 @@ def _keep(intent, name: str, value, dry_run: bool, body: str = "") -> None:
 
 def _digest(text: str) -> str:
     import hashlib
+
     return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:16]
 
 
@@ -77,13 +84,16 @@ def _done(intent, name: str) -> bool:
 
 def _base(pack, repo: str) -> str:
     from .gitpush import repo_entry
+
     return repo_entry(pack, repo).get("base") or pack.get("base_branch") or "main"
 
 
 # ---- publishers ----
 
+
 def _push_branch(pack, intent, forge, dry_run):
     from .gitpush import push
+
     payload = intent["payload"]
     out = push(pack, intent, dry_run=dry_run)
     return _seam(forge).branch_url(payload["repo"], payload.get("publish_as") or payload["branch"]), out
@@ -153,8 +163,10 @@ def _pr_edit(pack, intent, forge, dry_run):
     repo, number = payload["repo"], payload["number"]
     current = forge.pr(repo, number)
     patch, want, out = {}, {}, []
-    def keyed(text: str) -> str:   # {key}: the ticket the --issue-from create made, once it is out
+
+    def keyed(text: str) -> str:  # {key}: the ticket the --issue-from create made, once it is out
         return text.replace("{key}", _issue_of(intent)) if "{key}" in text else text
+
     for field in ("base", "title"):
         if payload.get(field):
             patch[field] = keyed(payload[field])
@@ -180,7 +192,9 @@ def _pr_edit(pack, intent, forge, dry_run):
     if payload.get("remove_labels"):
         want["remove_labels"] = payload["remove_labels"]
     if payload.get("labels") and (payload.get("add_labels") or payload.get("remove_labels")):
-        want["labels"] = sorted((set(payload["labels"]) | set(payload.get("add_labels") or [])) - set(payload.get("remove_labels") or []))
+        want["labels"] = sorted(
+            (set(payload["labels"]) | set(payload.get("add_labels") or [])) - set(payload.get("remove_labels") or [])
+        )
     if payload.get("assignee"):
         login = forge.me() if payload["assignee"] == "me" else payload["assignee"]
         forge.assign(repo, number, [login])
@@ -188,7 +202,11 @@ def _pr_edit(pack, intent, forge, dry_run):
     if payload.get("ready"):
         forge.mark_ready(repo, number)
         want["ready"] = True
-    out += [name.replace("_", " ") for name in ("labels", "add_labels", "remove_labels", "assignee", "ready") if payload.get(name)]
+    out += [
+        name.replace("_", " ")
+        for name in ("labels", "add_labels", "remove_labels", "assignee", "ready")
+        if payload.get(name)
+    ]
     if not dry_run:
         _verify_pr(forge, repo, number, want)
         out.append("read back")
@@ -202,7 +220,9 @@ def _thread(forge, intent, repo, number, comment_id, thread_id, reply, react, re
     me = forge.me()
 
     def find(threads):
-        return next((row for row in threads if any(c["databaseId"] == comment_id for c in row["comments"]["nodes"])), None)
+        return next(
+            (row for row in threads if any(c["databaseId"] == comment_id for c in row["comments"]["nodes"])), None
+        )
 
     found = find(forge.threads(repo, number))
     if found is None:
@@ -211,14 +231,16 @@ def _thread(forge, intent, repo, number, comment_id, thread_id, reply, react, re
         raise CockpitError(f"the intent says thread {thread_id}, but comment {comment_id} is in {found['id']}")
     comments = found["comments"]["nodes"]
     at = next(index for index, row in enumerate(comments) if row["databaseId"] == comment_id)
-    others = [row for row in comments[at + 1:] if row["author"]["login"] != me]
+    others = [row for row in comments[at + 1 :] if row["author"]["login"] != me]
     last_other = max((index for index, row in enumerate(comments) if row["author"]["login"] != me), default=at)
-    mine = [row for row in comments[last_other + 1:] if row["author"]["login"] == me]
+    mine = [row for row in comments[last_other + 1 :] if row["author"]["login"] == me]
     out = []
     if reply:
         name = f"{key}reply"
         sent = _steps(intent).get(name) or {}
-        revised = bool(sent.get("body")) and sent["body"] != _digest(reply)   # the draft changed after its reply went: the new text goes
+        revised = bool(sent.get("body")) and sent["body"] != _digest(
+            reply
+        )  # the draft changed after its reply went: the new text goes
         if _done(intent, name) and not revised:
             out.append("reply already sent")
         elif mine and not revised:
@@ -245,12 +267,14 @@ def _thread(forge, intent, repo, number, comment_id, thread_id, reply, react, re
         after = find(forge.threads(repo, number)) or {}
         nodes = (after.get("comments") or {}).get("nodes") or []
         since = max((index for index, row in enumerate(nodes) if row["author"]["login"] != me), default=-1)
-        if reply and not any(row["author"]["login"] == me for row in nodes[since + 1:]):
+        if reply and not any(row["author"]["login"] == me for row in nodes[since + 1 :]):
             raise CockpitError(f"read-back: no reply of yours in the thread of comment {comment_id}")
         if resolve and not after.get("isResolved"):
             raise CockpitError(f"read-back: the thread of comment {comment_id} is not resolved")
         if not resolve and after.get("isResolved") and not found["isResolved"]:
-            raise CockpitError(f"read-back: the thread of comment {comment_id} was resolved although the row only replies")
+            raise CockpitError(
+                f"read-back: the thread of comment {comment_id} was resolved although the row only replies"
+            )
         out.append("read back")
     return comments[0].get("url") or forge.url(repo, number), "; ".join(out)
 
@@ -258,9 +282,19 @@ def _thread(forge, intent, repo, number, comment_id, thread_id, reply, react, re
 def _pr_comment(pack, intent, forge, dry_run):
     payload = intent["payload"]
     if payload.get("in_reply_to"):
-        return _thread(forge, intent, payload["repo"], payload["number"], int(payload["in_reply_to"]), payload.get("thread"),
-                       _text(payload) if (payload.get("body_file") or payload.get("body")) else "", bool(payload.get("react")),
-                       bool(payload.get("resolve")), "", dry_run)
+        return _thread(
+            forge,
+            intent,
+            payload["repo"],
+            payload["number"],
+            int(payload["in_reply_to"]),
+            payload.get("thread"),
+            _text(payload) if (payload.get("body_file") or payload.get("body")) else "",
+            bool(payload.get("react")),
+            bool(payload.get("resolve")),
+            "",
+            dry_run,
+        )
     forge = _seam(forge)
     made = forge.add_comment(payload["repo"], payload["number"], _text(payload))
     return made.get("html_url") or forge.url(payload["repo"], payload["number"]), "commented"
@@ -268,6 +302,7 @@ def _pr_comment(pack, intent, forge, dry_run):
 
 def _pr_patch_apply(pack, intent, forge, dry_run):
     from .patchapply import pushes, rows
+
     payload = intent["payload"]
     done = []
     if pushes(payload):
@@ -281,8 +316,19 @@ def _pr_patch_apply(pack, intent, forge, dry_run):
     else:
         done.append("push: nothing (the remote has the branch as it is)")
     for row in rows(payload["threads_file"]):
-        _url, out = _thread(forge, intent, payload["repo"], payload["number"], row["comment_id"], row.get("thread"), row["reply"],
-                            row["react"], row["resolve"], f"{row['comment_id']}:", dry_run)
+        _url, out = _thread(
+            forge,
+            intent,
+            payload["repo"],
+            payload["number"],
+            row["comment_id"],
+            row.get("thread"),
+            row["reply"],
+            row["react"],
+            row["resolve"],
+            f"{row['comment_id']}:",
+            dry_run,
+        )
         done.append(f"#{row['n']} {out}")
     return _seam(forge).url(payload["repo"], payload["number"]), " · ".join(done)
 
@@ -305,9 +351,15 @@ def _pr_review_submit(pack, intent, forge, dry_run):
     repo, number = payload["repo"], payload["number"]
     head = ((forge.pr(repo, number).get("head") or {}).get("sha")) or ""
     if not head.startswith(payload["sha"]) and not dry_run:
-        raise CockpitError(f"the PR head moved: reviewed {payload['sha'][:10]}, now {head[:10]}; re-review at the new head")
+        raise CockpitError(
+            f"the PR head moved: reviewed {payload['sha'][:10]}, now {head[:10]}; re-review at the new head"
+        )
     me = forge.me()
-    pending = [row for row in forge.reviews(repo, number) if row.get("state") == "PENDING" and (row.get("user") or {}).get("login") == me]
+    pending = [
+        row
+        for row in forge.reviews(repo, number)
+        if row.get("state") == "PENDING" and (row.get("user") or {}).get("login") == me
+    ]
     threads = _review_threads(payload)
     url = forge.url(repo, number)
     if payload.get("review_id"):
@@ -345,10 +397,14 @@ def _pr_review_submit(pack, intent, forge, dry_run):
             raise CockpitError(f"read-back: review {review} is {state.get('state')}; it stays pending")
         if summary is not None and str(state.get("body") or "").strip() != summary.strip():
             raise CockpitError("read-back: the review summary did not change")
-        return forge.review_url(repo, number, review), f"pending review {review}: +{added} thread(s), {len(patches)} patched"
+        return forge.review_url(
+            repo, number, review
+        ), f"pending review {review}: +{added} thread(s), {len(patches)} patched"
     if pending:
-        raise CockpitError(f"you already have pending review {pending[0]['id']} on {repo}#{number}: amend the intent with "
-                           f"--review-id {pending[0]['id']} to add to it, or finish or discard it on the forge")
+        raise CockpitError(
+            f"you already have pending review {pending[0]['id']} on {repo}#{number}: amend the intent with "
+            f"--review-id {pending[0]['id']} to add to it, or finish or discard it on the forge"
+        )
     made = forge.create_review(repo, number, head or payload["sha"], threads)
     if dry_run:
         return url, f"would post a pending review with {len(threads)} thread(s)"
@@ -356,14 +412,21 @@ def _pr_review_submit(pack, intent, forge, dry_run):
     got = forge.review_comments(repo, number, review)
     if len(got) != len(threads) or sorted(row.get("path") for row in got) != sorted(row["path"] for row in threads):
         raise CockpitError(f"read-back: sent {len(threads)} thread(s), the forge shows {len(got)} on review {review}")
-    intent["review"] = {"id": review, "url": forge.review_url(repo, number, review), "posted_at": iso(),
-                        "proposed_event": payload.get("event") or "COMMENT"}
-    return intent["review"]["url"], f"pending review {review} with {len(got)} thread(s): check it on the forge, then submit"
+    intent["review"] = {
+        "id": review,
+        "url": forge.review_url(repo, number, review),
+        "posted_at": iso(),
+        "proposed_event": payload.get("event") or "COMMENT",
+    }
+    return intent["review"][
+        "url"
+    ], f"pending review {review} with {len(got)} thread(s): check it on the forge, then submit"
 
 
 def _comment_source(intent) -> str:
     """The comment an earlier jira-comment intent made, which this one updates."""
     from .intents import load
+
     payload = intent["payload"]
     if not payload.get("comment_from") or payload.get("comment_id"):
         return ""
@@ -371,7 +434,9 @@ def _comment_source(intent) -> str:
     if source["status"] == "dropped":
         return ""
     if not str(source["status"]).startswith("published"):
-        raise CockpitError(f"{source['id']} is {source['status']}: publish or drop it first (this comment updates the one it makes)")
+        raise CockpitError(
+            f"{source['id']} is {source['status']}: publish or drop it first (this comment updates the one it makes)"
+        )
     made = ((source.get("receipt_steps") or {}).get("comment") or {}).get("value")
     if not made:
         raise CockpitError(f"{source['id']} recorded no comment id: amend this intent with --comment-id <id>")
@@ -380,6 +445,7 @@ def _comment_source(intent) -> str:
 
 def _jira_comment(pack, intent, forge, dry_run, tracker):
     from .testflow import post_problems
+
     problems = post_problems(pack, intent)
     if problems:
         raise CockpitError("a test results post that is not ready: " + "; ".join(problems))
@@ -407,19 +473,25 @@ def _jira_create(pack, intent, forge, dry_run, tracker):
 
 def _issue_of(intent) -> str:
     from .intents import load
+
     payload = intent["payload"]
     if payload.get("issue"):
         return payload["issue"]
     source = load(payload["issue_from"])
-    key = ((source.get("receipt_steps") or {}).get("key") or {}).get("value") or (source.get("payload") or {}).get("key")
+    key = ((source.get("receipt_steps") or {}).get("key") or {}).get("value") or (source.get("payload") or {}).get(
+        "key"
+    )
     if not str(source["status"]).startswith("published") or not key:
-        raise CockpitError(f"{payload['issue_from']} is {source['status']}: the ticket it makes has no key yet; publish it first")
+        raise CockpitError(
+            f"{payload['issue_from']} is {source['status']}: the ticket it makes has no key yet; publish it first"
+        )
     return str(key)
 
 
 def _routes(tracker) -> bool:
     """Whether the tracker says which moves a status has (an object from before the tracker protocol: whether it answers `reachable`)."""
     from .trackers import base, has
+
     return has(tracker, base.TRANSITION_THROUGH)
 
 
@@ -428,9 +500,16 @@ def _jira_transition(pack, intent, forge, dry_run, tracker):
     out = ""
     if _routes(tracker) and not dry_run and tracker.reachable(issue, intent["payload"]["to"])[0] is None:
         from .intents import all_intents
-        first = [row for row in all_intents(intent["ticket"]) if row["type"] == "jira-transition" and row["id"] != intent["id"]
-                 and row["status"] == "endorsed" and (row.get("payload") or {}).get("issue") == issue
-                 and tracker.reachable(issue, row["payload"]["to"])[0] is not None]
+
+        first = [
+            row
+            for row in all_intents(intent["ticket"])
+            if row["type"] == "jira-transition"
+            and row["id"] != intent["id"]
+            and row["status"] == "endorsed"
+            and (row.get("payload") or {}).get("issue") == issue
+            and tracker.reachable(issue, row["payload"]["to"])[0] is not None
+        ]
         if first:
             earlier = execute(first[0], forge, pack=pack, tracker=tracker)
             save(first[0])
@@ -448,13 +527,21 @@ def _ci_rerun(pack, intent, forge, dry_run):
     out = "failed jobs started again"
     if not dry_run:
         from .ciwatch import rearm
+
         if rearm(intent["ticket"], payload["repo"], payload["run_id"]):
             out += "; the CI watch reads the commit again"
     return forge.run_url(payload["repo"], payload["run_id"]), out
 
 
-FORGE = {"push-branch": _push_branch, "open-pr": _open_pr, "pr-edit": _pr_edit, "pr-comment": _pr_comment,
-         "pr-patch-apply": _pr_patch_apply, "pr-review-submit": _pr_review_submit, "ci-rerun": _ci_rerun}
+FORGE = {
+    "push-branch": _push_branch,
+    "open-pr": _open_pr,
+    "pr-edit": _pr_edit,
+    "pr-comment": _pr_comment,
+    "pr-patch-apply": _pr_patch_apply,
+    "pr-review-submit": _pr_review_submit,
+    "ci-rerun": _ci_rerun,
+}
 TRACKER = {"jira-comment": _jira_comment, "jira-create": _jira_create, "jira-transition": _jira_transition}
 
 
@@ -467,6 +554,7 @@ def _first(intent, by_id) -> dict:
     if found:
         return found
     from .intents import load
+
     try:
         return load(str(after))
     except FileNotFoundError:
@@ -476,6 +564,7 @@ def _first(intent, by_id) -> dict:
 def _refuse(intent, pack, explicit_approve) -> None:
     from .localrefs import find_local_refs
     from .outbox import _body_text, _payload_text, refuse_unread, verify
+
     payload = intent.get("payload") or {}
     texts = _payload_text(payload) + "\n" + _body_text(payload)
     hits = find_local_refs(texts, pack)
@@ -489,19 +578,27 @@ def _refuse(intent, pack, explicit_approve) -> None:
         raise CockpitError(f"{intent['id']} has no endorsement from the gatekeeper")
     if intent.get("status") == "endorsed":
         from .outbox import changed_drafts
+
         changed = changed_drafts(intent)
         if changed:
-            raise CockpitError(f"{intent['id']}: the {' and the '.join(changed)} changed after it was endorsed: endorse it again")
+            raise CockpitError(
+                f"{intent['id']}: the {' and the '.join(changed)} changed after it was endorsed: endorse it again"
+            )
         from .outbox import changed_attachments
+
         moved = changed_attachments(intent)
         if moved:
-            raise CockpitError(f"{intent['id']}: an attachment changed after it was endorsed: endorse it again ({', '.join(moved)})")
+            raise CockpitError(
+                f"{intent['id']}: an attachment changed after it was endorsed: endorse it again ({', '.join(moved)})"
+            )
     from .sequence import said, waits
+
     wait = waits(intent, pack)
     if wait:
         raise CockpitError(said(intent, wait))
     if pack:
         from .outbox import refuse_skill_gap
+
         refuse_skill_gap(pack, intent)
     refuse_unread(intent)
     mismatch = [item for item in verify(intent=intent) if item.startswith("sha does not match")]
@@ -511,13 +608,16 @@ def _refuse(intent, pack, explicit_approve) -> None:
         raise CockpitError("APPROVE must be named by the human")
     if intent["type"] == "pr-patch-apply":
         from .outbox import new_comments
+
         waiting = new_comments(intent["ticket"], payload)
         if waiting:
             raise CockpitError(waiting)
 
 
 @claimed
-def execute(intent, forge=None, dry_run=False, by_id=None, explicit_approve=False, pack=None, tracker=None, confirm=None):
+def execute(
+    intent, forge=None, dry_run=False, by_id=None, explicit_approve=False, pack=None, tracker=None, confirm=None
+):
     """Publish one intent (its first step too, when it follows another). The receipt; a refusal raises. A caller that
     asked the human passes what the human echoed back as confirm: it must be the intent's own id."""
     _refuse_lane()
@@ -527,19 +627,25 @@ def execute(intent, forge=None, dry_run=False, by_id=None, explicit_approve=Fals
     forge = _seam(forge or forge_for(pack, dry_run))
     if tracker is None:
         from .tracker import tracker_for
+
         tracker = tracker_for(pack, dry_run)
     _refuse(intent, pack, explicit_approve)
     first = _first(intent, by_id)
     if first and first.get("id") != intent.get("id") and not str(first.get("status")).startswith("published"):
         if first.get("status") != "endorsed":
-            raise CockpitError(f"{intent['id']} follows {first['id']}, which is {first.get('status')}: both steps must be endorsed")
-        earlier = execute(first, forge, dry_run=dry_run, by_id=by_id, explicit_approve=explicit_approve, pack=pack, tracker=tracker)
+            raise CockpitError(
+                f"{intent['id']} follows {first['id']}, which is {first.get('status')}: both steps must be endorsed"
+            )
+        earlier = execute(
+            first, forge, dry_run=dry_run, by_id=by_id, explicit_approve=explicit_approve, pack=pack, tracker=tracker
+        )
         if not dry_run:
             save(first)
         if not earlier.get("ok"):
             return earlier
     if intent["type"] == "jira-comment" and intent["payload"].get("comment_from"):
         from .intents import load
+
         source = (by_id or {}).get(intent["payload"]["comment_from"]) or load(intent["payload"]["comment_from"])
         if source.get("status") == "endorsed":
             earlier = execute(source, forge, dry_run=dry_run, by_id=by_id, pack=pack, tracker=tracker)
@@ -570,14 +676,20 @@ def execute(intent, forge=None, dry_run=False, by_id=None, explicit_approve=Fals
         advance(intent, "posted", "human")
         summary = _summary_digest(intent["payload"])
         if summary:
-            intent["review"]["files"] = summary   # the summary the human published stage one with: stage two compares
+            intent["review"]["files"] = summary  # the summary the human published stage one with: stage two compares
         intent["receipt"] = {"ok": True, "url": url, "output": out, "time": iso(), "stage": "pending"}
         save(intent)
         log(f"POST-PENDING {intent['id']} {url}")
         return intent["receipt"]
     advance(intent, "published", "human")
     intent["human"] = {"decision": "publish", "time": iso()}
-    intent["receipt"] = {"ok": True, "url": url, "sha": intent["payload"].get("sha", ""), "output": out[-300:], "time": iso()}
+    intent["receipt"] = {
+        "ok": True,
+        "url": url,
+        "sha": intent["payload"].get("sha", ""),
+        "output": out[-300:],
+        "time": iso(),
+    }
     save(intent)
     log(f"PUBLISH {intent['id']} {url} {intent['receipt']['time']}")
     _announce(pack, intent, url)
@@ -588,6 +700,7 @@ def _announce(pack, intent, url: str) -> None:
     """The ticket's PRs all out, or a PR updated after review: told once. A failed message never fails the publish."""
     from .gate import PR_WORK, announce, updated
     from .patchapply import pushes
+
     try:
         if intent["type"] == "pr-patch-apply" and pushes(intent["payload"]):
             intent["announced"] = updated(pack, intent["ticket"], url, intent["payload"]["sha"])
@@ -602,13 +715,14 @@ def _reread(intent) -> bool:
     """The row says what its file says now. True when the file had changed since the row was read: only a row that was
     read from its file is compared (one built in memory has nothing to differ from)."""
     from .intents import load
+
     seen = getattr(intent, "seen", None)
     if seen is None:
         return False
     try:
         now = load(intent["id"])
     except FileNotFoundError:
-        return False   # gone: the publisher refuses it in its own words
+        return False  # gone: the publisher refuses it in its own words
     if now.seen == seen:
         return False
     intent.clear()
@@ -628,7 +742,11 @@ def publish_all(rows, forge, confirms=None, pack=None) -> list:
     for intent in rows:
         if echoed.get(intent["id"]) != intent["id"]:
             raise CockpitError("confirm must echo the id")
-        left = _reread(intent) and str(intent.get("status")).startswith("published") and (intent.get("receipt") or {}).get("ok")
+        left = (
+            _reread(intent)
+            and str(intent.get("status")).startswith("published")
+            and (intent.get("receipt") or {}).get("ok")
+        )
         try:
             receipt = intent["receipt"] if left else execute(intent, forge, by_id=by_id, pack=pack)
         except CockpitError as exc:
@@ -648,6 +766,7 @@ def publish_all(rows, forge, confirms=None, pack=None) -> list:
 def _summary_digest(payload) -> dict:
     """The digest of a review's drafted summary ({} when the summary is inline or there is none)."""
     from .outbox import draft_digests
+
     return draft_digests({"body_file": (payload or {}).get("body_file")})
 
 
@@ -671,13 +790,16 @@ def submit_review(intent, forge, event=None, body=None, explicit=True, pack=None
         if not explicit:
             raise CockpitError("APPROVE must be named by the human")
         from .outbox import ci_overridden
+
         bad = [] if ci_overridden(intent, pack) else forge.checks(repo, payload["sha"])
         if bad:
             raise CockpitError(f"APPROVE waits for green checks on {repo}#{number}: {', '.join(bad[:4])}")
     posted_with = intent["review"].get("files")
     if body is None and isinstance(posted_with, dict) and _summary_digest(payload) != posted_with:
-        raise CockpitError(f"{intent['id']}: the body changed after its pending review was posted: give the summary you mean when you "
-                           "submit it, or discard the pending review and endorse it again")
+        raise CockpitError(
+            f"{intent['id']}: the body changed after its pending review was posted: give the summary you mean when you "
+            "submit it, or discard the pending review and endorse it again"
+        )
     text = body if body is not None else _text(payload)
     want = REVIEW_STATES[event]
     state = forge.review(repo, number, review).get("state")
@@ -695,8 +817,14 @@ def submit_review(intent, forge, event=None, body=None, explicit=True, pack=None
     intent["review"].update(event=event, submitted_at=iso(), state=back)
     payload.update(event=event, body=text)
     url = intent["review"].get("url") or forge.url(repo, number)
-    intent["receipt"] = {"ok": True, "url": url, "sha": payload.get("sha", ""), "time": iso(), "stage": "submit",
-                         "output": f"review {review} submitted as {event}" + (f" · labels {labels}" if labels else "")}
+    intent["receipt"] = {
+        "ok": True,
+        "url": url,
+        "sha": payload.get("sha", ""),
+        "time": iso(),
+        "stage": "submit",
+        "output": f"review {review} submitted as {event}" + (f" · labels {labels}" if labels else ""),
+    }
     save(intent)
     log(f"PUBLISH {intent['id']} {url} ({event}) {intent['receipt']['time']}")
     return intent["receipt"]
@@ -722,8 +850,16 @@ def _review_labels(pack, forge, repo, number, event) -> str:
             forge.remove_label(repo, number, real)
             changed.append("-" + real)
     after = set(forge.labels(repo, number))
-    missing = [names[label.lower()] for label in rule.get("add") or [] if label.lower() in names and names[label.lower()] not in after]
-    stayed = [names[label.lower()] for label in rule.get("remove") or [] if label.lower() in names and names[label.lower()] in after]
+    missing = [
+        names[label.lower()]
+        for label in rule.get("add") or []
+        if label.lower() in names and names[label.lower()] not in after
+    ]
+    stayed = [
+        names[label.lower()]
+        for label in rule.get("remove") or []
+        if label.lower() in names and names[label.lower()] in after
+    ]
     if missing or stayed:
         raise CockpitError(f"read-back: labels {sorted(after)}; missing {missing}, still there {stayed}")
     return ", ".join(changed) or "unchanged"
@@ -743,9 +879,17 @@ def discard_pending(intent, forge) -> dict:
     except CockpitError as exc:
         log(f"DISCARD FAIL {intent.get('id')} :: {exc}")
         raise
-    intent.setdefault("history", []).append({"time": iso(), "event": "discarded pending review", "review": intent.pop("review")})
+    intent.setdefault("history", []).append(
+        {"time": iso(), "event": "discarded pending review", "review": intent.pop("review")}
+    )
     advance(intent, "endorsed", "human")
-    intent["receipt"] = {"ok": True, "discarded": True, "repo": payload.get("repo"), "number": payload.get("number"), "time": iso()}
+    intent["receipt"] = {
+        "ok": True,
+        "discarded": True,
+        "repo": payload.get("repo"),
+        "number": payload.get("number"),
+        "time": iso(),
+    }
     log(f"DISCARD {intent.get('id')} review {review}")
     return intent
 
@@ -768,10 +912,11 @@ def link_siblings(forge, intent, receipt) -> None:
 def backfill_related(forge, ticket: str) -> list:
     """Once a ticket's PRs exist, each body's `- (<repo>) TBD` line gets the sibling PR's link. Read back."""
     from .intents import all_intents
+
     forge = _seam(forge)
     prs = {}
     for intent in all_intents(ticket):
-        url = ((intent.get("receipt") or {}).get("url") or "")
+        url = (intent.get("receipt") or {}).get("url") or ""
         found = re.search(r"/pull/(\d+)", url)
         if intent["type"] == "open-pr" and str(intent["status"]).startswith("published") and found:
             prs[intent["payload"]["repo"]] = (found.group(1), url)
@@ -781,12 +926,20 @@ def backfill_related(forge, ticket: str) -> list:
         new = body
         for other, (_n, link) in prs.items():
             if other != repo:
-                new = re.sub(rf"^([ \t]*-[ \t]*\({re.escape(other)}\))[ \t]+TBD[ \t]*$", lambda match: f"{match.group(1)} {link}", new, flags=re.M)
+                new = re.sub(
+                    rf"^([ \t]*-[ \t]*\({re.escape(other)}\))[ \t]+TBD[ \t]*$",
+                    lambda match: f"{match.group(1)} {link}",
+                    new,
+                    flags=re.M,
+                )
         if new == body:
             continue
         forge.update_pr(repo, number, {"body": new})
-        left = [name for name in re.findall(r"^\s*-\s*\((\S+)\)\s+TBD\s*$", forge.pr(repo, number).get("body") or "", re.M)
-                if name in prs and name != repo]
+        left = [
+            name
+            for name in re.findall(r"^\s*-\s*\((\S+)\)\s+TBD\s*$", forge.pr(repo, number).get("body") or "", re.M)
+            if name in prs and name != repo
+        ]
         if left and not forge.dry_run:
             raise CockpitError(f"read-back: {repo}#{number} still shows TBD for {left}")
         filled.append(f"{repo}#{number}")

@@ -1,11 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Call a plugin hook the way the recorded Hermes version does. The shapes are data in tests/contract/."""
+
 import inspect
 import json
 import os
 
-CONTRACT = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "contract", "hermes-hooks.json"), encoding="utf-8"))
+CONTRACT = json.load(
+    open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "contract", "hermes-hooks.json"), encoding="utf-8")
+)
 
 
 def payload(event: str, **values) -> dict:
@@ -42,6 +45,7 @@ def as_hermes_process(monkeypatch) -> None:
     (here the recorded fakes) import."""
     import os
     import sys
+
     fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_hermes")
     monkeypatch.syspath_prepend(fake)
     for name in [name for name in sys.modules if name == "agent" or name.startswith("agent.")]:
@@ -52,6 +56,7 @@ def seat_secret(home: str, label: str) -> dict:
     """What a seat's Hermes store holds under this label, read with the recorded store (test assertions only)."""
     import importlib.util
     import os
+
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_hermes", "agent", "vault_store.py")
     spec = importlib.util.spec_from_file_location("recorded_vault_store", path)
     module = importlib.util.module_from_spec(spec)

@@ -14,6 +14,7 @@ and the plugin drains it on its next pass. The payload is read from the row the 
 from the caller — the page says only which action of which row — so a page cannot put a request a plugin
 never offered into its queue, and cockpit runs nothing and imports nothing.
 """
+
 import json
 import os
 import re
@@ -31,6 +32,7 @@ ROW_ID = re.compile(r"[^A-Za-z0-9._-]+")
 
 def _root() -> str:
     from .paths import records
+
     return records()
 
 
@@ -44,6 +46,7 @@ def row_id(text: str) -> str:
 
 def put_row(plugin: str, row: dict) -> str:
     from .errors import CockpitError
+
     if not isinstance(row, dict) or not row_id(row.get("id")) or not str(row.get("what") or "").strip():
         raise CockpitError("an Inbox row has an id and says what it is")
     if row.get("tone", "info") not in TONES:
@@ -67,12 +70,14 @@ def drop_row(plugin: str, ident: str) -> bool:
 def gone(plugin: str, pack=None) -> bool:
     """The plugin that wrote these rows is not installed any more: nothing will take its rows away, so the human may."""
     from .pack import plugin_dir
+
     return plugin != "cockpit" and not plugin_dir(pack, plugin)
 
 
 def dismiss_row(plugin: str, ident: str, pack=None) -> bool:
     """The human's Dismiss on a row whose plugin is gone. A row of a plugin that is installed is that plugin's to end."""
     from .errors import CockpitError
+
     if not gone(row_id(plugin), pack):
         raise CockpitError(f"{plugin} is installed: its rows end when it says so")
     return drop_row(plugin, ident)
@@ -98,8 +103,16 @@ def rows(pack=None) -> list:
             except (OSError, ValueError):
                 continue
             if isinstance(row, dict) and row.get("id") and row.get("what"):
-                found.append({**{field: row.get(field) for field in FIELDS}, "plugin": plugin, "tone": row.get("tone") or "info",
-                              "at": row.get("at"), "queued": pending_presses(plugin, row["id"]), "orphan": orphan})
+                found.append(
+                    {
+                        **{field: row.get(field) for field in FIELDS},
+                        "plugin": plugin,
+                        "tone": row.get("tone") or "info",
+                        "at": row.get("at"),
+                        "queued": pending_presses(plugin, row["id"]),
+                        "orphan": orphan,
+                    }
+                )
                 found[-1]["detail"] = _rendered_detail(found[-1].get("detail"))
     return found
 
@@ -109,6 +122,7 @@ def _rendered_detail(detail):
     if not isinstance(detail, dict):
         return detail
     from .render import markdown
+
     out = dict(detail)
     for key in ("brief", "said"):
         if str(detail.get(key) or "").strip():
@@ -145,6 +159,7 @@ def queue_act(plugin: str, ident: str, index: int, client: dict = None) -> dict:
     ("pane"), `at` and, when known, `client`, to say where a press came from; a plugin that does not know them ignores them.
     """
     from .errors import CockpitError
+
     name = row_id(plugin)
     path = os.path.join(_folder(name), f"{row_id(ident)}.json")
     try:
@@ -167,7 +182,7 @@ def queue_act(plugin: str, ident: str, index: int, client: dict = None) -> dict:
     os.makedirs(folder, exist_ok=True)
     ident_act = f"{row_id(ident)}-{index}-{int(time.time())}"
     entry = {"id": ident_act, "at": int(time.time()), "row": row_id(ident), "act": act, "via": "pane"}
-    if client:   # who pressed it, when the call knows: advisory, nothing reads it as required
+    if client:  # who pressed it, when the call knows: advisory, nothing reads it as required
         entry["client"] = {key: str(value)[:200] for key, value in client.items() if value}
     try:
         dump_json(os.path.join(folder, f"{row_id(ident)}-{index}.json"), entry, exclusive=True)

@@ -6,6 +6,7 @@ the shell that points cockpit at them. The test suite's fixtures and `cockpit de
 Nothing here reads or writes outside the folder it is given. `shell` only names the paths, through the `setenv` it is
 handed: a test's monkeypatch, or the environment of a child process.
 """
+
 import os
 import shutil
 import subprocess
@@ -14,9 +15,22 @@ import subprocess
 # this machine's git says (a global commit.gpgsign/tag.gpgsign would need the owner's key in every git call).
 GIT_CONFIG = (("init.defaultBranch", "main"), ("commit.gpgsign", "false"), ("tag.gpgsign", "false"))
 # The names that say where cockpit reads and writes: a sandbox sets every one, to a path inside itself.
-PATHS = ("COCKPIT_WORKSPACE", "COCKPIT_ROOT", "COCKPIT_HERMES_HOME", "COCKPIT_PACK", "COCKPIT_WT", "COCKPIT_CURSOR_HOOKS", "COCKPIT_VOLUMES",
-         "GNUPGHOME")
-AUTHOR = {"GIT_AUTHOR_NAME": "Dev", "GIT_AUTHOR_EMAIL": "dev@example.test", "GIT_COMMITTER_NAME": "Dev", "GIT_COMMITTER_EMAIL": "dev@example.test"}
+PATHS = (
+    "COCKPIT_WORKSPACE",
+    "COCKPIT_ROOT",
+    "COCKPIT_HERMES_HOME",
+    "COCKPIT_PACK",
+    "COCKPIT_WT",
+    "COCKPIT_CURSOR_HOOKS",
+    "COCKPIT_VOLUMES",
+    "GNUPGHOME",
+)
+AUTHOR = {
+    "GIT_AUTHOR_NAME": "Dev",
+    "GIT_AUTHOR_EMAIL": "dev@example.test",
+    "GIT_COMMITTER_NAME": "Dev",
+    "GIT_COMMITTER_EMAIL": "dev@example.test",
+}
 
 
 def plain_git(setenv) -> None:
@@ -57,7 +71,10 @@ def copy_repos(template: str, root: str, names) -> None:
     """A copy of repos made under template, under root; each origin is the copy's, not the template's."""
     shutil.copytree(template, root, symlinks=True)
     for name in names:
-        for told in (os.path.join(root, "repos", name, ".git", "config"), os.path.join(root, "repos", name, ".git", "FETCH_HEAD")):
+        for told in (
+            os.path.join(root, "repos", name, ".git", "config"),
+            os.path.join(root, "repos", name, ".git", "FETCH_HEAD"),
+        ):
             if os.path.isfile(told):
                 text = open(told, encoding="utf-8").read()
                 open(told, "w", encoding="utf-8").write(text.replace(template, root))
@@ -82,7 +99,7 @@ def shell(base: str, setenv, delenv, pack: str, homes=(), path: str = "") -> dic
     setenv("COCKPIT_CURSOR_HOOKS", os.path.join(base, "cursor", "hooks.json"))
     setenv("COCKPIT_VOLUMES", os.path.join(root, "volumes"))
     setenv("COCKPIT_HUMAN", "1")
-    keyring = os.path.join(home, "gnupg-none")   # never the machine's keyring: nothing sealed is the start state
+    keyring = os.path.join(home, "gnupg-none")  # never the machine's keyring: nothing sealed is the start state
     os.mkdir(keyring, mode=0o700)
     setenv("GNUPGHOME", keyring)
     setenv("COCKPIT_CHAT_ARGV", "/bin/echo cockpit-chat")

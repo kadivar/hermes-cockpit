@@ -85,7 +85,9 @@ def test_paths_binding(env, monkeypatch):
     with pytest.raises(NeedMigrate):
         workspace()
     home = env["home"]
-    (home / "cockpit.yaml").write_text("workspace: " + str(env["workspace"]) + "\npack: " + os.environ.get("COCKPIT_PACK", "") + "\n", encoding="utf-8")
+    (home / "cockpit.yaml").write_text(
+        "workspace: " + str(env["workspace"]) + "\npack: " + os.environ.get("COCKPIT_PACK", "") + "\n", encoding="utf-8"
+    )
     monkeypatch.setenv("COCKPIT_HERMES_HOME", str(home))
     # binding pack path was empty because env was deleted before write. Rewrite.
     (home / "cockpit.yaml").write_text(
@@ -105,10 +107,29 @@ def test_cli_and_api(env):
     pack = load_pack(os.environ["COCKPIT_PACK"])
     setup(pack)
     assert main(["outbox"]) == 2
-    assert main(["outbox", "new", "TASK-100", "push-branch", "--card", "card", "--summary", "summary", "--repo", "api", "--branch", "main"]) == 0
+    assert (
+        main(
+            [
+                "outbox",
+                "new",
+                "TASK-100",
+                "push-branch",
+                "--card",
+                "card",
+                "--summary",
+                "summary",
+                "--repo",
+                "api",
+                "--branch",
+                "main",
+            ]
+        )
+        == 0
+    )
     assert main(["outbox", "list", "TASK-100"]) == 0
     ident = json.loads(os.popen("true").read() or "[]")
     from cockpitlib.intents import all_intents
+
     ident = all_intents("TASK-100")[0]["id"]
     assert main(["outbox", "endorse", ident, "low", "ok"]) == 0
     assert main(["outbox", "verify", ident]) == 0
@@ -132,16 +153,21 @@ def test_cli_and_api(env):
     app.include_router(router)
     client = TestClient(app)
     from cockpitlib.halt import write
+
     write("TASK-100", "stop")
     assert client.post("/kickoff", json={"ticket": "TASK-100", "mode": "intake"}).status_code == 409
     from cockpitlib.halt import clear
+
     clear("TASK-100")
     from tests.boards import insert_card
+
     insert_card("acme", "t9", "TASK-100: intake", "intake", "triage")
     assert client.post("/kickoff", json={"ticket": "TASK-100", "mode": "intake"}).status_code == 409
     pushed = create(pack, "TASK-500", "push-branch", "c", "push", {"repo": "api", "branch": "main"})
     endorse(pushed["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    assert client.post("/publish", json={"id": pushed["id"], "confirm": pushed["id"], "dry_run": True}).status_code == 200
+    assert (
+        client.post("/publish", json={"id": pushed["id"], "confirm": pushed["id"], "dry_run": True}).status_code == 200
+    )
     assert client.get("/intent", params={"id": pushed["id"]}).status_code == 200
     folder = env["workspace"] / "hermes" / "watch"
     folder.mkdir(parents=True, exist_ok=True)
@@ -161,6 +187,7 @@ def test_remaining_branches(env, monkeypatch):
     assert leave_open({"type": "Deferred"}, False) is True
     assert iso(None).endswith("Z")
     from datetime import datetime
+
     assert iso(datetime(2026, 1, 1)).endswith("Z")
     assert lanes_of("reviewer", 3, False) == ["reviewer", "reviewer-2", "reviewer-3"]
     assert free_lane("worker", pack, {"worker-1": 2}) == "worker-1"
@@ -179,7 +206,7 @@ def test_remaining_branches(env, monkeypatch):
     intent = create(pack, "TASK-900", "push-branch", "c", "p", {"repo": "api", "branch": "main"})
     assert verify(intent["id"], remote_tip="c") == ["lease moved"]
     with pytest.raises(CockpitError, match="a lane pushes a feature branch"):
-        amend(intent["id"], summary="again", payload={"base": "origin/main"}, pack=pack)   # a lane may not take it over
+        amend(intent["id"], summary="again", payload={"base": "origin/main"}, pack=pack)  # a lane may not take it over
     amend(intent["id"], summary="again", payload={"base": "origin/main"}, pack=pack, created_by="human")
     hold(intent["id"], "ask", ask="which?", options=["a", "b"])
     assert _soul(None, "lane", "missing").startswith("You are") or "lane" in _soul(None, "lane", "missing")
@@ -197,6 +224,7 @@ def test_remaining_branches(env, monkeypatch):
     monkeypatch.delenv("COCKPIT_HUMAN")
     write_owner(2, "lane:worker-1")
     from cockpitlib.slots import check_access
+
     check_access(2, "TASK-1")
     with pytest.raises(Exception, match="bound"):
         check_access(2, "TASK-2")
@@ -221,10 +249,12 @@ def test_remaining_branches(env, monkeypatch):
         repo_source(pack, "nope")
     assert list_worktrees("missing-ticket") == []
     assert show("TASK-404") == ""
+
     class Result:
         returncode = 0
         stdout = ""
         stderr = ""
+
     assert run_json(["true"], runner=lambda argv: Result()) is None
     assert markers()
     monkeypatch.setattr("cockpitlib.fence.MARKER_FILE", str(env["workspace"] / "no-markers"))
@@ -235,14 +265,17 @@ def test_remaining_branches(env, monkeypatch):
     assert read_json(str(env["workspace"] / "not-json")) is None
     gateway_down()
     from cockpitlib.capacity import compute, refusal
+
     caps = compute(1, {"tester-1": 1, "reviewer": 1}, {"slots": 1, "intake": 2, "reviewer": 2, "analyst": 1})
     assert caps["test"] == 0
     assert refusal("analyst", {"question": 0, "dev": 1, "review": 1, "why": ""})
     from cockpitlib.egress import _wide_search
+
     assert _wide_search("grep -r TODO /") is True
     from cockpitlib.doctor import run as doctor_run
+
     (env["home"] / "config.yaml").write_text("kanban:\n  auto_decompose: true\n", encoding="utf-8")
     assert doctor_run(pack)
     from cockpitlib.intents import is_intent_file
-    assert is_intent_file("notes.json") is False
 
+    assert is_intent_file("notes.json") is False

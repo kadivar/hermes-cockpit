@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit update apply --to <commit>`: the checkout fast-forwards to a commit between itself and its repository's head,
 through the same pre-flight; a commit off that line, behind the checkout, or unknown is refused with the reason."""
+
 import json
 import os
 
@@ -10,11 +11,16 @@ import pytest
 from cockpitlib import selfupdate
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
+
+
 def _beside(name):
     """A helper module beside this file, loaded by its path: the name `tests` may resolve to another folder on a machine
     whose checkout sits next to one."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location(f"cockpit_tests_{name}", os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py"))
+
+    spec = importlib.util.spec_from_file_location(
+        f"cockpit_tests_{name}", os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py")
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -29,7 +35,14 @@ def made(tmp_path, monkeypatch):
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", found["plugin"])
     monkeypatch.setenv("PREFLIGHT_LOG", str(tmp_path / "preflight.log"))
     monkeypatch.setattr(selfupdate, "_record_hermes_revision", lambda name, revision: "")
-    return {**found, "log": lambda: (tmp_path / "preflight.log").read_text(encoding="utf-8").splitlines() if (tmp_path / "preflight.log").exists() else []}
+    return {
+        **found,
+        "log": lambda: (
+            (tmp_path / "preflight.log").read_text(encoding="utf-8").splitlines()
+            if (tmp_path / "preflight.log").exists()
+            else []
+        ),
+    }
 
 
 def _head(made) -> str:
@@ -40,10 +53,18 @@ def test_the_checkout_stops_at_the_commit_named_and_knows_how_far_behind_it_stay
     second, third, fourth = made["commit"]("second"), made["commit"]("third"), made["commit"]("fourth")
     assert main(["update", "apply", "--to", third[:10], "--no-restart"]) == 0
     done = json.loads(capsys.readouterr().out)
-    assert _head(made) == third and done["to"] == third[:7] and [line.split(" ", 1)[1] for line in done["commits"]] == ["third", "second"]
+    assert (
+        _head(made) == third
+        and done["to"] == third[:7]
+        and [line.split(" ", 1)[1] for line in done["commits"]] == ["third", "second"]
+    )
     assert done["preflight"]["ran"] is True and made["log"]()[0].startswith("pack check\t")
     seen = selfupdate.status(made["plugin"])
-    assert seen["remote"]["behind"] == 1 and seen["remote"]["sha"] == fourth and "1 commit(s) behind" in selfupdate.inbox_row()["reason"]
+    assert (
+        seen["remote"]["behind"] == 1
+        and seen["remote"]["sha"] == fourth
+        and "1 commit(s) behind" in selfupdate.inbox_row()["reason"]
+    )
     assert git(made["plugin"], "rev-parse", "--abbrev-ref", "HEAD") == "master"
     # the head itself, named: the same as no name, and nothing is left behind
     assert selfupdate.apply(made["plugin"], restart=False, to=fourth)["changed"] is True and _head(made) == fourth
@@ -78,7 +99,10 @@ def test_a_named_commit_off_the_repositorys_line_or_behind_the_checkout_is_refus
         selfupdate.apply(made["plugin"], restart=False, to=side)
     # a commit behind the installed one
     selfupdate.apply(made["plugin"], restart=False, to=third)
-    with pytest.raises(CockpitError, match=f"--to {second}: {second[:7]} is not ahead of the installed {third[:7]}: `update rollback --to` goes back"):
+    with pytest.raises(
+        CockpitError,
+        match=f"--to {second}: {second[:7]} is not ahead of the installed {third[:7]}: `update rollback --to` goes back",
+    ):
         selfupdate.apply(made["plugin"], restart=False, to=second)
     # a name that is no commit, and one git would read as an option
     for name in ("no-such-commit", "--upload-pack=x", "-n"):
@@ -88,8 +112,13 @@ def test_a_named_commit_off_the_repositorys_line_or_behind_the_checkout_is_refus
 
 
 def test_the_command_refuses_a_to_without_a_commit_twice_or_on_another_verb(env, made, capsys):
-    for words in (["update", "apply", "--to"], ["update", "apply", "--to", " "], ["update", "apply", "--to", "a", "--to", "b"],
-                  ["update", "check", "--to", "a"], ["update", "--to", "a"]):
+    for words in (
+        ["update", "apply", "--to"],
+        ["update", "apply", "--to", " "],
+        ["update", "apply", "--to", "a", "--to", "b"],
+        ["update", "check", "--to", "a"],
+        ["update", "--to", "a"],
+    ):
         assert main(words) == 2, words
         assert "cockpit update apply [--to <commit>]" in capsys.readouterr().err
     assert _head(made) == made["first"]

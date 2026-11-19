@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """ISO timestamps and the quiet window state-commit uses."""
+
 import datetime
 
 

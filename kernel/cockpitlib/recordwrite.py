@@ -9,6 +9,7 @@ and when each record was last read, with the forge's ETag for that read, lives i
 records' `watch/` folder, which `workspace-watch` never commits. The readers merge that time back in as `last_check`,
 so the page's "checked N ago" stays honest.
 """
+
 import json
 import os
 
@@ -49,11 +50,13 @@ def _dump(path: str, data) -> None:
 
 def _checks_path(kind: str) -> str:
     from .paths import watch_dir
+
     return os.path.join(watch_dir(), f"{kind}-checked.json")
 
 
 def _key(path: str) -> str:
     from .paths import records
+
     return os.path.relpath(path, records())
 
 

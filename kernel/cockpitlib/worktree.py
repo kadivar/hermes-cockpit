@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """One checkout per repo per ticket. Lanes cannot push."""
+
 import os
 import subprocess
 
@@ -81,7 +82,9 @@ def _git(source, *args) -> subprocess.CompletedProcess:
 def _held_branches(source: str) -> set:
     """Branches some checkout of this repo has checked out (the main one included)."""
     listed = _git(source, "worktree", "list", "--porcelain").stdout
-    return {line.split(" ", 1)[1].removeprefix("refs/heads/") for line in listed.splitlines() if line.startswith("branch ")}
+    return {
+        line.split(" ", 1)[1].removeprefix("refs/heads/") for line in listed.splitlines() if line.startswith("branch ")
+    }
 
 
 def _start_point(source: str, base: str, branch_from: str) -> str:
@@ -111,12 +114,27 @@ def _refresh(target: str, branch_from: str) -> None:
     if head == want:
         return
     branch = _git(target, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    changed = len([line for line in _git(target, "status", "--porcelain", "--untracked-files=no").stdout.splitlines() if line.strip()])
+    changed = len(
+        [
+            line
+            for line in _git(target, "status", "--porcelain", "--untracked-files=no").stdout.splitlines()
+            if line.strip()
+        ]
+    )
     ahead = _git(target, "rev-list", "--count", "HEAD", "--not", "--remotes").stdout.strip()
-    held = [text for text in (f"{changed} changed file(s)" if changed else "", f"{ahead} unpushed commit(s)" if ahead not in ("", "0") else "") if text]
+    held = [
+        text
+        for text in (
+            f"{changed} changed file(s)" if changed else "",
+            f"{ahead} unpushed commit(s)" if ahead not in ("", "0") else "",
+        )
+        if text
+    ]
     if held:
-        raise CockpitError(f"{target} is at {head[:10]} ({branch or 'no branch'}) with {' and '.join(held)}: --from {branch_from} "
-                           f"was not applied (it is at {want[:10]}). Commit and push, or set the work aside, then run it again")
+        raise CockpitError(
+            f"{target} is at {head[:10]} ({branch or 'no branch'}) with {' and '.join(held)}: --from {branch_from} "
+            f"was not applied (it is at {want[:10]}). Commit and push, or set the work aside, then run it again"
+        )
     if branch in ("", "HEAD"):
         _run(["git", "-C", target, "checkout", "--quiet", "--detach", want])
         return
@@ -140,7 +158,9 @@ def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "",
     if branch in _held_branches(source):
         suffix = str(setup.get("branch_suffix_when_held") or "")
         if not suffix:
-            raise CockpitError(f"{branch} is checked out in another checkout of {repo}; set branch_suffix_when_held in repos.yaml")
+            raise CockpitError(
+                f"{branch} is checked out in another checkout of {repo}; set branch_suffix_when_held in repos.yaml"
+            )
         branch = branch + suffix
     if _git(source, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0:
         done = _git(source, "worktree", "add", target, branch)
@@ -155,6 +175,7 @@ def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "",
 
 def _prepare(target: str, source: str, setup: dict, ticket: str) -> None:
     import shutil
+
     for item in setup.get("copy") or []:
         origin = os.path.join(source, item)
         copied = os.path.join(target, item)
@@ -172,8 +193,14 @@ def _prepare(target: str, source: str, setup: dict, ticket: str) -> None:
         os.makedirs(os.path.dirname(written), exist_ok=True)
         shutil.copy2(item["source"], written)
     for argv in setup.get("after_add") or []:
-        done = subprocess.run(argv, cwd=target, check=False, capture_output=True, text=True,
-                              env={**os.environ, "COCKPIT_TICKET": ticket, "COCKPIT_WORKTREE": target})
+        done = subprocess.run(
+            argv,
+            cwd=target,
+            check=False,
+            capture_output=True,
+            text=True,
+            env={**os.environ, "COCKPIT_TICKET": ticket, "COCKPIT_WORKTREE": target},
+        )
         if done.returncode != 0:
             raise CockpitError(f"after_add {' '.join(argv)}: {(done.stderr or done.stdout).strip()[-200:]}")
 
@@ -219,7 +246,11 @@ def list_worktrees(ticket: str = "") -> list:
 
 def _ticket_repos(ticket: str, pack=None) -> dict:
     """{repo: the ticket's worktree of it} for the checkouts under wt/<ticket>."""
-    return {os.path.basename(path): path for path in list_worktrees(ticket) if os.path.exists(os.path.join(path, ".git"))} if ticket else {}
+    return (
+        {os.path.basename(path): path for path in list_worktrees(ticket) if os.path.exists(os.path.join(path, ".git"))}
+        if ticket
+        else {}
+    )
 
 
 def ticket_checkouts(ticket: str, pack=None) -> list:
@@ -243,9 +274,20 @@ def worktree_status(ticket: str, pack=None) -> list:
     for repo, path in _ticket_repos(ticket, pack).items():
         branch = _git_out(path, "rev-parse", "--abbrev-ref", "HEAD")
         ahead = "0" if branch in ("", "HEAD") else _git_out(path, "rev-list", "--count", "HEAD", "--not", "--remotes")
-        changed = [line for line in _git_out(path, "status", "--porcelain", "--untracked-files=all").splitlines() if line.strip()]
-        found.append({"repo": repo, "dir": path, "branch": branch, "unpushed": int(ahead) if ahead.isdigit() else 0,
-                      "dirty": len(changed)})
+        changed = [
+            line
+            for line in _git_out(path, "status", "--porcelain", "--untracked-files=all").splitlines()
+            if line.strip()
+        ]
+        found.append(
+            {
+                "repo": repo,
+                "dir": path,
+                "branch": branch,
+                "unpushed": int(ahead) if ahead.isdigit() else 0,
+                "dirty": len(changed),
+            }
+        )
     return found
 
 
@@ -264,6 +306,7 @@ def card_checkout(ticket: str, workspace: str = "", repos=(), body: str = "") ->
         if len(parts) == 1 and parts[0] not in (".", "..") and os.path.exists(os.path.join(base, parts[0], ".git")):
             return {"ticket": ticket, "repo": parts[0]}
     import re
+
     named = [str(repo) for repo in repos or () if repo] + re.findall(r"(?m)^\s*Repo:\s*([A-Za-z0-9_.-]+)", body or "")
     for repo in named:
         if repo in checkouts:

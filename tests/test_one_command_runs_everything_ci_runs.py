@@ -3,6 +3,7 @@
 """scripts/check is the one command a contributor and CI both run: it picks its steps by id, reads pytest's own report
 into a stable result file, and ends with one verdict line. These tests read its logic and run it in a tree of its own
 with stand-in tools; none of them runs this repository's suite."""
+
 import importlib.machinery
 import importlib.util
 import json
@@ -68,8 +69,19 @@ FAIL Required test coverage of 99% not reached. Total coverage: 98.40%
 
 # ---------- which steps run ----------
 
+
 def test_with_no_selection_every_step_runs_cheapest_first():
-    assert check.select() == ["env", "generated", "tokens", "structure", "security-surface", "tests", "coverage", "dashboard", "desktop"]
+    assert check.select() == [
+        "env",
+        "generated",
+        "tokens",
+        "structure",
+        "security-surface",
+        "tests",
+        "coverage",
+        "dashboard",
+        "desktop",
+    ]
 
 
 def test_quick_is_everything_before_the_suite():
@@ -91,33 +103,67 @@ def test_a_selection_it_does_not_know_is_refused_with_the_right_form(only, quick
 
 # ---------- the result ----------
 
+
 def test_the_verdict_names_every_failed_id_and_a_skip_never_fails():
-    rows = [check.check("env", "pass", "ok"), check.check("generated", "skip", "absent"), check.check("tokens", "fail", "1"),
-            check.check("desktop", "fail", "x")]
+    rows = [
+        check.check("env", "pass", "ok"),
+        check.check("generated", "skip", "absent"),
+        check.check("tokens", "fail", "1"),
+        check.check("desktop", "fail", "x"),
+    ]
     assert check.verdict(rows) == ("fail", "CHECK fail · tokens,desktop")
     assert check.verdict(rows[:2]) == ("pass", "CHECK pass")
 
 
 def test_the_result_file_has_its_stable_shape():
-    rows = [check.check("tokens", "fail", "1 forbidden names", [check.failure("tokens", "docs/a.md", None, "x in docs/a.md")])]
+    rows = [
+        check.check(
+            "tokens", "fail", "1 forbidden names", [check.failure("tokens", "docs/a.md", None, "x in docs/a.md")]
+        )
+    ]
     made = check.result("abc123", rows, ["fence", "fence"])
-    assert made == {"schema": 1, "sha": "abc123", "verdict": "fail", "security_surface": ["fence"], "checks": [
-        {"id": "tokens", "status": "fail", "summary": "1 forbidden names", "rerun": "scripts/check --only tokens",
-         "failures": [{"test": "tokens", "file": "docs/a.md", "line": None, "message": "x in docs/a.md"}]}]}
+    assert made == {
+        "schema": 1,
+        "sha": "abc123",
+        "verdict": "fail",
+        "security_surface": ["fence"],
+        "checks": [
+            {
+                "id": "tokens",
+                "status": "fail",
+                "summary": "1 forbidden names",
+                "rerun": "scripts/check --only tokens",
+                "failures": [{"test": "tokens", "file": "docs/a.md", "line": None, "message": "x in docs/a.md"}],
+            }
+        ],
+    }
     assert json.loads(json.dumps(made)) == made
 
 
 # ---------- reading pytest ----------
 
+
 def test_a_junit_report_gives_each_failure_its_test_file_line_and_message():
     found = check.junit_failures(JUNIT)
     assert found == [
-        {"test": "tests/test_window.py::test_an_empty_day_gives_a_note[pack0]", "file": "tests/test_window.py", "line": 41,
-         "message": "AssertionError: assert '' == '# Standup'"},
-        {"test": "tests/test_window.py::TestHours::test_the_hour_is_the_pack_s", "file": "tests/test_window.py", "line": 77,
-         "message": "KeyError: 'hours'"},
-        {"test": "tests/reports/test_a_rule.py::test_a_rule", "file": "tests/reports/test_a_rule.py", "line": None,
-         "message": "failed on setup with \"fixture 'nope' not found\""},
+        {
+            "test": "tests/test_window.py::test_an_empty_day_gives_a_note[pack0]",
+            "file": "tests/test_window.py",
+            "line": 41,
+            "message": "AssertionError: assert '' == '# Standup'",
+        },
+        {
+            "test": "tests/test_window.py::TestHours::test_the_hour_is_the_pack_s",
+            "file": "tests/test_window.py",
+            "line": 77,
+            "message": "KeyError: 'hours'",
+        },
+        {
+            "test": "tests/reports/test_a_rule.py::test_a_rule",
+            "file": "tests/reports/test_a_rule.py",
+            "line": None,
+            "message": "failed on setup with \"fixture 'nope' not found\"",
+        },
     ]
 
 
@@ -127,9 +173,18 @@ def test_a_report_that_is_not_xml_gives_no_failures_instead_of_a_crash():
 
 def test_the_short_summary_is_read_when_no_junit_report_was_written():
     assert check.summary_failures(OUTPUT_RED) == [
-        {"test": "tests/test_window.py::test_an_empty_day_gives_a_note[pack0]", "file": "tests/test_window.py", "line": None,
-         "message": "AssertionError: assert '' == '# Standup'"},
-        {"test": "tests/reports/test_a_rule.py::test_a_rule", "file": "tests/reports/test_a_rule.py", "line": None, "message": ""},
+        {
+            "test": "tests/test_window.py::test_an_empty_day_gives_a_note[pack0]",
+            "file": "tests/test_window.py",
+            "line": None,
+            "message": "AssertionError: assert '' == '# Standup'",
+        },
+        {
+            "test": "tests/reports/test_a_rule.py::test_a_rule",
+            "file": "tests/reports/test_a_rule.py",
+            "line": None,
+            "message": "",
+        },
     ]
 
 
@@ -170,13 +225,20 @@ def test_coverage_that_is_not_enforced_is_a_skip_and_not_asked_for_is_no_row():
 
 # ---------- open reports ----------
 
+
 def test_the_open_reports_are_read_from_the_folder_s_sources(tmp_path):
     (tmp_path / "README.md").write_text("# reports\n", encoding="utf-8")
     (tmp_path / "test_an_empty_day_gives_a_note.py").write_text(
         "import pytest\n\n\n@pytest.mark.known_bug('kernel/x.py:3', 'it raises')\ndef test_an_empty_day_gives_a_note():\n    assert False\n",
-        encoding="utf-8")
+        encoding="utf-8",
+    )
     assert check.reports(str(tmp_path)) == [
-        ("tests/reports/test_an_empty_day_gives_a_note.py::test_an_empty_day_gives_a_note", "kernel/x.py:3", "it raises")]
+        (
+            "tests/reports/test_an_empty_day_gives_a_note.py::test_an_empty_day_gives_a_note",
+            "kernel/x.py:3",
+            "it raises",
+        )
+    ]
     assert check.reports(str(tmp_path / "absent")) == []
 
 
@@ -200,15 +262,19 @@ def test_only_a_change_inside_the_block_touches_it_and_a_lost_block_counts_as_to
     pattern = r"^KERNEL_[A-Z_]+ = \("
     assert check.block_touched(MODULE, MODULE, "@@ -11 +11 @@\n", pattern) is False
     assert check.block_touched(MODULE, MODULE, "@@ -5 +5 @@\n", pattern) is True
-    assert check.block_touched(MODULE, MODULE, "@@ -5,0 +6 @@\n", pattern) is True      # a deny added
-    assert check.block_touched(MODULE, MODULE, "@@ -4 +3,0 @@\n", pattern) is True      # a deny removed
+    assert check.block_touched(MODULE, MODULE, "@@ -5,0 +6 @@\n", pattern) is True  # a deny added
+    assert check.block_touched(MODULE, MODULE, "@@ -4 +3,0 @@\n", pattern) is True  # a deny removed
     assert check.block_touched(MODULE, "import re\n", "@@ -3,5 +2,0 @@\n", pattern) is True
     assert check.block_touched(MODULE, MODULE.replace("KERNEL_", "LOOSE_"), "@@ -3 +3 @@\n", pattern) is True
     assert check.block_touched(MODULE, MODULE, "", pattern) is False
 
 
 def _git(repo, *argv):
-    subprocess.run(["git", "-c", "user.name=Dev", "-c", "user.email=dev@example.test", "-C", str(repo), *argv], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Dev", "-c", "user.email=dev@example.test", "-C", str(repo), *argv],
+        check=True,
+        capture_output=True,
+    )
 
 
 def test_the_surface_names_what_a_branch_touches_since_its_base(tmp_path, monkeypatch):
@@ -216,7 +282,9 @@ def test_the_surface_names_what_a_branch_touches_since_its_base(tmp_path, monkey
     (repo / "kernel" / "cockpitlib").mkdir(parents=True)
     (repo / "hooks").mkdir()
     (repo / "kernel" / "cockpitlib" / "egress.py").write_text(MODULE, encoding="utf-8")
-    (repo / "kernel" / "cockpitlib" / "setup.py").write_text('owned = {\n    "approvals": {\n        "deny": ["git push*"],\n    },\n}\nx = 1\n', encoding="utf-8")
+    (repo / "kernel" / "cockpitlib" / "setup.py").write_text(
+        'owned = {\n    "approvals": {\n        "deny": ["git push*"],\n    },\n}\nx = 1\n', encoding="utf-8"
+    )
     (repo / "kernel" / "cockpitlib" / "fence.py").write_text("GUARDED = ()\n", encoding="utf-8")
     (repo / "hooks" / "egress.py").write_text("pass\n", encoding="utf-8")
     _git(tmp_path, "init", "-q", str(repo))
@@ -225,16 +293,24 @@ def test_the_surface_names_what_a_branch_touches_since_its_base(tmp_path, monkey
     _git(repo, "branch", "base")
     monkeypatch.setattr(check, "ROOT", str(repo))
     assert check.surface("base") == []
-    (repo / "kernel" / "cockpitlib" / "egress.py").write_text(MODULE.replace('return ""', 'return "no"'), encoding="utf-8")
-    (repo / "kernel" / "cockpitlib" / "setup.py").write_text('owned = {\n    "approvals": {\n        "deny": ["git push*"],\n    },\n}\nx = 2\n', encoding="utf-8")
+    (repo / "kernel" / "cockpitlib" / "egress.py").write_text(
+        MODULE.replace('return ""', 'return "no"'), encoding="utf-8"
+    )
+    (repo / "kernel" / "cockpitlib" / "setup.py").write_text(
+        'owned = {\n    "approvals": {\n        "deny": ["git push*"],\n    },\n}\nx = 2\n', encoding="utf-8"
+    )
     _git(repo, "commit", "-q", "-am", "outside the blocks")
     assert check.surface("base") == []
-    (repo / "kernel" / "cockpitlib" / "egress.py").write_text(MODULE.replace('    r"--no-verify",\n', ""), encoding="utf-8")
+    (repo / "kernel" / "cockpitlib" / "egress.py").write_text(
+        MODULE.replace('    r"--no-verify",\n', ""), encoding="utf-8"
+    )
     (repo / "kernel" / "cockpitlib" / "fence.py").write_text("GUARDED = (1,)\n", encoding="utf-8")
     _git(repo, "commit", "-q", "-am", "a deny removed, the fence changed")
     assert check.surface("base") == ["fence", "kernel-denies"]
     # the working tree counts before it is committed
-    (repo / "kernel" / "cockpitlib" / "setup.py").write_text('owned = {\n    "approvals": {\n        "deny": [],\n    },\n}\nx = 2\n', encoding="utf-8")
+    (repo / "kernel" / "cockpitlib" / "setup.py").write_text(
+        'owned = {\n    "approvals": {\n        "deny": [],\n    },\n}\nx = 2\n', encoding="utf-8"
+    )
     (repo / "hooks" / "egress.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
     assert check.surface("base") == ["egress-hook", "fence", "kernel-denies", "seat-approvals"]
 
@@ -259,9 +335,15 @@ def _tree(tmp_path, tokens_exit=0, python_ok=True):
         (tree / folder).mkdir(parents=True)
     shutil.copy(SCRIPT, tree / "scripts" / "check")
     fake = tree / ".venv" / "bin" / "python"
-    fake.write_text("#!/usr/bin/env bash\n" + ('if [ "$1" = "-c" ]; then exit %d; fi\n' % (0 if python_ok else 1))
-                    + ('if [ "%d" != "0" ]; then echo "ui-vendor-names.txt: Vendor in docs/guide.md"; exit 1; fi\necho "tokens ok"\n' % tokens_exit),
-                    encoding="utf-8")
+    fake.write_text(
+        "#!/usr/bin/env bash\n"
+        + ('if [ "$1" = "-c" ]; then exit %d; fi\n' % (0 if python_ok else 1))
+        + (
+            'if [ "%d" != "0" ]; then echo "ui-vendor-names.txt: Vendor in docs/guide.md"; exit 1; fi\necho "tokens ok"\n'
+            % tokens_exit
+        ),
+        encoding="utf-8",
+    )
     fake.chmod(0o755)
     (tree / "scripts" / "test").write_text(FAKE_TEST, encoding="utf-8")
     (tree / "scripts" / "test").chmod(0o755)
@@ -275,8 +357,15 @@ def _tree(tmp_path, tokens_exit=0, python_ok=True):
 
 def _check(tree, *args, **shell):
     env = {key: value for key, value in os.environ.items() if not key.startswith(("CHECK_", "TEST_WORKERS"))}
-    return subprocess.run([sys.executable, str(tree / "scripts" / "check"), *args], capture_output=True, text=True, check=False,
-                          env={**env, **shell}, cwd=str(tree), timeout=120)
+    return subprocess.run(
+        [sys.executable, str(tree / "scripts" / "check"), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**env, **shell},
+        cwd=str(tree),
+        timeout=120,
+    )
 
 
 def test_a_green_step_ends_with_check_pass_and_writes_the_result_only_when_asked(tmp_path):
@@ -286,9 +375,20 @@ def test_a_green_step_ends_with_check_pass_and_writes_the_result_only_when_asked
     assert not (tree / "check-result.json").exists()
     assert _check(tree, "--only", "tokens", "--json").returncode == 0
     told = json.loads((tree / "check-result.json").read_text(encoding="utf-8"))
-    assert told["schema"] == 1 and told["verdict"] == "pass" and set(told) == {"schema", "sha", "verdict", "checks", "security_surface"}
-    assert told["checks"] == [{"id": "tokens", "status": "pass", "summary": "no forbidden name in the scanned tree", "failures": [],
-                               "rerun": "scripts/check --only tokens"}]
+    assert (
+        told["schema"] == 1
+        and told["verdict"] == "pass"
+        and set(told) == {"schema", "sha", "verdict", "checks", "security_surface"}
+    )
+    assert told["checks"] == [
+        {
+            "id": "tokens",
+            "status": "pass",
+            "summary": "no forbidden name in the scanned tree",
+            "failures": [],
+            "rerun": "scripts/check --only tokens",
+        }
+    ]
 
 
 def test_a_red_step_ends_with_check_fail_and_its_id_and_exits_one(tmp_path):
@@ -297,7 +397,13 @@ def test_a_red_step_ends_with_check_fail_and_its_id_and_exits_one(tmp_path):
     assert done.returncode == 1 and done.stdout.strip().splitlines()[-1] == "CHECK fail · tokens"
     row = json.loads((tree / "check-result.json").read_text(encoding="utf-8"))["checks"][0]
     assert row["status"] == "fail" and row["failures"] == [
-        {"test": "tokens", "file": "docs/guide.md", "line": None, "message": "ui-vendor-names.txt: Vendor in docs/guide.md"}]
+        {
+            "test": "tokens",
+            "file": "docs/guide.md",
+            "line": None,
+            "message": "ui-vendor-names.txt: Vendor in docs/guide.md",
+        }
+    ]
 
 
 def test_the_suite_step_passes_the_workers_and_the_extra_arguments_and_reads_the_failures(tmp_path):
@@ -307,8 +413,12 @@ def test_the_suite_step_passes_the_workers_and_the_extra_arguments_and_reads_the
     assert "workers=1 args=-rs -q tests/test_window.py --junitxml=" in done.stdout and "--cov" not in done.stdout
     row = json.loads((tree / "check-result.json").read_text(encoding="utf-8"))["checks"][0]
     assert row["id"] == "tests" and row["status"] == "fail" and row["rerun"] == "scripts/check --only tests"
-    assert row["failures"][0] == {"test": "tests/test_window.py::test_an_empty_day_gives_a_note[pack0]", "file": "tests/test_window.py",
-                                  "line": 41, "message": "AssertionError: assert '' == '# Standup'"}
+    assert row["failures"][0] == {
+        "test": "tests/test_window.py::test_an_empty_day_gives_a_note[pack0]",
+        "file": "tests/test_window.py",
+        "line": 41,
+        "message": "AssertionError: assert '' == '# Standup'",
+    }
 
 
 def test_the_coverage_gate_is_asked_of_the_suite_unless_the_run_says_not_to_enforce_it(tmp_path):
@@ -317,7 +427,10 @@ def test_the_coverage_gate_is_asked_of_the_suite_unless_the_run_says_not_to_enfo
     (tree / "output.txt").write_text(OUTPUT_GREEN, encoding="utf-8")
     (tree / "status.txt").write_text("0", encoding="utf-8")
     done = _check(tree, "--only", "coverage")
-    assert done.returncode == 0 and "workers=4 args=-rs --cov=cockpitlib --cov=dashboard.cockpit --cov-fail-under=99 --junitxml=" in done.stdout
+    assert (
+        done.returncode == 0
+        and "workers=4 args=-rs --cov=cockpitlib --cov=dashboard.cockpit --cov-fail-under=99 --junitxml=" in done.stdout
+    )
     assert "-- coverage: pass · 99.79% of the 99% required" in done.stdout
     off = _check(tree, "--only", "coverage", CHECK_COVERAGE="0")
     assert off.returncode == 0 and "--cov" not in off.stdout and "-- coverage: skip" in off.stdout
@@ -342,7 +455,9 @@ def test_a_generator_that_is_not_in_the_checkout_is_skipped_with_a_note(tmp_path
 
 def test_a_stale_generated_file_fails_the_generated_step(tmp_path):
     tree = _tree(tmp_path)
-    (tree / "scripts" / "gen").write_text("#!/usr/bin/env bash\necho 'docs/reference/keys.md is stale'\nexit 1\n", encoding="utf-8")
+    (tree / "scripts" / "gen").write_text(
+        "#!/usr/bin/env bash\necho 'docs/reference/keys.md is stale'\nexit 1\n", encoding="utf-8"
+    )
     (tree / "scripts" / "gen").chmod(0o755)
     done = _check(tree, "--only", "generated")
     assert done.returncode == 1 and done.stdout.strip().splitlines()[-1] == "CHECK fail · generated"
@@ -355,7 +470,10 @@ def test_the_security_surface_without_a_base_is_a_skip(tmp_path):
 
 def test_an_unknown_id_exits_two_and_names_the_ids(tmp_path):
     done = _check(_tree(tmp_path), "--only", "nope")
-    assert done.returncode == 2 and "env, generated, tokens, structure, security-surface, tests, coverage, dashboard, desktop" in done.stderr
+    assert (
+        done.returncode == 2
+        and "env, generated, tokens, structure, security-surface, tests, coverage, dashboard, desktop" in done.stderr
+    )
     assert "CHECK" not in done.stdout
 
 
@@ -364,10 +482,13 @@ def test_reports_lists_the_open_reports_and_runs_nothing(tmp_path):
     assert _check(tree, "--reports").stdout.strip() == "no open reports"
     (tree / "tests" / "reports" / "test_an_empty_day_gives_a_note.py").write_text(
         "import pytest\n\n\n@pytest.mark.known_bug('kernel/x.py:3', 'it raises')\ndef test_an_empty_day_gives_a_note():\n    assert False\n",
-        encoding="utf-8")
+        encoding="utf-8",
+    )
     done = _check(tree, "--reports")
     assert done.returncode == 0 and done.stdout.splitlines() == [
-        "BUG tests/reports/test_an_empty_day_gives_a_note.py::test_an_empty_day_gives_a_note (kernel/x.py:3): it raises", "1 open reports"]
+        "BUG tests/reports/test_an_empty_day_gives_a_note.py::test_an_empty_day_gives_a_note (kernel/x.py:3): it raises",
+        "1 open reports",
+    ]
 
 
 def test_help_names_every_id_and_warns_about_the_worker_count(tmp_path):

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Both fixture packs reach the same outcomes with different pack values: the command line and the long walks."""
+
 import io
 import json
 import os
@@ -20,7 +21,7 @@ def test_examples_parse_and_a_bad_flag_does_not_run(capsys):
     for example in EXAMPLES.values():
         words = example.split()
         assert words[0] == "cockpit"
-        assert parse_command(words[1:2] if words[1] != "<fingerprint>" else ["doctor"]) 
+        assert parse_command(words[1:2] if words[1] != "<fingerprint>" else ["doctor"])
         assert parse_command([words[1]]) == words[1]
     assert main(["doctor", "--nope"]) == 2
     assert "Examples:" in capsys.readouterr().err
@@ -36,6 +37,7 @@ def test_a_missing_ticket_is_not_invented(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.kanban import board_cards
+
     client = _client()
     missing = client.post("/upload", json={"name": "note.txt", "text": "hello"})
     assert missing.status_code == 400
@@ -61,6 +63,7 @@ def test_a_missing_ticket_is_not_invented(env, pack_file, monkeypatch):
 def test_a_bad_flag_on_every_command_does_not_run(env, capsys):
     from cockpitlib.cli import COMMANDS
     from cockpitlib.intents import all_intents
+
     before = all_intents()
     for name in COMMANDS:
         assert main([name, "--nope"]) == 2, name
@@ -80,6 +83,7 @@ def test_a_bad_flag_on_every_command_does_not_run(env, capsys):
 def test_stray_arguments_do_not_run(env, pack_file, monkeypatch, capsys):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     from cockpitlib.intents import all_intents
+
     before = len(all_intents())
     stray = [
         ["pack", "check", "extra"],
@@ -194,6 +198,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert doctor_run(pack) == []
     from cockpitlib.lanes import profile_dir
     from cockpitlib.pack import agent_launch
+
     launch = agent_launch(pack)
     other_launch = agent_launch(load(PACKS[0] if pack["name"] == "bravo" else PACKS[1]))
     assert launch["home"] and launch["home"] != other_launch["home"]
@@ -208,11 +213,15 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     import copy
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import seat_drift
+
     for lane in ("intake", "reviewer"):
         os.makedirs(profile_dir(lane), exist_ok=True)
         open(os.path.join(profile_dir(lane), "SOUL.md"), "w", encoding="utf-8").write(f"other {pack['name']}\n")
     drifted = seat_drift(pack)
-    assert "seat drift intake (cockpit setup --rerender --seat intake)" in drifted and "seat drift reviewer (cockpit setup --rerender --seat reviewer)" in drifted
+    assert (
+        "seat drift intake (cockpit setup --rerender --seat intake)" in drifted
+        and "seat drift reviewer (cockpit setup --rerender --seat reviewer)" in drifted
+    )
     broken = copy.deepcopy(pack)
     del broken["roles"]["intake"]
     failed = seat_drift(broken)
@@ -221,17 +230,20 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert all("other " not in item for item in failed)
     from cockpitlib.ops import workspace_watch
     from cockpitlib.paths import watch_dir
+
     assert workspace_watch(pack) == "no git workspace"
     record = json.load(open(os.path.join(watch_dir(), "workspace-watch.json"), encoding="utf-8"))
     assert record["ok"] is False and record["summary"] == "no git workspace"
     from cockpitlib.acts import session_close, session_open
     from cockpitlib.slots import read_owner, state_dir
+
     seconds = str(int(pack["hours"]["standup"]))
     pack["slot_browser"] = ["sleep", seconds]
     pack["dev_servers"] = [["true"], [], ["sleep", seconds]]
     monkeypatch.setattr("cockpitlib.ops.worktree_add", lambda *_args, **_kwargs: [])
     session_open(pack, 1, "TASK-993")
     from cockpitlib.slots import bringup
+
     assert bringup(1, pack) == "ready"
     runtime_path = os.path.join(state_dir(1), "runtime.json")
     runtime = json.load(open(runtime_path, encoding="utf-8"))
@@ -251,7 +263,11 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
             alive = False
         assert alive is False
     from cockpitlib.statecommit import _record_subject
-    assert _record_subject("platform", ["hermes/platform/changes/api-1.json", "hermes/platform/map.json"]) == "platform: api-1.json, map.json"
+
+    assert (
+        _record_subject("platform", ["hermes/platform/changes/api-1.json", "hermes/platform/map.json"])
+        == "platform: api-1.json, map.json"
+    )
     assert _record_subject("receipts", ["hermes/outbox/_published.log"]) == "pipeline: receipt log"
     assert pack["notify"]["standup"] != other["notify"]["standup"]
     assert cron_schedule(pack, "standup", "0 9 * * *") != cron_schedule(other, "standup", "0 9 * * *")
@@ -265,30 +281,38 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert perf != cron_schedule(other, "perf-sync", "0 9 * * 1-5")
     from cockpitlib.lanes import seats_from
     from cockpitlib.setup import cron_create_argv
+
     digest_argv = cron_create_argv("/usr/bin/hermes", pack, "morning-digest", digest, "morning-digest.sh")
     assert digest_argv[1:3] == ["--profile", seats_from(pack)["analyst"][0]]
     assert "--no-agent" not in digest_argv
     assert "Do not edit files and do not publish." in "\n".join(digest_argv)
     plain = cron_create_argv("/usr/bin/hermes", pack, "ci-watch", "1m", "ci-watch.sh")
     assert plain[1] == "cron" and "--profile" not in plain and "--no-agent" in plain
-    assert cron_create_argv("/usr/bin/hermes", None, "morning-digest", "0 9 * * 1-5", "morning-digest.sh")[2] == "analyst"
+    assert (
+        cron_create_argv("/usr/bin/hermes", None, "morning-digest", "0 9 * * 1-5", "morning-digest.sh")[2] == "analyst"
+    )
     assert cron_create_argv("/usr/bin/hermes", {}, "morning-digest", "0 9 * * 1-5", "morning-digest.sh")[2] == "analyst"
     from cockpitlib.ops import standup_draft
     from cockpitlib.paths import platform_dir
+
     note = os.path.join(platform_dir(), "standup.md")
     standup_draft(pack)
     mine = open(note, encoding="utf-8").read()
     listed = _client().get("/standup").json()
     assert "slack" not in listed
     assert listed["note"] == mine == listed["draft"]
-    assert listed["note"].startswith("**Standup ") and listed["since"]   # the note names the window, not the pack
+    assert listed["note"].startswith("**Standup ") and listed["since"]  # the note names the window, not the pack
     assert other["name"] not in listed["note"]
     standup_draft(other)
     theirs = open(note, encoding="utf-8").read()
     # The note says its window as people read it ("since Fri 10:30"); standup.json keeps it exact.
     their_since = json.load(open(os.path.join(platform_dir(), "standup.json"), encoding="utf-8"))["since"]
-    assert f"T{pack['hours']['standup_window']}:00" in listed["since"] and f" {pack['hours']['standup_window']}**" in mine
-    assert f"T{other['hours']['standup_window']}:00" in their_since and f" {other['hours']['standup_window']}**" in theirs
+    assert (
+        f"T{pack['hours']['standup_window']}:00" in listed["since"] and f" {pack['hours']['standup_window']}**" in mine
+    )
+    assert (
+        f"T{other['hours']['standup_window']}:00" in their_since and f" {other['hours']['standup_window']}**" in theirs
+    )
     assert mine != theirs
     with pytest.raises(CockpitError, match="standup hour"):
         standup_draft({"name": "bare", "working_days": [0]})
@@ -320,7 +344,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert _client().get("/standup").json()["status"] == "sent"
     sent_path = os.path.join(platform_dir(), "standup.sent")
     os.remove(sent_path)
-    os.remove(os.path.join(platform_dir(), "standup-sent.json"))   # as if the window had not been sent
+    os.remove(os.path.join(platform_dir(), "standup-sent.json"))  # as if the window had not been sent
 
     def _fail(_argv, **_kwargs):
         class Result:
@@ -336,8 +360,9 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert not os.path.isfile(sent_path)
     monkeypatch.setattr("cockpitlib.acts.subprocess.run", real_run)
     os.remove(note)
-    os.remove(os.path.join(platform_dir(), "standup.slack"))   # the channel's copy of the draft goes with it
+    os.remove(os.path.join(platform_dir(), "standup.slack"))  # the channel's copy of the draft goes with it
     from cockpitlib.acts import standup_send
+
     with pytest.raises(CockpitError, match="empty"):
         standup_send({"name": "bare", "notify": {}}, "")
 
@@ -364,6 +389,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert other["name"] not in kept.split("add ", 1)[-1].split("\n", 1)[0]
     assert changed == again
     from cockpitlib.plan import plan_path
+
     bare = plan_path("TASK-101")
     os.makedirs(os.path.dirname(bare), exist_ok=True)
     open(bare, "w", encoding="utf-8").write("## Decision\nold\n")
@@ -393,8 +419,13 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
 
 def test_watchers_publish_demo_and_usage(env, monkeypatch):
     from cockpitlib.acts import (
-        forget_ci, forget_pr, graduate_bumps, open_analyst, pr_diff_text,
-        save_demo, take_bumps,
+        forget_ci,
+        forget_pr,
+        graduate_bumps,
+        open_analyst,
+        pr_diff_text,
+        save_demo,
+        take_bumps,
     )
     from cockpitlib.acts import _write, bumps_path
     from cockpitlib.intents import save
@@ -415,6 +446,7 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     fakegh.pull("acme/api", 7, "main", "e" * 40)
     fakegh.comment("acme/api", 7, "reviewer-x", "please")
     from cockpitlib.ops import watch_pr
+
     assert watch_pr(pack).endswith("0") and watch_pr(pack).endswith("0")
     forget_pr("TASK-100", "api", 7)
     diff_path = os.path.join(platform_dir(), "pr-api-7.diff")
@@ -445,9 +477,20 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     assert complete([{"n": 1, "result": "✅ Pass", "evidence": shot}]) == "Tested and Ok"
 
     from cockpitlib.slots import state_dir
+
     password = pack["privileged"]["label"]
     origin_up = {"app": pack["name"] == "acme", "portal": pack["name"] != "acme"}
-    saved = save_demo("TASK-100", {"env": "lab", "account": "qa", "links": ["https://app.example"], "password": password, "steps": ["open"], "up": origin_up})
+    saved = save_demo(
+        "TASK-100",
+        {
+            "env": "lab",
+            "account": "qa",
+            "links": ["https://app.example"],
+            "password": password,
+            "steps": ["open"],
+            "up": origin_up,
+        },
+    )
     assert "password" not in saved
     demo_text = open(os.path.join(qa(), "TASK-100", "demo.json"), encoding="utf-8").read()
     assert password not in demo_text
@@ -461,6 +504,7 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     assert body["up"] == origin_up
     assert body["origins"]["app"] != body["origins"]["portal"]
     from cockpitlib.slots import read_slot_secret
+
     open(slot_copy, "w", encoding="utf-8").write("{")
     assert read_slot_secret(1) == {}
     open(slot_copy, "w", encoding="utf-8").write("[]")
@@ -471,7 +515,14 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     open(secret, "w", encoding="utf-8").write("password=hidden\n")
     assert client.get("/qa-file", params={"path": secret}).status_code == 400
 
-    _write(bumps_path(), {"repos": {"api": [{"number": 4, "sha": "abc"}]}, "started": {"api#4": {"sha": "abc", "card": "c", "acts": list(pack["grooming"])}}, "dismissed": {}})
+    _write(
+        bumps_path(),
+        {
+            "repos": {"api": [{"number": 4, "sha": "abc"}]},
+            "started": {"api#4": {"sha": "abc", "card": "c", "acts": list(pack["grooming"])}},
+            "dismissed": {},
+        },
+    )
     assert graduate_bumps(pack) == ["api#4"]
     take_bumps(pack, "api", "c2", [])
 
@@ -492,9 +543,19 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     with pytest.raises(CockpitError, match="local reference"):
         create(pack, "TASK-300", "pr-comment", "c", "note", {"repo": "api", "number": 1, "body": "see localhost"})
     with pytest.raises(CockpitError, match="local reference"):
-        create(pack, "TASK-400", "push-branch", "c", "ship", {"repo": "api", "branch": "main", "body": "see qa/TASK-400"})
+        create(
+            pack, "TASK-400", "push-branch", "c", "ship", {"repo": "api", "branch": "main", "body": "see qa/TASK-400"}
+        )
     held = create(pack, "TASK-500", "pr-comment", "c", "note", {"repo": "api", "number": 1, "body": "hi"})
-    missing = create(pack, "TASK-500", "pr-comment", "c", "note", {"repo": "api", "number": 1, "body": "again"}, created_by="reviewer")
+    missing = create(
+        pack,
+        "TASK-500",
+        "pr-comment",
+        "c",
+        "note",
+        {"repo": "api", "number": 1, "body": "again"},
+        created_by="reviewer",
+    )
     assert missing["status"] == "held"
     returned = client.post("/return", json={"id": held["id"], "instruction": "fix the note"}).json()
     assert returned["card_id"]
@@ -520,7 +581,14 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
         return "ok"
 
     assert with_retry(flaky) == "ok"
-    save_settings(pack, {"seats": {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1}, "budget": {"monthly_usd": 1}, "shared_chrome_hours": 1})
+    save_settings(
+        pack,
+        {
+            "seats": {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1},
+            "budget": {"monthly_usd": 1},
+            "shared_chrome_hours": 1,
+        },
+    )
     save_settings(pack, {"seats": {"slots": 0, "intake": 1, "reviewer": 1, "analyst": 1}})
     assert "worker-1" in frozen()
     card = open_analyst(pack, "analyst", "TASK-100")
@@ -546,7 +614,9 @@ def test_remaining_branches(env, monkeypatch):
     from cockpitlib.slots import NoneProvider, data_ready
 
     pack = load(os.environ["COCKPIT_PACK"])
-    assert data_ready({"stores": [{"name": "db", "present": True, "minimum": 2, "capacity": 1}]}).startswith("not ready")
+    assert data_ready({"stores": [{"name": "db", "present": True, "minimum": 2, "capacity": 1}]}).startswith(
+        "not ready"
+    )
     assert data_ready({"stores": [{"name": "db", "present": True, "names": ["a"], "have": []}]}).startswith("not ready")
     assert NoneProvider().reset(3) is None
     assert _noise_only([]) is False
@@ -555,14 +625,23 @@ def test_remaining_branches(env, monkeypatch):
     assert forget_pr("TASK-100", "missing", 1)["ok"]
     assert pr_diff_text("acme", "api", 1, runner=lambda *_a: "patch") == "patch"
     import subprocess as _subprocess
+
     real_run = _subprocess.run
     monkeypatch.delenv("PYTEST_CURRENT_TEST")
-    monkeypatch.setattr("cockpitlib.acts.subprocess.run", lambda *_a, **_k: type("R", (), {"returncode": 1, "stdout": "", "stderr": "no"})())
+    monkeypatch.setattr(
+        "cockpitlib.acts.subprocess.run",
+        lambda *_a, **_k: type("R", (), {"returncode": 1, "stdout": "", "stderr": "no"})(),
+    )
     assert pr_diff_text("acme", "api", 9) == ""
-    monkeypatch.setattr("cockpitlib.acts.subprocess.run", lambda *_a, **_k: type("R", (), {"returncode": 0, "stdout": "diff", "stderr": ""})())
+    monkeypatch.setattr(
+        "cockpitlib.acts.subprocess.run",
+        lambda *_a, **_k: type("R", (), {"returncode": 0, "stdout": "diff", "stderr": ""})(),
+    )
     assert pr_diff_text("acme", "api", 9) == "diff"
+
     def _boom(*_a, **_k):
         raise OSError("down")
+
     monkeypatch.setattr("cockpitlib.acts.subprocess.run", _boom)
     assert pr_diff_text("acme", "api", 9) == ""
     monkeypatch.setattr("cockpitlib.acts.subprocess.run", real_run)
@@ -570,10 +649,13 @@ def test_remaining_branches(env, monkeypatch):
     _write(bumps_path(), {"started": {"api#4": {"acts": []}}, "repos": {}})
     assert audit_bumps(pack)["missing"]
     from cockpitlib.acts import graduate_bumps
+
     assert graduate_bumps(pack) == []
     changes = os.path.join(platform_dir(), "changes")
     os.makedirs(changes, exist_ok=True)
-    open(os.path.join(changes, "api-8.json"), "w", encoding="utf-8").write(json.dumps({"repo": "api", "number": 8, "seen": True}))
+    open(os.path.join(changes, "api-8.json"), "w", encoding="utf-8").write(
+        json.dumps({"repo": "api", "number": 8, "seen": True})
+    )
     assert mark_unseen("api", 8)["ok"]
     assert mark_unseen("", 0, mark_all=True)["ok"]
     with pytest.raises(CockpitError, match="repo and number"):
@@ -592,13 +674,18 @@ def test_remaining_branches(env, monkeypatch):
     monkeypatch.setattr("cockpitlib.acts.scan_bumps", lambda *_a, **_k: "forge down")
     assert bumps_scan(pack).startswith("forge")
     from cockpitlib.paths import outbox
+
     os.makedirs(outbox(), exist_ok=True)
     from cockpitlib.timeutil import iso
+
     open(os.path.join(outbox(), "_published.log"), "w", encoding="utf-8").write(f"TASK-100 push {iso()}\n")
-    open(os.path.join(changes, "api-3.json"), "w", encoding="utf-8").write(json.dumps({"repo": "api", "number": 3, "status": "relevant"}))
+    open(os.path.join(changes, "api-3.json"), "w", encoding="utf-8").write(
+        json.dumps({"repo": "api", "number": 3, "status": "relevant"})
+    )
     assert standup_draft(pack).startswith("standup draft")
     assert open(os.path.join(platform_dir(), "standup.md"), encoding="utf-8").read().startswith("**Standup ")
     assert state_commit(pack)
+
     def _deny():
         raise OSError("denied")
 
@@ -626,14 +713,18 @@ def test_remaining_branches(env, monkeypatch):
     connection.execute("insert into tasks values ('gone', 'TASK-100: test', 'done', '', 'tester-1')")
     connection.execute("insert into tasks values ('wait', 'TASK-100: other', 'blocked', 'still open', 'tester-1')")
     connection.execute("insert into tasks values ('rate', 'TASK-100: rate', 'blocked', 'rate-limited', 'worker-1')")
-    connection.execute("insert into tasks values ('login', 'TASK-100: login', 'blocked', 'CREDENTIALS NEEDED · app', 'tester-1')")
+    connection.execute(
+        "insert into tasks values ('login', 'TASK-100: login', 'blocked', 'CREDENTIALS NEEDED · app', 'tester-1')"
+    )
     connection.execute("insert into tasks values ('bare', 'OTHER-2: test', 'blocked', '', 'tester-1')")
     connection.commit()
     connection.close()
     os.makedirs(os.path.join(qa(), "TASK-100"), exist_ok=True)
     open(os.path.join(qa(), "TASK-100", "test-results.md"), "w", encoding="utf-8").write("done\n")
     open(os.path.join(watch, "own-session.json"), "w", encoding="utf-8").write("{}")
-    open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([{"card": "gone", "lane": "tester-1", "at": 1}]))
+    open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(
+        json.dumps([{"card": "gone", "lane": "tester-1", "at": 1}])
+    )
     detail = run(pack)
     assert "own-session: 1" in detail
     from cockpitlib.slots import _finish, state_dir, warm_slot
@@ -643,6 +734,7 @@ def test_remaining_branches(env, monkeypatch):
     from cockpitlib.resume import note_from_transcript
     from cockpitlib.usage import collect
     from cockpitlib.vault import human_secret
+
     folder = state_dir(4)
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
@@ -659,6 +751,7 @@ def test_remaining_branches(env, monkeypatch):
     open(os.path.join(watch, "frozen-seats.json"), "w", encoding="utf-8").write("[]")
 
     from cockpitlib.intents import save
+
     published = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "work/ci"})
     published["status"] = "published"
     save(published)
@@ -680,6 +773,7 @@ def test_remaining_branches(env, monkeypatch):
     done.write_text('{"command": "make check", "exit": 1}\n{"outcome": "completed"}\n', encoding="utf-8")
     assert note_from_transcript(str(done)) == ""
     from cockpitlib.resume import events_from_transcript
+
     assert events_from_transcript("") == []
     blank = env["workspace"] / "blank.jsonl"
     blank.write_text('\nnot-json\n1\n{"note": "kept"}\n', encoding="utf-8")
@@ -690,9 +784,11 @@ def test_remaining_branches(env, monkeypatch):
     monkeypatch.setattr("cockpitlib.acts.subprocess.run", real_run)
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "1")
     from tests.test_vault import seal_ephemeral
+
     seal_ephemeral(monkeypatch, str(env["home"]))
     origins = client.get("/demo", params={"ticket": "TASK-100"}).json()["origins"]
     from cockpitlib.vault import store_login
+
     store_login(origins["app"], "qa@example.test", "page-secret")
     assert human_secret(origins["app"], "qa@example.test") == "page-secret"
     save_demo("TASK-100", {"env": "lab", "account": "qa@example.test", "links": [], "steps": [], "password": "nope"})
@@ -702,6 +798,7 @@ def test_remaining_branches(env, monkeypatch):
     import copy
     import sqlite3
     import time
+
     usage_db = os.path.join(str(env["home"]), "profiles", "worker-1", "state.db")
     os.makedirs(os.path.dirname(usage_db), exist_ok=True)
     connection = sqlite3.connect(usage_db)
@@ -730,7 +827,11 @@ def test_remaining_branches(env, monkeypatch):
     priced = copy.deepcopy(pack)
     window = str(pack["hours"]["standup"])
     priced["providers"]["worker"]["plan_window"] = window
-    priced["providers"]["spare"] = {"hermes_provider": f"spare-{pack['name']}", "model": "spare", "plan_window": "unused"}
+    priced["providers"]["spare"] = {
+        "hermes_provider": f"spare-{pack['name']}",
+        "model": "spare",
+        "plan_window": "unused",
+    }
     priced_rows = collect(priced)["providers"]
     assert next(row for row in priced_rows if row["provider"] == "fixture-b")["plan_window"] == window
     spare = next(row for row in priced_rows if row["provider"] == f"spare-{pack['name']}")
@@ -746,7 +847,14 @@ def test_remaining_branches(env, monkeypatch):
     with pytest.raises(CockpitError, match="what is missing"):
         answer_card(pack, vague, "block the row")
     with pytest.raises(CockpitError, match="unread"):
-        create(pack, "TASK-800", "pr-review-submit", "c", "review", {"repo": "api", "number": 1, "event": "COMMENT", "cites": ["src/a.py:3"], "read": []})
+        create(
+            pack,
+            "TASK-800",
+            "pr-review-submit",
+            "c",
+            "review",
+            {"repo": "api", "number": 1, "event": "COMMENT", "cites": ["src/a.py:3"], "read": []},
+        )
 
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     monkeypatch.setenv("COCKPIT_TICKET", "TASK-100")
@@ -754,17 +862,26 @@ def test_remaining_branches(env, monkeypatch):
     assert check_bound("curl http://127.0.0.1:9222") == "blocked"
     open(os.path.join(watch, "shared-chrome.json"), "w", encoding="utf-8").write("{")
     assert check_bound("curl http://127.0.0.1:9222") == "blocked"
-    open(os.path.join(watch, "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps({"ticket": "TASK-100", "until": 1}))
+    open(os.path.join(watch, "shared-chrome.json"), "w", encoding="utf-8").write(
+        json.dumps({"ticket": "TASK-100", "until": 1})
+    )
     assert check_bound("curl http://127.0.0.1:9222") == "blocked"
-    open(os.path.join(watch, "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps({"ticket": "TASK-100", "until": 9_999_999_999}))
+    open(os.path.join(watch, "shared-chrome.json"), "w", encoding="utf-8").write(
+        json.dumps({"ticket": "TASK-100", "until": 9_999_999_999})
+    )
     assert check_bound("curl http://127.0.0.1:9222") == "blocked"
     from tests.boards import set_body
     from cockpitlib.kanban import place_card
+
     lent = place_card(pack["board"], "TASK-100: work", "worker-1", "ready")
     set_body(pack["board"], lent, "browser lent\n")
     assert check_bound("curl http://127.0.0.1:9222") == ""
     from cockpitlib.housekeeping import warm_waiting
-    assert warm_waiting({"stores": [{"name": "x", "present": False}], "seats": {"slots": 1}, "board": pack["board"]}) == "0"
+
+    assert (
+        warm_waiting({"stores": [{"name": "x", "present": False}], "seats": {"slots": 1}, "board": pack["board"]})
+        == "0"
+    )
 
     class _Boom:
         def execute(self, *_a, **_k):
@@ -775,15 +892,20 @@ def test_remaining_branches(env, monkeypatch):
 
     from cockpitlib.housekeeping import return_lends
     from cockpitlib.slots import write_owner, write_ticket
+
     open(os.path.join(changes, "notes.txt"), "w", encoding="utf-8").write("x")
     monkeypatch.setattr("cockpitlib.acts.scan_base", lambda *_a, **_k: "base-watch 1")
     assert watch_base(pack) == "base-watch 1"
     monkeypatch.setattr("cockpitlib.acts.scan_bumps", lambda *_a, **_k: "bumps 1")
     assert bumps_scan(pack) == "bumps 1"
-    open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([{"card": "missing", "lane": "tester-1", "at": 1}]))
+    open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(
+        json.dumps([{"card": "missing", "lane": "tester-1", "at": 1}])
+    )
     monkeypatch.setattr("cockpitlib.housekeeping._db", lambda _pack: None)
     assert return_lends(pack)
-    open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([{"card": "missing", "lane": "tester-1", "at": 1}]))
+    open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(
+        json.dumps([{"card": "missing", "lane": "tester-1", "at": 1}])
+    )
     monkeypatch.setattr("cockpitlib.housekeeping._db", lambda _pack: _Boom())
     assert return_lends(pack) == "1" or True
     write_owner(1, "free")
@@ -807,6 +929,7 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
     pack = load(os.environ["COCKPIT_PACK"])
     assert latest_transcript() == ""
     from cockpitlib.paths import records_name
+
     folder = env["workspace"] / records_name() / "watch" / "transcripts"
     folder.mkdir(parents=True)
     crashed = folder / "dead.jsonl"
@@ -823,6 +946,7 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
     monkeypatch.setenv("COCKPIT_LANE", "tester-1")
     monkeypatch.setenv("COCKPIT_TICKET", "TASK-910")
     from tests.boards import set_body
+
     lent = place_card(pack["board"], "TASK-910: work", "worker-1", "ready")
     set_body(pack["board"], lent, "browser lent\n")
     loan = {"ticket": "TASK-910", "until": 9_999_999_999, "tabs": []}

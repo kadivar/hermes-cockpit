@@ -9,6 +9,7 @@ reviewer once per head: after the human's threads are resolved, the head moved o
 has been quiet. A PR quiet for too long is pinged once per head; a ticket whose PRs all merged and has nothing open
 gets its ticket-done row.
 """
+
 import json
 import re
 import os
@@ -28,13 +29,16 @@ PRAISE = ("lgtm", "looks good", "nice", "thanks", "thank you")
 # questions there" point at the inline comments, which are counted on their own. An acknowledgement closes a thread.
 DEFAULT_TAGS = ("B", "CS", "Q", "PP", "NTH")
 SUGGESTION = re.compile(r"```suggestion\b")
-ACK = re.compile(r"^\s*(`?@[\w-]+`?[,:]?\s*)?(thanks|thank you|thx|got it|acknowledged|noted|lgtm|resolved|sounds good|makes sense)\b|learnings added|<summary>.{0,10}learnings", re.I | re.S)
+ACK = re.compile(
+    r"^\s*(`?@[\w-]+`?[,:]?\s*)?(thanks|thank you|thx|got it|acknowledged|noted|lgtm|resolved|sounds good|makes sense)\b|learnings added|<summary>.{0,10}learnings",
+    re.I | re.S,
+)
 # How an earlier pipeline wrote a comment id in a watch record, by its prefix: the default of migrate.yaml's
 # records.watch_id_prefixes. Installations hold records written that way.
 LEGACY_IDS = {"rc": "inline:", "ic": "issue:", "rv": "review:"}
 ID_KINDS = ("inline:", "issue:", "review:")
 _LEGACY_IDS = tuple(LEGACY_IDS.items())
-_PREFIXES = {}   # migrate.yaml path -> (its stamp, the mapping read from it)
+_PREFIXES = {}  # migrate.yaml path -> (its stamp, the mapping read from it)
 
 
 class SpecUnreadable(CockpitError):
@@ -55,25 +59,36 @@ def watch_id_prefixes(pack) -> tuple:
     except FileNotFoundError:
         return _LEGACY_IDS
     except OSError as exc:
-        raise SpecUnreadable(f"{path} cannot be read ({exc}), so the watch id prefixes it may give are unknown") from exc
+        raise SpecUnreadable(
+            f"{path} cannot be read ({exc}), so the watch id prefixes it may give are unknown"
+        ) from exc
     stamp = (seen.st_mtime_ns, seen.st_size, seen.st_ino)
     kept = _PREFIXES.get(path)
     if kept is not None and kept[0] == stamp:
         return kept[1]
     import yaml
+
     try:
         with open(path, encoding="utf-8") as handle:
             raw = yaml.safe_load(handle) or {}
     except (OSError, yaml.YAMLError, UnicodeDecodeError) as exc:
-        raise SpecUnreadable(f"{path} cannot be read ({str(exc).splitlines()[0]}), so the watch id prefixes it may give are unknown") from exc
+        raise SpecUnreadable(
+            f"{path} cannot be read ({str(exc).splitlines()[0]}), so the watch id prefixes it may give are unknown"
+        ) from exc
     records = raw.get("records") if isinstance(raw, dict) else None
     given = records.get("watch_id_prefixes") if isinstance(records, dict) else None
     if not isinstance(raw, dict) or (records is not None and not isinstance(records, dict)):
-        raise SpecUnreadable(f"{path} is not a mapping with a records block, so the watch id prefixes it may give are unknown")
+        raise SpecUnreadable(
+            f"{path} is not a mapping with a records block, so the watch id prefixes it may give are unknown"
+        )
     if given is None:
         found = _LEGACY_IDS
-    elif not isinstance(given, dict) or not all(isinstance(old, str) and old.isalpha() and ours in ID_KINDS for old, ours in given.items()):
-        raise SpecUnreadable(f"{path} records.watch_id_prefixes maps a prefix of letters to one of {', '.join(ID_KINDS)}")
+    elif not isinstance(given, dict) or not all(
+        isinstance(old, str) and old.isalpha() and ours in ID_KINDS for old, ours in given.items()
+    ):
+        raise SpecUnreadable(
+            f"{path} records.watch_id_prefixes maps a prefix of letters to one of {', '.join(ID_KINDS)}"
+        )
     else:
         found = tuple(given.items())
     _PREFIXES[path] = (stamp, found)
@@ -83,10 +98,14 @@ def watch_id_prefixes(pack) -> tuple:
 def _tag_pattern(pack) -> "re.Pattern":
     labels = (pack or {}).get("finding_labels")
     tags = [str(label) for label in labels] if isinstance(labels, (list, tuple)) and labels else list(DEFAULT_TAGS)
-    return re.compile(r"(?m)^[ \t]*(?:[-*>][ \t]*)?(?:\*\*)?[ \t]*(?:" + "|".join(re.escape(tag) for tag in tags) + r")[ \t]*(?:\*\*)?[ \t]*:")
+    return re.compile(
+        r"(?m)^[ \t]*(?:[-*>][ \t]*)?(?:\*\*)?[ \t]*(?:"
+        + "|".join(re.escape(tag) for tag in tags)
+        + r")[ \t]*(?:\*\*)?[ \t]*:"
+    )
 
 
-TAG_MAX = 16   # a tag is a few letters before a colon; a longer one is a sentence that slipped in
+TAG_MAX = 16  # a tag is a few letters before a colon; a longer one is a sentence that slipped in
 
 
 def finding_labels_problem(pack) -> str:
@@ -97,12 +116,20 @@ def finding_labels_problem(pack) -> str:
     if labels is None or labels == []:
         return ""
     if not isinstance(labels, list):
-        return (f"is {type(labels).__name__} {str(labels)[:40]!r}, not a list, so the kernel's own tags "
-                f"({', '.join(DEFAULT_TAGS)}) are used")
-    odd = [label for label in labels if not isinstance(label, str) or not label.strip() or label != label.strip() or len(label) > TAG_MAX]
+        return (
+            f"is {type(labels).__name__} {str(labels)[:40]!r}, not a list, so the kernel's own tags "
+            f"({', '.join(DEFAULT_TAGS)}) are used"
+        )
+    odd = [
+        label
+        for label in labels
+        if not isinstance(label, str) or not label.strip() or label != label.strip() or len(label) > TAG_MAX
+    ]
     if odd:
-        return (f"has an item that is not a tag: {str(odd[0])[:40]!r} (a tag is a text of 1 to {TAG_MAX} characters with no space "
-                f"around it, written before a colon); it is matched as written")
+        return (
+            f"has an item that is not a tag: {str(odd[0])[:40]!r} (a tag is a text of 1 to {TAG_MAX} characters with no space "
+            f"around it, written before a colon); it is matched as written"
+        )
     return ""
 
 
@@ -111,8 +138,8 @@ def legacy_id(value: str, prefixes=None) -> str:
     prefixes are the pack's (watch_id_prefixes), else the kernel's own."""
     text = str(value or "")
     for prefix, ours in _LEGACY_IDS if prefixes is None else prefixes:
-        if text.startswith(prefix) and text[len(prefix):].isdigit():
-            return ours + text[len(prefix):]
+        if text.startswith(prefix) and text[len(prefix) :].isdigit():
+            return ours + text[len(prefix) :]
     return text
 
 
@@ -133,7 +160,11 @@ def closed_thread_ids(threads) -> set:
     for thread in threads or []:
         if not isinstance(thread, dict):
             continue
-        nodes = [comment for comment in ((thread.get("comments") or {}).get("nodes") or []) if isinstance(comment, dict) and comment.get("databaseId") is not None]
+        nodes = [
+            comment
+            for comment in ((thread.get("comments") or {}).get("nodes") or [])
+            if isinstance(comment, dict) and comment.get("databaseId") is not None
+        ]
         if thread.get("isResolved"):
             found.update(f"inline:{comment['databaseId']}" for comment in nodes)
         else:
@@ -144,6 +175,7 @@ def closed_thread_ids(threads) -> set:
 def record_path(ticket: str, repo: str, number) -> str:
     """A ticket's PR lives with the ticket; a graduated bump PR, which has none, with the platform records."""
     from .paths import platform_dir, segment, within
+
     name = f"{repo}-{number}.json"
     if not ticket:
         return within(os.path.join(platform_dir(), "pr"), name, "repo")
@@ -193,6 +225,7 @@ def watched() -> list:
                 continue
             found[key] = True
     from .paths import qa
+
     root = qa()
     for ticket in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         folder = qa_of(ticket, "pr")
@@ -201,12 +234,14 @@ def watched() -> list:
             if record.get("repo") and record.get("number") and record.get("state", "open") == "open":
                 found[(ticket, record["repo"], int(record["number"]))] = True
     from .owners import registered_prs
-    for item in registered_prs():   # a plugin's tickets' PRs (a release's): followed until merged, like the ones above
+
+    for item in registered_prs():  # a plugin's tickets' PRs (a release's): followed until merged, like the ones above
         if item.get("ticket") and item.get("repo") and item.get("number"):
             key = (item["ticket"], item["repo"], int(item["number"]))
             if not (item["ticket"] in acked and _settled(*key)):
                 found[key] = True
     from .paths import platform_dir
+
     for item in _read(os.path.join(platform_dir(), "graduated-prs.json")).get("prs") or []:
         if isinstance(item, dict) and item.get("repo") and item.get("number"):
             found.setdefault(("", item["repo"], int(item["number"])), True)
@@ -216,6 +251,7 @@ def watched() -> list:
 def merge_ready() -> list:
     """A plugin's PRs it is done with and the watch still sees open: one row per PR, with every ticket it carries."""
     from .owners import registered_prs
+
     rows = {}
     for item in registered_prs():
         if not item.get("ready"):
@@ -223,10 +259,17 @@ def merge_ready() -> list:
         record = _read(record_path(item["ticket"], item["repo"], item["number"]))
         if record.get("merged") or record.get("state", "open") != "open":
             continue
-        row = rows.setdefault((item["repo"], int(item["number"])), {"repo": item["repo"], "number": int(item["number"]),
-                                                                    "url": item.get("url") or record.get("url") or "",
-                                                                    "title": record.get("title") or "", "plugin": item["plugin"],
-                                                                    "tickets": []})
+        row = rows.setdefault(
+            (item["repo"], int(item["number"])),
+            {
+                "repo": item["repo"],
+                "number": int(item["number"]),
+                "url": item.get("url") or record.get("url") or "",
+                "title": record.get("title") or "",
+                "plugin": item["plugin"],
+                "tickets": [],
+            },
+        )
         if item["ticket"] not in row["tickets"]:
             row["tickets"].append(item["ticket"])
     return sorted(rows.values(), key=lambda row: (row["repo"], row["number"]))
@@ -235,6 +278,7 @@ def merge_ready() -> list:
 def open_pr_tickets() -> set:
     """Tickets with a PR the watch last saw open: still waiting for its merge."""
     from .paths import qa
+
     root = qa()
     found = set()
     for ticket in sorted(os.listdir(root)) if os.path.isdir(root) else []:
@@ -249,6 +293,7 @@ def open_pr_tickets() -> set:
 def _comments(forge, repo: str, number) -> list:
     """Every comment on the PR, oldest first: {id, kind, author, body, path, url, at, in_reply_to, review_state}."""
     from .forges import seam
+
     return seam(forge).comments(repo, number)
 
 
@@ -271,7 +316,7 @@ def without_asides(body: str) -> str:
         elif depth:
             depth -= 1
             if depth == 0:
-                block = body[start:mark.end()]
+                block = body[start : mark.end()]
                 summary = _SUMMARY.search(block)
                 if summary and any(word in re.sub(r"<[^>]+>", " ", summary.group(1)).lower() for word in ASIDES):
                     kept.append(body[last:start])
@@ -289,7 +334,9 @@ def _skip(pack, me: str, comment: dict, closed=None) -> str:
     kind = comment.get("kind") or ""
     if comment["author"] == me:
         return "yours"
-    if comment["author"] in (forge.get("bots") or []) and not any(tag in body for tag in forge.get("mention_tags") or []):
+    if comment["author"] in (forge.get("bots") or []) and not any(
+        tag in body for tag in forge.get("mention_tags") or []
+    ):
         return "a bot's"
     if kind == "review" and comment.get("review_state") == "APPROVED":
         return "an approval: the merge row has it"
@@ -306,8 +353,13 @@ def _skip(pack, me: str, comment: dict, closed=None) -> str:
         if comment.get("id") in getattr(closed, "outdated", ()):
             return "in an outdated thread (the code it points at changed)"
         return "in a resolved thread" if closed_reason(comment, closed) else "answered in its thread"
-    if kind == "comment" and forge.get("tagged_comments_only") and not _tag_pattern(pack).search(body) and not SUGGESTION.search(body) \
-            and not any(tag in body for tag in forge.get("mention_tags") or []):
+    if (
+        kind == "comment"
+        and forge.get("tagged_comments_only")
+        and not _tag_pattern(pack).search(body)
+        and not SUGGESTION.search(body)
+        and not any(tag in body for tag in forge.get("mention_tags") or [])
+    ):
         return "a conversation comment without a finding tag (forge.tagged_comments_only)"
     if body.strip().lower().rstrip("!. ") in PRAISE:
         return "praise"
@@ -337,7 +389,11 @@ def thread_marks(threads, skip_outdated: bool = False) -> "ThreadMarks":
     for thread in threads or []:
         if not isinstance(thread, dict):
             continue
-        nodes = [comment for comment in ((thread.get("comments") or {}).get("nodes") or []) if isinstance(comment, dict) and comment.get("databaseId") is not None]
+        nodes = [
+            comment
+            for comment in ((thread.get("comments") or {}).get("nodes") or [])
+            if isinstance(comment, dict) and comment.get("databaseId") is not None
+        ]
         ids = [f"inline:{comment['databaseId']}" for comment in nodes]
         if thread.get("isResolved"):
             resolved.update(ids)
@@ -350,6 +406,7 @@ def thread_marks(threads, skip_outdated: bool = False) -> "ThreadMarks":
 
 def _stamp(text: str) -> float:
     import datetime
+
     try:
         return datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp()
     except ValueError:
@@ -393,10 +450,15 @@ def normal(record: dict) -> dict:
             out[key] = []
     out["new_count"] = int(record.get("new_count") or len(out["new"]))
     from .render import forge_markdown
-    for key in ("new", "replies", "skipped"):   # the pages render a comment; its raw body stays beside it
+
+    for key in ("new", "replies", "skipped"):  # the pages render a comment; its raw body stays beside it
         if isinstance(out.get(key), list):
-            out[key] = [{**item, "html": forge_markdown(item.get("body") or item.get("text") or "")} if isinstance(item, dict) else item
-                        for item in out[key]]
+            out[key] = [
+                {**item, "html": forge_markdown(item.get("body") or item.get("text") or "")}
+                if isinstance(item, dict)
+                else item
+                for item in out[key]
+            ]
     return out
 
 
@@ -412,10 +474,11 @@ def _since_review(forge, repo: str, record: dict, previous: dict) -> dict:
     found = {"commits": 1, "files": 0, "head": head, "reviewed": reviewed}
     try:
         from .forges import seam
+
         compared = seam(forge).compare(repo, reviewed, head)
         found["commits"] = int(compared.get("total_commits") or 1)
         found["files"] = len(compared.get("files") or [])
-    except Exception:   # a history rewritten since the review compares to nothing: still one push to look at
+    except Exception:  # a history rewritten since the review compares to nothing: still one push to look at
         pass
     return found
 
@@ -426,10 +489,15 @@ HEAL_SECONDS = 86400
 def opened_here(ticket: str, repo: str, number) -> bool:
     """This pipeline opened the PR: an open-pr intent of the ticket went out and its receipt is this PR."""
     from .intents import all_intents
+
     for intent in all_intents(ticket):
         url = str((intent.get("receipt") or {}).get("url") or "")
-        if intent.get("type") == "open-pr" and str(intent.get("status")).startswith("published") \
-                and (intent.get("payload") or {}).get("repo") == repo and url.endswith(f"/pull/{number}"):
+        if (
+            intent.get("type") == "open-pr"
+            and str(intent.get("status")).startswith("published")
+            and (intent.get("payload") or {}).get("repo") == repo
+            and url.endswith(f"/pull/{number}")
+        ):
             return True
     return False
 
@@ -444,7 +512,13 @@ def first_baseline(previous: dict, ids: list, opened: bool, created: float, now:
     known = "ids" in previous or "baseline" in previous
     if not known:
         return set() if opened else set(ids)
-    if opened and not previous.get("first_sight") and not (previous.get("new") or []) and created and now - created < HEAL_SECONDS:
+    if (
+        opened
+        and not previous.get("first_sight")
+        and not (previous.get("new") or [])
+        and created
+        and now - created < HEAL_SECONDS
+    ):
         return set()
     return known_ids(previous, prefixes)
 
@@ -452,6 +526,7 @@ def first_baseline(previous: dict, ids: list, opened: bool, created: float, now:
 def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     """Read one PR and merge it into its record."""
     from .forges import seam
+
     forge = seam(forge)
     prefixes = watch_id_prefixes(pack)
     path = record_path(ticket, repo, number)
@@ -459,15 +534,26 @@ def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     pull = forge.pr(repo, number)
     me = forge.me()
     comments = _comments(forge, repo, number)
-    record = {**previous, "ticket": ticket, "repo": repo, "number": int(number), "url": pull.get("html_url") or "",
-              "title": pull.get("title") or "", "head": (pull.get("head") or {}).get("ref") or "",
-              "head_sha": (pull.get("head") or {}).get("sha") or "", "base": (pull.get("base") or {}).get("ref") or "",
-              "author": (pull.get("user") or {}).get("login") or previous.get("author") or "",
-              "merged": bool(pull.get("merged") or pull.get("merged_at")), "last_check": iso()}
+    record = {
+        **previous,
+        "ticket": ticket,
+        "repo": repo,
+        "number": int(number),
+        "url": pull.get("html_url") or "",
+        "title": pull.get("title") or "",
+        "head": (pull.get("head") or {}).get("ref") or "",
+        "head_sha": (pull.get("head") or {}).get("sha") or "",
+        "base": (pull.get("base") or {}).get("ref") or "",
+        "author": (pull.get("user") or {}).get("login") or previous.get("author") or "",
+        "merged": bool(pull.get("merged") or pull.get("merged_at")),
+        "last_check": iso(),
+    }
     record["state"] = "merged" if record["merged"] else str(pull.get("state") or "open").lower()
     record["role"] = previous.get("role") or ("author" if record["author"] in ("", me) else "reviewer")
     ids = [comment["id"] for comment in comments]
-    baseline = first_baseline(previous, ids, opened_here(ticket, repo, number), _epoch(pull.get("created_at")), now, prefixes)
+    baseline = first_baseline(
+        previous, ids, opened_here(ticket, repo, number), _epoch(pull.get("created_at")), now, prefixes
+    )
     record["first_sight"] = previous.get("first_sight") or iso()
     threads = forge.threads(repo, number)
     closed = thread_marks(threads, bool(((pack or {}).get("forge") or {}).get("skip_outdated")))
@@ -485,28 +571,50 @@ def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
         seen_ids.add(cid)
         current = next((row for row in comments if row["id"] == cid), None)
         if current is None:
-            current = {**comment, "id": cid, "kind": {"review-comment": "inline"}.get(str(comment.get("kind") or ""), str(comment.get("kind") or "comment").split(":")[0])}
+            current = {
+                **comment,
+                "id": cid,
+                "kind": {"review-comment": "inline"}.get(
+                    str(comment.get("kind") or ""), str(comment.get("kind") or "comment").split(":")[0]
+                ),
+            }
         if _skip(pack, me, current, closed):
             continue
         kept.append(current)
     record["new"] = kept
-    record["skipped"] = [*(previous.get("skipped") or []), *[{**comment, "reason": _skip(pack, me, comment, closed)} for comment in news
-                                                            if _skip(pack, me, comment, closed)]][-20:]
+    record["skipped"] = [
+        *(previous.get("skipped") or []),
+        *[
+            {**comment, "reason": _skip(pack, me, comment, closed)}
+            for comment in news
+            if _skip(pack, me, comment, closed)
+        ],
+    ][-20:]
     record["new_count"] = len(record["new"])
     record["ids"] = sorted(set(ids) | baseline)
-    record["approvals"] = [{"author": row["author"], "at": row["at"]} for row in comments
-                           if row["kind"] == "review" and row.get("review_state") == "APPROVED" and row["author"] != me]
+    record["approvals"] = [
+        {"author": row["author"], "at": row["at"]}
+        for row in comments
+        if row["kind"] == "review" and row.get("review_state") == "APPROVED" and row["author"] != me
+    ]
     mine = [row for row in comments if row["kind"] == "review" and row["author"] == me]
     record["my_review_state"] = mine[-1]["review_state"] if mine else ""
     record["reviewed_sha"] = (mine[-1].get("commit") if mine else "") or previous.get("reviewed_sha") or ""
     record["re_requested"] = me in [row.get("login") for row in pull.get("requested_reviewers") or []] and bool(mine)
-    owned = [thread for thread in threads if (thread["comments"]["nodes"] or [{}])[0].get("author", {}).get("login") == me]
-    record["my_threads"] = {"total": len(owned), "resolved": sum(1 for thread in owned if thread["isResolved"]),
-                            "replied": sum(1 for thread in owned if any(row["author"]["login"] != me for row in thread["comments"]["nodes"][1:]))}
+    owned = [
+        thread for thread in threads if (thread["comments"]["nodes"] or [{}])[0].get("author", {}).get("login") == me
+    ]
+    record["my_threads"] = {
+        "total": len(owned),
+        "resolved": sum(1 for thread in owned if thread["isResolved"]),
+        "replied": sum(
+            1 for thread in owned if any(row["author"]["login"] != me for row in thread["comments"]["nodes"][1:])
+        ),
+    }
     record["replies"] = [row for row in comments if row.get("in_reply_to") and row["author"] != me][-12:]
     activity = max([_stamp(row["at"]) for row in comments if row["at"]] or [0])
     if previous and record["head_sha"] != previous.get("head_sha"):
-        activity = max(activity, now)   # a push is activity too, and the forge gives no time for it here
+        activity = max(activity, now)  # a push is activity too, and the forge gives no time for it here
     record["last_activity"] = max(activity, _epoch(previous.get("last_activity")))
     record["since_review"] = _since_review(forge, repo, record, previous)
     _write(path, record)
@@ -519,9 +627,13 @@ def _review_alive(ticket: str, record: dict) -> bool:
     head = record.get("head_sha") or ""
     if head == record.get("reviewed_sha"):
         return False
-    return any(row.get("type") == "pr-review-submit" and row.get("status") in OPEN_STATUSES + ("published",)
-               and (row.get("payload") or {}).get("sha") == head and str((row.get("payload") or {}).get("number")) == str(record.get("number"))
-               for row in all_intents(ticket))
+    return any(
+        row.get("type") == "pr-review-submit"
+        and row.get("status") in OPEN_STATUSES + ("published",)
+        and (row.get("payload") or {}).get("sha") == head
+        and str((row.get("payload") or {}).get("number")) == str(record.get("number"))
+        for row in all_intents(ticket)
+    )
 
 
 # The "Your job" text of a re-review card; a pack names its own review skills with forge.rereview_job (same fields).
@@ -545,9 +657,14 @@ def _rereview(pack, record, now: float, force: bool = False, note: str = "") -> 
     from .halt import halted
     from .kanban import card_title, open_cards, open_twin, place_card
     from .lanes import free_lane
+
     if record["role"] != "reviewer" or record["state"] != "open" or not record.get("reviewed_sha"):
         return ""
-    if not force and (record.get("my_review_state") == "APPROVED" or halted(record["ticket"]) or _review_alive(record["ticket"], record)):
+    if not force and (
+        record.get("my_review_state") == "APPROVED"
+        or halted(record["ticket"])
+        or _review_alive(record["ticket"], record)
+    ):
         record["rereview_ready"] = False
         return ""
     threads = record.get("my_threads") or {}
@@ -555,7 +672,9 @@ def _rereview(pack, record, now: float, force: bool = False, note: str = "") -> 
     moved = record["head_sha"] != record["reviewed_sha"] or bool(threads.get("replied"))
     answered = resolved or moved or record.get("re_requested")
     quiet = float(((pack or {}).get("hours") or {}).get("rereview_quiet_minutes") or QUIET_SECONDS / 60) * 60
-    at_once = bool(((pack or {}).get("forge") or {}).get("rereview_at_once")) and (resolved or record.get("re_requested"))
+    at_once = bool(((pack or {}).get("forge") or {}).get("rereview_at_once")) and (
+        resolved or record.get("re_requested")
+    )
     record["rereview_ready"] = bool(answered) and (at_once or now - _epoch(record.get("last_activity")) >= quiet)
     done = record.get("rereview") or {}
     if not force and (not record["rereview_ready"] or done.get("head") == record["head_sha"]):
@@ -566,19 +685,38 @@ def _rereview(pack, record, now: float, force: bool = False, note: str = "") -> 
     if not card:
         since, head = record["reviewed_sha"][:9], record["head_sha"][:9]
         counts = record.get("since_review") or {}
-        body = (f"PR: {record['url']}\n\nRe-review request on {record['repo']}#{record['number']} (author {record.get('author') or '?'}). "
-                f"Your last review stood at {since}; the head is now {head}: {counts.get('commits', '?')} commit(s), "
-                f"{counts.get('files', '?')} file(s) since.\nYour threads: {threads.get('total', 0)} total, {threads.get('resolved', 0)} resolved, "
-                f"{threads.get('replied', 0)} replied.\n")
+        body = (
+            f"PR: {record['url']}\n\nRe-review request on {record['repo']}#{record['number']} (author {record.get('author') or '?'}). "
+            f"Your last review stood at {since}; the head is now {head}: {counts.get('commits', '?')} commit(s), "
+            f"{counts.get('files', '?')} file(s) since.\nYour threads: {threads.get('total', 0)} total, {threads.get('resolved', 0)} resolved, "
+            f"{threads.get('replied', 0)} replied.\n"
+        )
         if note:
             body += f"\n## The human's note\n\n{note}\n"
-        fields = {"ticket": record["ticket"], "repo": record["repo"], "number": record["number"], "since": since, "head": head,
-                  "head_ref": record.get("head") or head, "head_sha": record["head_sha"]}
+        fields = {
+            "ticket": record["ticket"],
+            "repo": record["repo"],
+            "number": record["number"],
+            "since": since,
+            "head": head,
+            "head_ref": record.get("head") or head,
+            "head_sha": record["head_sha"],
+        }
         job = ((pack or {}).get("forge") or {}).get("rereview_job") or REREVIEW_JOB
         body += "\n## Your job\n\n" + str(job).format(**fields).rstrip("\n") + "\n"
         lane = free_lane("reviewer", pack, open_cards(pack["board"]))
-        card = place_card(pack["board"], title, lane, "ready", body=body, kind="review", ticket=record["ticket"], key=key,
-                          pack=pack, repos=[record["repo"]])
+        card = place_card(
+            pack["board"],
+            title,
+            lane,
+            "ready",
+            body=body,
+            kind="review",
+            ticket=record["ticket"],
+            key=key,
+            pack=pack,
+            repos=[record["repo"]],
+        )
     record["rereview"] = {"head": record["head_sha"], "card": card, "time": iso()}
     # the re-review covers every comment so far: only what arrives after it counts as new on a PR you review
     record["new"] = []
@@ -592,27 +730,39 @@ def request_rereview(pack, ticket: str, repo: str, number, note: str = "", super
     record = _read(record_path(ticket, repo, number))
     if record.get("role") != "reviewer":
         from .acts import treat_pr
+
         return treat_pr(pack, ticket, repo, number, note or "re-review")
     record = normal(record)
     card = _rereview(pack, record, time.time(), force=True, note=note)
     _write(record_path(ticket, repo, number), record)
     if not card:
         # nothing replaces the human's review intent: it stays, and the page says why no card started
-        why = "the PR is not open" if record.get("state") != "open" else "no review of mine on this PR to re-review from"
+        why = (
+            "the PR is not open" if record.get("state") != "open" else "no review of mine on this PR to re-review from"
+        )
         return {"ok": False, "card_id": "", "dropped": [], "out": f"no re-review of {repo}#{number}: {why}"}
     dropped = []
     if supersede:
         from .outbox import drop
+
         drop(supersede, note=f"superseded by the re-review on {card}")
         dropped.append(supersede)
-    return {"ok": True, "card_id": card, "dropped": dropped,
-            "out": f"re-review of {repo}#{number} on {card}" + (f"; {', '.join(dropped)} dropped" if dropped else "")}
+    return {
+        "ok": True,
+        "card_id": card,
+        "dropped": dropped,
+        "out": f"re-review of {repo}#{number} on {card}" + (f"; {', '.join(dropped)} dropped" if dropped else ""),
+    }
 
 
 def _owes_done(ticket: str) -> bool:
     """Every author PR of the ticket merged and no ticket-done row covers them yet."""
     folder = qa_of(ticket, "pr")
-    records = [_read(os.path.join(folder, name)) for name in sorted(os.listdir(folder)) if name.endswith(".json")] if os.path.isdir(folder) else []
+    records = (
+        [_read(os.path.join(folder, name)) for name in sorted(os.listdir(folder)) if name.endswith(".json")]
+        if os.path.isdir(folder)
+        else []
+    )
     records = [row for row in records if row.get("number") and row.get("role", "author") == "author"]
     if not records or not all(row.get("merged") for row in records):
         return False
@@ -624,10 +774,16 @@ def _covered(intents, numbers) -> bool:
     named their PRs covers everything it saw, and any other covers the PRs it names. A `reopened` row covers nothing: the
     ticket was reopened or reworked after it, so the next time every PR is merged and nothing is open, a fresh row asks for
     the ack, whether that merge is a new PR or the same numbers."""
-    return any(row["type"] == "ticket-done" and row.get("status") != "reopened"
-               and (row.get("status") in OPEN_STATUSES or not (row.get("payload") or {}).get("numbers")
-                    or set(numbers) <= set((row.get("payload") or {}).get("numbers") or ()))
-               for row in intents)
+    return any(
+        row["type"] == "ticket-done"
+        and row.get("status") != "reopened"
+        and (
+            row.get("status") in OPEN_STATUSES
+            or not (row.get("payload") or {}).get("numbers")
+            or set(numbers) <= set((row.get("payload") or {}).get("numbers") or ())
+        )
+        for row in intents
+    )
 
 
 def _ticket_done(pack, ticket: str) -> str:
@@ -635,8 +791,13 @@ def _ticket_done(pack, ticket: str) -> str:
     from .gate import _ticket_cards
     from .kanban import OPEN
     from .outbox import create
+
     folder = qa_of(ticket, "pr")
-    records = [_read(os.path.join(folder, name)) for name in sorted(os.listdir(folder)) if name.endswith(".json")] if os.path.isdir(folder) else []
+    records = (
+        [_read(os.path.join(folder, name)) for name in sorted(os.listdir(folder)) if name.endswith(".json")]
+        if os.path.isdir(folder)
+        else []
+    )
     records = [row for row in records if row.get("number") and row.get("role", "author") == "author"]
     if not records or not all(row.get("merged") for row in records):
         return ""
@@ -646,13 +807,27 @@ def _ticket_done(pack, ticket: str) -> str:
     # still waiting for the ack covers what is merged now. A PR merged after the human's ack (a reopened ticket) gets a new row.
     if _covered(intents, numbers):
         return ""
-    if any(row.get("status") in OPEN_STATUSES for row in intents) or any(status in OPEN for _card, status, _done in _ticket_cards(pack, ticket)):
+    if any(row.get("status") in OPEN_STATUSES for row in intents) or any(
+        status in OPEN for _card, status, _done in _ticket_cards(pack, ticket)
+    ):
         return ""
     from .acts import developed, done_rows_developed
+
     if done_rows_developed(pack) and not developed(pack, ticket):
         return ""
-    made = create(pack, ticket, "ticket-done", "pr-watch", "every PR merged and nothing is open",
-                  {"repo": records[0]["repo"], "number": records[0]["number"], "url": records[0].get("url") or "", "numbers": numbers})
+    made = create(
+        pack,
+        ticket,
+        "ticket-done",
+        "pr-watch",
+        "every PR merged and nothing is open",
+        {
+            "repo": records[0]["repo"],
+            "number": records[0]["number"],
+            "url": records[0].get("url") or "",
+            "numbers": numbers,
+        },
+    )
     return made["id"]
 
 
@@ -661,7 +836,7 @@ def _has_branch_record(ticket: str, repo: str, branch: str) -> bool:
     before). A closed or merged one does not count: a new PR from the same branch is still found."""
     folder = qa_of(ticket, "pr")
     pattern = re.compile(rf"^{re.escape(repo)}-\d+\.json$")
-    for name in (sorted(os.listdir(folder)) if os.path.isdir(folder) else []):
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         record = _read(os.path.join(folder, name)) if pattern.match(name) else {}
         if record.get("head") == branch and record.get("state", "open") == "open":
             return True
@@ -675,24 +850,34 @@ def discover(pack, forge) -> list:
         return []
     found = []
     intents = all_intents()
-    acked = {}   # ticket -> when its newest acknowledged ticket-done was made (a dropped one ends nothing)
+    acked = {}  # ticket -> when its newest acknowledged ticket-done was made (a dropped one ends nothing)
     for intent in intents:
         if intent.get("type") == "ticket-done" and intent.get("status") == "acknowledged":
             acked[intent["ticket"]] = max(acked.get(intent["ticket"], 0.0), _stamp(intent.get("created_at")))
     asked = set()
     for intent in intents:
         payload = intent.get("payload") or {}
-        if intent.get("type") != "push-branch" or not str(intent.get("status") or "").startswith("published") or not payload.get("repo"):
+        if (
+            intent.get("type") != "push-branch"
+            or not str(intent.get("status") or "").startswith("published")
+            or not payload.get("repo")
+        ):
             continue
         branch = payload.get("publish_as") or payload.get("branch") or ""
         # one forge call per branch; none for a push the human's acknowledged ticket-done came after (its lifecycle is over),
         # nor for a branch whose PR is already recorded
         over = acked.get(intent["ticket"], -1.0) > _stamp(intent.get("created_at"))
-        if not branch or over or (intent["ticket"], payload["repo"], branch) in asked or _has_branch_record(intent["ticket"], payload["repo"], branch):
+        if (
+            not branch
+            or over
+            or (intent["ticket"], payload["repo"], branch) in asked
+            or _has_branch_record(intent["ticket"], payload["repo"], branch)
+        ):
             continue
         asked.add((intent["ticket"], payload["repo"], branch))
         try:
             from .forges import seam
+
             listed = seam(forge).open_prs_for_branch(payload["repo"], branch)
         except CockpitError:
             continue
@@ -700,8 +885,17 @@ def discover(pack, forge) -> list:
             number = pull.get("number")
             path = record_path(intent["ticket"], payload["repo"], number)
             if number and not os.path.isfile(path):
-                _write(path, {"ticket": intent["ticket"], "repo": payload["repo"], "number": int(number), "role": "author", "state": "open",
-                              "url": pull.get("html_url") or ""})
+                _write(
+                    path,
+                    {
+                        "ticket": intent["ticket"],
+                        "repo": payload["repo"],
+                        "number": int(number),
+                        "role": "author",
+                        "state": "open",
+                        "url": pull.get("html_url") or "",
+                    },
+                )
                 found.append((intent["ticket"], payload["repo"], int(number)))
     return found
 
@@ -710,14 +904,19 @@ def watch(pack, now=None) -> dict:
     """One pass over every watched PR. {rows, cards, done, errors}."""
     from .notify import notify
     from .publish import forge_for
-    watch_id_prefixes(pack)   # a migrate.yaml that cannot be read stops the pass here, before any record is read by a wrong mapping
+
+    watch_id_prefixes(
+        pack
+    )  # a migrate.yaml that cannot be read stops the pass here, before any record is read by a wrong mapping
     forge = forge_for(pack)
     moment = time.time() if now is None else now
     stale = float(((pack or {}).get("hours") or {}).get("pr_stale_hours") or STALE_HOURS) * 3600
     result = {"rows": [], "cards": [], "done": [], "errors": []}
     tickets = set()
-    checks = Checks("pr")   # when each PR was read: watch/pr-checked.json, so a pass that finds nothing new writes no record
-    discover(pack, forge)   # the PRs the human opened by hand on a pushed branch, when the pack asks
+    checks = Checks(
+        "pr"
+    )  # when each PR was read: watch/pr-checked.json, so a pass that finds nothing new writes no record
+    discover(pack, forge)  # the PRs the human opened by hand on a pushed branch, when the pack asks
     for ticket, repo, number in watched():
         try:
             record = read(pack, forge, ticket, repo, number, moment)
@@ -729,23 +928,55 @@ def watch(pack, now=None) -> dict:
         if record["role"] == "author" and record["new"]:
             result["rows"].append({"ticket": ticket, "repo": repo, "number": number, "new": len(record["new"])})
             last = record["new"][-1]["id"]
-            notify(pack, "pr_comments", f"{repo}#{number}:{last}",
-                   f"{len(record['new'])} new comment(s) on {repo}#{number}\n{record['url']}\n", ticket=ticket)
+            notify(
+                pack,
+                "pr_comments",
+                f"{repo}#{number}:{last}",
+                f"{len(record['new'])} new comment(s) on {repo}#{number}\n{record['url']}\n",
+                ticket=ticket,
+            )
         card = _rereview(pack, record, moment)
         if card:
             result["cards"].append(card)
-            notify(pack, "rereview", f"{repo}#{number}@{record['head_sha'][:12]}", f"{repo}#{number}: re-review started (card {card})\n{record['url']}\n", ticket=ticket)
-        if record["role"] == "author" and record["state"] == "open" and record["last_activity"] and moment - record["last_activity"] >= stale:
-            notify(pack, "pr_stale", f"{repo}#{number}@{record['head_sha'][:12]}",
-                   f"{repo}#{number} has been quiet since {iso_of(record['last_activity'])}\n{record['url']}\n", ticket=ticket)
-        if record["role"] == "reviewer" and record["state"] == "open" and record.get("my_review_state") == "CHANGES_REQUESTED" \
-                and record["last_activity"] and moment - record["last_activity"] >= stale:   # silent unless the pack names the event
-            notify(pack, "pr_stale_review", f"{repo}#{number}@{record['head_sha'][:12]}",
-                   f"{repo}#{number} (you asked for changes) has been quiet since {iso_of(record['last_activity'])}\n{record['url']}\n", ticket=ticket)
+            notify(
+                pack,
+                "rereview",
+                f"{repo}#{number}@{record['head_sha'][:12]}",
+                f"{repo}#{number}: re-review started (card {card})\n{record['url']}\n",
+                ticket=ticket,
+            )
+        if (
+            record["role"] == "author"
+            and record["state"] == "open"
+            and record["last_activity"]
+            and moment - record["last_activity"] >= stale
+        ):
+            notify(
+                pack,
+                "pr_stale",
+                f"{repo}#{number}@{record['head_sha'][:12]}",
+                f"{repo}#{number} has been quiet since {iso_of(record['last_activity'])}\n{record['url']}\n",
+                ticket=ticket,
+            )
+        if (
+            record["role"] == "reviewer"
+            and record["state"] == "open"
+            and record.get("my_review_state") == "CHANGES_REQUESTED"
+            and record["last_activity"]
+            and moment - record["last_activity"] >= stale
+        ):  # silent unless the pack names the event
+            notify(
+                pack,
+                "pr_stale_review",
+                f"{repo}#{number}@{record['head_sha'][:12]}",
+                f"{repo}#{number} (you asked for changes) has been quiet since {iso_of(record['last_activity'])}\n{record['url']}\n",
+                ticket=ticket,
+            )
         _write(record_path(ticket, repo, number), record)
     # a ticket whose last PR merged while something of it was still open is owed its row: asked again on later passes,
     # after the merged PR has left the watch
-    from .paths import watch_dir   # runtime state, not a record: it never makes the records folder change
+    from .paths import watch_dir  # runtime state, not a record: it never makes the records folder change
+
     owed_path = os.path.join(watch_dir(), "ticket-done-owed.json")
     owed = set(_read(owed_path).get("tickets") or [])
     was = set(owed)
@@ -757,7 +988,13 @@ def watch(pack, now=None) -> dict:
             owed.add(ticket)
         if made:
             result["done"].append(made)
-            notify(pack, "ticket_done", ticket, f"{ticket}: every PR is merged and nothing is open; its acknowledgement waits for you ({made})\n", ticket=ticket)
+            notify(
+                pack,
+                "ticket_done",
+                ticket,
+                f"{ticket}: every PR is merged and nothing is open; its acknowledgement waits for you ({made})\n",
+                ticket=ticket,
+            )
     if owed != was:
         _write(owed_path, {"tickets": sorted(owed)})
     checks.save()
@@ -797,15 +1034,25 @@ def card_prs(pack, card: str, ticket: str) -> list:
     the card's repos (every repo of the ticket when it names none). A merged or closed one carries closed: true."""
     from .acts import _read, bumps_path
     from .kanban import card_entry
+
     entry = card_entry((pack or {}).get("board") or "", card)
     known = prs_of(ticket)
     if entry.get("kind") == "bumps":
         data = _read(bumps_path()) or {}
-        pinned = [key for key, row in (data.get("started") or {}).items() if isinstance(row, dict) and row.get("card") == card]
+        pinned = [
+            key for key, row in (data.get("started") or {}).items() if isinstance(row, dict) and row.get("card") == card
+        ]
         rows = {f"{row['repo']}#{row['number']}": row for row in known}
-        listed = {f"{name}#{row.get('number')}": dict(row, repo=name) for name, prs in (data.get("repos") or {}).items() for row in prs or []
-                  if isinstance(row, dict)}
-        found = [rows.get(key) or listed.get(key) or {"repo": key.partition("#")[0], "number": key.partition("#")[2]} for key in pinned]
+        listed = {
+            f"{name}#{row.get('number')}": dict(row, repo=name)
+            for name, prs in (data.get("repos") or {}).items()
+            for row in prs or []
+            if isinstance(row, dict)
+        }
+        found = [
+            rows.get(key) or listed.get(key) or {"repo": key.partition("#")[0], "number": key.partition("#")[2]}
+            for key in pinned
+        ]
     else:
         repos = set(entry.get("repos") or [])
         found = [row for row in known if not repos or row.get("repo") in repos]
@@ -822,15 +1069,39 @@ def prs_of(ticket: str) -> list:
         record = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
         if record.get("number") and record.get("repo"):
             record = normal(record)
-            found.append({key: record.get(key) for key in ("repo", "number", "url", "state", "merged", "head", "title", "role", "base",
-                                                             "approvals", "new_count", "my_threads", "my_review_state", "since_review",
-                                                             "re_requested", "last_activity", "rereview", "rereview_ready", "replies")})
+            found.append(
+                {
+                    key: record.get(key)
+                    for key in (
+                        "repo",
+                        "number",
+                        "url",
+                        "state",
+                        "merged",
+                        "head",
+                        "title",
+                        "role",
+                        "base",
+                        "approvals",
+                        "new_count",
+                        "my_threads",
+                        "my_review_state",
+                        "since_review",
+                        "re_requested",
+                        "last_activity",
+                        "rereview",
+                        "rereview_ready",
+                        "replies",
+                    )
+                }
+            )
     return found
 
 
 def inbox_rows() -> list:
     """One row per PR with comments the human has not seen: a ticket's PR, or a graduated bump PR that is in no ticket."""
     from .paths import platform_dir, qa
+
     folders = [(ticket, qa_of(ticket, "pr")) for ticket in (sorted(os.listdir(qa())) if os.path.isdir(qa()) else [])]
     folders.append(("", os.path.join(platform_dir(), "pr")))
     found = {}
@@ -841,5 +1112,10 @@ def inbox_rows() -> list:
                 continue
             key = (record["repo"], str(record["number"]))
             if ticket or key not in found:
-                found[key] = {"ticket": ticket, "repo": record["repo"], "number": record["number"], "new": record["new"]}
+                found[key] = {
+                    "ticket": ticket,
+                    "repo": record["repo"],
+                    "number": record["number"],
+                    "new": record["new"],
+                }
     return list(found.values())

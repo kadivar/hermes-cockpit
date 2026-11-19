@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Seats and budget live in the pack. A page save overlays them under hermes/watch/."""
+
 import json
 import os
 
@@ -17,7 +18,9 @@ def _base(pack) -> dict:
             "monthly_usd": float(budget.get("monthly_usd") or 0),
             "plan_window_max_pct": int(budget.get("plan_window_max_pct") or 90),
         },
-        "shared_chrome_hours": int(pack["shared_chrome_hours"]) if pack.get("shared_chrome_hours") not in (None, "") else 0,
+        "shared_chrome_hours": int(pack["shared_chrome_hours"])
+        if pack.get("shared_chrome_hours") not in (None, "")
+        else 0,
         "worktree_gc": _worktree_gc_base(pack),
     }
 
@@ -25,6 +28,7 @@ def _base(pack) -> dict:
 def _worktree_gc_base(pack) -> dict:
     """The daily pass over stale worktrees (cockpitlib.cleanup): off unless the pack or a save turns it on."""
     from .cleanup import DEFAULT_DAYS
+
     given = pack.get("worktree_gc") or {}
     return {"enabled": bool(given.get("enabled", False)), "days": int(given.get("days") or DEFAULT_DAYS)}
 
@@ -95,6 +99,7 @@ def save(pack, body) -> dict:
     except (TypeError, ValueError) as exc:
         raise CockpitError("settings must be numbers") from exc
     from .cleanup import DAYS_RANGE
+
     if not DAYS_RANGE[0] <= record["worktree_gc"]["days"] <= DAYS_RANGE[1]:
         raise CockpitError(f"worktree_gc.days is a whole number of days from {DAYS_RANGE[0]} to {DAYS_RANGE[1]}")
     path = _overlay_path()
@@ -123,6 +128,7 @@ def frozen() -> set:
 
 def _named(kind: str, count: int, per_slot: bool) -> list:
     from .lanes import lanes_of
+
     if count <= 0:
         return []
     return lanes_of(kind, count, per_slot)
@@ -151,6 +157,7 @@ def _freeze(previous, record) -> None:
 def missing_lanes(pack) -> list:
     """Overlay seats that do not have a profile yet. Apply creates those and leaves the rest."""
     from .lanes import profile_dir, seats_from
+
     shaped = dict(pack)
     shaped["seats"] = load(pack)["seats"]
     missing = []
@@ -166,6 +173,7 @@ def lend_chrome(pack, ticket: str) -> dict:
     """The saved loan duration is the timer. The card is lent until that many hours pass."""
     import time
     from .paths import watch_dir
+
     hours = float(load(pack)["shared_chrome_hours"])
     started = int(time.time())
     record = {
@@ -191,6 +199,7 @@ def ensure_seat_profiles(pack) -> list:
     """
     from .lanes import profile_dir, seats_from
     from .setup import _profile, _seat_plugin
+
     shaped = dict(pack)
     shaped["seats"] = load(pack)["seats"]
     created = []
@@ -224,11 +233,16 @@ def budget_state(pack, now=None) -> dict:
     use (`metered_by_key`), and the dollar cap is their budget. A window the reader could not read this time counts with
     its last good reading (`stale`), so an unreadable reader never opens the gate."""
     from .usage import plan_windows, providers_in_use, providers_on_key, spent_this_month
+
     budget = load(pack)["budget"]
     used = providers_in_use(pack)
     keyed = providers_on_key(pack) & used
     read = plan_windows(pack, now)
-    counted = [window for window in read["windows"] if window.get("scope") == "account" and window.get("provider") in used - keyed]
+    counted = [
+        window
+        for window in read["windows"]
+        if window.get("scope") == "account" and window.get("provider") in used - keyed
+    ]
     spent = spent_this_month(now)
     why = over_budget(spent, budget["monthly_usd"], counted, budget["plan_window_max_pct"], used - keyed)
     fullest = max(counted, key=lambda window: window.get("used") or 0, default=None)
@@ -239,17 +253,35 @@ def budget_state(pack, now=None) -> dict:
         reasons = []
         if budget["monthly_usd"] and spent >= budget["monthly_usd"]:
             reasons.append(f"spent {spent:.2f} of {budget['monthly_usd']:.2f}")
-        mine = over_budget(0, 0, [window for window in counted if window.get("provider") == provider], budget["plan_window_max_pct"],
-                           used - keyed)
+        mine = over_budget(
+            0,
+            0,
+            [window for window in counted if window.get("provider") == provider],
+            budget["plan_window_max_pct"],
+            used - keyed,
+        )
         if mine:
             reasons.append(mine)
         if reasons:
             over_providers[provider] = "; ".join(reasons)
     from .quota import holds
-    return {"month_usd": round(spent, 2), "cap_usd": budget["monthly_usd"], "max_pct": budget["plan_window_max_pct"],
-            "window": fullest, "windows": read["windows"], "error": read["error"], "unmetered": read.get("unmetered") or [],
-            "over": bool(why), "why": why, "over_providers": over_providers,
-            "holds": [{"provider": provider, "until": hold.get("until"), "said": hold.get("said") or ""}
-                      for provider, hold in sorted(holds(now).items())],
-            "families": sorted(used), "metered_by_key": sorted(keyed), "ignored": sorted({str(window.get("provider")) for window in read["windows"]
-                                                          if window not in counted})}
+
+    return {
+        "month_usd": round(spent, 2),
+        "cap_usd": budget["monthly_usd"],
+        "max_pct": budget["plan_window_max_pct"],
+        "window": fullest,
+        "windows": read["windows"],
+        "error": read["error"],
+        "unmetered": read.get("unmetered") or [],
+        "over": bool(why),
+        "why": why,
+        "over_providers": over_providers,
+        "holds": [
+            {"provider": provider, "until": hold.get("until"), "said": hold.get("said") or ""}
+            for provider, hold in sorted(holds(now).items())
+        ],
+        "families": sorted(used),
+        "metered_by_key": sorted(keyed),
+        "ignored": sorted({str(window.get("provider")) for window in read["windows"] if window not in counted}),
+    }

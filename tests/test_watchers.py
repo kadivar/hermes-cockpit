@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The watchers: CI, pull requests, the base branch, the standup and the digest, and how a failed one reads."""
+
 import json
 import os
 import re
@@ -19,6 +20,7 @@ from tests.both_packs import PACKS, _client, _notified, _other
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_failed_records_commit_is_a_red_watcher(env, pack_file, monkeypatch):
     import subprocess
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
@@ -26,10 +28,12 @@ def test_a_failed_records_commit_is_a_red_watcher(env, pack_file, monkeypatch):
     from cockpitlib.errors import CockpitError
     from cockpitlib.ops import workspace_watch
     from cockpitlib.paths import watch_dir
+
     workspace = env["workspace"]
     subprocess.run(["git", "init", "-b", pack["workspace_branch"], str(workspace)], check=True, capture_output=True)
     ticket = f"{pack['jira_project']}-1043"
     from cockpitlib.paths import records_name
+
     folder = workspace / records_name() / "qa" / ticket / "notes"
     folder.mkdir(parents=True)
     note = folder / "row.txt"
@@ -46,7 +50,12 @@ def test_a_failed_records_commit_is_a_red_watcher(env, pack_file, monkeypatch):
     record = json.load(open(os.path.join(watch_dir(), "workspace-watch.json"), encoding="utf-8"))
     assert record["ok"] is False
     assert record["summary"] == message
-    status = subprocess.run(["git", "-C", str(workspace), "status", "--porcelain", "--untracked-files=all"], capture_output=True, text=True, check=True)
+    status = subprocess.run(
+        ["git", "-C", str(workspace), "status", "--porcelain", "--untracked-files=all"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
     assert "row.txt" in status.stdout
     note.unlink()
     census = workspace / records_name() / "platform" / "census.json"
@@ -67,6 +76,7 @@ def test_forget_removes_only_that_watch_file(env, pack_file, monkeypatch):
     other_repo = other["repos"]["repos"][0]["name"]
     assert repo != other_repo
     from cockpitlib.paths import platform_dir, qa
+
     ticket = f"{pack['jira_project']}-880"
     other_ticket = f"{other['jira_project']}-880"
     own = os.path.join(qa(), ticket, "pr", f"{repo}-3.json")
@@ -82,13 +92,16 @@ def test_forget_removes_only_that_watch_file(env, pack_file, monkeypatch):
     assert not os.path.isfile(own)
     assert os.path.isfile(theirs)
     from cockpitlib.ciwatch import record_path
+
     for who in (ticket, other_ticket):
         os.makedirs(os.path.dirname(record_path(who, repo, "abc" * 14)), exist_ok=True)
         open(record_path(who, repo, "abc" * 14), "w", encoding="utf-8").write("{}")
     assert client.post("/ci-forget", json={}).status_code == 400
     forgotten = client.post("/ci-forget", json={"ticket": ticket, "sha": "abc" * 14})
     assert forgotten.status_code == 200 and forgotten.json()["removed"]
-    assert not os.path.isfile(record_path(ticket, repo, "abc" * 14)) and os.path.isfile(record_path(other_ticket, repo, "abc" * 14))
+    assert not os.path.isfile(record_path(ticket, repo, "abc" * 14)) and os.path.isfile(
+        record_path(other_ticket, repo, "abc" * 14)
+    )
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -103,6 +116,7 @@ def test_the_morning_digest_is_one_screen_of_local_records(env, pack_file, monke
     from cockpitlib.ops import morning_digest, perf_sync
     from cockpitlib.outbox import create
     from cockpitlib.paths import platform_dir, qa
+
     assert morning_digest(pack) == "digest"
     empty = open(os.path.join(platform_dir(), "digest.md"), encoding="utf-8").read()
     assert "Pending outbox: 0" in empty and "Blocked: 0" in empty and "Review: 0" in empty
@@ -113,12 +127,18 @@ def test_the_morning_digest_is_one_screen_of_local_records(env, pack_file, monke
     put_card(pack["board"], f"{ticket}: review {pack['name']}", "reviewer", "review")
     create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "branch": "main"})
     create(pack, ticket, "jira-comment", "c", "note", {"body": f"tracker {pack['name']}"})
-    create(pack, ticket, "open-pr", "c", "open", {"repo": repo, "branch": f"work/{ticket}", "number": 4, "title": ticket})
+    create(
+        pack, ticket, "open-pr", "c", "open", {"repo": repo, "branch": f"work/{ticket}", "number": 4, "title": ticket}
+    )
     folder = os.path.join(qa(), ticket, "pr")
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, "note.txt"), "w", encoding="utf-8").write("x\n")
-    open(os.path.join(folder, f"{repo}-4.json"), "w", encoding="utf-8").write(json.dumps({"repo": repo, "number": 4, "reviewed_sha": ""}))
-    open(os.path.join(folder, f"{repo}-5.json"), "w", encoding="utf-8").write(json.dumps({"repo": repo, "number": 5, "reviewed_sha": f"sha-{pack['name']}"}))
+    open(os.path.join(folder, f"{repo}-4.json"), "w", encoding="utf-8").write(
+        json.dumps({"repo": repo, "number": 4, "reviewed_sha": ""})
+    )
+    open(os.path.join(folder, f"{repo}-5.json"), "w", encoding="utf-8").write(
+        json.dumps({"repo": repo, "number": 5, "reviewed_sha": f"sha-{pack['name']}"})
+    )
     assert morning_digest(pack) == "digest"
     text = open(os.path.join(platform_dir(), "digest.md"), encoding="utf-8").read()
     assert "Pending outbox: 3" in text
@@ -136,6 +156,7 @@ def test_the_morning_digest_is_one_screen_of_local_records(env, pack_file, monke
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_forge_timeout_is_retried_once(env, pack_file, monkeypatch):
     import subprocess
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
@@ -143,6 +164,7 @@ def test_a_forge_timeout_is_retried_once(env, pack_file, monkeypatch):
     assert repos and repos != [repo["name"] for repo in other["repos"]["repos"]]
     from cockpitlib.ops import bumps_scan, watch_base
     from cockpitlib.paths import watch_dir
+
     calls = {"n": 0}
 
     def timeout(*_args, **_kwargs):
@@ -194,6 +216,7 @@ def test_an_event_goes_out_once_per_key_and_a_failed_send_waits_in_the_inbox(env
     assert line != NOTIFIED["bravo" if pack["name"] == "acme" else "acme"][0]
     from cockpitlib.ciwatch import _announce
     from cockpitlib.notify import notify
+
     log = env["root"] / "notified.log"
 
     def lines():
@@ -218,7 +241,9 @@ def test_an_event_goes_out_once_per_key_and_a_failed_send_waits_in_the_inbox(env
     green = f"{pack['jira_project']}-72"
     for _ in range(2):
         _announce(pack, green, "fff", "green")
-    assert [row for row in lines() if green in row] == [line.format(key=f"{green}@fff", ticket=green, body=f"{green}: CI is green on fff")]
+    assert [row for row in lines() if green in row] == [
+        line.format(key=f"{green}@fff", ticket=green, body=f"{green}: CI is green on fff")
+    ]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -229,6 +254,7 @@ def test_standup_without_a_command_is_stored_and_not_sent(env, pack_file, monkey
     assert pack["notify"]["standup"] != other["notify"]["standup"]
     from cockpitlib.acts import standup_send
     from cockpitlib.paths import platform_dir
+
     quiet = dict(pack)
     quiet["notify"] = {"standup": []}
     sent = os.path.join(platform_dir(), "standup.sent")
@@ -266,9 +292,9 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
     assert _client().post("/standup-update", json={}).status_code == 200
     fresh = open(note, encoding="utf-8").read()
     assert f"EDIT {pack['name']}" not in fresh
-    hour = f"T{pack['hours']['standup_window']}:00"   # the window opens at its own time, apart from the draft's
+    hour = f"T{pack['hours']['standup_window']}:00"  # the window opens at its own time, apart from the draft's
     other_hour = f"T{other['hours']['standup_window']}:00"
-    since = _client().get("/standup").json()["since"]   # the window opens at its own time, apart from the draft's
+    since = _client().get("/standup").json()["since"]  # the window opens at its own time, apart from the draft's
     assert hour in since and other_hour not in since and fresh.startswith("**Standup ")
     calls = []
 
@@ -289,18 +315,24 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
     assert body["status"] == "sent" and body["since"] and hour in body["since"]
     refused = _client().post("/standup-update", json={})
     assert refused.status_code in (400, 409) and "already sent" in refused.text
-    os.remove(os.path.join(platform_dir(), "standup-sent.json"))   # the next window
+    os.remove(os.path.join(platform_dir(), "standup-sent.json"))  # the next window
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
-    published = create(pack, "TASK-1012", "push-branch", "c", "ship", {"repo": pack["repos"]["repos"][0]["name"], "branch": "main"})
+
+    published = create(
+        pack, "TASK-1012", "push-branch", "c", "ship", {"repo": pack["repos"]["repos"][0]["name"], "branch": "main"}
+    )
     published["status"] = "published"
     published["created_at"] = "2000-01-01T00:00:00Z"
     save(published)
-    recent = create(pack, "TASK-1013", "push-branch", "c", "ship", {"repo": pack["repos"]["repos"][0]["name"], "branch": "main"})
+    recent = create(
+        pack, "TASK-1013", "push-branch", "c", "ship", {"repo": pack["repos"]["repos"][0]["name"], "branch": "main"}
+    )
     recent["status"] = "published"
     save(recent)
     from cockpitlib.paths import outbox
     from cockpitlib.timeutil import iso
+
     os.makedirs(outbox(), exist_ok=True)
     open(os.path.join(outbox(), "_published.log"), "w", encoding="utf-8").write(
         f"old 2000-01-01T00:00:00Z\nnew {iso()}\n"
@@ -308,16 +340,30 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
     changes = os.path.join(platform_dir(), "changes")
     os.makedirs(changes, exist_ok=True)
     repo = pack["repos"]["repos"][0]["name"]
-    json.dump({"repo": repo, "number": 2, "status": "relevant", "merged_at": "2000-01-01T00:00:00Z"}, open(os.path.join(changes, "old.json"), "w", encoding="utf-8"))
-    json.dump({"repo": repo, "number": 3, "status": "relevant", "merged_at": iso()}, open(os.path.join(changes, "new.json"), "w", encoding="utf-8"))
-    json.dump({"repo": repo, "number": 4, "status": "unmapped", "merged_at": iso(), "title": pack["name"]}, open(os.path.join(changes, "unmapped.json"), "w", encoding="utf-8"))
-    json.dump({"repo": repo, "number": 5, "status": "skipped", "merged_at": iso()}, open(os.path.join(changes, "skipped.json"), "w", encoding="utf-8"))
+    json.dump(
+        {"repo": repo, "number": 2, "status": "relevant", "merged_at": "2000-01-01T00:00:00Z"},
+        open(os.path.join(changes, "old.json"), "w", encoding="utf-8"),
+    )
+    json.dump(
+        {"repo": repo, "number": 3, "status": "relevant", "merged_at": iso()},
+        open(os.path.join(changes, "new.json"), "w", encoding="utf-8"),
+    )
+    json.dump(
+        {"repo": repo, "number": 4, "status": "unmapped", "merged_at": iso(), "title": pack["name"]},
+        open(os.path.join(changes, "unmapped.json"), "w", encoding="utf-8"),
+    )
+    json.dump(
+        {"repo": repo, "number": 5, "status": "skipped", "merged_at": iso()},
+        open(os.path.join(changes, "skipped.json"), "w", encoding="utf-8"),
+    )
     assert _client().post("/standup-update", json={}).status_code == 200
     again = _client().get("/standup").json()
     assert again["status"] == "draft"
-    assert "TASK-1012" not in again["draft"]   # published before the window
+    assert "TASK-1012" not in again["draft"]  # published before the window
     assert "TASK-1013" in again["draft"] and "branch pushed" in again["draft"] and "**Developments:**" in again["draft"]
-    assert "Receipts" not in again["draft"] and "receipt new" not in again["draft"]   # the receipt log is not a section of the note
+    assert (
+        "Receipts" not in again["draft"] and "receipt new" not in again["draft"]
+    )  # the receipt log is not a section of the note
     assert other["repos"]["repos"][0]["name"] not in again["draft"]
     assert os.path.isfile(os.path.join(platform_dir(), "standup.sent"))
     assert "TASK-1012" not in open(os.path.join(platform_dir(), "standup.sent"), encoding="utf-8").read()
@@ -332,6 +378,7 @@ def test_a_standup_draft_lists_the_receipt_that_left(env, pack_file):
     from cockpitlib.outbox import create, endorse
     from cockpitlib.paths import platform_dir
     from cockpitlib.publish import execute
+
     repo = pack["repos"]["repos"][0]["name"]
     other_repo = other["repos"]["repos"][0]["name"]
     ticket = f"{pack['jira_project']}-1038"
@@ -341,7 +388,7 @@ def test_a_standup_draft_lists_the_receipt_that_left(env, pack_file):
     assert receipt["ok"] is True
     assert standup_draft(pack).startswith("standup draft")
     draft = open(os.path.join(platform_dir(), "standup.md"), encoding="utf-8").read()
-    assert ticket in draft and "branch pushed" in draft   # what left, under the ticket, in the Developments section
+    assert ticket in draft and "branch pushed" in draft  # what left, under the ticket, in the Developments section
     assert other_repo not in draft
     assert other["name"] not in draft
 
@@ -387,16 +434,57 @@ def test_unseen_relevant_changes_are_listed_first(env, pack_file, monkeypatch):
     other_repo = other["repos"]["repos"][0]["name"]
     assert repo != other_repo
     from cockpitlib.paths import platform_dir
+
     folder = os.path.join(platform_dir(), "changes")
     os.makedirs(folder, exist_ok=True)
 
     def write(name, row):
         json.dump(row, open(os.path.join(folder, name), "w", encoding="utf-8"))
 
-    write("a-seen.json", {"repo": repo, "number": 1, "status": "relevant", "seen": True, "merged_at": "2026-10-20T00:00:00Z", "title": "old"})
-    write("b-skip.json", {"repo": repo, "number": "nope", "status": "skipped", "seen": False, "merged_at": "2026-10-20T03:00:00Z", "title": "tests only"})
-    write("c-new.json", {"repo": repo, "number": 3, "status": "relevant", "seen": False, "merged_at": "2026-10-20T01:00:00Z", "title": f"landed {pack['name']}"})
-    write("d-other.json", {"repo": other_repo, "number": 4, "status": "unmapped", "seen": False, "merged_at": "2026-10-20T02:00:00Z", "title": "elsewhere"})
+    write(
+        "a-seen.json",
+        {
+            "repo": repo,
+            "number": 1,
+            "status": "relevant",
+            "seen": True,
+            "merged_at": "2026-10-20T00:00:00Z",
+            "title": "old",
+        },
+    )
+    write(
+        "b-skip.json",
+        {
+            "repo": repo,
+            "number": "nope",
+            "status": "skipped",
+            "seen": False,
+            "merged_at": "2026-10-20T03:00:00Z",
+            "title": "tests only",
+        },
+    )
+    write(
+        "c-new.json",
+        {
+            "repo": repo,
+            "number": 3,
+            "status": "relevant",
+            "seen": False,
+            "merged_at": "2026-10-20T01:00:00Z",
+            "title": f"landed {pack['name']}",
+        },
+    )
+    write(
+        "d-other.json",
+        {
+            "repo": other_repo,
+            "number": 4,
+            "status": "unmapped",
+            "seen": False,
+            "merged_at": "2026-10-20T02:00:00Z",
+            "title": "elsewhere",
+        },
+    )
     listed = _client().get("/platform").json()["changes"]
     assert listed[0]["repo"] == repo and listed[0]["number"] == 3
     assert listed[0]["title"] == f"landed {pack['name']}"
@@ -413,14 +501,31 @@ def test_undo_seen_brings_the_change_back(env, pack_file, monkeypatch):
     assert repo != other_repo
     from cockpitlib.acts import mark_seen, mark_unseen, ordered_changes
     from cockpitlib.paths import platform_dir
+
     folder = os.path.join(platform_dir(), "changes")
     os.makedirs(folder, exist_ok=True)
-    open(os.path.join(folder, f"{repo}-2.json"), "w", encoding="utf-8").write(json.dumps({
-        "repo": repo, "number": 2, "status": "relevant", "seen": True, "merged_at": "2026-10-02T00:00:00Z",
-    }))
-    open(os.path.join(folder, f"{other_repo}-9.json"), "w", encoding="utf-8").write(json.dumps({
-        "repo": other_repo, "number": 9, "status": "relevant", "seen": False, "merged_at": "2026-10-03T00:00:00Z",
-    }))
+    open(os.path.join(folder, f"{repo}-2.json"), "w", encoding="utf-8").write(
+        json.dumps(
+            {
+                "repo": repo,
+                "number": 2,
+                "status": "relevant",
+                "seen": True,
+                "merged_at": "2026-10-02T00:00:00Z",
+            }
+        )
+    )
+    open(os.path.join(folder, f"{other_repo}-9.json"), "w", encoding="utf-8").write(
+        json.dumps(
+            {
+                "repo": other_repo,
+                "number": 9,
+                "status": "relevant",
+                "seen": False,
+                "merged_at": "2026-10-03T00:00:00Z",
+            }
+        )
+    )
     client = _client()
     assert client.post("/platform-unseen", json={"repo": repo, "number": 2}).status_code == 200
     ordered = ordered_changes()
@@ -445,6 +550,7 @@ def test_a_forge_read_error_is_a_plain_inbox_reason(env, pack_file, monkeypatch)
     assert pack["github_org"] != other["github_org"]
     from cockpitlib.ops import watch_base
     from dashboard.cockpit.api import router as api_router
+
     raw = f"forge {pack['github_org']}/api: denied {pack['name']}"
     monkeypatch.setattr("cockpitlib.acts.scan_base", lambda *_args, **_kwargs: raw)
     assert watch_base(pack) == raw
@@ -488,6 +594,7 @@ def test_a_timeout_is_retried_once_before_it_is_recorded(env, pack_file, monkeyp
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     from dashboard.cockpit.api import router as api_router
     from dashboard.cockpit.screen import build
+
     app = FastAPI()
     app.include_router(api_router)
     client = TestClient(app)
@@ -542,6 +649,7 @@ def test_a_timeout_is_retried_once_before_it_is_recorded(env, pack_file, monkeyp
     assert other["name"] not in empty["summary"]
 
     import subprocess
+
     timeouts = {"n": 0}
 
     def timed(_keep=4):
@@ -573,6 +681,7 @@ def test_a_timeout_is_retried_once_before_it_is_recorded(env, pack_file, monkeyp
     assert json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))["ok"] is False
     from cockpitlib.ops import standup_draft
     from cockpitlib.paths import platform_dir
+
     changes = os.path.join(platform_dir(), "changes")
     os.makedirs(changes, exist_ok=True)
     open(os.path.join(changes, "note.txt"), "w", encoding="utf-8").write("x\n")
@@ -588,6 +697,7 @@ def test_only_a_failed_watcher_is_an_inbox_row(env, pack_file, monkeypatch):
     from cockpitlib.ops import _health, _health_hold
     from cockpitlib.paths import watch_dir
     from dashboard.cockpit.screen import build
+
     assert pack["name"] != other["name"]
     assert failing_records(os.path.join(watch_dir(), "missing")) == []
     folder = watch_dir()
@@ -616,6 +726,7 @@ def test_a_forge_read_error_turns_ci_watch_red(env, pack_file, monkeypatch):
     from cockpitlib.outbox import create
     from cockpitlib.paths import watch_dir
     from tests import fakegh
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     name = pack["repos"]["repos"][0]["name"]
@@ -637,17 +748,25 @@ def test_run_now_runs_a_watcher_once_at_a_time(env, monkeypatch):
     import fcntl
     from cockpitlib.acts import run_watcher
     from cockpitlib.paths import watch_dir
+
     os.makedirs(watch_dir(), exist_ok=True)
     with open(os.path.join(watch_dir(), ".run-ci-watch.sh.lock"), "w", encoding="utf-8") as held:
         fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        assert run_watcher("ci-watch") == {"ok": True, "out": "ci-watch is already running", "name": "ci-watch",
-                                           "script": "ci-watch.sh", "already": True}
+        assert run_watcher("ci-watch") == {
+            "ok": True,
+            "out": "ci-watch is already running",
+            "name": "ci-watch",
+            "script": "ci-watch.sh",
+            "already": True,
+        }
         assert run_watcher("housekeeping")["already"], "an alias runs the same script"
     assert not run_watcher("ci-watch").get("already"), "free again once the first run ends"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_settled(env, pack_file, monkeypatch, capsys):
+def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_settled(
+    env, pack_file, monkeypatch, capsys
+):
     from cockpitlib import ciwatch
     from cockpitlib.intents import load as load_intent
     from cockpitlib.kanban import BoardWrites, board_cards
@@ -655,6 +774,7 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
     from cockpitlib.paths import qa
     from cockpitlib.publish import execute
     from tests import fakegh
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
@@ -667,8 +787,14 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
 
     def published(branch):
         fakegh.commit(repo, branch, name=f"{branch.replace('/', '-')}.txt")
-        row = endorse(create(pack, ticket, "push-branch", "c", "push", {"repo": repo, "branch": branch})["id"], "low", "", "gatekeeper",
-                      "fixture-a", "fixture-large")
+        row = endorse(
+            create(pack, ticket, "push-branch", "c", "push", {"repo": repo, "branch": branch})["id"],
+            "low",
+            "",
+            "gatekeeper",
+            "fixture-a",
+            "fixture-large",
+        )
         assert execute(row, pack=pack)["ok"]
         return load_intent(row["id"])["payload"]["sha"]
 
@@ -677,7 +803,14 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
     record = json.load(open(ciwatch.record_path(ticket, repo, silent), encoding="utf-8"))
     assert record["state"] == "none" and record["settled"]
     sha = published(f"work/{ticket}")
-    jobs = [{"id": 71, "name": "unit", "conclusion": "failure", "log": "\n".join(f"line {n}" for n in range(60)) + f"\nFAIL {pack['name']}"}]
+    jobs = [
+        {
+            "id": 71,
+            "name": "unit",
+            "conclusion": "failure",
+            "log": "\n".join(f"line {n}" for n in range(60)) + f"\nFAIL {pack['name']}",
+        }
+    ]
     fakegh.run(full, 7001, sha, "tests", conclusion="failure", jobs=jobs)
     fakegh.run(full, 7002, sha, "build", status="in_progress")
     fakegh.run(full, 7003, sha, "deploy-preview", conclusion=extra)
@@ -685,9 +818,13 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
     assert len(done["cards"]) == 2 and done["failed"] == [{"ticket": ticket, "sha": sha}]
     cards = {card["id"]: card for card in board_cards(pack["board"], pack)}
     first = cards[done["cards"][0]]
-    assert first["flow"] == "ci-watch" and first["assignee"].startswith("analyst") and f"FAIL {pack['name']}" in first["body"]
+    assert (
+        first["flow"] == "ci-watch"
+        and first["assignee"].startswith("analyst")
+        and f"FAIL {pack['name']}" in first["body"]
+    )
     assert "line 59" in first["body"] and "line 5\n" not in first["body"] and f"--run-id 7001" in first["body"]
-    assert ciwatch.watch(pack, now=2100)["cards"] == []   # the same attempts make no second card
+    assert ciwatch.watch(pack, now=2100)["cards"] == []  # the same attempts make no second card
     fakegh.run(full, 7001, sha, "tests", conclusion="failure", attempt=2, jobs=jobs)
     assert len(ciwatch.watch(pack, now=2200)["cards"]) == 1
     shown = ciwatch.state_for(ticket, repo, sha, pack)
@@ -704,19 +841,29 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
     assert ciwatch.watch(pack, now=3000)["green"] == [] and ciwatch.watch(pack, now=3000 + settle - 1)["green"] == []
     assert ciwatch.watch(pack, now=3000 + settle)["green"] == [sha]
     record = json.load(open(ciwatch.record_path(ticket, repo, sha), encoding="utf-8"))
-    assert record["settled"] and [run["passed_after_rerun"] for run in record["runs"] if run["name"] == "tests"] == [True]
+    assert record["settled"] and [run["passed_after_rerun"] for run in record["runs"] if run["name"] == "tests"] == [
+        True
+    ]
     before = len(fakegh.calls())
     ciwatch.watch(pack, now=9999)
     assert not [call for call in fakegh.calls()[before:] if f"head_sha={sha}" in call["path"]]
     assert _notified().count("|ci_green|") == 1
     # A rerun published for a run of the commit reads it again; a dismissed commit is not read.
-    rerun = endorse(create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 7001})["id"], "low", "", "gatekeeper",
-                    "fixture-a", "fixture-large")
+    rerun = endorse(
+        create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 7001})["id"],
+        "low",
+        "",
+        "gatekeeper",
+        "fixture-a",
+        "fixture-large",
+    )
     receipt = execute(rerun, pack=pack)
     assert "reads the commit again" in receipt.get("output", ""), receipt
     assert not json.load(open(ciwatch.record_path(ticket, repo, sha), encoding="utf-8"))["settled"]
     other = published(f"work/{ticket}-other")
-    fakegh.run(full, 7101, other, "tests", conclusion="failure", jobs=[{"id": 81, "name": "unit", "conclusion": "failure"}])
+    fakegh.run(
+        full, 7101, other, "tests", conclusion="failure", jobs=[{"id": 81, "name": "unit", "conclusion": "failure"}]
+    )
     assert ciwatch.dismiss(pack, ticket, repo, other)["ok"]
     assert ciwatch.watch(pack, now=4000)["cards"] == [] and ciwatch.state_for(ticket, repo, other) == {}
     with pytest.raises(CockpitError, match="bad repo"):
@@ -724,21 +871,32 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
     # The heads of the human's own open PRs are watched; a PR the human only reviews is not.
     folder = os.path.join(qa(), ticket, "pr")
     os.makedirs(folder, exist_ok=True)
-    open(os.path.join(folder, f"{repo}-8.json"), "w", encoding="utf-8").write(json.dumps({"repo": repo, "head_sha": "8" * 40, "head": "h8"}))
-    open(os.path.join(folder, f"{repo}-9.json"), "w", encoding="utf-8").write(json.dumps({"repo": repo, "head_sha": "9" * 40, "role": "reviewer"}))
+    open(os.path.join(folder, f"{repo}-8.json"), "w", encoding="utf-8").write(
+        json.dumps({"repo": repo, "head_sha": "8" * 40, "head": "h8"})
+    )
+    open(os.path.join(folder, f"{repo}-9.json"), "w", encoding="utf-8").write(
+        json.dumps({"repo": repo, "head_sha": "9" * 40, "role": "reviewer"})
+    )
     shas = {sha for _ticket, _repo, sha, _branch in ciwatch.commits(pack)}
     assert "8" * 40 in shas and "9" * 40 not in shas
     assert ciwatch.forget(ticket, silent)["removed"] and not os.path.exists(ciwatch.record_path(ticket, repo, silent))
     # the whole sha: `head_sha=8` alone also fails the read of any real commit whose sha happens to start with 8
     fakegh.fail("GET actions/runs\\?head_sha=8{40}", f"forge down {pack['name']}")
     assert any(f"forge down {pack['name']}" in error for error in ciwatch.watch(pack, now=5000)["errors"])
-    assert os.path.exists(ciwatch.record_path(ticket, repo, silent)), "the forgotten commit is read again: only the failing read is lost"
-    assert main(["ci", "flaky", ticket, sha, "--run-id", "7001", "--repo", repo]) == 0 and '"verdict": "flaky"' in capsys.readouterr().out
+    assert os.path.exists(ciwatch.record_path(ticket, repo, silent)), (
+        "the forgotten commit is read again: only the failing read is lost"
+    )
+    assert (
+        main(["ci", "flaky", ticket, sha, "--run-id", "7001", "--repo", repo]) == 0
+        and '"verdict": "flaky"' in capsys.readouterr().out
+    )
     assert main(["ci", "maybe", ticket, sha]) == 2 and main(["ci", "flaky", ticket, sha, "--colour"]) == 2
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_ci_card_counts_the_runs_flaky_history_and_a_dismissed_commit_stays_quiet(env, pack_file, monkeypatch, tmp_path):
+def test_a_ci_card_counts_the_runs_flaky_history_and_a_dismissed_commit_stays_quiet(
+    env, pack_file, monkeypatch, tmp_path
+):
     import shutil
     import yaml
     from cockpitlib import ciwatch
@@ -747,6 +905,7 @@ def test_a_ci_card_counts_the_runs_flaky_history_and_a_dismissed_commit_stays_qu
     from cockpitlib.kanban import board_cards
     from cockpitlib.outbox import create
     from tests import fakegh
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
@@ -766,12 +925,19 @@ def test_a_ci_card_counts_the_runs_flaky_history_and_a_dismissed_commit_stays_qu
     fakegh.run(full, 9001, first, "suite", conclusion="success", attempt=2)
     ciwatch.watch(pack, now=200)
     second = watched(f"work/{ticket}-b")
-    jobs = [{"id": 91, "name": "lint", "conclusion": "success"}, {"id": 92, "name": f"{pack['name']}-unit", "conclusion": "failure"}]
+    jobs = [
+        {"id": 91, "name": "lint", "conclusion": "success"},
+        {"id": 92, "name": f"{pack['name']}-unit", "conclusion": "failure"},
+    ]
     fakegh.run(full, 9002, second, "suite", conclusion="failure", jobs=jobs)
     fakegh.run(full, 9003, second, "build", status="queued")
     done = ciwatch.watch(pack, now=300)
     body = {card["id"]: card for card in board_cards(pack["board"], pack)}[done["cards"][0]]["body"]
-    assert "Flaky history of this run on the ticket: 1 time(s)" in body and "(log unreadable" in body and "### lint" not in body
+    assert (
+        "Flaky history of this run on the ticket: 1 time(s)" in body
+        and "(log unreadable" in body
+        and "### lint" not in body
+    )
     third = watched(f"work/{ticket}-c")
     fakegh.run(full, 9004, third, "suite", status="in_progress")
     ciwatch.watch(pack, now=400)
@@ -781,9 +947,15 @@ def test_a_ci_card_counts_the_runs_flaky_history_and_a_dismissed_commit_stays_qu
     copied = tmp_path / "packs" / name
     shutil.copytree(os.path.dirname(pack_file), copied)
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
-    for bad, message in (({"limits": {"x": {"stale_minutes": 0}}}, "whole minutes"), ({"ci": {"states": []}}, "watchers.ci takes failed_states"),
-                         ({"base": {"noise": "*.md"}}, "watchers.base.noise is a list"), ({"other": {}}, "watchers takes")):
-        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "watchers": bad}, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    for bad, message in (
+        ({"limits": {"x": {"stale_minutes": 0}}}, "whole minutes"),
+        ({"ci": {"states": []}}, "watchers.ci takes failed_states"),
+        ({"base": {"noise": "*.md"}}, "watchers.base.noise is a list"),
+        ({"other": {}}, "watchers takes"),
+    ):
+        (copied / "pack.yaml").write_text(
+            yaml.safe_dump({**raw, "watchers": bad}, sort_keys=False, allow_unicode=True), encoding="utf-8"
+        )
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
 
@@ -799,6 +971,7 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     from cockpitlib.outbox import create, endorse
     from cockpitlib.paths import platform_dir, watch_dir
     from tests import fakegh
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
@@ -811,22 +984,38 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     fakegh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
     fakegh.comment(full, 3, "reviewer-x", "an old remark", at="2026-10-01T09:00:00Z")
     fakegh.pull(full, 8, f"work/{ticket}-other", "e" * 40, title="another")
-    opened = create(pack, ticket, "open-pr", "c", "o", {"repo": repo, "branch": f"work/{ticket}", "title": "mine", "body": "b"})
+    opened = create(
+        pack, ticket, "open-pr", "c", "o", {"repo": repo, "branch": f"work/{ticket}", "title": "mine", "body": "b"}
+    )
     opened["status"] = "published"
     opened["payload"]["number"] = 3
     save(opened)
-    other_pr = endorse(create(pack, ticket, "pr-edit", "c", "e", {"repo": repo, "number": 8, "add_labels": ["x"]})["id"],
-                       "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    same_pr = endorse(create(pack, ticket, "pr-edit", "c", "e", {"repo": repo, "number": 3, "add_labels": ["y"]})["id"],
-                      "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    assert watch_pr(pack, now=1_800_000_000) == "pr-watch 0"   # the first read is the baseline: nothing is new
+    other_pr = endorse(
+        create(pack, ticket, "pr-edit", "c", "e", {"repo": repo, "number": 8, "add_labels": ["x"]})["id"],
+        "low",
+        "",
+        "gatekeeper",
+        "fixture-a",
+        "fixture-large",
+    )
+    same_pr = endorse(
+        create(pack, ticket, "pr-edit", "c", "e", {"repo": repo, "number": 3, "add_labels": ["y"]})["id"],
+        "low",
+        "",
+        "gatekeeper",
+        "fixture-a",
+        "fixture-large",
+    )
+    assert watch_pr(pack, now=1_800_000_000) == "pr-watch 0"  # the first read is the baseline: nothing is new
     fakegh.comment(full, 3, "reviewer-x", f"please rename this, {pack['name']}", at="2026-10-21T09:00:00Z")
     fakegh.comment(full, 3, me, "my own note", at="2026-10-21T09:01:00Z")
     fakegh.comment(full, 3, bot, "build finished", at="2026-10-21T09:02:00Z")
     fakegh.comment(full, 3, bot, f"{tag} the deploy needs you", at="2026-10-21T09:03:00Z")
     fakegh.comment(full, 3, "reviewer-y", "LGTM!", at="2026-10-21T09:04:00Z")
     fakegh.comment(full, 3, "reviewer-y", "this branch looks off", at="2026-10-21T09:05:00Z", inline=True)
-    fakegh.review(full, 3, "reviewer-x", "COMMENTED", body="see the inline notes", commit="a" * 40, at="2026-10-21T09:06:00Z")
+    fakegh.review(
+        full, 3, "reviewer-x", "COMMENTED", body="see the inline notes", commit="a" * 40, at="2026-10-21T09:06:00Z"
+    )
     fakegh.review(full, 3, "reviewer-z", "APPROVED", commit="a" * 40, at="2026-10-21T09:07:00Z")
     assert watch_pr(pack, now=1_800_000_100) == "pr-watch 1"
     record = json.load(open(prwatch.record_path(ticket, repo, 3), encoding="utf-8"))
@@ -834,10 +1023,14 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     # verdict whose body carries no finding tag (its inline notes are counted on their own)
     assert record["role"] == "author" and record["new_count"] == 3, [row["body"] for row in record["new"]]
     reasons = {row["reason"] for row in record["skipped"]}
-    assert {"yours", "a bot's", "praise"} <= reasons and any(reason.startswith("an approval") for reason in reasons) and any(reason.startswith("no finding tag") for reason in reasons)
+    assert (
+        {"yours", "a bot's", "praise"} <= reasons
+        and any(reason.startswith("an approval") for reason in reasons)
+        and any(reason.startswith("no finding tag") for reason in reasons)
+    )
     assert [row["author"] for row in record["approvals"]] == ["reviewer-z"]
     assert _notified().count("|pr_comments|") == (1 if "pr_comments" in pack["notify"] else 0)
-    assert watch_pr(pack, now=1_800_000_200) == "pr-watch 1" and record["new_count"] == 3   # nothing counted twice
+    assert watch_pr(pack, now=1_800_000_200) == "pr-watch 1" and record["new_count"] == 3  # nothing counted twice
     assert [row["number"] for row in prwatch.inbox_rows()] == [3]
     treated = treat_pr(pack, ticket, repo, 3)
     assert f"please rename this, {pack['name']}" in treated["out"] and treated["amended"] == [same_pr["id"]]
@@ -852,11 +1045,13 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     now = prwatch._stamp("2026-10-21T08:00:00Z")
     watch_pr(pack, now=now + 60)
     shown = json.load(open(prwatch.record_path(ticket, repo, 5), encoding="utf-8"))
-    assert shown["role"] == "reviewer" and shown["my_review_state"] == "CHANGES_REQUESTED" and not shown["rereview_ready"]
+    assert (
+        shown["role"] == "reviewer" and shown["my_review_state"] == "CHANGES_REQUESTED" and not shown["rereview_ready"]
+    )
     data = fakegh.state()
     data["repos"][full]["pulls"]["5"]["threads"][0]["isResolved"] = True
     fakegh.save(data)
-    assert prwatch.watch(pack, now=now + 600)["cards"] == []   # answered, but not quiet yet
+    assert prwatch.watch(pack, now=now + 600)["cards"] == []  # answered, but not quiet yet
     first = prwatch.watch(pack, now=now + 3 * 3600)["cards"]
     assert len(first) == 1 and prwatch.watch(pack, now=now + 4 * 3600)["cards"] == []
     card = {row["id"]: row for row in board_cards(pack["board"], pack)}[first[0]]
@@ -865,7 +1060,7 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     data["repos"][full]["pulls"]["5"]["head"]["sha"] = "c" * 40
     fakegh.save(data)
     prwatch.watch(pack, now=now + 5 * 3600)
-    assert len(prwatch.watch(pack, now=now + 8 * 3600)["cards"]) == 1   # the new head is quiet again: its own card
+    assert len(prwatch.watch(pack, now=now + 8 * 3600)["cards"]) == 1  # the new head is quiet again: its own card
     assert review_intent["id"]
     # A PR quiet too long is pinged once; once every PR merged and nothing is open, the ticket gets its done row.
     stale = (pack["hours"].get("pr_stale_hours") or prwatch.STALE_HOURS) * 3600
@@ -876,6 +1071,7 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
         row["status"] = "dropped"
         save(row)
     from cockpitlib.kanban import BoardWrites
+
     writes = BoardWrites(pack["board"])
     for row in board_cards(pack["board"], pack):
         if row["ticket"] == ticket and row["status"] not in ("done", "archived"):
@@ -892,46 +1088,72 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     # A graduated bump PR, in no ticket, is watched under the platform records; a forge error turns the watch red.
     fakegh.pull(full, 9, "bump/parser", "d" * 40, author=bot)
     os.makedirs(platform_dir(), exist_ok=True)
-    json.dump({"prs": [{"repo": repo, "number": 9}]}, open(os.path.join(platform_dir(), "graduated-prs.json"), "w", encoding="utf-8"))
+    json.dump(
+        {"prs": [{"repo": repo, "number": 9}]},
+        open(os.path.join(platform_dir(), "graduated-prs.json"), "w", encoding="utf-8"),
+    )
     prwatch.watch(pack, now=1_900_000_200)
     assert os.path.isfile(prwatch.record_path("", repo, 9))
     fakegh.comment(full, 9, "reviewer-x", "ready?", at="2026-10-22T09:00:00Z")
     prwatch.watch(pack, now=1_900_000_300)
     assert {(row["ticket"], row["number"]) for row in prwatch.inbox_rows()} == {("", 9)}
     fakegh.fail("GET pulls/9$", f"forge down {pack['name']}")
-    assert watch_pr(pack, now=1_900_000_400).startswith("forge ") and load_health(watch_dir(), "pr-watch")["ok"] is False
+    assert (
+        watch_pr(pack, now=1_900_000_400).startswith("forge ") and load_health(watch_dir(), "pr-watch")["ok"] is False
+    )
     with pytest.raises(CockpitError, match="no watch record"):
         prwatch.seen(ticket, repo, 404)
 
 
 def all_open(ticket):
     from cockpitlib.intents import OPEN_STATUSES, all_intents
+
     return [row for row in all_intents(ticket) if row.get("status") in OPEN_STATUSES]
 
 
 # Files only the pack's own noise globs (watchers.base.noise) make noise, and look-alikes a segment-bound glob leaves alone.
-BASE_NOISE = {"acme": (["yarn.lock"], ["src/yarn.lock"]), "bravo": (["CHANGELOG.json", "fixtures/a/b.json"], ["src/CHANGELOG.json"])}
+BASE_NOISE = {
+    "acme": (["yarn.lock"], ["src/yarn.lock"]),
+    "bravo": (["CHANGELOG.json", "fixtures/a/b.json"], ["src/CHANGELOG.json"]),
+}
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_base_watch_reads_since_its_cursor_skips_the_packs_noise_and_cards_a_change_once(env, pack_file, monkeypatch):
+def test_the_base_watch_reads_since_its_cursor_skips_the_packs_noise_and_cards_a_change_once(
+    env, pack_file, monkeypatch
+):
     import datetime
     from cockpitlib.acts import _anchor_hit, _noise_only, changes_dir, scan_base, segment_glob
     from cockpitlib.kanban import BoardWrites, board_cards
     from cockpitlib.paths import platform_dir
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     noise, signal = BASE_NOISE[pack["name"]]
     assert _noise_only(noise, pack) and not _noise_only(signal, pack)
-    assert not _noise_only([noise[-1]], _other(pack))   # the other fixture's noise is its own
+    assert not _noise_only([noise[-1]], _other(pack))  # the other fixture's noise is its own
     assert segment_glob("src/*.ts").match("src/a.ts") and not segment_glob("src/*.ts").match("src/x/a.ts")
     assert segment_glob("src/**/*.ts").match("src/x/y/a.ts") and segment_glob("src/**/*.ts").match("src/a.ts")
     assert _anchor_hit("src/orders/", "src/orders/a.py") and _anchor_hit("src/*/api/**", "src/orders/api/x.py")
     assert not _anchor_hit("src/*/api/**", "src/orders/deep/api/x.py") and _anchor_hit("src/o?ders", "src/orders/x")
     repo = pack["repos"]["repos"][0]["name"]
-    merged = [{"number": 11, "title": "a", "files": [f"src/{pack['name']}.py"], "author": {"login": "dev"}, "mergedAt": "2026-10-20T10:00:00Z"},
-              {"number": 12, "title": "b", "files": noise, "author": {"login": "dev"}, "mergedAt": "2026-10-20T11:00:00Z"},
-              {"number": 13, "title": "c", "files": ["src/x.py"], "author": {"login": pack["forge"]["bots"][0]}, "mergedAt": "2026-10-20T12:00:00Z"}]
+    merged = [
+        {
+            "number": 11,
+            "title": "a",
+            "files": [f"src/{pack['name']}.py"],
+            "author": {"login": "dev"},
+            "mergedAt": "2026-10-20T10:00:00Z",
+        },
+        {"number": 12, "title": "b", "files": noise, "author": {"login": "dev"}, "mergedAt": "2026-10-20T11:00:00Z"},
+        {
+            "number": 13,
+            "title": "c",
+            "files": ["src/x.py"],
+            "author": {"login": pack["forge"]["bots"][0]},
+            "mergedAt": "2026-10-20T12:00:00Z",
+        },
+    ]
 
     class Reply:
         def __init__(self, body):
@@ -940,16 +1162,22 @@ def test_the_base_watch_reads_since_its_cursor_skips_the_packs_noise_and_cards_a
     runner = lambda argv: Reply(merged if argv[argv.index("--repo") + 1].endswith("/" + repo) else [])  # noqa: E731
     now = datetime.datetime(2026, 10, 22, tzinfo=datetime.timezone.utc).timestamp()
     assert scan_base(pack, runner=runner, now=now) == "base-watch 3"
-    statuses = {number: json.load(open(os.path.join(changes_dir(), f"{repo}-{number}.json"), encoding="utf-8"))["status"] for number in (11, 12, 13)}
+    statuses = {
+        number: json.load(open(os.path.join(changes_dir(), f"{repo}-{number}.json"), encoding="utf-8"))["status"]
+        for number in (11, 12, 13)
+    }
     assert statuses == {11: "unmapped", 12: "skipped", 13: "skipped"}
-    assert json.load(open(os.path.join(platform_dir(), "base-cursor.json"), encoding="utf-8"))[repo] == "2026-10-20T12:00:00Z"
+    assert (
+        json.load(open(os.path.join(platform_dir(), "base-cursor.json"), encoding="utf-8"))[repo]
+        == "2026-10-20T12:00:00Z"
+    )
     assert scan_base(pack, runner=runner, now=now) == "base-watch 0"
     cards = [card for card in board_cards(pack["board"], pack) if card["flow"] == "platform"]
     assert len(cards) == 1 and cards[0]["ticket"] == f"{pack['jira_project']}-PLATFORM"
     writes = BoardWrites(pack["board"])
     writes.complete(cards[0]["id"], result="explained")
     writes.flush()
-    os.remove(os.path.join(platform_dir(), "base-cursor.json"))   # read everything again: the change still has its card
+    os.remove(os.path.join(platform_dir(), "base-cursor.json"))  # read everything again: the change still has its card
     assert scan_base(pack, runner=runner, now=now) == "base-watch 3"
     assert len([card for card in board_cards(pack["board"], pack) if card["flow"] == "platform"]) == 1
 
@@ -957,11 +1185,13 @@ def test_the_base_watch_reads_since_its_cursor_skips_the_packs_noise_and_cards_a
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_digest_lists_review_requests_and_replies_in_the_humans_threads(env, pack_file, monkeypatch):
     from tests import fakegh
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = _other(pack)
     from cockpitlib.ops import morning_digest
     from cockpitlib.paths import platform_dir, qa
+
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
     me = pack["forge"]["human_login"]
@@ -976,11 +1206,18 @@ def test_the_digest_lists_review_requests_and_replies_in_the_humans_threads(env,
     ticket = "TASK-8870"
     folder = os.path.join(qa(), ticket, "pr")
     os.makedirs(folder, exist_ok=True)
-    json.dump({"repo": repo, "number": 9, "replies": [{"author": f"peer-{pack['name']}", "body": "answered your thread"}]},
-              open(os.path.join(folder, f"{repo}-9.json"), "w", encoding="utf-8"))
+    json.dump(
+        {"repo": repo, "number": 9, "replies": [{"author": f"peer-{pack['name']}", "body": "answered your thread"}]},
+        open(os.path.join(folder, f"{repo}-9.json"), "w", encoding="utf-8"),
+    )
     assert morning_digest(pack) == "digest"
     text = open(os.path.join(platform_dir(), "digest.md"), encoding="utf-8").read()
-    assert "Review requested: 1" in text and f"{repo}#31 asks {pack['name']}" in text and "#33" not in text and "#32" not in text
+    assert (
+        "Review requested: 1" in text
+        and f"{repo}#31 asks {pack['name']}" in text
+        and "#33" not in text
+        and "#32" not in text
+    )
     assert "Replies in your threads: 1" in text and f"{repo}#9 by peer-{pack['name']}: answered your thread" in text
     query = next(call["path"] for call in fakegh.calls() if call["path"].startswith("search/issues"))
     assert me in query and other["forge"]["human_login"] not in query
@@ -995,12 +1232,14 @@ def test_perf_sync_runs_the_pack_command_and_a_failure_turns_the_watcher_red(env
     import shutil
     import yaml
     from cockpitlib.errors import PackError
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = _other(pack)
     assert pack["perf"]["command"] != other["perf"]["command"]
     from cockpitlib.ops import perf_sync
     from cockpitlib.paths import platform_dir, watch_dir
+
     assert perf_sync(pack) == "perf"
     logged = open(os.path.join(os.environ["COCKPIT_ROOT"], "perf.log"), encoding="utf-8").read()
     assert os.path.join(platform_dir(), "perf.json") in logged and other["name"] not in logged
@@ -1010,21 +1249,30 @@ def test_perf_sync_runs_the_pack_command_and_a_failure_turns_the_watcher_red(env
     assert perf_sync(pack) == "perf"
     health = json.load(open(os.path.join(watch_dir(), "perf-sync.json"), encoding="utf-8"))
     assert health["ok"] is False and health["summary"].startswith("perf command failed: ")
-    assert ("acme perf board unreachable" if pack["name"] == "acme" else "north metrics sink closed") in health["summary"]
+    assert ("acme perf board unreachable" if pack["name"] == "acme" else "north metrics sink closed") in health[
+        "summary"
+    ]
     from cockpitlib.ops import _pack_command
-    assert "No such file" in _pack_command(pack, ["bin/missing-perf"]) or "Errno" in _pack_command(pack, ["bin/missing-perf"])
+
+    assert "No such file" in _pack_command(pack, ["bin/missing-perf"]) or "Errno" in _pack_command(
+        pack, ["bin/missing-perf"]
+    )
     name = os.path.basename(os.path.dirname(pack_file))
     copied = tmp_path / "packs" / name
     shutil.copytree(os.path.dirname(pack_file), copied)
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
-    for change, message in ((("perf", {"command": "bin/perf"}), "perf.command must be a command"),
-                            (("perf", {"cmd": ["x"]}), "perf takes command"),
-                            (("export", {"keep": 0}), "export.keep is a whole number"),
-                            (("export", {"keep": True}), "export.keep is a whole number"),
-                            (("export", {"commands": "x"}), "export.commands is a list"),
-                            (("export", {"commands": [[]]}), "export.commands[0] must be a command"),
-                            (("export", {"when": 1}), "export takes commands and keep")):
-        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, change[0]: change[1]}, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    for change, message in (
+        (("perf", {"command": "bin/perf"}), "perf.command must be a command"),
+        (("perf", {"cmd": ["x"]}), "perf takes command"),
+        (("export", {"keep": 0}), "export.keep is a whole number"),
+        (("export", {"keep": True}), "export.keep is a whole number"),
+        (("export", {"commands": "x"}), "export.commands is a list"),
+        (("export", {"commands": [[]]}), "export.commands[0] must be a command"),
+        (("export", {"when": 1}), "export takes commands and keep"),
+    ):
+        (copied / "pack.yaml").write_text(
+            yaml.safe_dump({**raw, change[0]: change[1]}, sort_keys=False, allow_unicode=True), encoding="utf-8"
+        )
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
 
@@ -1033,6 +1281,7 @@ def test_perf_sync_runs_the_pack_command_and_a_failure_turns_the_watcher_red(env
 def test_export_runs_every_pack_command_keeps_the_packs_count_and_one_failure_is_red(env, pack_file, monkeypatch):
     import yaml
     from tests.test_vault import seal_ephemeral
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = _other(pack)
@@ -1040,11 +1289,14 @@ def test_export_runs_every_pack_command_keeps_the_packs_count_and_one_failure_is
     from cockpitlib.ops import export_keep
     from cockpitlib.paths import platform_dir, records, watch_dir
     from cockpitlib.vault import store_login
+
     seal_ephemeral(monkeypatch, str(env["home"]))
     staging = yaml.safe_load(open(os.path.join(os.path.dirname(pack_file), "staging.yaml"), encoding="utf-8"))
     store_login(staging["origins"]["app"], f"qa@{pack['name']}.test", "pw-export-1", lane="tester-1")
     assert export_keep(pack) == "export"
-    assert json.load(open(os.path.join(platform_dir(), "export.json"), encoding="utf-8"))["keep"] == pack["export"]["keep"]
+    assert (
+        json.load(open(os.path.join(platform_dir(), "export.json"), encoding="utf-8"))["keep"] == pack["export"]["keep"]
+    )
     log = os.path.join(os.environ["COCKPIT_ROOT"], "export.log")
     lines = open(log, encoding="utf-8").read().splitlines()
     assert len(lines) == len(pack["export"]["commands"]) and all(records() in line for line in lines)
@@ -1054,9 +1306,15 @@ def test_export_runs_every_pack_command_keeps_the_packs_count_and_one_failure_is
     monkeypatch.setenv("ACME_ARCHIVE_FAIL" if pack["name"] == "acme" else "NORTH_SNAPSHOT_DOWN", failing)
     os.remove(log)
     assert export_keep(pack) == "export"
-    assert len(open(log, encoding="utf-8").read().splitlines()) == len(pack["export"]["commands"]) - 1   # the rest still ran
+    assert (
+        len(open(log, encoding="utf-8").read().splitlines()) == len(pack["export"]["commands"]) - 1
+    )  # the rest still ran
     health = json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))
-    assert health["ok"] is False and f"{os.path.basename(first[0])}: " in health["summary"] and failing in health["summary"]
+    assert (
+        health["ok"] is False
+        and f"{os.path.basename(first[0])}: " in health["summary"]
+        and failing in health["summary"]
+    )
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -1069,6 +1327,7 @@ def test_a_registered_job_with_an_old_success_or_no_run_is_a_watcher_row(env, pa
     from cockpitlib.paths import hermes_home, watch_dir
     from cockpitlib.setup import CRON_JOBS, cron_schedule
     from dashboard.cockpit.screen import _watcher_rows
+
     schedules = {name: cron_schedule(pack, name, default) for name, default, _script in CRON_JOBS}
     limited = next(iter(pack["watchers"]["limits"]))
     assert stale_minutes(pack, limited, schedules[limited]) == pack["watchers"]["limits"][limited]["stale_minutes"]
@@ -1076,22 +1335,29 @@ def test_a_registered_job_with_an_old_success_or_no_run_is_a_watcher_row(env, pa
     assert stale_minutes(pack, "ci-watch", "1m") == 15 and stale_minutes(pack, "base-watch", "2h") in (360, 900)
     assert stale_minutes({}, "standup", "0 7 * * *") == 2880 and stale_minutes({}, "export", "0 7 * * 5") == 8 * 1440
     assert stale_minutes({}, "bumps", "0 7 * * 1,2,3") == 4 * 1440
-    assert stale_records(pack, watch_dir()) == []                         # nothing registered yet
+    assert stale_records(pack, watch_dir()) == []  # nothing registered yet
     jobs = os.path.join(hermes_home(), "cron", "jobs.json")
     os.makedirs(os.path.dirname(jobs), exist_ok=True)
-    json.dump({"jobs": [{"name": "ci-watch"}, {"name": limited}, {"name": "pr-watch"}]}, open(jobs, "w", encoding="utf-8"))
+    json.dump(
+        {"jobs": [{"name": "ci-watch"}, {"name": limited}, {"name": "pr-watch"}]}, open(jobs, "w", encoding="utf-8")
+    )
     registered = os.path.getmtime(jobs)
     assert stale_records(pack, watch_dir(), now=registered + 60) == []
     later = registered + 3 * 86400
     rows = {row["name"]: row for row in stale_records(pack, watch_dir(), now=later)}
-    assert rows["ci-watch"]["reason"] == "never ran in the 3 days since it was registered" and rows["ci-watch"]["record"]["never_ran"]
+    assert (
+        rows["ci-watch"]["reason"] == "never ran in the 3 days since it was registered"
+        and rows["ci-watch"]["record"]["never_ran"]
+    )
     assert (limited in rows) == (pack["watchers"]["limits"][limited]["stale_minutes"] < 3 * 1440)
     _health("ci-watch", "fine")
     recent = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))["last_ok"]
     assert "ci-watch" not in {row["name"] for row in stale_records(pack, watch_dir(), now=recent + 60)}
     old = {row["name"]: row for row in stale_records(pack, watch_dir(), now=recent + 7100)}
     assert old["ci-watch"]["reason"] == "no successful run in 118 minutes"
-    assert {row["name"]: row for row in stale_records(pack, watch_dir(), now=recent + 3 * 3600)}["ci-watch"]["reason"] == "no successful run in 3 hours"
+    assert {row["name"]: row for row in stale_records(pack, watch_dir(), now=recent + 3 * 3600)}["ci-watch"][
+        "reason"
+    ] == "no successful run in 3 hours"
     _health_hold("pr-watch", f"watch stopped {pack['name']}")
     both = watcher_rows(pack, watch_dir(), now=later)
     assert [row["name"] for row in both].count("pr-watch") == 1 and both[0]["reason"] == f"watch stopped {pack['name']}"

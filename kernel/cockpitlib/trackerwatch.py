@@ -11,6 +11,7 @@ Comments the pack's own tracker account wrote (the pipeline's posts, the human's
 
 State: watch/tracker-comments.json = {me, tickets: {ticket: {checked, seen: {comment id: updated}}}, notes: [...]}.
 """
+
 import os
 import time
 
@@ -18,8 +19,8 @@ from .errors import CockpitError
 from .paths import watch_dir
 from .store import log, read_json, write_json
 
-INTERVAL = 300      # seconds between two reads of one ticket's comments
-TEXT = 1200         # characters of a comment kept on the note
+INTERVAL = 300  # seconds between two reads of one ticket's comments
+TEXT = 1200  # characters of a comment kept on the note
 
 
 def _path() -> str:
@@ -37,9 +38,14 @@ def _state() -> dict:
 def watched() -> list:
     """The tickets whose done row waits for the human: a pending ticket-done."""
     from .intents import all_intents
+
     found = []
     for intent in all_intents():
-        if intent.get("type") == "ticket-done" and intent.get("status") == "pending" and intent.get("ticket") not in found:
+        if (
+            intent.get("type") == "ticket-done"
+            and intent.get("status") == "pending"
+            and intent.get("ticket") not in found
+        ):
             found.append(intent["ticket"])
     return found
 
@@ -65,13 +71,18 @@ def watch(pack, now=None) -> dict:
     """One pass: every watched ticket due for a read is read; the first read of a ticket is its baseline (what was there
     before the watch is not news); later reads note a new comment or an edited one. {read, notes, errors}."""
     from .tracker import reader_for
+
     moment = time.time() if now is None else now
     state = _state()
     tickets = watched()
     out = {"read": [], "notes": [], "errors": []}
     for gone in [ticket for ticket in state["tickets"] if ticket not in tickets]:
-        state["tickets"].pop(gone, None)   # the row left: the watch ends; its notes stay until dismissed
-    due = [ticket for ticket in tickets if moment - float((state["tickets"].get(ticket) or {}).get("checked") or 0) >= INTERVAL]
+        state["tickets"].pop(gone, None)  # the row left: the watch ends; its notes stay until dismissed
+    due = [
+        ticket
+        for ticket in tickets
+        if moment - float((state["tickets"].get(ticket) or {}).get("checked") or 0) >= INTERVAL
+    ]
     reader = reader_for(pack) if due else None
     for ticket in due:
         entry = state["tickets"].get(ticket) or {}
@@ -91,24 +102,46 @@ def watch(pack, now=None) -> dict:
                 kind = "new" if row["id"] not in seen else ("edited" if seen[row["id"]] != row["updated"] else "")
                 if not kind:
                     continue
-                note = {"id": f"{ticket}-{row['id']}-{kind}-{int(moment)}", "ticket": ticket, "comment": row["id"], "kind": kind,
-                        "author": row["author"], "at": row["updated"], "text": row["text"][:TEXT],
-                        "url": reader.comment_url(ticket, row["id"]), "seen_at": moment}
-                state["notes"] = [item for item in state["notes"] if not (item.get("comment") == row["id"] and item.get("ticket") == ticket)] + [note]
+                note = {
+                    "id": f"{ticket}-{row['id']}-{kind}-{int(moment)}",
+                    "ticket": ticket,
+                    "comment": row["id"],
+                    "kind": kind,
+                    "author": row["author"],
+                    "at": row["updated"],
+                    "text": row["text"][:TEXT],
+                    "url": reader.comment_url(ticket, row["id"]),
+                    "seen_at": moment,
+                }
+                state["notes"] = [
+                    item
+                    for item in state["notes"]
+                    if not (item.get("comment") == row["id"] and item.get("ticket") == ticket)
+                ] + [note]
                 out["notes"].append(note["id"])
                 log(f"TRACKER-NOTE {ticket} comment {row['id']} {kind} by {row['author']}")
                 from .notify import notify
-                notify(pack, "tracker_comment", note["id"], f"{ticket}: {reader.noun} comment {kind} by {row['author']}\n{row['text'][:400]}\n{note['url']}\n", ticket=ticket)
+
+                notify(
+                    pack,
+                    "tracker_comment",
+                    note["id"],
+                    f"{ticket}: {reader.noun} comment {kind} by {row['author']}\n{row['text'][:400]}\n{note['url']}\n",
+                    ticket=ticket,
+                )
         state["tickets"][ticket] = {"checked": moment, "seen": current}
         out["read"].append(ticket)
     write_json(_path(), state)
-    out["out"] = f"{len(out['read'])} read, {len(out['notes'])} noted" + (f", {len(out['errors'])} failed" if out["errors"] else "")
+    out["out"] = f"{len(out['read'])} read, {len(out['notes'])} noted" + (
+        f", {len(out['errors'])} failed" if out["errors"] else ""
+    )
     return out
 
 
 def rows() -> list:
     """The notes the human has not dismissed, newest first, each with its text rendered."""
     from .render import markdown
+
     found = []
     for note in reversed(_state()["notes"]):
         found.append({**note, "text_html": markdown(note.get("text") or "")})

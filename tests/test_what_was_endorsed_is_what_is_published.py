@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A draft kept beside an intent is bound to its endorsement: the publish refuses a draft that changed since, an amend
 asks for a new endorsement, and an intent endorsed before digests were kept publishes as it always did."""
+
 import hashlib
 import os
 
@@ -31,10 +32,13 @@ def _comment(pack, monkeypatch, text="the reviewed words"):
     def publisher(pack, intent, forge, dry_run):
         sent.append(publish._text(intent["payload"]))
         return "https://forge.example.test/pull/1#comment", "sent"
+
     monkeypatch.setitem(publish.FORGE, "pr-comment", publisher)
     ticket = f"{pack['jira_project']}-3901"
     repo = pack["repos"]["repos"][0]["name"]
-    row = create(pack, ticket, "pr-comment", "c1", "a note", {"repo": repo, "number": 1, "body_file": _draft("draft.md", text)})
+    row = create(
+        pack, ticket, "pr-comment", "c1", "a note", {"repo": repo, "number": 1, "body_file": _draft("draft.md", text)}
+    )
     return row, sent
 
 
@@ -71,7 +75,9 @@ def test_a_draft_changed_after_the_endorsement_is_not_published(env, pack_file, 
     os.remove(_kept(row))
     with pytest.raises(CockpitError, match="the body changed after it was endorsed"):
         _publish(row, pack)
-    open(_kept(row), "w", encoding="utf-8").write("the reviewed words")   # the endorsed words again: the same intent goes out
+    open(_kept(row), "w", encoding="utf-8").write(
+        "the reviewed words"
+    )  # the endorsed words again: the same intent goes out
     assert _publish(row, pack)["ok"] and sent == ["the reviewed words"]
     assert load_intent(row["id"])["status"] == "published"
 
@@ -82,7 +88,9 @@ def test_an_untouched_draft_is_published_as_endorsed(env, pack_file, monkeypatch
     pack = load(pack_file)
     row, sent = _comment(pack, monkeypatch)
     endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
-    open(os.path.join(workspace(), "draft.md"), "w", encoding="utf-8").write("the lane's own draft moved on")   # not the kept copy
+    open(os.path.join(workspace(), "draft.md"), "w", encoding="utf-8").write(
+        "the lane's own draft moved on"
+    )  # not the kept copy
     assert _publish(row, pack)["ok"] and sent == ["the reviewed words"]
 
 
@@ -112,7 +120,9 @@ def test_a_hold_drops_the_digests_and_the_humans_confirm_keeps_new_ones(env, pac
     open(_kept(row), "w", encoding="utf-8").write("words the human read while it was held")
     confirmed = confirm(row["id"], pack=pack)
     assert confirmed["endorsement"]["by"] == "owner"
-    assert confirmed["endorsement"]["files"] == {"body_file": hashlib.sha256(b"words the human read while it was held").hexdigest()}
+    assert confirmed["endorsement"]["files"] == {
+        "body_file": hashlib.sha256(b"words the human read while it was held").hexdigest()
+    }
     open(_kept(row), "w", encoding="utf-8").write("changed after the human confirmed")
     with pytest.raises(CockpitError, match="the body changed after it was endorsed"):
         _publish(row, pack)
@@ -126,12 +136,17 @@ def test_an_intent_endorsed_before_digests_were_kept_publishes_as_before(env, pa
     row, sent = _comment(pack, monkeypatch)
     endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
     old = load_intent(row["id"])
-    del old["endorsement"]["files"]   # the record an earlier kernel wrote
+    del old["endorsement"]["files"]  # the record an earlier kernel wrote
     save(old)
-    before = open(os.path.join(os.path.dirname(_kept(row)), os.path.basename(row["id"]) + ".json"), encoding="utf-8").read()
+    before = open(
+        os.path.join(os.path.dirname(_kept(row)), os.path.basename(row["id"]) + ".json"), encoding="utf-8"
+    ).read()
     open(_kept(row), "w", encoding="utf-8").write("edited, with no digest to compare")
     assert publish._refuse(load_intent(row["id"]), pack, False) is None
-    assert open(os.path.join(os.path.dirname(_kept(row)), os.path.basename(row["id"]) + ".json"), encoding="utf-8").read() == before
+    assert (
+        open(os.path.join(os.path.dirname(_kept(row)), os.path.basename(row["id"]) + ".json"), encoding="utf-8").read()
+        == before
+    )
     assert _publish(row, pack)["ok"] and sent == ["edited, with no digest to compare"]
 
 
@@ -139,8 +154,17 @@ def test_an_intent_endorsed_before_digests_were_kept_publishes_as_before(env, pa
 def test_an_intent_with_no_draft_has_no_digests_and_publishes(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    monkeypatch.setitem(publish.FORGE, "pr-comment", lambda pack, intent, forge, dry_run: ("https://forge.example.test/pull/1", "sent"))
-    row = create(pack, f"{pack['jira_project']}-3902", "pr-comment", "c1", "a note", {"repo": pack["repos"]["repos"][0]["name"], "number": 1, "body": "inline"})
+    monkeypatch.setitem(
+        publish.FORGE, "pr-comment", lambda pack, intent, forge, dry_run: ("https://forge.example.test/pull/1", "sent")
+    )
+    row = create(
+        pack,
+        f"{pack['jira_project']}-3902",
+        "pr-comment",
+        "c1",
+        "a note",
+        {"repo": pack["repos"]["repos"][0]["name"], "number": 1, "body": "inline"},
+    )
     endorsed = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
     assert "files" not in endorsed["endorsement"]
     assert _publish(row, pack)["ok"]
@@ -148,17 +172,32 @@ def test_an_intent_with_no_draft_has_no_digests_and_publishes(env, pack_file, mo
 
 def test_every_draft_field_is_digested_and_a_missing_one_is_seen(env):
     one, two, three = _draft("a.md", "body"), _draft("t.json", "[]"), _draft("p.json", "[1]")
-    payload = {"body_file": "a.md", "threads_file": two, "patch_comments": "p.json", "review_body_update": "gone.md", "attach": ["a.md"],
-               "body": "inline", "repo": "api"}
-    assert draft_digests(payload) == {"body_file": hashlib.sha256(b"body").hexdigest(), "threads_file": hashlib.sha256(b"[]").hexdigest(),
-                                      "patch_comments": hashlib.sha256(b"[1]").hexdigest(), "review_body_update": ""}
+    payload = {
+        "body_file": "a.md",
+        "threads_file": two,
+        "patch_comments": "p.json",
+        "review_body_update": "gone.md",
+        "attach": ["a.md"],
+        "body": "inline",
+        "repo": "api",
+    }
+    assert draft_digests(payload) == {
+        "body_file": hashlib.sha256(b"body").hexdigest(),
+        "threads_file": hashlib.sha256(b"[]").hexdigest(),
+        "patch_comments": hashlib.sha256(b"[1]").hexdigest(),
+        "review_body_update": "",
+    }
     assert draft_digests({}) == {} and draft_digests(None) == {}
     from cockpitlib.outbox import changed_drafts
+
     kept = draft_digests(payload)
     assert changed_drafts({"payload": payload, "endorsement": {"files": kept}}) == []
     open(three, "w", encoding="utf-8").write("[2]")
     open(one, "w", encoding="utf-8").write("body")
     assert changed_drafts({"payload": payload, "endorsement": {"files": kept}}) == ["patch comments"]
-    assert changed_drafts({"payload": {**payload, "patch_file": "a.md"}, "endorsement": {"files": kept}}) == ["patch comments", "patch"]
+    assert changed_drafts({"payload": {**payload, "patch_file": "a.md"}, "endorsement": {"files": kept}}) == [
+        "patch comments",
+        "patch",
+    ]
     assert changed_drafts({"payload": payload, "endorsement": {}}) == [] and changed_drafts({"payload": payload}) == []
     assert changed_drafts({"payload": payload, "endorsement": {"files": "not a table"}}) == []

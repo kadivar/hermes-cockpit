@@ -6,6 +6,7 @@ many calls a ticket gets; the kernel asks, parses the answer, records the verdic
 When the pack's advisor runs inside the coding tool instead, the kernel cannot see those calls: the worker's finishing
 report must then carry the pack's report line.
 """
+
 import json
 import os
 import re
@@ -26,6 +27,7 @@ def config(pack) -> dict:
 
 def _seat(pack) -> str:
     from .lanes import seats_from
+
     names = (seats_from(pack).get("advisor") or []) if (pack or {}).get("seats") else []
     return names[0] if names else "advisor"
 
@@ -68,21 +70,36 @@ def parse(answers: list, reply: str) -> str:
 def _prompt(pack, checkpoint: str, ticket: str, note: str) -> str:
     from .plan import show
     from .prompts import resolve
+
     cfg = config(pack)
     head = ""
     if cfg.get("prompt"):
         head = open(cfg["prompt"], encoding="utf-8").read()
     answers = ((cfg.get("checkpoints") or {}).get(checkpoint) or {}).get("answers") or []
-    lines = [resolve(pack, head).strip(), f"Checkpoint {checkpoint} on {ticket}.",
-             f"Answer on the first line with exactly one of: {', '.join(answers)}. Then say why.", "", "## Plan", show(ticket) or "(none)",
-             "", "## Worker note", note or "(none)"]
+    lines = [
+        resolve(pack, head).strip(),
+        f"Checkpoint {checkpoint} on {ticket}.",
+        f"Answer on the first line with exactly one of: {', '.join(answers)}. Then say why.",
+        "",
+        "## Plan",
+        show(ticket) or "(none)",
+        "",
+        "## Worker note",
+        note or "(none)",
+    ]
     return "\n".join(line for line in lines if line is not None).strip() + "\n"
 
 
 def _run(pack, query_file: str, report_file: str, checkpoint: str, ticket: str) -> tuple:
     """(reply, error) from the advisor command."""
     argv = config(pack).get("command") or DEFAULT_COMMAND
-    values = {"profile": _seat(pack), "query_file": query_file, "checkpoint": checkpoint, "ticket": ticket, "report_file": report_file}
+    values = {
+        "profile": _seat(pack),
+        "query_file": query_file,
+        "checkpoint": checkpoint,
+        "ticket": ticket,
+        "report_file": report_file,
+    }
     words = []
     for word in argv:
         for name, value in values.items():
@@ -106,7 +123,9 @@ def _run(pack, query_file: str, report_file: str, checkpoint: str, ticket: str) 
     if not reply:
         reply = done.stdout or ""
     if done.returncode != 0 or (isinstance(report, dict) and report.get("exit_code")):
-        tail = (str(report.get("error") or "") if isinstance(report, dict) else "") or (done.stderr or done.stdout or "").strip()[-200:]
+        tail = (str(report.get("error") or "") if isinstance(report, dict) else "") or (
+            done.stderr or done.stdout or ""
+        ).strip()[-200:]
         return reply, f"advisor failed: {tail or f'exit {done.returncode}'}"
     return reply, ""
 
@@ -125,6 +144,7 @@ def advise(pack, checkpoint: str, note: str = "", ticket: str = "", card: str = 
     blocks the card; the call after max_calls is refused before it is made. `said`: the line an advisor that runs inside the
     coding tool gave the worker; it is recorded as that checkpoint's answer, so the plan gate and the plan see it."""
     from .skilllog import current_card, current_ticket
+
     cfg = config(pack)
     checkpoints = cfg.get("checkpoints") or {}
     if checkpoint not in checkpoints:
@@ -134,8 +154,10 @@ def advise(pack, checkpoint: str, note: str = "", ticket: str = "", card: str = 
     if not ticket:
         raise CockpitError("advise needs the ticket (run it from the ticket's card)")
     if cfg.get("in_tool") and not said:
-        raise CockpitError("this pack's advisor runs inside the coding tool: put its line in the finishing report, and record it "
-                           f"with `cockpit advise {checkpoint} --said \"<its line>\"`")
+        raise CockpitError(
+            "this pack's advisor runs inside the coding tool: put its line in the finishing report, and record it "
+            f'with `cockpit advise {checkpoint} --said "<its line>"`'
+        )
     answers = checkpoints[checkpoint].get("answers") or []
     if said:
         reply, error, query_file = said, "", ""
@@ -153,12 +175,25 @@ def advise(pack, checkpoint: str, note: str = "", ticket: str = "", card: str = 
         write_text(query_file, _prompt(pack, checkpoint, ticket, note))
         reply, error = _run(pack, query_file, report_file, checkpoint, ticket)
         verdict = "" if error else parse(answers, reply)
-    reason = error or ("" if verdict else f"the advisor's answer names none of {', '.join(answers)}"
-                       + (f" for {checkpoint}: record its exact word as `{checkpoint}=<{'|'.join(answers)}>`" if said else ""))
+    reason = error or (
+        ""
+        if verdict
+        else f"the advisor's answer names none of {', '.join(answers)}"
+        + (f" for {checkpoint}: record its exact word as `{checkpoint}=<{'|'.join(answers)}>`" if said else "")
+    )
     from .timeutil import iso
-    row = {"time": iso(), "checkpoint": checkpoint, "verdict": verdict, "card": card, "reason": reason, "query": query_file}
+
+    row = {
+        "time": iso(),
+        "checkpoint": checkpoint,
+        "verdict": verdict,
+        "card": card,
+        "reason": reason,
+        "query": query_file,
+    }
     _record(ticket, row)
     from .plan import append, plan_path
+
     if os.path.isfile(plan_path(ticket)):
         append(ticket, "Advisor", f"{checkpoint}: {verdict or 'no verdict'}" + (f" ({reason})" if reason else ""))
     board = "skipped: no card"
@@ -166,6 +201,7 @@ def advise(pack, checkpoint: str, note: str = "", ticket: str = "", card: str = 
         # the board write runs in Hermes's helper; a refusal there (a delegated context may not touch the board) must not
         # lose the answer: the row and the plan line stand, and the result says the board was not written
         from .kanban import BoardWrites
+
         writes = BoardWrites(pack["board"])
         writes.comment(card, "advisor", f"{checkpoint}: {verdict or 'no verdict'}\n\n{reply.strip()[:4000] or reason}")
         if reason:
@@ -176,7 +212,15 @@ def advise(pack, checkpoint: str, note: str = "", ticket: str = "", card: str = 
         except CockpitError as exc:
             board = f"not written: {exc}"
             log(f"ADVISE {ticket} {checkpoint} on {card}: board {board}")
-    return {"checkpoint": checkpoint, "verdict": verdict, "ok": not reason, "reason": reason, "reply": reply, "ticket": ticket, "board": board}
+    return {
+        "checkpoint": checkpoint,
+        "verdict": verdict,
+        "ok": not reason,
+        "reason": reason,
+        "reply": reply,
+        "ticket": ticket,
+        "board": board,
+    }
 
 
 def report_refusal(pack, text: str) -> str:

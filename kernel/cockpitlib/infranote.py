@@ -7,6 +7,7 @@ whose work needs such a change files an `infra-note` with the patch (`--repo`, `
 is the human's act on that one diff: the patch is committed on the ticket's checkout as the human's commit and its
 push is filed like any other, so it passes the gatekeeper and the human's Publish. No lane gains a path it lacked.
 """
+
 import os
 import subprocess
 
@@ -37,6 +38,7 @@ def apply(pack, iid: str) -> dict:
     from .outbox import create, human_gate
     from .paths import workspace
     from .worktree import _checkout
+
     human_gate("applying an infrastructure patch")
     intent = load(iid)
     found = patch_of(intent)
@@ -61,14 +63,23 @@ def apply(pack, iid: str) -> dict:
             raise CockpitError(f"the patch does not apply on {found['branch']}: {_said(checked)}")
         _git(folder, "apply", "--index", patch)
         files = [line for line in _git(folder, "diff", "--cached", "--name-only").stdout.splitlines() if line]
-        summary = str(intent.get("agent_summary") or (intent.get("payload") or {}).get("summary") or "infrastructure change").strip()
+        summary = str(
+            intent.get("agent_summary") or (intent.get("payload") or {}).get("summary") or "infrastructure change"
+        ).strip()
         title = summary.splitlines()[0][:100]
-        done = _git(folder, "commit", "--quiet", "-m", title, "-m",
-                    f"Applied by the human from the note {iid} ({intent.get('created_by') or 'a lane'} wrote the patch).")
+        done = _git(
+            folder,
+            "commit",
+            "--quiet",
+            "-m",
+            title,
+            "-m",
+            f"Applied by the human from the note {iid} ({intent.get('created_by') or 'a lane'} wrote the patch).",
+        )
         if done.returncode != 0:
             raise CockpitError(f"the commit was refused: {_said(done)}")
     except CockpitError:
-        _git(folder, "reset", "--quiet", "--hard", "HEAD")   # the checkout was clean before: nothing of anyone's is lost
+        _git(folder, "reset", "--quiet", "--hard", "HEAD")  # the checkout was clean before: nothing of anyone's is lost
         if before != found["branch"]:
             _git(folder, "switch", "--quiet", before)
         raise
@@ -76,17 +87,33 @@ def apply(pack, iid: str) -> dict:
     payload = {"repo": found["repo"], "branch": found["branch"]}
     if (intent.get("payload") or {}).get("waits_for"):
         payload["waits_for"] = intent["payload"]["waits_for"]
-    push = create(pack, intent["ticket"], "push-branch", intent.get("card_id") or "", f"Push the applied note {iid}: {title}", payload,
-                  created_by="human")
-    intent.setdefault("history", []).append({"time": iso(), "event": "patch applied by the human", "commit": commit, "push": push["id"]})
+    push = create(
+        pack,
+        intent["ticket"],
+        "push-branch",
+        intent.get("card_id") or "",
+        f"Push the applied note {iid}: {title}",
+        payload,
+        created_by="human",
+    )
+    intent.setdefault("history", []).append(
+        {"time": iso(), "event": "patch applied by the human", "commit": commit, "push": push["id"]}
+    )
     advance(intent, "published-manually", "human")
     save(intent)
     # what waited for the note now waits for the push that carries it: the note is done, its commit is not out yet
     from .intents import OPEN_STATUSES as still_open, all_intents as every
+
     for other in every(intent["ticket"]):
-        if other["id"] != push["id"] and other.get("status") in still_open and (other.get("payload") or {}).get("waits_for") == iid:
+        if (
+            other["id"] != push["id"]
+            and other.get("status") in still_open
+            and (other.get("payload") or {}).get("waits_for") == iid
+        ):
             other["payload"]["waits_for"] = push["id"]
-            other.setdefault("history", []).append({"time": iso(), "event": f"waits for {push['id']}: the note {iid} was applied and that push carries it"})
+            other.setdefault("history", []).append(
+                {"time": iso(), "event": f"waits for {push['id']}: the note {iid} was applied and that push carries it"}
+            )
             save(other)
     log(f"APPLY-NOTE {iid} {commit[:9]} → {push['id']}")
     return {"commit": commit, "files": files, "push": push["id"]}

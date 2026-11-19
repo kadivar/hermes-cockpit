@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """When a test run is finished enough to leave the machine."""
+
 import os
 import re
 from .store import read_db
@@ -36,9 +37,11 @@ def bound():
     """The bound pack, for a reader that was handed none; None when no pack is bound or it does not load, which reads
     as the kernel's own names."""
     from .errors import CockpitError
+
     try:
         from .pack import load
         from .paths import pack_path
+
         return load(pack_path())
     except (CockpitError, OSError):
         return None
@@ -52,8 +55,11 @@ def title(pack) -> str:
 def banners(pack) -> dict:
     """{ok, not_ok, in_progress}: the verdict line of a test report per outcome, by the pack's testflow.banners."""
     raw = ((pack or {}).get("testflow") or {}).get("banners") or {}
-    return {"ok": str(raw.get("ok") or BANNER_OK), "not_ok": str(raw.get("not_ok") or BANNER_NOT_OK),
-            "in_progress": str(raw.get("in_progress") or BANNER_IN_PROGRESS)}
+    return {
+        "ok": str(raw.get("ok") or BANNER_OK),
+        "not_ok": str(raw.get("not_ok") or BANNER_NOT_OK),
+        "in_progress": str(raw.get("in_progress") or BANNER_IN_PROGRESS),
+    }
 
 
 def evidence_dir(pack) -> str:
@@ -74,9 +80,11 @@ def results_file(pack) -> str:
 def _heading(pack) -> "re.Pattern":
     """A line that starts a test report: the title, as a heading or bare."""
     return re.compile(r"^\s*(?:h[1-3]\.\s*|#{1,3}\s*)?" + re.escape(title(pack)) + r"(?!\w)", re.M)
+
+
 COVERED = re.compile(r"covered by row\b", re.I)
 COVERED_ROW = re.compile(r"covered by row\s*#?(\d+)", re.I)
-PROOF = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mcp.json")   # a screenshot, or the call an API-only row kept
+PROOF = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mcp.json")  # a screenshot, or the call an API-only row kept
 
 
 def rows_failed(text: str) -> bool:
@@ -118,7 +126,9 @@ def unfinished(rows, pack=None) -> list:
         state = row_state(result)
         if state == "open":
             covered = COVERED_ROW.search(f"{result} {row.get('note') or ''}")
-            if covered and states.get(covered.group(1), "pass") != "pass":   # covered by a row that did not pass: still open
+            if (
+                covered and states.get(covered.group(1), "pass") != "pass"
+            ):  # covered by a row that did not pass: still open
                 open_rows.append(f"{row.get('n')}·open")
                 continue
             if COVERED.search(f"{result} {row.get('note') or ''}"):
@@ -167,7 +177,7 @@ def run_folders(pack, folder: str) -> list:
     return [name for _number, name in _numbered(pack, folder)]
 
 
-LEGACY_RUN_PREFIX = "test_run_"   # the one name the QA readers knew before testflow.run_dir: still shown, never written
+LEGACY_RUN_PREFIX = "test_run_"  # the one name the QA readers knew before testflow.run_dir: still shown, never written
 
 
 def shown_runs(pack, folder: str) -> list:
@@ -177,7 +187,7 @@ def shown_runs(pack, folder: str) -> list:
     if os.path.isdir(folder):
         for name in os.listdir(folder):
             if name.startswith(LEGACY_RUN_PREFIX) and name not in found and os.path.isdir(os.path.join(folder, name)):
-                digits = name[len(LEGACY_RUN_PREFIX):]
+                digits = name[len(LEGACY_RUN_PREFIX) :]
                 found[name] = int(digits) if digits.isdigit() else None
     return sorted(found, key=lambda name: (found[name] is None, found[name] or 0, name))
 
@@ -193,10 +203,16 @@ def scripted_line(plan: str, request: str, pack=None) -> str:
     delete, a drop or truncate path, a bulk write, a reset) and the pack's testflow.never_write are refused."""
     from .egress import KERNEL_NEVER_WRITE
     from .errors import CockpitError
+
     text = (request or "").strip()
     lowered = text.lower()
     never = [*KERNEL_NEVER_WRITE, *(((pack or {}).get("testflow") or {}).get("never_write") or [])]
-    if "delete" in lowered or lowered.startswith("reset") or "bulk reset" in lowered or any(re.search(item, text) for item in never):
+    if (
+        "delete" in lowered
+        or lowered.startswith("reset")
+        or "bulk reset" in lowered
+        or any(re.search(item, text) for item in never)
+    ):
         raise CockpitError("delete or bulk reset is refused")
     listed = [line.strip() for line in (plan or "").splitlines() if line.strip()]
     if text not in listed:
@@ -223,12 +239,14 @@ def rows_from_plan(body: str) -> list:
         if not text:
             continue
         human = "👤" in text
-        found.append({
-            "n": index,
-            "human": human,
-            "links": re.findall(r"https://\S+", text) if human else [],
-            "steps": [text] if human else [],
-        })
+        found.append(
+            {
+                "n": index,
+                "human": human,
+                "links": re.findall(r"https://\S+", text) if human else [],
+                "steps": [text] if human else [],
+            }
+        )
     return found
 
 
@@ -238,13 +256,15 @@ def order_human_rows(rows) -> list:
     human = []
     for row in rows or []:
         if row.get("human"):
-            human.append({
-                "n": row.get("n"),
-                "human": True,
-                "links": list(row.get("links") or []),
-                "steps": list(row.get("steps") or []),
-                "logged_out": True,
-            })
+            human.append(
+                {
+                    "n": row.get("n"),
+                    "human": True,
+                    "links": list(row.get("links") or []),
+                    "steps": list(row.get("steps") or []),
+                    "logged_out": True,
+                }
+            )
             continue
         lane.append({"n": row.get("n"), "human": False})
     return lane + human
@@ -258,6 +278,7 @@ def plain_go(decision: str) -> bool:
 def complete(rows, pack=None) -> str:
     """Complete is refused while a row is open or a pass/fail has no screenshot."""
     from .errors import CockpitError
+
     left = unfinished(rows, pack)
     if left:
         raise CockpitError("unfinished " + ", ".join(left))
@@ -288,6 +309,7 @@ def lane_reaches(pack, target: str) -> bool:
     if not target:
         return False
     from .paths import outbox, qa, workspace, wt
+
     roots = [qa(), outbox(), wt()]
     scratch = str((pack or {}).get("scratch") or "")
     if scratch:
@@ -304,6 +326,7 @@ def lane_reaches(pack, target: str) -> bool:
 def accept_block(text: str) -> str:
     """A block names what is missing and who can supply it. One unblocking step also names the undo."""
     from .errors import CockpitError
+
     body = text or ""
     lowered = body.lower()
     if "missing" not in lowered or "who:" not in lowered:
@@ -316,6 +339,7 @@ def accept_block(text: str) -> str:
 def keep_finding(line: str, read: set) -> str:
     """A finding that cites an unread line is refused."""
     from .errors import CockpitError
+
     if line not in read:
         raise CockpitError("finding cites an unread line")
     return line
@@ -324,6 +348,7 @@ def keep_finding(line: str, read: set) -> str:
 def require_restatement(decision: str, comment: str) -> str:
     """A go that lifts a rule names the path and the value it expects to read back before it acts."""
     from .errors import CockpitError
+
     text = (decision or "").strip()
     if not text.lower().startswith("go with changes"):
         return comment or ""
@@ -335,7 +360,7 @@ def require_restatement(decision: str, comment: str) -> str:
     return comment or text
 
 
-BANNERS = (BANNER_NOT_OK, BANNER_OK, BANNER_IN_PROGRESS)   # the kernel's own three, for a reader with no pack
+BANNERS = (BANNER_NOT_OK, BANNER_OK, BANNER_IN_PROGRESS)  # the kernel's own three, for a reader with no pack
 
 
 def results_text(pack, ticket: str) -> str:
@@ -350,17 +375,25 @@ def results_text(pack, ticket: str) -> str:
     return open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
 
 
-MEDIA = tuple(ext for ext in PROOF if ext != ".mcp.json") + (".mp4", ".mov", ".webm")   # what the author looks at: a screenshot, a recording
+MEDIA = tuple(ext for ext in PROOF if ext != ".mcp.json") + (
+    ".mp4",
+    ".mov",
+    ".webm",
+)  # what the author looks at: a screenshot, a recording
 
 
 def results_post(payload: dict, pack=None) -> bool:
     """A Test Run results comment: a Test Run post (its probe title, the init it updates, or its heading) with a final
     banner. An init says In progress and is not one. The title and the banners are the pack's."""
     from .outbox import _body_text
+
     body = _body_text(payload or {})
     said = banners(pack)
-    test_run = (payload or {}).get("probe_title") == title(pack) or bool((payload or {}).get("comment_from")) \
+    test_run = (
+        (payload or {}).get("probe_title") == title(pack)
+        or bool((payload or {}).get("comment_from"))
         or bool(_heading(pack).search(body))
+    )
     return test_run and any(phrase in body for phrase in (said["ok"], said["not_ok"]))
 
 
@@ -371,6 +404,7 @@ def failed_media(pack, ticket: str, run: str = "") -> list:
     from .errors import CockpitError
     from .paths import workspace
     from .qaview import parse_results
+
     folder = qa_of(ticket)
     runs = run_folders(pack, folder)
     if run:
@@ -399,7 +433,9 @@ def failed_media(pack, ticket: str, run: str = "") -> list:
                     media.append(os.path.relpath(full, workspace()))
                     break
         if not media:
-            raise CockpitError(f"row {row.get('n')} failed without a screenshot or video in {shown}: record it before the results post")
+            raise CockpitError(
+                f"row {row.get('n')} failed without a screenshot or video in {shown}: record it before the results post"
+            )
         found += [item for item in media if item not in found]
     return found
 
@@ -409,16 +445,25 @@ def _test_cards(pack, ticket: str, tester_only: bool = False) -> list:
     or, with tester_only, every card of a tester lane."""
     import sqlite3
     from .kanban import db_path
+
     try:
-        connection = read_db(db_path(pack['board']))
-        rows = connection.execute("select id, title, assignee, created_at from tasks where title like ?", (f"{ticket}:%",)).fetchall()
+        connection = read_db(db_path(pack["board"]))
+        rows = connection.execute(
+            "select id, title, assignee, created_at from tasks where title like ?", (f"{ticket}:%",)
+        ).fetchall()
         connection.close()
     except sqlite3.Error:
         return []
     if tester_only:
         return [row for row in rows if str(row[2] or "").startswith("tester")]
     from .kanban import card_title
-    titles = {f"{ticket}: test", f"{ticket}: test kickoff", card_title("test", ticket, pack=pack), card_title("test-kickoff", ticket, pack=pack)}
+
+    titles = {
+        f"{ticket}: test",
+        f"{ticket}: test kickoff",
+        card_title("test", ticket, pack=pack),
+        card_title("test-kickoff", ticket, pack=pack),
+    }
     return [row for row in rows if (row[1] or "") in titles or (row[1] or "").startswith(f"{ticket}: test kickoff")]
 
 
@@ -427,22 +472,33 @@ def human_go_after_review(pack, ticket: str, mark: str = "") -> bool:
     mark, the newest block that says it)."""
     import sqlite3
     from .kanban import db_path
+
     mark = str(mark or ((pack or {}).get("testflow") or {}).get("review_mark") or REVIEW_MARK).lower()
     ids = [row[0] for row in _test_cards(pack, ticket, tester_only=True)]
     if not ids:
         return False
     try:
-        connection = read_db(db_path(pack['board']))
+        connection = read_db(db_path(pack["board"]))
         marks = ",".join("?" * len(ids))
-        blocks = [at for at, payload in connection.execute(
-            f"select created_at, payload from task_events where task_id in ({marks}) and kind like '%block%' and kind not like '%unblock%' order by created_at", ids)
-            if mark in str(payload or "").lower()]
+        blocks = [
+            at
+            for at, payload in connection.execute(
+                f"select created_at, payload from task_events where task_id in ({marks}) and kind like '%block%' and kind not like '%unblock%' order by created_at",
+                ids,
+            )
+            if mark in str(payload or "").lower()
+        ]
         if not blocks:
             return False
         # the human's go, or the go that waives only the screenshots; never a lane's own comment
-        gos = [at for at, author, body in connection.execute(
-            f"select created_at, author, body from task_comments where task_id in ({marks}) and created_at >= ?", (*ids, blocks[-1]))
-            if author == "human" and HUMAN_GO.match(str(body or ""))]
+        gos = [
+            at
+            for at, author, body in connection.execute(
+                f"select created_at, author, body from task_comments where task_id in ({marks}) and created_at >= ?",
+                (*ids, blocks[-1]),
+            )
+            if author == "human" and HUMAN_GO.match(str(body or ""))
+        ]
         connection.close()
     except sqlite3.Error:
         return False
@@ -456,6 +512,7 @@ def post_problems(pack, intent) -> list:
     if (intent or {}).get("type") != "jira-comment":
         return []
     from .outbox import _body_text
+
     body = _body_text(intent.get("payload") or {})
     words, named = banners(pack), title(pack)
     finals = (words["ok"], words["not_ok"])
@@ -463,14 +520,26 @@ def post_problems(pack, intent) -> list:
         ticket = intent.get("ticket") or ""
         if _heading(pack).search(body or "") or (intent.get("payload") or {}).get("probe_title") == named:
             if not _test_cards(pack, ticket):
-                return [f"a {named} comment belongs to a Test kickoff (a card '{ticket}: test'); {ticket} has none, so its test results stay on the card"]
+                return [
+                    f"a {named} comment belongs to a Test kickoff (a card '{ticket}: test'); {ticket} has none, so its test results stay on the card"
+                ]
             if any(phrase in body for phrase in finals) and not human_go_after_review(pack, ticket):
-                return ["the newest review has no \"go\" from the human yet (a results post leaves after the human accepted the run)"]
+                return [
+                    'the newest review has no "go" from the human yet (a results post leaves after the human accepted the run)'
+                ]
     # the banner the post gives first; of two that start at the same place (one the other's first words), the longer
-    said = min(((body.find(phrase), -len(phrase), phrase) for phrase in (words["not_ok"], words["ok"], words["in_progress"]) if phrase in body),
-               default=(-1, 0, ""))[2]
+    said = min(
+        (
+            (body.find(phrase), -len(phrase), phrase)
+            for phrase in (words["not_ok"], words["ok"], words["in_progress"])
+            if phrase in body
+        ),
+        default=(-1, 0, ""),
+    )[2]
     final = any(phrase in body for phrase in finals)
-    if not said or (said == words["in_progress"] and not final):   # an init says In progress whatever the rows are: only a final banner is held to them
+    if not said or (
+        said == words["in_progress"] and not final
+    ):  # an init says In progress whatever the rows are: only a final banner is held to them
         return []
     text = results_text(pack, intent.get("ticket") or "")
     if not text:
@@ -495,12 +564,24 @@ def run_not_ready(pack, ticket: str, question: str, card: str = "") -> list:
     if not ticket or mark not in (question or "").lower():
         return []
     from .qaview import parse_results
+
     newest = _newest_results(pack, ticket)
-    rows = parse_results(newest)["rows"] if newest else []   # the newest run's results, else the ticket's own file
+    rows = parse_results(newest)["rows"] if newest else []  # the newest run's results, else the ticket's own file
     if not rows:
         return ["(no results table)"]
-    left = unfinished([{"n": row["n"], "result": row.get("result") or "", "scenario": row.get("scenario") or "", "note": row.get("note") or "",
-                        "evidence": " ".join(link.get("rel") or "" for link in row.get("evidence") or [])} for row in rows], pack)
+    left = unfinished(
+        [
+            {
+                "n": row["n"],
+                "result": row.get("result") or "",
+                "scenario": row.get("scenario") or "",
+                "note": row.get("note") or "",
+                "evidence": " ".join(link.get("rel") or "" for link in row.get("evidence") or []),
+            }
+            for row in rows
+        ],
+        pack,
+    )
     if run_card(pack, card):
         left += [f"{number}·video" for number, _why in failure_videos(pack, ticket)["missing"]]
     return left
@@ -508,7 +589,7 @@ def run_not_ready(pack, ticket: str, question: str, card: str = "") -> list:
 
 # ---------- the failure video a test kickoff's run card closes with ----------
 
-VIDEO_EXT = (".mp4", ".mov")   # what `cockpit record` writes, and the legacy recordings
+VIDEO_EXT = (".mp4", ".mov")  # what `cockpit record` writes, and the legacy recordings
 NO_VIDEO = re.compile(r"video:\s*not possible\s*(?:—|–|--?|:)\s*([^|]+)", re.I)
 NO_VIDEO_MARK = "no failure video"
 
@@ -518,7 +599,9 @@ def _newest_results(pack, ticket: str) -> str:
     folder = qa_of(ticket)
     name = results_file(pack)
     runs = [os.path.join(folder, run, name) for run in run_folders(pack, folder)]
-    runs = [path for path in runs if os.path.isfile(path)] or [path for path in (os.path.join(folder, name),) if os.path.isfile(path)]
+    runs = [path for path in runs if os.path.isfile(path)] or [
+        path for path in (os.path.join(folder, name),) if os.path.isfile(path)
+    ]
     return runs[-1] if runs else ""
 
 
@@ -528,9 +611,10 @@ def run_card(pack, card: str) -> bool:
     if not card:
         return False
     from .browsercard import facts
+
     try:
         here = facts(pack, card)
-    except Exception:   # noqa: BLE001 - no board, no index: not a card this gate knows
+    except Exception:  # noqa: BLE001 - no board, no index: not a card this gate knows
         return False
     return bool(here.get("test_kickoff")) and here.get("kind") != "test-kickoff"
 
@@ -542,6 +626,7 @@ def failure_videos(pack, ticket: str) -> dict:
     from .paths import workspace
     from .qaview import parse_results
     from .record import accepted
+
     path = _newest_results(pack, ticket)
     out = {"run": "", "missing": [], "waived": []}
     if not path:
@@ -555,8 +640,11 @@ def failure_videos(pack, ticket: str) -> dict:
             continue
         number = str(row.get("n") or "")
         prefix = re.compile(rf"^s?0*{re.escape(number.lower().lstrip('0') or '0')}-")
-        tried = [(name, accepted(os.path.join(folder, name))) for name in names
-                 if name.lower().endswith(VIDEO_EXT) and prefix.match(name.lower())]
+        tried = [
+            (name, accepted(os.path.join(folder, name)))
+            for name in names
+            if name.lower().endswith(VIDEO_EXT) and prefix.match(name.lower())
+        ]
         if any(not why for _name, why in tried):
             continue
         waiver = NO_VIDEO.search(f"{row.get('result') or ''} {row.get('note') or ''}")
@@ -572,6 +660,7 @@ def video_refusal(pack, card: str = "", lane: str = "") -> str:
     plays, or a `video: not possible` row the human has not said go to. card: the card named, else this process's; lane:
     the lane whose browser session records, else this process's."""
     from .browsercard import current, facts
+
     here = facts(pack, card) if card else current(pack)
     if not here or not run_card(pack, here.get("card") or ""):
         return ""
@@ -581,15 +670,18 @@ def video_refusal(pack, card: str = "", lane: str = "") -> str:
         session = f"{lane or os.environ.get('COCKPIT_LANE') or '<lane>'}-{ticket}"
         rows = "; ".join(f"row {number}: {why}" for number, why in state["missing"])
         first = state["missing"][0][0]
-        return (f"this test kickoff's run card closes as done only when every Fail row of {state['run']} has a failure video that "
-                f"plays ({rows}). For each row: cockpit record start --session \"{session}\" --out {state['run']}/{evidence_dir(pack)}/videos/"
-                f"s{first}-<slug>-repro.mp4 --record-id \"<a new test record>\" --on-screen \"<what is on screen now>\"; drive the "
-                f"failing steps until the wrong result is on screen; cockpit record stop --session \"{session}\"; link the video "
-                f"from the row. If cockpit record refuses (the loan expired, no browser target), write `video: not possible — "
-                f"<its reason>` in that row's note instead: the human then decides.")
+        return (
+            f"this test kickoff's run card closes as done only when every Fail row of {state['run']} has a failure video that "
+            f'plays ({rows}). For each row: cockpit record start --session "{session}" --out {state["run"]}/{evidence_dir(pack)}/videos/'
+            f's{first}-<slug>-repro.mp4 --record-id "<a new test record>" --on-screen "<what is on screen now>"; drive the '
+            f'failing steps until the wrong result is on screen; cockpit record stop --session "{session}"; link the video '
+            f"from the row. If cockpit record refuses (the loan expired, no browser target), write `video: not possible — "
+            f"<its reason>` in that row's note instead: the human then decides."
+        )
     if state["waived"] and not human_go_after_review(pack, ticket, NO_VIDEO_MARK):
         rows = "; ".join(f"row {number} ({why})" for number, why in state["waived"])
-        return (f"{NO_VIDEO_MARK} for {rows}: the human decides that, not the lane. Block the card with \"{NO_VIDEO_MARK} for "
-                f"{rows}: go to close the run without it\" and close after the human's go.")
+        return (
+            f'{NO_VIDEO_MARK} for {rows}: the human decides that, not the lane. Block the card with "{NO_VIDEO_MARK} for '
+            f"{rows}: go to close the run without it\" and close after the human's go."
+        )
     return ""
-

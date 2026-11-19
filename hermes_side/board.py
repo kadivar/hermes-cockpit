@@ -5,6 +5,7 @@
 Runs inside Hermes's environment (see cockpitlib.hermesrt): the standard library and hermes_cli only, never cockpitlib.
 stdin: {"board": slug, "ops": [{"op": name, ...}]}. stdout: {"results": [...]}, one result per op, in order.
 """
+
 import json
 import sys
 
@@ -12,9 +13,22 @@ from hermes_cli import kanban_db
 from hermes_cli.kanban_db_connect import connect
 
 CREATE_KEYS = (
-    "title", "body", "assignee", "created_by", "workspace_kind", "workspace_path", "branch_name", "priority",
-    "parents", "idempotency_key", "skills", "model_override", "provider_override", "reasoning_effort",
-    "initial_status", "max_runtime_seconds",
+    "title",
+    "body",
+    "assignee",
+    "created_by",
+    "workspace_kind",
+    "workspace_path",
+    "branch_name",
+    "priority",
+    "parents",
+    "idempotency_key",
+    "skills",
+    "model_override",
+    "provider_override",
+    "reasoning_effort",
+    "initial_status",
+    "max_runtime_seconds",
 )
 
 
@@ -60,7 +74,9 @@ def _schedule(conn, op):
 
 
 def _complete(conn, op):
-    return kanban_db.complete_task(conn, op["id"], result=op.get("result"), summary=op.get("summary"), force=bool(op.get("force")))
+    return kanban_db.complete_task(
+        conn, op["id"], result=op.get("result"), summary=op.get("summary"), force=bool(op.get("force"))
+    )
 
 
 def _reclaim(conn, op):

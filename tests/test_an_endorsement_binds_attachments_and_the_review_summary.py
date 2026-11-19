@@ -4,6 +4,7 @@
 the workspace and is read at publish) and the summary of a two-stage review (it is read again when the pending review
 is submitted). A record made before either digest was kept publishes exactly as it did, and a relink, which changes
 only the order, keeps the endorsement and its digests."""
+
 import hashlib
 import json
 import os
@@ -31,7 +32,15 @@ def _file(relative: str, data: bytes) -> str:
 
 
 def _ready(pack, ticket, kind, payload) -> dict:
-    return endorse(create(pack, ticket, kind, "c1", "a note", payload)["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
+    return endorse(
+        create(pack, ticket, kind, "c1", "a note", payload)["id"],
+        "low",
+        "",
+        "gatekeeper",
+        "fixture-a",
+        "fixture-large",
+        pack=pack,
+    )
 
 
 def _attached(pack, monkeypatch, number=4101):
@@ -41,6 +50,7 @@ def _attached(pack, monkeypatch, number=4101):
     def publisher(pack, intent, forge, dry_run, tracker):
         sent.append({path: open(os.path.join(workspace(), path), "rb").read() for path in intent["payload"]["attach"]})
         return "https://tracker.example.test/browse/1", "sent"
+
     monkeypatch.setitem(publish.TRACKER, "jira-comment", publisher)
     ticket = f"{pack['jira_project']}-{number}"
     folder = f"{pack['records_dir']}/qa/{ticket}"
@@ -54,6 +64,7 @@ def _publish(row, pack):
 
 
 # ---------- attachments ----------
+
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_an_endorsement_keeps_the_digest_of_each_attachment(env, pack_file, monkeypatch):
@@ -77,7 +88,7 @@ def test_an_attachment_changed_after_the_endorsement_is_not_published(env, pack_
     with pytest.raises(CockpitError, match="an attachment changed after it was endorsed"):
         publish.execute(load_intent(row["id"]), forge=object(), tracker=object(), pack=pack, dry_run=True)
     assert sent == [] and load_intent(row["id"])["status"] == "endorsed" and "receipt" not in load_intent(row["id"])
-    _file(shot, b"the screenshot")   # the endorsed bytes again: the same intent goes out
+    _file(shot, b"the screenshot")  # the endorsed bytes again: the same intent goes out
     assert _publish(row, pack)["ok"] and sent[0][shot] == b"the screenshot"
 
 
@@ -87,7 +98,9 @@ def test_an_attachment_that_vanished_after_the_endorsement_is_not_published(env,
     pack = load(pack_file)
     row, sent, (_shot, video) = _attached(pack, monkeypatch)
     os.remove(os.path.join(workspace(), video))
-    with pytest.raises(CockpitError, match=f"an attachment changed after it was endorsed: endorse it again \\({video}\\)"):
+    with pytest.raises(
+        CockpitError, match=f"an attachment changed after it was endorsed: endorse it again \\({video}\\)"
+    ):
         _publish(row, pack)
     assert sent == []
 
@@ -107,7 +120,7 @@ def test_an_intent_endorsed_before_attachments_were_digested_publishes_as_before
     pack = load(pack_file)
     row, sent, (shot, _video) = _attached(pack, monkeypatch)
     old = load_intent(row["id"])
-    del old["endorsement"]["attachments"]   # the record an earlier kernel wrote
+    del old["endorsement"]["attachments"]  # the record an earlier kernel wrote
     save(old)
     _file(shot, b"edited, with no digest to compare")
     assert publish._refuse(load_intent(row["id"]), pack, False) is None
@@ -128,9 +141,11 @@ def test_an_intent_with_no_attachment_keeps_no_attachment_digests(env, pack_file
 
 # ---------- the second stage of a review ----------
 
+
 def _review(pack, env, number=6):
     """A review with a drafted summary, endorsed and posted as a pending review (stage one)."""
     from tests import fakegh
+
     org, repo = pack["github_org"], pack["repos"]["repos"][0]["name"]
     full = f"{org}/{repo}"
     ticket = f"{pack['jira_project']}-4103"
@@ -141,14 +156,26 @@ def _review(pack, env, number=6):
     threads.write_text(json.dumps([{"path": "a.py", "line": 2, "body": "one"}]), encoding="utf-8")
     summary = env["workspace"] / "summary.md"
     summary.write_text("the summary the human read", encoding="utf-8")
-    row = _ready(pack, ticket, "pr-review-submit", {"repo": repo, "number": number, "sha": head, "threads_file": str(threads),
-                                                    "body_file": str(summary), "event": "COMMENT"})
+    row = _ready(
+        pack,
+        ticket,
+        "pr-review-submit",
+        {
+            "repo": repo,
+            "number": number,
+            "sha": head,
+            "threads_file": str(threads),
+            "body_file": str(summary),
+            "event": "COMMENT",
+        },
+    )
     assert publish.execute(row, pack=pack)["stage"] == "pending"
     posted = load_intent(row["id"])
     assert posted["status"] == "posted"
 
     def shown() -> dict:
         return fakegh.state()["repos"][full]["pulls"][str(number)]["reviews"][str(posted["review"]["id"])]
+
     return posted, os.path.join(workspace(), posted["payload"]["body_file"]), shown
 
 
@@ -189,7 +216,9 @@ def test_the_summary_the_human_gives_at_stage_two_is_theirs_and_is_not_compared(
     pack = load(pack_file)
     posted, kept, shown = _review(pack, env)
     open(kept, "w", encoding="utf-8").write("a draft that moved on")
-    receipt = publish.submit_review(load_intent(posted["id"]), publish.forge_for(pack), body="the human's own closing words", pack=pack)
+    receipt = publish.submit_review(
+        load_intent(posted["id"]), publish.forge_for(pack), body="the human's own closing words", pack=pack
+    )
     assert receipt["ok"] and shown()["body"] == "the human's own closing words"
 
 
@@ -199,7 +228,7 @@ def test_a_review_posted_before_its_summary_was_digested_is_submitted_as_before(
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     posted, kept, shown = _review(pack, env)
-    del posted["review"]["files"]   # the record an earlier kernel wrote
+    del posted["review"]["files"]  # the record an earlier kernel wrote
     save(posted)
     open(kept, "w", encoding="utf-8").write("edited, with no digest to compare")
     assert publish.execute(load_intent(posted["id"]), pack=pack)["ok"]
@@ -209,6 +238,7 @@ def test_a_review_posted_before_its_summary_was_digested_is_submitted_as_before(
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_review_with_an_inline_summary_keeps_no_digest_and_is_submitted(env, pack_file, monkeypatch):
     from tests import fakegh
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
@@ -216,13 +246,19 @@ def test_a_review_with_an_inline_summary_keeps_no_digest_and_is_submitted(env, p
     ticket = f"{pack['jira_project']}-4104"
     fakegh.setup(me=pack["forge"]["human_login"], repos=[f"{org}/{repo}"])
     fakegh.pull(f"{org}/{repo}", 8, f"work/{ticket}", "7" * 40)
-    row = _ready(pack, ticket, "pr-review-submit", {"repo": repo, "number": 8, "sha": "7" * 40, "body": "inline words", "event": "COMMENT"})
+    row = _ready(
+        pack,
+        ticket,
+        "pr-review-submit",
+        {"repo": repo, "number": 8, "sha": "7" * 40, "body": "inline words", "event": "COMMENT"},
+    )
     assert publish.execute(row, pack=pack)["stage"] == "pending"
     assert "files" not in load_intent(row["id"])["review"]
     assert publish.execute(load_intent(row["id"]), pack=pack)["ok"]
 
 
 # ---------- a relink keeps the endorsement ----------
+
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_relinked_intent_keeps_its_digests_and_is_still_held_to_them(env, pack_file, monkeypatch):
@@ -234,6 +270,7 @@ def test_a_relinked_intent_keeps_its_digests_and_is_still_held_to_them(env, pack
     def publisher(pack, intent, forge, dry_run, tracker):
         sent.append((publish._text(intent["payload"]), sorted(intent["payload"].get("attach") or [])))
         return "https://tracker.example.test/browse/1", "sent"
+
     monkeypatch.setitem(publish.TRACKER, "jira-comment", publisher)
     ticket = f"{pack['jira_project']}-4105"
     folder = f"{pack['records_dir']}/qa/{ticket}"
@@ -242,10 +279,14 @@ def test_a_relinked_intent_keeps_its_digests_and_is_still_held_to_them(env, pack
     first = _ready(pack, ticket, "jira-comment", {"issue": ticket, "body": "the first"})
     second = _ready(pack, ticket, "jira-comment", {"issue": ticket, "body_file": draft, "attach": [shot]})
     before = dict(second["endorsement"])
-    assert before["files"] == {"body_file": _sha(b"the reviewed words")} and before["attachments"] == {f"{folder}/row-2.png": _sha(b"the screenshot")}
+    assert before["files"] == {"body_file": _sha(b"the reviewed words")} and before["attachments"] == {
+        f"{folder}/row-2.png": _sha(b"the screenshot")
+    }
     moved = relink(second["id"], first["id"])
     assert moved["status"] == "endorsed" and moved["payload"]["waits_for"] == first["id"]
-    assert load_intent(second["id"])["endorsement"] == before, "only the order changed: the endorsement and its digests stay"
+    assert load_intent(second["id"])["endorsement"] == before, (
+        "only the order changed: the endorsement and its digests stay"
+    )
     assert _publish(first, pack)["ok"]
     kept = os.path.join(workspace(), load_intent(second["id"])["payload"]["body_file"])
     open(kept, "w", encoding="utf-8").write("changed after the relink")

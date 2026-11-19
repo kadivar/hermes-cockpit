@@ -1,11 +1,24 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Create and move intents. Lanes write. The gatekeeper endorses. The human publishes."""
+
 import os
 import re
 
 from .errors import CockpitError
-from .intents import OPEN_STATUSES, PUSHES, TYPES, advance, all_intents, canonical, check_ticket, load, release_seq, reserve_seq, save
+from .intents import (
+    OPEN_STATUSES,
+    PUSHES,
+    TYPES,
+    advance,
+    all_intents,
+    canonical,
+    check_ticket,
+    load,
+    release_seq,
+    reserve_seq,
+    save,
+)
 from .localrefs import find_local_refs
 from .refusals import record
 from .store import log
@@ -18,6 +31,7 @@ def _payload_text(payload) -> str:
     """The words a lane wrote into the payload. The paths of its drafts are this machine's by nature and never leave,
     and the git facts cockpit records beside them (commits, probe errors) are not sent either."""
     from .intents import FIELDS
+
     parts = []
     for key, value in (payload or {}).items():
         if isinstance(value, str) and FIELDS.get(key) not in (None, "file", "files"):
@@ -31,6 +45,7 @@ CLAIMS_FIX = re.compile(r"^\s*(fixed|done|addressed|resolved)\b", re.I)
 
 def _body_text(payload) -> str:
     from .paths import workspace
+
     text = str(payload.get("body") or "")
     path = payload.get("body_file")
     if path:
@@ -53,12 +68,24 @@ def implied_after(ticket: str, kind: str, payload, self_id: str = "") -> str:
     rows = [row for row in all_intents(ticket) if row["id"] != self_id and row.get("status") in OPEN_STATUSES]
     if kind == "jira-transition":
         names = {payload.get("issue"), payload.get("issue_from")} - {None, ""}
-        earlier = [row for row in rows
-                   if (row.get("type") == "jira-transition" and ((row.get("payload") or {}).get("issue") or (row.get("payload") or {}).get("issue_from")) in names)
-                   or (row.get("type") == "jira-create" and row["id"] == payload.get("issue_from"))]
+        earlier = [
+            row
+            for row in rows
+            if (
+                row.get("type") == "jira-transition"
+                and ((row.get("payload") or {}).get("issue") or (row.get("payload") or {}).get("issue_from")) in names
+            )
+            or (row.get("type") == "jira-create" and row["id"] == payload.get("issue_from"))
+        ]
         return earlier[-1]["id"] if earlier else ""
-    pushes = [row for row in rows if row.get("type") in PUSHES and (row.get("payload") or {}).get("repo") == payload.get("repo")
-              and not (row.get("payload") or {}).get("rebase_only") and (row.get("payload") or {}).get("sha")]
+    pushes = [
+        row
+        for row in rows
+        if row.get("type") in PUSHES
+        and (row.get("payload") or {}).get("repo") == payload.get("repo")
+        and not (row.get("payload") or {}).get("rebase_only")
+        and (row.get("payload") or {}).get("sha")
+    ]
     if not pushes:
         return ""
     if kind == "open-pr":
@@ -81,6 +108,7 @@ def _copy_files(payload, ticket: str, seq: str) -> None:
     import shutil
     from .intents import FIELDS
     from .paths import workspace
+
     folder = outbox_of(ticket)
     os.makedirs(folder, exist_ok=True)
     home = os.path.realpath(workspace())
@@ -115,9 +143,11 @@ def _copy_files(payload, ticket: str, seq: str) -> None:
 def _pr_state(ticket: str, repo: str, number) -> dict:
     """What the pull-request watch recorded about this PR, or nothing."""
     from .store import read_json
+
     if not (ticket and repo and number):
         return {}
     from .recordwrite import with_checked
+
     path = qa_of(ticket, "pr", f"{repo}-{number}.json")
     data = read_json(path)
     return with_checked("pr", path, data) if isinstance(data, dict) else {}
@@ -133,28 +163,48 @@ def _load_or_refuse(iid: str) -> dict:
 def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> None:
     """What the forge or the tracker would refuse, or would do wrongly, refused now with the reason."""
     from .forges import make, missing, needs
-    if needs(kind, payload):   # an act the pack's forge has no operation for is refused here, never at publish
+
+    if needs(kind, payload):  # an act the pack's forge has no operation for is refused here, never at publish
         forge = make(pack)
         lacking = missing(forge, kind, payload)
         if lacking:
-            raise CockpitError(f"the pack's forge ({forge.kind}) has no {lacking[0]}: a {kind} cannot be published to it")
+            raise CockpitError(
+                f"the pack's forge ({forge.kind}) has no {lacking[0]}: a {kind} cannot be published to it"
+            )
     from . import trackers
-    if trackers.needs(kind, payload):   # and the same for the pack's tracker: what it lacks is said when the intent is written
+
+    if trackers.needs(
+        kind, payload
+    ):  # and the same for the pack's tracker: what it lacks is said when the intent is written
         from .tracker import _config, capabilities
+
         lacking = trackers.missing(capabilities(pack), kind, payload)
         if lacking:
-            raise CockpitError(f"the pack's tracker ({trackers.kind_of(_config(pack))}) has no {lacking[0]}: this {kind} cannot be published to it")
+            raise CockpitError(
+                f"the pack's tracker ({trackers.kind_of(_config(pack))}) has no {lacking[0]}: this {kind} cannot be published to it"
+            )
     if kind in PUSHES:
         head = payload.get("publish_as") or payload.get("branch")
-        twin = [row for row in all_intents(ticket) if row.get("type") in PUSHES and row["id"] not in (self_id, payload.get("after"))
-                and row.get("status") in OPEN_STATUSES and (row.get("payload") or {}).get("repo") == payload.get("repo")
-                and ((row.get("payload") or {}).get("publish_as") or (row.get("payload") or {}).get("branch")) == head]
+        twin = [
+            row
+            for row in all_intents(ticket)
+            if row.get("type") in PUSHES
+            and row["id"] not in (self_id, payload.get("after"))
+            and row.get("status") in OPEN_STATUSES
+            and (row.get("payload") or {}).get("repo") == payload.get("repo")
+            and ((row.get("payload") or {}).get("publish_as") or (row.get("payload") or {}).get("branch")) == head
+        ]
         if twin:
-            raise CockpitError(f"{twin[-1]['id']} is already an open push of {payload.get('repo')} {head}: amend or drop it")
+            raise CockpitError(
+                f"{twin[-1]['id']} is already an open push of {payload.get('repo')} {head}: amend or drop it"
+            )
     if kind == "push-branch" and payload.get("rebase_only") and payload.get("after"):
-        raise CockpitError("a rebase-only push is the first of the pair; --after belongs on the content push that follows it")
+        raise CockpitError(
+            "a rebase-only push is the first of the pair; --after belongs on the content push that follows it"
+        )
     if kind == "pr-patch-apply":
         from .patchapply import rows
+
         rows(payload["threads_file"])
         if _pr_state(ticket, payload.get("repo"), payload.get("number")).get("role", "author") != "author":
             raise CockpitError(f"{payload['repo']}#{payload['number']} is not your PR: reply with a pr-comment instead")
@@ -166,9 +216,16 @@ def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> No
         if not payload.get("in_reply_to") and not (payload.get("body_file") or payload.get("body")):
             raise CockpitError("a top-level pr-comment needs --body-file")
         state = _pr_state(ticket, payload.get("repo"), payload.get("number"))
-        if payload.get("in_reply_to") and state and state.get("role", "author") == "author" and state.get("state", "open") == "open" \
-                and not state.get("merged"):
-            raise CockpitError(f"{payload['repo']}#{payload['number']} is your own open PR: its thread replies go in its pr-patch-apply, with the push")
+        if (
+            payload.get("in_reply_to")
+            and state
+            and state.get("role", "author") == "author"
+            and state.get("state", "open") == "open"
+            and not state.get("merged")
+        ):
+            raise CockpitError(
+                f"{payload['repo']}#{payload['number']} is your own open PR: its thread replies go in its pr-patch-apply, with the push"
+            )
     if kind == "pr-review-submit":
         if payload.get("review_id") and payload.get("event"):
             raise CockpitError("--review-id appends to your pending review and never submits it: drop --event")
@@ -190,7 +247,9 @@ def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> No
             raise CockpitError(f"the summary is {len(payload['summary'])} characters; this tracker takes {limit}")
     if kind == "pr-edit" and "{key}" in str(payload.get("title") or "") + str(payload.get("title_append") or ""):
         if not payload.get("issue_from") or _load_or_refuse(payload["issue_from"])["type"] != "jira-create":
-            raise CockpitError("a title with {key} needs --issue-from <the jira-create intent>: the key is read from its receipt at publish")
+            raise CockpitError(
+                "a title with {key} needs --issue-from <the jira-create intent>: the key is read from its receipt at publish"
+            )
     if kind == "jira-transition":
         if not payload.get("issue") and not payload.get("issue_from"):
             payload["issue"] = ticket
@@ -204,7 +263,9 @@ def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> No
         elif earlier["type"] not in PUSHES or not (earlier.get("payload") or {}).get("sha"):
             raise CockpitError(f"--after names a push intent with a sha ({payload['after']})")
         elif kind in PUSHES or kind == "open-pr":
-            payload["remote_sha"] = earlier["payload"]["sha"]   # the lease: the remote's tip once the earlier push is out
+            payload["remote_sha"] = earlier["payload"][
+                "sha"
+            ]  # the lease: the remote's tip once the earlier push is out
 
 
 def new_comments(ticket: str, payload) -> str:
@@ -221,13 +282,14 @@ def _probe(pack, ticket: str, kind: str, payload: dict) -> list:
     if kind not in PUSHES or not pack or not payload.get("repo"):
         return []
     from .gitpush import WorktreeMismatch, checkout, probe, rebase_proof
+
     lease = payload.get("remote_sha") if payload.get("after") else None
     payload.pop("probe_error", None)
     try:
         probe(pack, ticket, payload)
-    except WorktreeMismatch:   # not the worktree's branch or head: verify and push would refuse it, so refuse it now
+    except WorktreeMismatch:  # not the worktree's branch or head: verify and push would refuse it, so refuse it now
         raise
-    except CockpitError as exc:   # git unreadable now: verify names it, and the gatekeeper does not endorse
+    except CockpitError as exc:  # git unreadable now: verify names it, and the gatekeeper does not endorse
         payload["probe_error"] = str(exc)
     if lease is not None:
         payload["remote_sha"] = lease
@@ -245,14 +307,17 @@ def _attach_failed(pack, ticket: str, kind: str, payload: dict, created_by: str 
     if kind != "jira-comment" or str(((pack or {}).get("testflow") or {}).get("attach") or "") != "failed":
         return
     from .testflow import failed_media, results_post
+
     if not results_post(payload, pack):
         return
     wanted = failed_media(pack, ticket, str(payload.get("run") or ""))
     given = list(payload.get("attach") or [])
     stray = [item for item in given if item not in wanted]
     if stray and created_by and created_by != "human":
-        raise CockpitError(f"--attach {stray[0]}: a Test Run post attaches only the failed rows' screenshots and videos "
-                           "(testflow.attach: failed); the outbox adds them from the run's results")
+        raise CockpitError(
+            f"--attach {stray[0]}: a Test Run post attaches only the failed rows' screenshots and videos "
+            "(testflow.attach: failed); the outbox adds them from the run's results"
+        )
     payload["attach"] = wanted + stray
 
 
@@ -260,6 +325,7 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     """Check the payload's shape, copy its drafts, apply the rules, chain it, and probe a push. The reasons it waits."""
     from .gitpush import publish_name
     from .intents import check_payload
+
     payload.update(check_payload(kind, payload))
     named = payload.get("branch") or ""
     if named and pack and kind in ("push-branch", "pr-patch-apply", "open-pr") and not payload.get("publish_as"):
@@ -268,14 +334,18 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
         # A lane never asks to push a branch only the human writes: refused here, while its card is still running and
         # can push a feature branch and open a PR instead, rather than held for the human to drop.
         from .gitpush import protected
+
         target = payload.get("publish_as") or named
         if target and target in protected(pack, payload.get("repo") or ""):
-            raise CockpitError(f"{target} is a protected branch of {payload.get('repo')}: a lane pushes a feature branch "
-                               "and opens a PR into it, never the branch itself")
+            raise CockpitError(
+                f"{target} is a protected branch of {payload.get('repo')}: a lane pushes a feature branch "
+                "and opens a PR into it, never the branch itself"
+            )
     if kind == "open-pr" and not payload.get("head"):
         payload["head"] = payload.get("publish_as") or named
     _copy_files(payload, ticket, seq)
     from .sequence import check_order, check_stage
+
     check_stage(payload, self_id)
     check_order(pack, ticket, kind, payload)
     _rules(pack, ticket, kind, payload, self_id)
@@ -292,6 +362,7 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     if pack and kind in ("push-branch", "pr-patch-apply", "open-pr"):
         from .plangate import waits as gate_waits
         from .skilllog import current_card
+
         held = gate_waits(pack, current_card()[1])
         if held:
             waits.append(held)
@@ -300,6 +371,7 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     if kind == "pr-patch-apply":
         from .paths import workspace
         from .patchapply import body, rows
+
         path = outbox_of(ticket, f"{seq}-body.md")
         write_text(path, body(payload, rows(payload["threads_file"])))
         payload["body_file"] = os.path.relpath(path, workspace())
@@ -311,7 +383,11 @@ def _supersede_reviews(pack, intent) -> list:
     that are still here and not on the forge yet (pending, held, returned or endorsed, with no pending review id): the newer
     one says what the older one said and more. A review already posted on the forge, or one the human wrote, stays for the
     human. The ids dropped."""
-    if intent.get("type") != "pr-review-submit" or intent.get("created_by") == "human" or not ((pack or {}).get("outbox") or {}).get("supersede_reviews"):
+    if (
+        intent.get("type") != "pr-review-submit"
+        or intent.get("created_by") == "human"
+        or not ((pack or {}).get("outbox") or {}).get("supersede_reviews")
+    ):
         return []
     payload = intent.get("payload") or {}
     dropped = []
@@ -335,6 +411,7 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
     """A new intent, checked and probed. A refusal is recorded for the Inbox."""
     check_ticket(ticket, (pack or {}).get("ticket_pattern"))
     from .halt import refuse
+
     refuse(ticket)
     kind = canonical(kind)
     if kind not in TYPES:
@@ -343,12 +420,16 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
         refuse_unread({"type": kind, "ticket": ticket, "payload": payload})
     if kind == "ticket-done":
         # one "done, confirm?" per ticket: a second go on the same card, or a second watcher pass, finds the open one
-        waiting = [row for row in all_intents(ticket) if row.get("type") == "ticket-done" and row.get("status") in OPEN_STATUSES]
+        waiting = [
+            row
+            for row in all_intents(ticket)
+            if row.get("type") == "ticket-done" and row.get("status") in OPEN_STATUSES
+        ]
         if waiting:
             log(f"TICKET-DONE {ticket} already open as {waiting[-1]['id']}")
             return waiting[-1]
     payload = dict(payload or {})
-    seq = reserve_seq(ticket, kind)   # the number is this intent's from here: the probes below may take long
+    seq = reserve_seq(ticket, kind)  # the number is this intent's from here: the probes below may take long
     try:
         waits = _prepare(pack, ticket, kind, payload, seq, created_by=created_by)
     except CockpitError as exc:
@@ -387,6 +468,7 @@ def draft_digests(payload) -> dict:
     import hashlib
     from .intents import FIELDS
     from .paths import workspace
+
     found = {}
     for field, shape in FIELDS.items():
         value = (payload or {}).get(field)
@@ -407,7 +489,11 @@ def changed_drafts(intent) -> list:
     if not isinstance(kept, dict):
         return []
     now = draft_digests(intent.get("payload"))
-    return [field.replace("_file", "").replace("_", " ") for field in sorted({*kept, *now}) if now.get(field) != kept.get(field)]
+    return [
+        field.replace("_file", "").replace("_", " ")
+        for field in sorted({*kept, *now})
+        if now.get(field) != kept.get(field)
+    ]
 
 
 def attachment_digests(payload) -> dict:
@@ -416,6 +502,7 @@ def attachment_digests(payload) -> dict:
     file that leaves to the one that was endorsed."""
     import hashlib
     from .paths import workspace
+
     found = {}
     listed = (payload or {}).get("attach")
     for item in listed if isinstance(listed, list) else []:
@@ -442,6 +529,7 @@ def changed_attachments(intent) -> list:
 
 def _request_sweep(ticket: str) -> None:
     from .gate import request_sweep
+
     request_sweep(ticket)
 
 
@@ -467,7 +555,7 @@ def endorse(iid, risk, notes, lane, provider, model, pack=None) -> dict:
         "by": lane or "gatekeeper",
         "provider": provider,
         "model": model,
-        **({"files": drafts} if drafts else {}),   # what was read is what may leave: publish compares
+        **({"files": drafts} if drafts else {}),  # what was read is what may leave: publish compares
         **({"attachments": attached} if attached else {}),
     }
     save(intent)
@@ -484,8 +572,15 @@ def confirm(iid, pack=None) -> dict:
         raise CockpitError(f"{iid} is {intent['status']}: only a hold that waits for you is confirmed")
     if held.get("ask"):
         raise CockpitError(f"{iid} asks a question: answer it in its decision form")
-    return endorse(iid, intent.get("risk_hint") or "low", f"confirmed by the owner: {held.get('reason') or 'held'}", OWNER, "", "",
-                   pack=pack)
+    return endorse(
+        iid,
+        intent.get("risk_hint") or "low",
+        f"confirmed by the owner: {held.get('reason') or 'held'}",
+        OWNER,
+        "",
+        "",
+        pack=pack,
+    )
 
 
 # Who an intent the human confirmed is endorsed by: auto-publish leaves those to the human's own Publish.
@@ -496,6 +591,7 @@ def human_gate(what: str = "hold and drop") -> None:
     """Hold, drop and ack are human acts. A lane does not take them."""
     if os.environ.get("COCKPIT_LANE"):
         from .errors import CockpitError
+
         raise CockpitError(f"{what} stay with the human")
 
 
@@ -507,11 +603,16 @@ def hold(iid, reason, waits="human", rework="", ask="", options=None, chain=Fals
     --ask: nothing to decide, so the intent goes straight back to its lane. --ask: one question only the human answers.
     "redo with skill X loaded": back to the lane with that skill on its card."""
     intent = load(iid)
-    if intent["status"] not in ("pending", "endorsed", "held"):   # a returned intent is its lane's; one that left is not held
+    if intent["status"] not in (
+        "pending",
+        "endorsed",
+        "held",
+    ):  # a returned intent is its lane's; one that left is not held
         raise CockpitError(f"{iid} is {intent['status']}; only a pending, endorsed or held intent is held")
     if waits == "lane" and not ask and pack is not None:
         from .gate import _ticket_cards
         from .kanban import OPEN
+
         if not any(status in OPEN for _card, status, _done in _ticket_cards(pack, intent["ticket"])):
             waits = "human"
     advance(intent, "held", "gatekeeper")
@@ -527,19 +628,39 @@ def hold(iid, reason, waits="human", rework="", ask="", options=None, chain=Fals
     save(intent)
     if pack is not None and (pack.get("outbox") or {}).get("comment_card") and intent.get("card_id") and not rework:
         from .acts import note_card
-        note_card(pack, intent["card_id"], "gatekeeper", f"{iid} is held ({'waits for ' + intent['hold']['waits']}): {reason[:600]}")
+
+        note_card(
+            pack,
+            intent["card_id"],
+            "gatekeeper",
+            f"{iid} is held ({'waits for ' + intent['hold']['waits']}): {reason[:600]}",
+        )
     redo = REDO_WITH_SKILL.match(reason or "")
     named = [name for name in re.split(r"[ ,]+(?:and )?", redo.group(1)) if name and name != "and"] if redo else []
     if pack is not None and rework and not ask:
         from .gate import return_intent
+
         # the card carries the skills the hold names (a missing skill, a "redo with skill X loaded" reason)
-        return return_intent(pack, iid, f"{rework}\n\n(The gatekeeper held it: {reason[:600]})", chain=chain, actor="gatekeeper (rework)",
-                             extra_skills=list(dict.fromkeys([*(skills or ()), *named])))
+        return return_intent(
+            pack,
+            iid,
+            f"{rework}\n\n(The gatekeeper held it: {reason[:600]})",
+            chain=chain,
+            actor="gatekeeper (rework)",
+            extra_skills=list(dict.fromkeys([*(skills or ()), *named])),
+        )
     if pack is not None and redo and not ask:
         from .gate import return_intent
+
         names = named
-        return return_intent(pack, iid, f"Redo this draft with {', '.join(names)} loaded (the gatekeeper held it: {reason[:300]}), then amend.",
-                             chain=False, actor="gatekeeper (redo with skill)", extra_skills=names)
+        return return_intent(
+            pack,
+            iid,
+            f"Redo this draft with {', '.join(names)} loaded (the gatekeeper held it: {reason[:300]}), then amend.",
+            chain=False,
+            actor="gatekeeper (redo with skill)",
+            extra_skills=names,
+        )
     if rework and not ask:
         return amend(iid, summary=rework, created_by=intent.get("created_by") or "lane")
     return intent
@@ -563,7 +684,11 @@ def amend(iid, summary="", payload=None, created_by="lane", pack=None, top_level
         merged.pop("sha", None)
     seq = os.path.basename(intent["id"].split("/", 1)[1])[:3]
     try:
-        waits = _prepare(pack, intent["ticket"], intent["type"], merged, seq, self_id=iid, created_by=created_by) if pack else []
+        waits = (
+            _prepare(pack, intent["ticket"], intent["type"], merged, seq, self_id=iid, created_by=created_by)
+            if pack
+            else []
+        )
     except CockpitError as exc:
         record(intent["ticket"], intent["type"], intent.get("card_id") or "", created_by, str(exc), iid)
         raise
@@ -575,7 +700,7 @@ def amend(iid, summary="", payload=None, created_by="lane", pack=None, top_level
     intent.pop("endorsement", None)
     intent.pop("hold", None)
     advance(intent, "pending", created_by)
-    intent["amended_at"] = iso()   # a refusal of this ticket and type made before is settled by it
+    intent["amended_at"] = iso()  # a refusal of this ticket and type made before is settled by it
     save(intent)
     log(f"AMEND {iid} by {created_by}")
     if waits:
@@ -618,12 +743,16 @@ def staged_pair_refusal(iid: str, payload: dict) -> str:
         intent = load(iid)
     except FileNotFoundError:
         return ""
-    stage = str(payload["waits_for"] if "waits_for" in payload else (intent.get("payload") or {}).get("waits_for") or "").strip()
+    stage = str(
+        payload["waits_for"] if "waits_for" in payload else (intent.get("payload") or {}).get("waits_for") or ""
+    ).strip()
     if not stage:
         return ""
     same = " That is the order asked for: nothing to change." if stage == after else ""
-    return (f"{iid} is a stage: it waits for {stage} and goes out only once that is out. A stage is not also paired, so --after "
-            f"{after} is not taken.{same} To pair it instead (publish both as one act), amend with --waits-for '' --after {after}.")
+    return (
+        f"{iid} is a stage: it waits for {stage} and goes out only once that is out. A stage is not also paired, so --after "
+        f"{after} is not taken.{same} To pair it instead (publish both as one act), amend with --waits-for '' --after {after}."
+    )
 
 
 def relink(iid: str, waits_for: str, pack=None) -> dict:
@@ -631,6 +760,7 @@ def relink(iid: str, waits_for: str, pack=None) -> dict:
     Only the order changes, never what goes out, so an endorsement stays. The human's act, or the gatekeeper's; a lane
     amends its own intent with --waits-for."""
     from .sequence import check_order, check_stage
+
     lane = os.environ.get("COCKPIT_LANE") or ""
     if lane and lane != "gatekeeper":
         raise CockpitError("relink is the human's (or the gatekeeper's); a lane amends its own intent with --waits-for")
@@ -698,6 +828,7 @@ def refuse_unread(intent) -> None:
     if (intent or {}).get("type") != "pr-review-submit":
         return
     from .testflow import keep_finding
+
     payload = (intent or {}).get("payload") or {}
     read = lines_read((intent or {}).get("ticket") or "")
     for line in payload.get("cites") or []:
@@ -712,12 +843,15 @@ def verify(iid=None, head_sha=None, remote_tip=None, intent=None, pack=None) -> 
     payload = intent.get("payload") or {}
     if head_sha is None and payload.get("sha") and payload.get("repo"):
         from .worktree import head_of
+
         head_sha = head_of(intent.get("ticket") or "", payload.get("repo") or "", pack)
     if head_sha and payload.get("sha") and payload["sha"] != head_sha and intent.get("type") in PUSHES:
         problems.append("sha does not match worktree HEAD")
     if remote_tip is not None and payload.get("remote_sha") and payload["remote_sha"] != remote_tip:
         problems.append("lease moved")
-    problems.extend(f"local reference: {hit}" for hit in find_local_refs(_payload_text(payload) + "\n" + _body_text(payload), pack))
+    problems.extend(
+        f"local reference: {hit}" for hit in find_local_refs(_payload_text(payload) + "\n" + _body_text(payload), pack)
+    )
     if payload.get("rebase_only") and payload.get("content_changed"):
         problems.append("rebase mixed with content")
     problems.extend(_missing_files(payload))
@@ -728,6 +862,7 @@ def verify(iid=None, head_sha=None, remote_tip=None, intent=None, pack=None) -> 
         problems.extend(_bump_push_problems(pack, intent))
     if intent.get("type") == "pr-patch-apply" and payload.get("threads_file"):
         from .patchapply import rows
+
         try:
             rows(payload["threads_file"])
         except CockpitError as exc:
@@ -739,6 +874,7 @@ def _bump_push_problems(pack, intent) -> list:
     """With the pack's forge.bump_push_prefix, a push of a bump batch's ticket goes only to a branch with that prefix (the
     dependabot branch the bump already lives on): a bump never opens a branch of its own."""
     from .sequence import is_batch
+
     prefix = ((pack or {}).get("forge") or {}).get("bump_push_prefix") or ""
     ticket = intent.get("ticket") or ""
     if not prefix or not is_batch(pack, ticket):
@@ -752,6 +888,7 @@ def _bump_push_problems(pack, intent) -> list:
 def _missing_files(payload) -> list:
     from .intents import FIELDS
     from .paths import workspace
+
     missing = []
     for field, shape in FIELDS.items():
         if shape not in ("file", "files") or not payload.get(field):
@@ -768,12 +905,19 @@ def _run_verify(pack, repo, payload, folder) -> list:
     import subprocess
     import tempfile
     from .gitpush import source
-    head = subprocess.run(["git", "-C", folder, "rev-parse", "HEAD"], capture_output=True, text=True, check=False).stdout.strip()
+
+    head = subprocess.run(
+        ["git", "-C", folder, "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+    ).stdout.strip()
     spare = ""
     if head != payload.get("sha"):
         spare = tempfile.mkdtemp(prefix="cockpit-verify-")
-        made = subprocess.run(["git", "-C", source(pack, payload["repo"]), "worktree", "add", "-q", "--detach", spare, payload["sha"]],
-                              capture_output=True, text=True, check=False)
+        made = subprocess.run(
+            ["git", "-C", source(pack, payload["repo"]), "worktree", "add", "-q", "--detach", spare, payload["sha"]],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         if made.returncode != 0:
             return [f"verify: the pushed commit could not be checked out ({made.stderr.strip()[-200:]})"]
         folder = spare
@@ -789,21 +933,30 @@ def _run_verify(pack, repo, payload, folder) -> list:
                     # a committed file may be named like an option (--fix): as ./--fix it is a path to every tool
                     argv.extend(name if not name.startswith("-") else "./" + name for name in files)
                     continue
-                argv.append(word.replace("{base}", str(payload.get("base") or "")).replace("{sha}", str(payload.get("sha") or ""))
-                            .replace("{worktree}", folder).replace("{pack}", pack["_dir"]))
+                argv.append(
+                    word.replace("{base}", str(payload.get("base") or ""))
+                    .replace("{sha}", str(payload.get("sha") or ""))
+                    .replace("{worktree}", folder)
+                    .replace("{pack}", pack["_dir"])
+                )
             done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, check=False)
             if done.returncode != 0:
                 tail = (done.stdout + done.stderr).strip().splitlines()[-1:] or [f"exit {done.returncode}"]
                 problems.append(f"verify {os.path.basename(argv[0])} failed on the pushed range: {tail[0]}")
     finally:
         if spare:
-            subprocess.run(["git", "-C", source(pack, payload["repo"]), "worktree", "remove", "--force", spare], capture_output=True, check=False)
+            subprocess.run(
+                ["git", "-C", source(pack, payload["repo"]), "worktree", "remove", "--force", spare],
+                capture_output=True,
+                check=False,
+            )
     return problems
 
 
 def _push_problems(pack, intent) -> list:
     """The remote still at the lease, and the repo's verify commands green on the pushed range."""
     from .gitpush import checkout, remote_tip, repo_entry, source
+
     payload = intent["payload"]
     problems = []
     try:
@@ -813,9 +966,14 @@ def _push_problems(pack, intent) -> list:
     except CockpitError as exc:
         return [str(exc)]
     lease = payload.get("remote_sha") or ""
-    if tip != lease and not (payload.get("after") and tip == ((_load_or_refuse(payload["after"]).get("payload") or {}).get("remote_sha") or "")):
-        problems.append(f"the remote moved since the intent was written ({lease[:10] or 'absent'} → {tip[:10] or 'absent'}): amend it")
-    if repo.get("verify") and payload.get("sha"):   # no sha: git was not read when it was written, which verify names
+    if tip != lease and not (
+        payload.get("after")
+        and tip == ((_load_or_refuse(payload["after"]).get("payload") or {}).get("remote_sha") or "")
+    ):
+        problems.append(
+            f"the remote moved since the intent was written ({lease[:10] or 'absent'} → {tip[:10] or 'absent'}): amend it"
+        )
+    if repo.get("verify") and payload.get("sha"):  # no sha: git was not read when it was written, which verify names
         problems.extend(_run_verify(pack, repo, payload, folder))
     return problems
 
@@ -824,6 +982,7 @@ def _maybe_hold_skills(pack, intent) -> dict:
     """An intent whose lane has not loaded the type's skills is held for that lane. While the lane's card is still
     running the lane may yet load them, so the intent is deferred instead."""
     from .skilllog import missing, still_running
+
     gaps = missing(pack, intent)
     if not gaps:
         if intent.pop("skills_deferred", None) is not None:
@@ -837,8 +996,15 @@ def _maybe_hold_skills(pack, intent) -> dict:
     save(intent)
     if (pack.get("outbox") or {}).get("missing_skill") == "rework":
         # back to the lane on a card that carries the missing skills, so the redone draft is not held again for the same gap
-        return hold(intent["id"], "missing skill: " + ", ".join(gaps), waits="lane", pack=pack, chain=False,
-                    rework=f"Load {', '.join(gaps)} first, then redo this draft and amend it.", skills=gaps)
+        return hold(
+            intent["id"],
+            "missing skill: " + ", ".join(gaps),
+            waits="lane",
+            pack=pack,
+            chain=False,
+            rework=f"Load {', '.join(gaps)} first, then redo this draft and amend it.",
+            skills=gaps,
+        )
     return hold(intent["id"], "missing skill: " + ", ".join(gaps), waits="lane")
 
 
@@ -872,7 +1038,10 @@ def ci_override(pack, iid, reason: str) -> dict:
         raise CockpitError("this pack does not allow a CI override (outbox.ci_override: false)")
     intent = load(iid)
     payload = intent.get("payload") or {}
-    if intent["type"] != "pr-review-submit" or str(payload.get("event") or (intent.get("review") or {}).get("proposed_event") or "").upper() != "APPROVE":
+    if (
+        intent["type"] != "pr-review-submit"
+        or str(payload.get("event") or (intent.get("review") or {}).get("proposed_event") or "").upper() != "APPROVE"
+    ):
         raise CockpitError(f"{iid} is no approval: only an approval waits for CI")
     if intent["status"] not in ("pending", "endorsed", "held", "posted"):
         raise CockpitError(f"{iid} is {intent['status']}; only an open approval is overridden")
@@ -893,7 +1062,11 @@ def ci_override_allowed(pack) -> bool:
 def ci_overridden(intent, pack=None) -> bool:
     """The human's CI override stands for this intent's current commit, and the pack still allows overrides."""
     given = intent.get("ci_override") or {}
-    return bool(given) and ci_override_allowed(pack) and given.get("sha", "") == ((intent.get("payload") or {}).get("sha") or "")
+    return (
+        bool(given)
+        and ci_override_allowed(pack)
+        and given.get("sha", "") == ((intent.get("payload") or {}).get("sha") or "")
+    )
 
 
 def ack(iid) -> dict:

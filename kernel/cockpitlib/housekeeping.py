@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Minute housekeeping. Every step runs. One failed step fails the health record."""
+
 import json
 import os
 import re
@@ -21,7 +22,7 @@ def _db(pack):
     path = db_path((pack or {}).get("board") or "")
     if not os.path.isfile(path):
         return None
-    return read_db(path)   # read-only like every other reader: card writes go through BoardWrites
+    return read_db(path)  # read-only like every other reader: card writes go through BoardWrites
 
 
 def _report(connection, columns, card_id, title: str) -> str:
@@ -32,7 +33,7 @@ def _report(connection, columns, card_id, title: str) -> str:
         text = (got[0] or "") if got else ""
         if str(text).strip():
             return str(text)
-    ticket = ticket_of(title or "")   # the Jira key: a per-repo card is "<ticket> <repo>: …"
+    ticket = ticket_of(title or "")  # the Jira key: a per-repo card is "<ticket> <repo>: …"
     path = qa_of(ticket, "review.md")
     if not ticket or not os.path.isfile(path):
         return ""
@@ -47,11 +48,16 @@ def _owned_cards(pack) -> dict:
     """card -> the plugin that owns its kind. Housekeeping leaves those cards to that plugin."""
     from .kanban import _index
     from .registry import owned_kinds
+
     owners = owned_kinds(pack)
     if not owners:
         return {}
     kinds = _index().get(str((pack or {}).get("board") or "")) or {}
-    return {card: owners[entry["kind"]] for card, entry in kinds.items() if isinstance(entry, dict) and entry.get("kind") in owners}
+    return {
+        card: owners[entry["kind"]]
+        for card, entry in kinds.items()
+        if isinstance(entry, dict) and entry.get("kind") in owners
+    }
 
 
 def _hand_over(owned: dict, card: str) -> bool:
@@ -60,6 +66,7 @@ def _hand_over(owned: dict, card: str) -> bool:
     if not plugin:
         return False
     from .inbox import wake
+
     wake(plugin, str(card))
     return True
 
@@ -99,6 +106,7 @@ def _tester_lane(connection, ticket: str, pack) -> str:
             return str(assignee)
     from .kanban import open_cards
     from .lanes import free_lane
+
     return free_lane("tester", pack, open_cards(pack["board"]), ticket=ticket)
 
 
@@ -119,6 +127,7 @@ def return_unfinished(pack) -> str:
     writes = BoardWrites(pack["board"])
     owned = _owned_cards(pack)
     from .testflow import results_file
+
     results_name = results_file(pack)
     for card_id, title, assignee in rows:
         if _hand_over(owned, card_id):
@@ -126,12 +135,13 @@ def return_unfinished(pack) -> str:
         review = str(assignee or "").startswith("reviewer") or ": review" in str(title or "")
         if not review:
             continue
-        ticket = ticket_of(title or "")   # the Jira key: a per-repo card is "<ticket> <repo>: …"
+        ticket = ticket_of(title or "")  # the Jira key: a per-repo card is "<ticket> <repo>: …"
         results = qa_of(ticket, results_name)
         if not os.path.isfile(results):
             continue
         text = open(results, encoding="utf-8").read()
         from .testflow import results_still_open
+
         if not results_still_open(text):
             continue
         writes.assign(card_id, _tester_lane(connection, ticket, pack))
@@ -149,21 +159,35 @@ def _send_back_testers(pack) -> int:
     if wait is None:
         return 0
     from .kanban import open_card_rows
+
     writes = BoardWrites(pack["board"])
     owned = _owned_cards(pack)
     cards = []
     for card in open_card_rows(pack["board"], pack):
-        if card.get("status") != "blocked" or card.get("parked") or not str(card.get("assignee") or "").startswith("tester"):
+        if (
+            card.get("status") != "blocked"
+            or card.get("parked")
+            or not str(card.get("assignee") or "").startswith("tester")
+        ):
             continue
-        if not card.get("not_ready") or time.time() - float(card.get("blocked_at") or 0) < float(wait) or _hand_over(owned, card["id"]):
+        if (
+            not card.get("not_ready")
+            or time.time() - float(card.get("blocked_at") or 0) < float(wait)
+            or _hand_over(owned, card["id"])
+        ):
             continue
         rows = ", ".join(str(item).replace("·", " ") for item in card["not_ready"])
         video = ""
         if any(str(item).endswith("·video") for item in card["not_ready"]):
             from .testflow import video_refusal
+
             video = " " + video_refusal(pack, card["id"], str(card.get("assignee") or ""))
-        writes.comment(card["id"], "cockpit", f"Not ready for the human's review: {rows}. Finish those rows (rerun them once unblocked, make a row only a "
-                                              "person can run a 👤 row, or ask about those rows only), then ask for the review again." + video)
+        writes.comment(
+            card["id"],
+            "cockpit",
+            f"Not ready for the human's review: {rows}. Finish those rows (rerun them once unblocked, make a row only a "
+            "person can run a 👤 row, or ask about those rows only), then ask for the review again." + video,
+        )
         writes.unblock(card["id"])
         cards.append(card["id"])
     writes.flush()
@@ -173,6 +197,7 @@ def _send_back_testers(pack) -> int:
 def note_other_session(lane: str, account: str, own: str) -> dict:
     """The lane's own account is cleared once. Any other account stays a question."""
     from .paths import watch_dir
+
     folder = watch_dir()
     os.makedirs(folder, exist_ok=True)
     if account == own:
@@ -206,6 +231,7 @@ def note_other_session(lane: str, account: str, own: str) -> dict:
 def _clear_noted_session() -> int:
     """A noted own-account session is cleared once. A missing note clears nothing."""
     from .paths import watch_dir
+
     folder = watch_dir()
     path = os.path.join(folder, "own-session.json")
     if not os.path.isfile(path):
@@ -254,6 +280,7 @@ def _load_list(path) -> list:
 def _own_emails(lane: str) -> set:
     """Emails stored for this lane. A shared login is not the lane's own account."""
     from .vault import login_metadata
+
     found = set()
     for row in login_metadata(lane or ""):
         if str(row.get("lane") or "") != (lane or ""):
@@ -288,6 +315,7 @@ def _card_session_text(connection, card_id, columns) -> str:
 
 def _remember_question(lane: str, account: str) -> None:
     from .paths import watch_dir
+
     folder = watch_dir()
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "session-questions.json")
@@ -310,6 +338,7 @@ def _answer_other_session(pack) -> int:
         if "id" not in columns or "status" not in columns or "assignee" not in columns:
             return 0
         from .paths import watch_dir
+
         folder = watch_dir()
         os.makedirs(folder, exist_ok=True)
         cleared_path = os.path.join(folder, "session-cleared.json")
@@ -369,6 +398,7 @@ SETTLED_RUN = 300
 
 def _rate_path() -> str:
     from .paths import watch_dir
+
     return os.path.join(watch_dir(), "rate-limits.json")
 
 
@@ -394,6 +424,7 @@ def _save_rates(record: dict) -> None:
 def stamp_rate_limit(pack, card: str, ticket: str = "", now=None) -> dict:
     """Park a card on a rate-limit stamp. Housekeeping releases it once the stamp is stale."""
     import time
+
     moment = int(time.time() if now is None else now)
     record = _load_rates()
     entry = {"ticket": ticket, "at": moment}
@@ -439,7 +470,7 @@ def stamp_from_transcript(pack, path: str, now=None) -> str:
     return ""
 
 
-DEAD_WORKER_GRACE = 600   # seconds past its claim before a running card with no worker is handed back
+DEAD_WORKER_GRACE = 600  # seconds past its claim before a running card with no worker is handed back
 
 
 def _alive(pid) -> bool:
@@ -458,6 +489,7 @@ def reclaim_dead(pack, now=None) -> str:
     ran out more than ten minutes ago, with no heartbeat since, and whose worker process is not there. A card a plugin
     owns is its plugin's."""
     import time
+
     moment = float(time.time() if now is None else now)
     connection = _db(pack)
     if connection is None:
@@ -469,7 +501,9 @@ def reclaim_dead(pack, now=None) -> str:
         if not {"id", "status", "claim_expires", "worker_pid"} <= columns:
             return "0"
         beat = "last_heartbeat_at" if "last_heartbeat_at" in columns else "null"
-        for card, expires, pid, heartbeat in connection.execute(f"select id, claim_expires, worker_pid, {beat} from tasks where status = 'running'"):
+        for card, expires, pid, heartbeat in connection.execute(
+            f"select id, claim_expires, worker_pid, {beat} from tasks where status = 'running'"
+        ):
             try:
                 expired, last = float(expires or 0), float(heartbeat or 0)
             except (TypeError, ValueError):
@@ -487,9 +521,12 @@ def reclaim_dead(pack, now=None) -> str:
         return "0"
     writes = BoardWrites(pack["board"])
     for card in found:
-        writes.reclaim(card, "cockpit: the worker is gone (a restart or an interruption) and the claim ran out; started again")
+        writes.reclaim(
+            card, "cockpit: the worker is gone (a restart or an interruption) and the claim ran out; started again"
+        )
     writes.flush()
     from .store import log
+
     log(f"RECLAIM-DEAD {' '.join(found)}")
     return str(len(found))
 
@@ -497,6 +534,7 @@ def reclaim_dead(pack, now=None) -> str:
 def unstrand(pack, now=None) -> str:
     """A card parked on a stale rate-limit stamp becomes ready again. A fresh stamp stays."""
     import time
+
     moment = int(time.time() if now is None else now)
     cleared = set()
     connection = _db(pack)
@@ -513,7 +551,11 @@ def unstrand(pack, now=None) -> str:
                     if RATE_LIMITED not in block_reason(connection, card) or _hand_over(owned, card):
                         continue
                     entry = record.get(card)
-                    stale = isinstance(entry, dict) and isinstance(entry.get("at"), int) and moment - entry["at"] >= STALE_RATE_LIMIT
+                    stale = (
+                        isinstance(entry, dict)
+                        and isinstance(entry.get("at"), int)
+                        and moment - entry["at"] >= STALE_RATE_LIMIT
+                    )
                     if not stale:
                         continue
                     writes.unblock(card)
@@ -526,7 +568,7 @@ def unstrand(pack, now=None) -> str:
                 if moment - entry["at"] < STALE_RATE_LIMIT:
                     kept[card] = entry
                     continue
-                if str(card) in owned:   # the plugin was woken for it above, if it still waits
+                if str(card) in owned:  # the plugin was woken for it above, if it still waits
                     continue
                 if "id" in columns and str(card) not in cleared:
                     writes.unblock(str(card))
@@ -553,17 +595,22 @@ def _stale_failures(connection, columns, moment: int) -> list:
     if not {"id", "status", "last_failure_error"} <= columns:
         return []
     claim = " and claim_lock is null" if "claim_lock" in columns else ""
-    rows = connection.execute(f"select id, last_failure_error from tasks where status = 'ready'{claim} "
-                              "and coalesce(last_failure_error, '') != ''").fetchall()
+    rows = connection.execute(
+        f"select id, last_failure_error from tasks where status = 'ready'{claim} "
+        "and coalesce(last_failure_error, '') != ''"
+    ).fetchall()
     tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
     found = []
     for card, error in rows:
         if not FAILURE_STAMP.search(str(error)):
             continue
         if "task_runs" in tables:
-            run = connection.execute("select outcome, ended_at from task_runs where task_id = ? order by id desc limit 1",
-                                     (card,)).fetchone()
-            if run and (str(run[0] or "") in ("rate_limited", "crashed") or not run[1] or moment - int(run[1]) < SETTLED_RUN):
+            run = connection.execute(
+                "select outcome, ended_at from task_runs where task_id = ? order by id desc limit 1", (card,)
+            ).fetchone()
+            if run and (
+                str(run[0] or "") in ("rate_limited", "crashed") or not run[1] or moment - int(run[1]) < SETTLED_RUN
+            ):
                 continue
         found.append(str(card))
     return found
@@ -573,6 +620,7 @@ def awake(pack) -> str:
     """While a lane card runs, the pack's `awake` command holds the machine awake (a sleep ends every running lane's turn
     lease). It runs detached once per tick and is meant to outlive a tick by a little; nothing running, nothing held."""
     import subprocess
+
     argv = list(((pack or {}).get("awake") or {}).get("command") or [])
     if not argv:
         return "0"
@@ -580,7 +628,9 @@ def awake(pack) -> str:
     if connection is None:
         return "0"
     try:
-        running = connection.execute("select count(*) from tasks where status in ('running', 'in_progress', 'claimed')").fetchone()[0]
+        running = connection.execute(
+            "select count(*) from tasks where status in ('running', 'in_progress', 'claimed')"
+        ).fetchone()[0]
     except sqlite3.Error as exc:
         raise RuntimeError(str(exc)) from exc
     finally:
@@ -590,7 +640,9 @@ def awake(pack) -> str:
     if "/" in argv[0] and not os.path.isabs(argv[0]):
         argv[0] = os.path.join(pack["_dir"], argv[0])
     try:
-        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        subprocess.Popen(
+            argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+        )
     except OSError as exc:
         raise RuntimeError(f"awake: {exc}") from exc
     return str(running)
@@ -606,6 +658,7 @@ def unguard(pack, now=None) -> str:
     handed off; its card stays and the human sees it."""
     import time
     from .lanes import seats_from
+
     moment = int(time.time() if now is None else now)
     connection = _db(pack)
     if connection is None:
@@ -617,14 +670,21 @@ def unguard(pack, now=None) -> str:
         if "task_events" not in tables or "assignee" not in columns:
             return "0"
         claim = " and claim_lock is null" if "claim_lock" in columns else ""
-        for card, lane in connection.execute(f"select id, assignee from tasks where status = 'ready'{claim}").fetchall():
-            last = connection.execute("select kind, payload from task_events where task_id = ? and kind in "
-                                      "('respawn_guarded', 'unblocked', 'assigned', 'spawned') order by id desc limit 1", (card,)).fetchone()
+        for card, lane in connection.execute(
+            f"select id, assignee from tasks where status = 'ready'{claim}"
+        ).fetchall():
+            last = connection.execute(
+                "select kind, payload from task_events where task_id = ? and kind in "
+                "('respawn_guarded', 'unblocked', 'assigned', 'spawned') order by id desc limit 1",
+                (card,),
+            ).fetchone()
             if not last or last[0] != "respawn_guarded" or "active_pr" not in str(last[1] or ""):
                 continue
-            since = connection.execute("select min(created_at) from task_events where task_id = ? and kind = 'respawn_guarded' and id > "
-                                       "coalesce((select max(id) from task_events where task_id = ? and kind in ('unblocked', 'assigned', 'spawned')), 0)",
-                                       (card, card)).fetchone()[0]
+            since = connection.execute(
+                "select min(created_at) from task_events where task_id = ? and kind = 'respawn_guarded' and id > "
+                "coalesce((select max(id) from task_events where task_id = ? and kind in ('unblocked', 'assigned', 'spawned')), 0)",
+                (card, card),
+            ).fetchone()[0]
             if since is None or moment - int(since) < GUARD_SECONDS:
                 continue
             found.append((str(card), str(lane or "")))
@@ -633,6 +693,7 @@ def unguard(pack, now=None) -> str:
     finally:
         connection.close()
     from .settings import load as load_settings
+
     seats = seats_from(dict(pack, seats=load_settings(pack)["seats"]))
     owned = _owned_cards(pack)
     writes = BoardWrites(pack["board"])
@@ -646,8 +707,12 @@ def unguard(pack, now=None) -> str:
             continue
         writes.assign(card, other)
         writes.assign(card, lane)
-        writes.comment(card, "cockpit", f"unguarded: a PR link in a comment made Hermes's respawn guard hold this card (active_pr); "
-                                        f"handed to {other} and back so it runs")
+        writes.comment(
+            card,
+            "cockpit",
+            f"unguarded: a PR link in a comment made Hermes's respawn guard hold this card (active_pr); "
+            f"handed to {other} and back so it runs",
+        )
         handed += 1
     writes.flush()
     return str(handed)
@@ -675,6 +740,7 @@ def _blocked_at(connection, card: str) -> int:
 
 def return_lends(pack) -> str:
     """Take back a lend whose card ended, disappeared, blocked again, or aged out."""
+
     def status_of(card):
         connection = _db(pack)
         if connection is None:
@@ -701,6 +767,7 @@ def return_lends(pack) -> str:
 
 def _seen_logins() -> set:
     from .paths import watch_dir
+
     path = os.path.join(watch_dir(), "login-unblocked.json")
     if not os.path.isfile(path):
         return set()
@@ -715,6 +782,7 @@ def _seen_logins() -> set:
 
 def _save_logins(seen) -> None:
     from .paths import watch_dir
+
     folder = watch_dir()
     os.makedirs(folder, exist_ok=True)
     dump_json(os.path.join(folder, "login-unblocked.json"), sorted(seen))
@@ -725,7 +793,9 @@ def _credential_cards(connection, columns) -> list:
     found = []
     if "id" in columns and "status" in columns:
         rows = connection.execute("select id from tasks where status = 'blocked'").fetchall()
-        found.extend(str(row[0]) for row in rows if block_reason(connection, str(row[0])).startswith("CREDENTIALS NEEDED"))
+        found.extend(
+            str(row[0]) for row in rows if block_reason(connection, str(row[0])).startswith("CREDENTIALS NEEDED")
+        )
     tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
     if "task_comments" not in tables or "id" not in columns or "status" not in columns:
         return found
@@ -801,6 +871,7 @@ def retry_sweeps(pack) -> str:
     from .kanban import _index
     from .paths import watch_dir
     from .store import read_json, write_json
+
     connection = _db(pack)
     if connection is None:
         return "0"
@@ -814,8 +885,12 @@ def retry_sweeps(pack) -> str:
             entry = kinds.get(str(card_id)) if isinstance(kinds.get(str(card_id)), dict) else {}
             if entry.get("kind") != SWEEP_KIND or str(card_id) in seen:
                 continue
-            writes.comment(str(card_id), "cockpit", "Run again: check the outbox as it is now. An intent already held or sent "
-                           "back is done; what is still pending is yours. A command that fails twice is the human's: block again and say which.")
+            writes.comment(
+                str(card_id),
+                "cockpit",
+                "Run again: check the outbox as it is now. An intent already held or sent "
+                "back is done; what is still pending is yours. A command that fails twice is the human's: block again and say which.",
+            )
             writes.unblock(str(card_id))
             seen.add(str(card_id))
             sent += 1
@@ -833,6 +908,7 @@ def published_seen() -> set:
     """The blocks unblock_published has answered (card and block key): each is answered once."""
     from .paths import watch_dir
     from .store import read_json
+
     return set(read_json(os.path.join(watch_dir(), "publish-unblocked.json")) or [])
 
 
@@ -842,6 +918,7 @@ def unblock_published(pack) -> str:
     from .gate import publish_wait
     from .paths import watch_dir
     from .store import read_json, write_json
+
     connection = _db(pack)
     if connection is None:
         return "0"
@@ -855,7 +932,9 @@ def unblock_published(pack) -> str:
             key = _block_key(connection, str(card_id))
             if wait["open"] or not wait["out"] or key in seen:
                 continue
-            writes.comment(str(card_id), "cockpit", f"Published: {', '.join(wait['out'])}. Carry on with what waited for it.")
+            writes.comment(
+                str(card_id), "cockpit", f"Published: {', '.join(wait['out'])}. Carry on with what waited for it."
+            )
             writes.unblock(str(card_id))
             seen.add(key)
             sent += 1
@@ -871,6 +950,7 @@ def unblock_published(pack) -> str:
 
 def _has_slot(ticket: str, count: int) -> bool:
     from .slots import read_ticket
+
     if not ticket:
         return False
     for slot in range(1, count + 1):
@@ -882,6 +962,7 @@ def _has_slot(ticket: str, count: int) -> bool:
 def _unbound(count: int) -> list:
     """A free slot with no ticket. A bound slot is left."""
     from .slots import read_ticket
+
     found = []
     for slot in free_slots(count):
         if read_ticket(slot):
@@ -892,7 +973,10 @@ def _unbound(count: int) -> list:
 
 def _no_slot(title, body) -> bool:
     """A card whose environment needs no slot of this machine: the Test kickoff wrote "Environment: <name> (no slot)"."""
-    return bool(re.search(r":\s*test on staging\b", title or "", re.I) or re.search(r"^Environment: .*\(no slot\)", body or "", re.M))
+    return bool(
+        re.search(r":\s*test on staging\b", title or "", re.I)
+        or re.search(r"^Environment: .*\(no slot\)", body or "", re.M)
+    )
 
 
 def warm_waiting(pack) -> str:
@@ -918,8 +1002,8 @@ def warm_waiting(pack) -> str:
         kind = (assignee or "").split("-")[0]
         if kind not in ("worker", "tester"):
             continue
-        ticket = ticket_of(title or "")   # the Jira key: a per-repo card is "<ticket> <repo>: …"
-        if _no_slot(title, body):   # a staging run needs nothing of this machine
+        ticket = ticket_of(title or "")  # the Jira key: a per-repo card is "<ticket> <repo>: …"
+        if _no_slot(title, body):  # a staging run needs nothing of this machine
             continue
         if _has_slot(ticket, slots):
             continue
@@ -940,6 +1024,7 @@ def slot_assign(pack) -> str:
     session) gets one comment saying it waits for a slot. warm-waiting gives it a slot when one frees."""
     from .slots import read_owner, read_ticket, slot_of
     from .paths import watch_dir
+
     slots = (pack.get("seats") or {}).get("slots") or 0
     path = os.path.join(watch_dir(), "slot-assign.json")
     try:
@@ -947,6 +1032,7 @@ def slot_assign(pack) -> str:
     except (OSError, ValueError):
         told = {}
     from .kanban import board_cards
+
     commented = 0
     writes = BoardWrites(pack["board"])
     for card in board_cards(pack["board"]):
@@ -956,10 +1042,21 @@ def slot_assign(pack) -> str:
         if _no_slot(card.get("title"), card.get("body")):
             continue
         ticket = card["ticket"]
-        human = next((number for number in range(1, slots + 1) if read_ticket(number) == ticket and read_owner(number) == "human"), 0)
+        human = next(
+            (
+                number
+                for number in range(1, slots + 1)
+                if read_ticket(number) == ticket and read_owner(number) == "human"
+            ),
+            0,
+        )
         if slot_of(ticket, slots) and not human:
             continue
-        reason = f"waiting for a slot: slot {human} is the human's session" if human else "waiting for a slot: every slot is taken"
+        reason = (
+            f"waiting for a slot: slot {human} is the human's session"
+            if human
+            else "waiting for a slot: every slot is taken"
+        )
         if told.get(card["id"]) == reason:
             continue
         writes.comment(card["id"], "cockpit", reason)
@@ -975,6 +1072,7 @@ def staging_audit(pack) -> str:
     """The seat stores hold what cockpit placed and nothing else. A finding turns housekeeping red until fixed."""
     from .lanevault import audit, store_stamps
     from .paths import watch_dir
+
     stamps = store_stamps(pack)
     path = os.path.join(watch_dir(), "staging-audit.json")
     try:
@@ -1007,7 +1105,10 @@ STEPS = (
     ("unblock-published", unblock_published),
     ("retry-sweeps", retry_sweeps),
     ("rework-queued", lambda pack: __import__("cockpitlib.acts", fromlist=["rework_queued"]).rework_queued(pack)),
-    ("decompose-queued", lambda pack: __import__("cockpitlib.decompose", fromlist=["decompose_queued"]).decompose_queued(pack)),
+    (
+        "decompose-queued",
+        lambda pack: __import__("cockpitlib.decompose", fromlist=["decompose_queued"]).decompose_queued(pack),
+    ),
     ("warm-waiting", warm_waiting),
     ("slot-assign", slot_assign),
     ("staging-audit", staging_audit),
@@ -1018,7 +1119,10 @@ STEPS = (
     ("recard", recard),
     ("closeout-returned", closeout_returned),
     ("ticket-ready", ticket_ready),
-    ("release-reviewers", lambda pack: __import__("cockpitlib.acts", fromlist=["release_reviewers"]).release_reviewers(pack)),
+    (
+        "release-reviewers",
+        lambda pack: __import__("cockpitlib.acts", fromlist=["release_reviewers"]).release_reviewers(pack),
+    ),
     ("update-check", lambda pack: __import__("cockpitlib.selfupdate", fromlist=["check_if_due"]).check_if_due()),
     ("worktree-gc", lambda pack: __import__("cockpitlib.cleanup", fromlist=["run_if_due"]).run_if_due(pack)),
     # the tracker under watch while a ticket's done row waits for the human's ack (cockpitlib.trackerwatch)
@@ -1033,7 +1137,8 @@ def _locked(exc) -> bool:
     """A step that needed to open a vault entry on a machine that holds only the public key. That is the sealed
     install, not a fault: the step waits for the machine with the key."""
     from .vaultkey import VaultLocked
-    if isinstance(exc, VaultLocked):   # a passphrase or a security key the step may not use on its own
+
+    if isinstance(exc, VaultLocked):  # a passphrase or a security key the step may not use on its own
         return True
     text = str(exc).lower()
     return "no secret key" in text or "decryption failed" in text

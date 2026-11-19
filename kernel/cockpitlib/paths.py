@@ -4,6 +4,7 @@
 
 ~/.hermes is the installation: seats, crons, the vault, and vault backups.
 """
+
 import os
 
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -17,7 +18,7 @@ def binding_file() -> str:
     return os.path.join(hermes_home(), "cockpit.yaml")
 
 
-_BINDING = {}   # path -> ((mtime_ns, size), what the file said): the file is read again only when it changed
+_BINDING = {}  # path -> ((mtime_ns, size), what the file said): the file is read again only when it changed
 
 
 def load_binding():
@@ -32,6 +33,7 @@ def load_binding():
     kept = _BINDING.get(path)
     if kept is None or kept[0] != stamp:
         import yaml
+
         data = yaml.safe_load(open(path)) or {}
         kept = _BINDING[path] = (stamp, data if isinstance(data, dict) else {})
     return dict(kept[1])
@@ -45,6 +47,7 @@ def workspace() -> str:
     if bound:
         return os.path.realpath(bound)
     from .errors import NeedMigrate
+
     raise NeedMigrate()
 
 
@@ -86,6 +89,7 @@ def records_name() -> str:
     """
     import yaml
     from .errors import NeedMigrate
+
     try:
         path = pack_path()
     except NeedMigrate:
@@ -138,6 +142,7 @@ def segment(name, what: str = "name") -> str:
     """A name that is one path segment. An empty name, a dot name, or one with a separator or a NUL is refused: joined
     to a folder it would name another place."""
     from .errors import CockpitError
+
     text = name if isinstance(name, str) else ""
     if not text or text in (".", "..") or any(mark in text for mark in ("/", "\\", "\x00")):
         raise CockpitError(f"bad {what} {name!r}")
@@ -147,6 +152,7 @@ def segment(name, what: str = "name") -> str:
 def inside(root: str, *names, what: str = "name") -> str:
     """The path of those names under the root, each one segment. A path that a link takes out of the root is refused."""
     from .errors import CockpitError
+
     path = os.path.join(root, *[segment(name, what) for name in names])
     if not os.path.realpath(path).startswith(os.path.realpath(root) + os.sep):
         raise CockpitError(f"bad {what} {names[-1]!r}: it leads outside {root}")
@@ -157,9 +163,15 @@ def within(root: str, relative, what: str = "name") -> str:
     """That relative path under the root (a repository may be named group/name). One that is absolute, holds a NUL, or
     climbs or is linked out of the root is refused."""
     from .errors import CockpitError
+
     text = relative if isinstance(relative, str) else ""
     path = os.path.join(root, text)
-    if not text or "\x00" in text or os.path.isabs(text) or not os.path.realpath(path).startswith(os.path.realpath(root) + os.sep):
+    if (
+        not text
+        or "\x00" in text
+        or os.path.isabs(text)
+        or not os.path.realpath(path).startswith(os.path.realpath(root) + os.sep)
+    ):
         raise CockpitError(f"bad {what} {relative!r}")
     return path
 
@@ -169,6 +181,7 @@ def _of(root: str, key, parts, what: str) -> str:
     that leaves the root, and what is joined below it stays below it. No key at all ("" or None) is the root's own
     level, where the records that belong to no ticket live; it is never a way to another folder."""
     from .errors import CockpitError
+
     if key in ("", None):
         folder = root
     else:
@@ -178,7 +191,9 @@ def _of(root: str, key, parts, what: str) -> str:
     if not parts:
         return folder
     path = os.path.join(folder, *[str(part) for part in parts])
-    if any("\x00" in str(part) for part in parts) or not (os.path.normpath(path) + os.sep).startswith(os.path.normpath(folder) + os.sep):
+    if any("\x00" in str(part) for part in parts) or not (os.path.normpath(path) + os.sep).startswith(
+        os.path.normpath(folder) + os.sep
+    ):
         raise CockpitError(f"bad path {os.path.join(*[str(part) for part in parts])!r} under {what} {key!r}")
     return path
 

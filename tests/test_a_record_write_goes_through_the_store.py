@@ -7,6 +7,7 @@ whole or not at all (a temp file beside it, then a replace); any other write can
 kernel/cockpitlib and dashboard/cockpit for every write; each one that is not store's must be in
 tests/contract/record-writes.json, with the reason it stays as it is: no write of a shared record is on it.
 """
+
 import json
 import os
 
@@ -27,17 +28,25 @@ def _listed() -> dict:
 
 def test_every_write_outside_the_store_is_on_the_reviewed_list():
     found, listed = unlisted(scan()), _listed()
-    new = sorted(f"{file} {function}: {form} {target} (x{count}, listed x{listed.get((file, function, form, target), 0)})"
-                 for (file, function, form, target), count in found.items() if count > listed.get((file, function, form, target), 0))
-    assert new == [], ("a file is written here without store: use store.write_json, store.dump_json, store.write_text or "
-                       "store.append_line; only a file that is not a shared record goes on tests/contract/record-writes.json, "
-                       "with its reason")
+    new = sorted(
+        f"{file} {function}: {form} {target} (x{count}, listed x{listed.get((file, function, form, target), 0)})"
+        for (file, function, form, target), count in found.items()
+        if count > listed.get((file, function, form, target), 0)
+    )
+    assert new == [], (
+        "a file is written here without store: use store.write_json, store.dump_json, store.write_text or "
+        "store.append_line; only a file that is not a shared record goes on tests/contract/record-writes.json, "
+        "with its reason"
+    )
 
 
 def test_the_reviewed_list_only_shrinks():
     found, listed = unlisted(scan()), _listed()
-    gone = sorted(f"{' '.join(row)} (listed x{count}, found x{found.get(row, 0)})" for row, count in listed.items()
-                  if found.get(row, 0) < count)
+    gone = sorted(
+        f"{' '.join(row)} (listed x{count}, found x{found.get(row, 0)})"
+        for row, count in listed.items()
+        if found.get(row, 0) < count
+    )
     assert gone == [], "a listed write is gone or moved onto store: take it out of tests/contract/record-writes.json"
 
 
@@ -47,10 +56,12 @@ def test_the_reviewed_list_is_sorted_and_says_why_each_write_stays_as_it_is():
     assert keys == sorted(set(keys))
     for row in rows:
         assert set(row) == {"file", "function", "form", "target", "count", "reason"}
-        assert row["count"] >= 1 and len(row["reason"]) > 20, f"{row['file']} {row['function']}: a write that stays says why"
+        assert row["count"] >= 1 and len(row["reason"]) > 20, (
+            f"{row['file']} {row['function']}: a write that stays says why"
+        )
 
 
-SAMPLE = '''
+SAMPLE = """
 import json, os, shutil
 from pathlib import Path
 from .store import write_json, log
@@ -85,7 +96,7 @@ class Keeper:
         log("LINE")
         data.write_text("not a file")
         return inner
-'''
+"""
 
 
 def test_the_scan_finds_each_way_of_writing_and_knows_the_store():
@@ -108,11 +119,21 @@ def test_the_scan_finds_each_way_of_writing_and_knows_the_store():
         ("Keeper.keep", "Path.write_text", "data", "", False),
     ]
     counts = unlisted(hits)
-    assert counts[("sample.py", "plain", "open", "path")] == 4 and key(hits[0]) == ("sample.py", "plain", "open", "path")
+    assert counts[("sample.py", "plain", "open", "path")] == 4 and key(hits[0]) == (
+        "sample.py",
+        "plain",
+        "open",
+        "path",
+    )
     assert not any(row[1].startswith("Keeper") and row[2].startswith("store.") for row in counts)
 
 
 def test_a_mode_that_is_not_a_literal_counts_as_a_write_and_the_store_file_is_the_helper():
-    assert [hit["mode"] for hit in scan_source("x.py", "def f(p, m):\n    open(p, m)\n    open(p, mode=m)\n")] == ["m", "m"]
-    assert [hit["atomic"] for hit in scan_source("kernel/cockpitlib/store.py", "def f(p):\n    open(p, 'w')\n")] == [True]
+    assert [hit["mode"] for hit in scan_source("x.py", "def f(p, m):\n    open(p, m)\n    open(p, mode=m)\n")] == [
+        "m",
+        "m",
+    ]
+    assert [hit["atomic"] for hit in scan_source("kernel/cockpitlib/store.py", "def f(p):\n    open(p, 'w')\n")] == [
+        True
+    ]
     assert scan_source("x.py", "open(p, 'w')\n")[0]["function"] == "<module>"

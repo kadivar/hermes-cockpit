@@ -3,11 +3,21 @@
 """How many of each workflow can start. Zero refuses kickoff and names why."""
 
 
-def compute(free_slots, open_cards, seats, budget_over=False, budget_why="", test_needs_slot=True, tests_blocked="") -> dict:
+def compute(
+    free_slots, open_cards, seats, budget_over=False, budget_why="", test_needs_slot=True, tests_blocked=""
+) -> dict:
     """open_cards maps lane name to a count. seats is the pack seats mapping. `test` is a test that needs no slot of
     this machine (a staging test, when the pack says so), `test_local` one on a slot; `tests_blocked` stops both."""
     if budget_over:
-        return {"dev": 0, "test": 0, "test_local": 0, "review": 0, "question": 0, "why": budget_why or "over budget", "test_why": ""}
+        return {
+            "dev": 0,
+            "test": 0,
+            "test_local": 0,
+            "review": 0,
+            "question": 0,
+            "why": budget_why or "over budget",
+            "test_why": "",
+        }
     intake_left = _kind_free("intake", seats["intake"], open_cards)
     review_left = _kind_free("reviewer", seats["reviewer"], open_cards)
     analyst_left = _kind_free("analyst", seats["analyst"], open_cards)
@@ -34,7 +44,11 @@ def compute(free_slots, open_cards, seats, budget_over=False, budget_why="", tes
 
 def _kind_free(kind, count, open_cards) -> int:
     used = 0
-    names = [kind] + [f"{kind}-{index}" for index in range(2, count + 1)] if kind != "tester" else [f"tester-{index}" for index in range(1, count + 1)]
+    names = (
+        [kind] + [f"{kind}-{index}" for index in range(2, count + 1)]
+        if kind != "tester"
+        else [f"tester-{index}" for index in range(1, count + 1)]
+    )
     if kind == "worker":
         names = [f"worker-{index}" for index in range(1, count + 1)]
     for name in names:
@@ -46,6 +60,7 @@ def _kind_free(kind, count, open_cards) -> int:
 def refusal(mode: str, caps: dict) -> str:
     """Why this kickoff mode cannot start now, or ''."""
     from .registry import kickoff_modes
+
     return refusal_for((kickoff_modes().get(mode) or {}).get("capacity_bucket") or "dev", caps)
 
 
@@ -63,18 +78,27 @@ def refusal_for(needed: str, caps: dict) -> str:
 def caps_for(pack, seats, free: int, open_cards: dict) -> dict:
     """compute() with the pack's budget, its capacity rules and the last vault audit."""
     from .settings import budget_state
+
     budget = budget_state(pack)
     rules = (pack or {}).get("capacity") or {}
     if rules.get("waiting_holds_seat") is False:
         # The pack's choice: a card blocked on the human's answer does no work, so it does not keep another card from
         # starting. It runs again once answered, whatever the seats say then.
         from .kanban import OPEN, open_cards as counted
+
         open_cards = counted(pack["board"], tuple(status for status in OPEN if status != "blocked"))
     blocked = ""
     if rules.get("audit_blocks_tests"):
         blocked = audit_finding()
-    return compute(free, open_cards, seats, budget["over"], budget["why"], test_needs_slot=rules.get("test_needs_slot", True),
-                   tests_blocked=blocked)
+    return compute(
+        free,
+        open_cards,
+        seats,
+        budget["over"],
+        budget["why"],
+        test_needs_slot=rules.get("test_needs_slot", True),
+        tests_blocked=blocked,
+    )
 
 
 def audit_finding() -> str:
@@ -82,6 +106,7 @@ def audit_finding() -> str:
     import json
     import os
     from .paths import watch_dir
+
     try:
         record = json.load(open(os.path.join(watch_dir(), "staging-audit.json"), encoding="utf-8"))
     except (OSError, ValueError):

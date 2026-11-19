@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A release worker card and its slot: one slot runs one ticket, and a finished ticket hands its slot on."""
+
 import os
 import sys
 
@@ -18,6 +19,7 @@ def test_a_ticket_s_own_idle_slot_is_the_seat_of_its_next_card(env, pack_file, m
     from cockpitlib.kanban import place_card
     from cockpitlib.settings import load as load_settings, save as save_settings
     from cockpitlib.slots import write_owner, write_ticket
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
@@ -33,6 +35,7 @@ def test_a_ticket_s_own_idle_slot_is_the_seat_of_its_next_card(env, pack_file, m
     running = place_card(pack["board"], f"{ticket}: tester", "tester-1", kind="tester")
     import sqlite3
     from cockpitlib.kanban import db_path
+
     db = sqlite3.connect(db_path(pack["board"]))
     db.execute("update tasks set status = 'running' where id = ?", (running,))
     db.execute("update tasks set status = 'done' where id = ?", (started["card_id"],))
@@ -49,6 +52,7 @@ def test_a_ticket_s_own_idle_slot_is_the_seat_of_its_next_card(env, pack_file, m
 def _card_status(pack, card_id, status):
     import sqlite3
     from cockpitlib.kanban import db_path
+
     db = sqlite3.connect(db_path(pack["board"]))
     db.execute("update tasks set status = ? where id = ?", (status, card_id))
     db.commit()
@@ -57,7 +61,11 @@ def _card_status(pack, card_id, status):
 
 def _slot_rows(pack):
     from cockpitlib.slots import provider_for
-    return [(row["slot"], row["ticket"]) for row in provider_for(pack.get("slot_provider"), pack).status(count=pack["seats"]["slots"])]
+
+    return [
+        (row["slot"], row["ticket"])
+        for row in provider_for(pack.get("slot_provider"), pack).status(count=pack["seats"]["slots"])
+    ]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -73,6 +81,7 @@ def test_a_release_worker_card_takes_the_free_slot_and_one_slot_runs_one_ticket(
     from cockpitlib.settings import load as load_settings, save as save_settings
     from cockpitlib.slots import free_slots, read_owner, slot_of, state_dir
     from dashboard.cockpit.api import held_slots
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
@@ -84,7 +93,9 @@ def test_a_release_worker_card_takes_the_free_slot_and_one_slot_runs_one_ticket(
     assert _slot_rows(pack) == [(1, first)] and free_slots(1) == []
     assert [(row["slot"], row["ticket"]) for row in _client().get("/slots").json()["slots"]] == [(1, first)]
     assert held_slots(1) == [f"slot 1 is {first}'s"]
-    assert not os.path.isfile(os.path.join(qa(), first, "ticket.md")) and not os.path.isfile(os.path.join(qa(), first, "trace.md"))
+    assert not os.path.isfile(os.path.join(qa(), first, "ticket.md")) and not os.path.isfile(
+        os.path.join(qa(), first, "trace.md")
+    )
     # (2) another ticket's worker card has no seat while the ticket holds the only slot: the same tick, and later
     with pytest.raises(Conflict, match="no free dev seat"):
         api.start_card("worker", second, body="unit 2", policy="release")
@@ -94,8 +105,9 @@ def test_a_release_worker_card_takes_the_free_slot_and_one_slot_runs_one_ticket(
         api.start_card("worker", second, body="unit 2", policy="release")
     # (3) the first card is done: the ticket's own next worker card is seated by its idle slot, which it keeps
     _card_status(pack, started["card_id"], "done")
-    following = api.start_card("worker", first, body="unit 1 fix", policy="release",
-                               idempotency_key=f"{pack['name']}-1510-fix")
+    following = api.start_card(
+        "worker", first, body="unit 1 fix", policy="release", idempotency_key=f"{pack['name']}-1510-fix"
+    )
     assert following["card_id"] != started["card_id"] and slot_of(first, 1) == 1 and _slot_rows(pack) == [(1, first)]
     # an open card of the ticket keeps the slot from slot gc, idle or not
     old = time.time() - 24 * 3600
@@ -106,7 +118,7 @@ def test_a_release_worker_card_takes_the_free_slot_and_one_slot_runs_one_ticket(
     # (4) every card of the ticket done and the slot idle past idle_minutes: gc frees it and the other ticket starts
     _card_status(pack, following["card_id"], "done")
     open(os.path.join(state_dir(1), "last_activity"), "w", encoding="utf-8").write(str(time.time()))
-    assert slot_gc(pack) == "slot-gc 0" and slot_of(first, 1) == 1   # recently active: kept
+    assert slot_gc(pack) == "slot-gc 0" and slot_of(first, 1) == 1  # recently active: kept
     open(os.path.join(state_dir(1), "last_activity"), "w", encoding="utf-8").write(str(old))
     assert slot_gc(pack) == "slot-gc 1" and slot_of(first, 1) == 0 and free_slots(1) == [1]
     other = api.start_card("worker", second, body="unit 2", policy="release")
@@ -121,6 +133,7 @@ def test_release_cards_of_other_lanes_and_kickoff_worker_cards_take_no_slot(env,
     from cockpitlib.plan import init
     from cockpitlib.settings import load as load_settings, save as save_settings
     from cockpitlib.slots import free_slots, slot_of
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
@@ -141,7 +154,8 @@ def test_release_cards_of_other_lanes_and_kickoff_worker_cards_take_no_slot(env,
     api.start_card("worker", held, policy="release")
     assert slot_of(held, 1) == 1
     from cockpitlib.acts import archive_card
-    archive_card(pack, review["card_id"])   # the fixture's one review seat is free again
+
+    archive_card(pack, review["card_id"])  # the fixture's one review seat is free again
     again = api.start_card("review", f"{pack['jira_project']}-1525", policy="release")
     assert again["lane"].startswith("reviewer") and slot_of(held, 1) == 1
 
@@ -155,6 +169,7 @@ def test_a_worktree_pack_with_three_slots_works_its_kickoff_flow_as_before(env, 
     from cockpitlib.plan import init
     from cockpitlib.settings import load as load_settings, save as save_settings
     from cockpitlib.slots import free_slots, slot_of
+
     pack_file = PACKS[1]
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -182,6 +197,7 @@ def test_a_worktree_pack_with_three_slots_works_its_kickoff_flow_as_before(env, 
 def test_the_seat_chips_colour_follows_the_free_count(env, pack_file, monkeypatch):
     from cockpitlib.settings import load as load_settings, save as save_settings
     from cockpitlib.slots import write_owner, write_ticket
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1, "intake": 1}})
@@ -197,7 +213,9 @@ def test_the_seat_chips_colour_follows_the_free_count(env, pack_file, monkeypatc
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_card_waiting_on_the_human_keeps_its_seat_unless_the_pack_says_otherwise(env, pack_file, monkeypatch, tmp_path):
+def test_a_card_waiting_on_the_human_keeps_its_seat_unless_the_pack_says_otherwise(
+    env, pack_file, monkeypatch, tmp_path
+):
     """By default a blocked card holds its seat, as cockpit always did. A pack with capacity.waiting_holds_seat: false
     lets other cards start while one waits for an answer: one question does not freeze every lane."""
     import sqlite3
@@ -206,6 +224,7 @@ def test_a_card_waiting_on_the_human_keeps_its_seat_unless_the_pack_says_otherwi
     from cockpitlib.errors import PackError
     from cockpitlib.kanban import db_path, open_cards, place_card
     from cockpitlib.settings import load as load_settings, save as save_settings
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1, "intake": 1}})
@@ -219,9 +238,12 @@ def test_a_card_waiting_on_the_human_keeps_its_seat_unless_the_pack_says_otherwi
     relaxed = {**pack, "capacity": {**(pack.get("capacity") or {}), "waiting_holds_seat": False}}
     assert caps_for(relaxed, seats, 1, open_cards(pack["board"]))["dev"] == 1
     with pytest.raises(PackError, match="waiting_holds_seat"):
-        copied = tmp_path / "packs" / pack["name"]   # the packs/<name> layout, so @skills still resolves
+        copied = tmp_path / "packs" / pack["name"]  # the packs/<name> layout, so @skills still resolves
         shutil.copytree(os.path.dirname(pack_file), copied)
-        (copied / "pack.yaml").write_text((copied / "pack.yaml").read_text(encoding="utf-8") + "\ncapacity:\n  waiting_holds_seat: maybe\n", encoding="utf-8")
+        (copied / "pack.yaml").write_text(
+            (copied / "pack.yaml").read_text(encoding="utf-8") + "\ncapacity:\n  waiting_holds_seat: maybe\n",
+            encoding="utf-8",
+        )
         load(str(copied / "pack.yaml"))
 
 
@@ -234,6 +256,7 @@ def test_a_per_repo_card_names_its_ticket_before_the_repo_and_warms_no_second_sl
     from cockpitlib.kanban import place_card
     from cockpitlib.pack import load
     from cockpitlib.slots import read_owner, read_ticket, write_owner, write_ticket
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     shaped = dict(pack)
@@ -249,17 +272,21 @@ def test_a_per_repo_card_names_its_ticket_before_the_repo_and_warms_no_second_sl
     write_ticket(1, "TASK-8880")
     write_owner(2, "free")
     write_ticket(2, "")
-    assert warm_waiting(shaped) == "0" and warmed == []            # the ticket already holds slot 1
+    assert warm_waiting(shaped) == "0" and warmed == []  # the ticket already holds slot 1
     write_owner(1, "free")
     write_ticket(1, "")
-    assert warm_waiting(shaped) == "1" and warmed == [(2, "TASK-8880")]   # a free ticket gets a slot under its Jira key, not "TASK-8880 web-app"
+    assert warm_waiting(shaped) == "1" and warmed == [
+        (2, "TASK-8880")
+    ]  # a free ticket gets a slot under its Jira key, not "TASK-8880 web-app"
     # the review report of a per-repo card is read from qa/<ticket>/review.md
     import os
     from cockpitlib.paths import qa
+
     os.makedirs(os.path.join(qa(), "TASK-8881"), exist_ok=True)
     open(os.path.join(qa(), "TASK-8881", "review.md"), "w", encoding="utf-8").write("reviewed\n")
     import sqlite3
     from cockpitlib.kanban import db_path
+
     connection = sqlite3.connect(db_path(shaped["board"]))
     assert _report(connection, set(), "t_none", "TASK-8881 api-service: review the change (reviewer)") == "reviewed\n"
     connection.close()
@@ -272,6 +299,7 @@ def test_a_release_worker_card_whose_slot_is_still_warming_elsewhere_waits(env, 
     from cockpitlib import api, slots
     from cockpitlib.errors import Conflict
     from cockpitlib.settings import load as load_settings, save as save_settings
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
@@ -294,8 +322,17 @@ def test_a_release_ticket_done_with_its_slot_hands_it_to_the_next_release_ticket
     from cockpitlib.acts import free_ticket_slots
     from cockpitlib.errors import Conflict
     from cockpitlib.settings import load as load_settings, save as save_settings
-    from cockpitlib.slots import (RELEASE_GRACE_SECONDS, RELEASE_MARK, free_slots, read_ticket, slot_of, state_dir,
-                                  write_owner, write_ticket)
+    from cockpitlib.slots import (
+        RELEASE_GRACE_SECONDS,
+        RELEASE_MARK,
+        free_slots,
+        read_ticket,
+        slot_of,
+        state_dir,
+        write_owner,
+        write_ticket,
+    )
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
@@ -309,20 +346,20 @@ def test_a_release_ticket_done_with_its_slot_hands_it_to_the_next_release_ticket
 
     assert 30 < RELEASE_GRACE_SECONDS < 200
     started = api.start_card("worker", first, body="unit 1", policy="release")
-    assert open(mark, encoding="utf-8").read().strip() == first   # the mark names the claiming ticket
+    assert open(mark, encoding="utf-8").read().strip() == first  # the mark names the claiming ticket
     idle(200)
-    for status in ("ready", "claimed", "in_progress", "running", "blocked"):   # an open card keeps the slot
+    for status in ("ready", "claimed", "in_progress", "running", "blocked"):  # an open card keeps the slot
         _card_status(pack, started["card_id"], status)
         with pytest.raises(Conflict, match="no free dev seat"):
             api.start_card("worker", second, body="unit 2", policy="release")
         assert slot_of(first, 1) == 1
     _card_status(pack, started["card_id"], "done")
-    idle(30)   # done, but used 30 s ago: its next step (the tester card on the next tick) keeps it
+    idle(30)  # done, but used 30 s ago: its next step (the tester card on the next tick) keeps it
     with pytest.raises(Conflict, match="no free dev seat"):
         api.start_card("worker", second, body="unit 2", policy="release")
     assert slot_of(first, 1) == 1
     idle(200)
-    other = api.start_card("worker", second, body="unit 2", policy="release")   # no gc in between
+    other = api.start_card("worker", second, body="unit 2", policy="release")  # no gc in between
     assert slot_of(second, 1) == 1 and slot_of(first, 1) == 0 and other["card_id"]
     assert open(mark, encoding="utf-8").read().strip() == second
     # the 'claim' stamp went with the free: an old one would hide the slot from free_slots for ten minutes
@@ -361,6 +398,7 @@ def test_a_release_slot_handover_skips_a_locked_or_failing_slot_and_frees_only_o
     from cockpitlib.errors import Conflict
     from cockpitlib.settings import load as load_settings, save as save_settings
     from cockpitlib.slots import CockpitError, slot_of, state_dir
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
@@ -384,9 +422,11 @@ def test_a_release_slot_handover_skips_a_locked_or_failing_slot_and_frees_only_o
         holder.wait()
     for slot in (1, 2):
         os.remove(os.path.join(state_dir(slot), "lock"))
+
     # the provider's down fails: the slot is skipped, no error escapes start_card
     def broken(self, slot):
         raise CockpitError("slot down failed: boom")
+
     downs = (slots.NoneProvider.down, slots.CommandProvider.down)
     slots.NoneProvider.down = slots.CommandProvider.down = broken
     try:
@@ -403,6 +443,7 @@ def test_a_release_slot_handover_skips_a_locked_or_failing_slot_and_frees_only_o
 def _release_worker_modes(monkeypatch):
     """The supervisor's worker-lane kinds as it registers them (binding.py): dev and publish, lane worker, bucket dev."""
     from cockpitlib import api, registry
+
     monkeypatch.setattr(registry, "_kinds", {})
     monkeypatch.setattr(registry, "_modes", {})
     for kind in ("dev", "publish"):
@@ -412,8 +453,9 @@ def _release_worker_modes(monkeypatch):
 
 @pytest.mark.parametrize("slots", [1, 2])
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_release_worker_card_waits_while_another_worker_card_of_its_ticket_works_the_slot(env, pack_file, slots,
-                                                                                           monkeypatch):
+def test_a_release_worker_card_waits_while_another_worker_card_of_its_ticket_works_the_slot(
+    env, pack_file, slots, monkeypatch
+):
     """One slot runs one worker card at a time (owner rule). A ticket spanning several units gets a dev, a publish
     and a ci-check card from the supervisor: while one is ready, claimed or running on the ticket's slot, the next is
     refused 'no free dev seat' (the supervisor retries next tick), even with another slot free; once it ends, the next
@@ -422,6 +464,7 @@ def test_a_release_worker_card_waits_while_another_worker_card_of_its_ticket_wor
     from cockpitlib.errors import Conflict
     from cockpitlib.settings import load as load_settings, save as save_settings
     from cockpitlib.slots import slot_of
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": slots}})
@@ -436,7 +479,7 @@ def test_a_release_worker_card_waits_while_another_worker_card_of_its_ticket_wor
             api.start_card("publish", ticket, body="unit B", policy="release")
         assert [card["id"] for card in api.board_cards(ticket)] == [first["card_id"]]
         assert slot_of(ticket, slots) == held
-    _card_status(pack, first["card_id"], "blocked")   # waiting on an answer: no work on the slot
+    _card_status(pack, first["card_id"], "blocked")  # waiting on an answer: no work on the slot
     blocked_next = api.start_card("publish", ticket, body="unit B", policy="release")
     assert blocked_next["card_id"] and slot_of(ticket, slots) == held
     _card_status(pack, blocked_next["card_id"], "done")
@@ -453,6 +496,7 @@ def test_release_worker_cards_of_different_tickets_each_take_their_own_slot_as_b
     from cockpitlib.errors import Conflict
     from cockpitlib.settings import load as load_settings, save as save_settings
     from cockpitlib.slots import slot_of
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
@@ -468,7 +512,7 @@ def test_release_worker_cards_of_different_tickets_each_take_their_own_slot_as_b
     with pytest.raises(Conflict, match="no free dev seat"):
         api.start_card("publish", a, body="a2", policy="release")
     _card_status(pack, other["card_id"], "done")
-    with pytest.raises(Conflict, match="no free dev seat"):   # b is done; a's own card still works a's slot
+    with pytest.raises(Conflict, match="no free dev seat"):  # b is done; a's own card still works a's slot
         api.start_card("publish", a, body="a2", policy="release")
     _card_status(pack, first["card_id"], "done")
     assert api.start_card("publish", a, body="a2", policy="release")["card_id"]
@@ -482,6 +526,7 @@ def test_a_kickoff_policy_worker_card_is_not_held_by_the_release_worker_rule(env
     from cockpitlib.plan import init
     from cockpitlib.settings import load as load_settings, save as save_settings
     from cockpitlib.slots import write_owner, write_ticket
+
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})

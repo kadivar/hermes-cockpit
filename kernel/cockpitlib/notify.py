@@ -6,6 +6,7 @@
 set, so one command (hermes send --to ... --file -) can serve every event. An event goes out once per key. A failed
 send is a red notify-<event> row in the Inbox until that event next goes out.
 """
+
 import os
 import re
 import subprocess
@@ -16,8 +17,18 @@ EVENT = re.compile(r"^[a-z][a-z0-9_-]*$")
 TIMEOUT = 120
 # Every event kernel code sends, and the CI states it announces as ci_<state>. Doctor warns about a notify key outside
 # them (its command would never run); a test holds this list against the places that send.
-EVENTS = ("standup", "advisory", "ready_for_review", "updated_after_review", "tracker_comment", "pr_comments", "rereview",
-          "pr_stale", "pr_stale_review", "ticket_done")
+EVENTS = (
+    "standup",
+    "advisory",
+    "ready_for_review",
+    "updated_after_review",
+    "tracker_comment",
+    "pr_comments",
+    "rereview",
+    "pr_stale",
+    "pr_stale_review",
+    "ticket_done",
+)
 CI_STATES = ("failed", "green")
 
 
@@ -61,6 +72,7 @@ def run(pack, event: str, body: str, key: str = "", **fields) -> tuple:
 
 def _ledger_path() -> str:
     from .paths import watch_dir
+
     return os.path.join(watch_dir(), "notify-sent.json")
 
 
@@ -69,6 +81,7 @@ def notify(pack, event: str, key: str, body: str, **fields) -> dict:
     next call with the same key."""
     import json
     from .ops import _health, _health_hold
+
     path = _ledger_path()
     try:
         ledger = json.load(open(path, encoding="utf-8"))

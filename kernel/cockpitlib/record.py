@@ -12,6 +12,7 @@ Only a test kickoff card records (a tester phase inside another flow and every s
 own ticket's run folder `qa/<ticket>/<run>/evidences/videos/<scenario>-<slug>-repro.mp4`, and never over a file: a
 taken name gets -take2, -take3.
 """
+
 import base64
 import glob
 import hashlib
@@ -31,15 +32,18 @@ from .store import append_line, dump_json
 FPS = 8
 MAX_SECONDS = 180
 MAX_SECONDS_CAP = 600
-SESSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")     # Hermes 0.23 browser_exec's session names
-VIDEO = re.compile(r"^(?P<scenario>[A-Za-z0-9]{1,16})-(?P<slug>[a-z0-9]+(?:-[a-z0-9]+){0,11})-repro(?:-take(?P<take>\d+))?\.mp4$")
+SESSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")  # Hermes 0.23 browser_exec's session names
+VIDEO = re.compile(
+    r"^(?P<scenario>[A-Za-z0-9]{1,16})-(?P<slug>[a-z0-9]+(?:-[a-z0-9]+){0,11})-repro(?:-take(?P<take>\d+))?\.mp4$"
+)
 KERNEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 START_WAIT = 15.0
-IDLE_SHOT = 1.0          # seconds without a screencast frame before the recorder takes a screenshot instead
+IDLE_SHOT = 1.0  # seconds without a screencast frame before the recorder takes a screenshot instead
 STOP_WAIT = 20.0
 
 
 # ---------- who may record, and where ----------
+
 
 def _allowed(pack) -> dict:
     """The card facts of a lane allowed to record; the human (no lane) records on any ticket's run folder."""
@@ -47,23 +51,34 @@ def _allowed(pack) -> dict:
     if not lane:
         return {"lane": "", "ticket": "", "external": False, "card": "", "board": ""}
     from .browsercard import current
+
     here = current(pack)
     if here.get("release"):
-        raise CockpitError("cockpit record is not for supervisor cards (policy release): a failure video belongs to a "
-                           "test kickoff the human started")
+        raise CockpitError(
+            "cockpit record is not for supervisor cards (policy release): a failure video belongs to a "
+            "test kickoff the human started"
+        )
     if not here.get("test_kickoff"):
-        raise CockpitError("cockpit record runs only on a test kickoff card (`<ticket>: test`): a test phase inside a dev "
-                           "or another flow records no video, its screenshots are the evidence")
+        raise CockpitError(
+            "cockpit record runs only on a test kickoff card (`<ticket>: test`): a test phase inside a dev "
+            "or another flow records no video, its screenshots are the evidence"
+        )
     ticket = here.get("ticket") or ""
     external = bool(here.get("external"))
     if external:
         # the external browser only while the kickoff's loan for this ticket still runs (as the fence's external_refusal)
         from .browsercard import loan_refusal
+
         loan = loan_refusal(pack, ticket)
         if loan:
             raise CockpitError(f"cockpit record on the external browser: {loan}")
-    return {"lane": lane, "ticket": ticket, "external": external, "card": here.get("card") or "",
-            "board": str((pack or {}).get("board") or "")}
+    return {
+        "lane": lane,
+        "ticket": ticket,
+        "external": external,
+        "card": here.get("card") or "",
+        "board": str((pack or {}).get("board") or ""),
+    }
 
 
 def _session_name(session: str, lane: str, ticket: str = "") -> str:
@@ -72,7 +87,9 @@ def _session_name(session: str, lane: str, ticket: str = "") -> str:
     if not SESSION.match(session):
         raise CockpitError("--session takes the card's browser session name (letters, digits, - and _, up to 64)")
     if lane and (not ticket or session != f"{lane}-{ticket}"):
-        raise CockpitError(f"--session is this card's own browser session (\"{lane}-{ticket or '<ticket>'}\"), not {session}")
+        raise CockpitError(
+            f'--session is this card\'s own browser session ("{lane}-{ticket or "<ticket>"}"), not {session}'
+        )
     return session
 
 
@@ -82,6 +99,7 @@ def video_path(pack, out: str, ticket: str = "") -> dict:
     moves to the next -takeN; nothing is ever overwritten."""
     from .paths import qa, workspace
     from .testflow import LEGACY_RUN_PREFIX, evidence_dir, run_folders
+
     kept = evidence_dir(pack)
     raw = str(out or "").strip()
     if not raw or "\0" in raw:
@@ -99,8 +117,12 @@ def video_path(pack, out: str, ticket: str = "") -> dict:
     owner, run, name = parts[0], parts[1], parts[4]
     if ticket and owner != ticket:
         raise CockpitError(f"{owner} is not this card's ticket ({ticket})")
-    if run not in run_folders(pack, os.path.join(root, owner)) and not re.fullmatch(re.escape(LEGACY_RUN_PREFIX) + r"\d+", run):
-        raise CockpitError(f"{run} is not a test run folder of {owner} (cockpit test run-dir {owner} names the next one)")
+    if run not in run_folders(pack, os.path.join(root, owner)) and not re.fullmatch(
+        re.escape(LEGACY_RUN_PREFIX) + r"\d+", run
+    ):
+        raise CockpitError(
+            f"{run} is not a test run folder of {owner} (cockpit test run-dir {owner} names the next one)"
+        )
     if not os.path.isdir(os.path.join(root, owner, run)):
         raise CockpitError(f"no test run {run} on {owner}: record into the run the results are written to")
     match = VIDEO.match(name)
@@ -132,6 +154,7 @@ def free_name(path: str) -> str:
 
 # ---------- the browser of a session ----------
 
+
 def _home_key(path: str) -> str:
     return os.path.normcase(os.path.realpath(os.path.expanduser(path)))
 
@@ -149,7 +172,7 @@ def _devtools_port(user_data_dir: str):
 
 
 def _get_json(url: str, timeout: float = 3.0):
-    with urllib.request.urlopen(url, timeout=timeout) as answer:   # loopback only: built by this module
+    with urllib.request.urlopen(url, timeout=timeout) as answer:  # loopback only: built by this module
         return json.loads(answer.read().decode("utf-8"))
 
 
@@ -167,7 +190,10 @@ def builtin_port(lane: str, session: str):
     one wins; None when the session has no local browser running."""
     from .lanes import profile_dir
     from .paths import hermes_home
-    homes = [home for home in dict.fromkeys([_home_key(profile_dir(lane)) if lane else "", _home_key(hermes_home())]) if home]
+
+    homes = [
+        home for home in dict.fromkeys([_home_key(profile_dir(lane)) if lane else "", _home_key(hermes_home())]) if home
+    ]
     keys = [f"bu-named-{session}"] + [f"bu-named-{session}@{home}" for home in homes]
     found = []
     for home in homes:
@@ -187,10 +213,12 @@ def builtin_port(lane: str, session: str):
 def _seat_cdp_port(lane: str):
     """The port of browser.cdp_url in the seat's config.yaml (a seat whose built-in browser attaches to a CDP endpoint)."""
     from .lanes import profile_dir
+
     if not lane:
         return None
     try:
         import yaml
+
         config = yaml.safe_load(open(os.path.join(profile_dir(lane), "config.yaml"), encoding="utf-8")) or {}
     except (OSError, ValueError, ImportError):
         return None
@@ -205,8 +233,10 @@ def browser_port(pack, lane: str, session: str, external: bool) -> int:
         return int(port)
     port = builtin_port(lane, session) or _seat_cdp_port(lane)
     if not port:
-        raise CockpitError(f"no live built-in browser for session {session}: drive it with browser_exec "
-                           f"(session \"{session}\") first, then start the recording")
+        raise CockpitError(
+            f"no live built-in browser for session {session}: drive it with browser_exec "
+            f'(session "{session}") first, then start the recording'
+        )
     return int(port)
 
 
@@ -216,7 +246,11 @@ def page_target(port: int, url_contains: str = "") -> dict:
         targets = _get_json(f"http://127.0.0.1:{port}/json/list")
     except (OSError, ValueError) as exc:
         raise CockpitError(f"the browser on port {port} does not answer: {exc}") from exc
-    pages = [item for item in targets if isinstance(item, dict) and item.get("type") == "page" and item.get("webSocketDebuggerUrl")]
+    pages = [
+        item
+        for item in targets
+        if isinstance(item, dict) and item.get("type") == "page" and item.get("webSocketDebuggerUrl")
+    ]
     if url_contains:
         pages = [item for item in pages if url_contains in str(item.get("url") or "")]
         if not pages:
@@ -225,13 +259,19 @@ def page_target(port: int, url_contains: str = "") -> dict:
     chosen = (real or pages or [None])[0]
     if not chosen:
         raise CockpitError(f"the browser on port {port} has no page to record")
-    return {"ws": chosen["webSocketDebuggerUrl"], "url": str(chosen.get("url") or ""), "title": str(chosen.get("title") or "")}
+    return {
+        "ws": chosen["webSocketDebuggerUrl"],
+        "url": str(chosen.get("url") or ""),
+        "title": str(chosen.get("title") or ""),
+    }
 
 
 # ---------- state ----------
 
+
 def _state_dir() -> str:
     from .paths import watch_dir
+
     return os.path.join(watch_dir(), "record")
 
 
@@ -269,21 +309,26 @@ def _alive(pid) -> bool:
 
 # ---------- start / stop / status ----------
 
+
 def _no_secret(*texts) -> None:
     from .scrub import holds_secret
+
     if holds_secret([str(text) for text in texts if text]):
         raise CockpitError("a secret may not be part of a recording's arguments")
 
 
-def start(pack, session: str, out: str, record_id: str, on_screen: str, max_seconds: int = MAX_SECONDS,
-          url_contains: str = "") -> dict:
+def start(
+    pack, session: str, out: str, record_id: str, on_screen: str, max_seconds: int = MAX_SECONDS, url_contains: str = ""
+) -> dict:
     who = _allowed(pack)
     lane = who["lane"]
     session = _session_name(session, lane, who["ticket"])
     _no_secret(out, record_id, on_screen, url_contains)
     record_id, on_screen = str(record_id or "").strip(), " ".join(str(on_screen or "").split())
     if len(record_id) > 120:
-        raise CockpitError("--record-id names the test record this clip ran on (the new one made for this clip), up to 120")
+        raise CockpitError(
+            "--record-id names the test record this clip ran on (the new one made for this clip), up to 120"
+        )
     if len(on_screen) > 300:
         raise CockpitError("--on-screen says in one line what was on screen when the recording started, up to 300")
     seconds = int(max_seconds or MAX_SECONDS)
@@ -304,16 +349,39 @@ def start(pack, session: str, out: str, record_id: str, on_screen: str, max_seco
     frames = os.path.join(_state_dir(), f"{session}.frames")
     shutil.rmtree(frames, ignore_errors=True)
     os.makedirs(frames)
-    state = {"session": session, "lane": lane, "ticket": target["ticket"], "run": target["run"], "out": target["path"],
-             "scenario": target["scenario"], "slug": target["slug"], "record_id": record_id, "on_screen": on_screen,
-             "max_seconds": seconds, "port": port, "ws": page["ws"], "url": page["url"], "title": page["title"],
-             "external": who["external"], "frames": frames, "started": time.time(), "pid": 0,
-             "card": who["card"], "board": who["board"]}
+    state = {
+        "session": session,
+        "lane": lane,
+        "ticket": target["ticket"],
+        "run": target["run"],
+        "out": target["path"],
+        "scenario": target["scenario"],
+        "slug": target["slug"],
+        "record_id": record_id,
+        "on_screen": on_screen,
+        "max_seconds": seconds,
+        "port": port,
+        "ws": page["ws"],
+        "url": page["url"],
+        "title": page["title"],
+        "external": who["external"],
+        "frames": frames,
+        "started": time.time(),
+        "pid": 0,
+        "card": who["card"],
+        "board": who["board"],
+    }
     _write_json(state_path, state)
     log = open(os.path.join(_state_dir(), f"{session}.log"), "w", encoding="utf-8")
     code = f"import sys; sys.path.insert(0, {KERNEL!r}); from cockpitlib.record import run_recorder; run_recorder({state_path!r})"
-    child = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                             start_new_session=True, close_fds=True)
+    child = subprocess.Popen(
+        [sys.executable, "-c", code],
+        stdin=subprocess.DEVNULL,
+        stdout=log,
+        stderr=log,
+        start_new_session=True,
+        close_fds=True,
+    )
     log.close()
     state["pid"] = child.pid
     _write_json(state_path, state)
@@ -327,12 +395,19 @@ def start(pack, session: str, out: str, record_id: str, on_screen: str, max_seco
         why = _log_tail(session)
         _discard(state)
         raise CockpitError(f"the recorder did not attach to the page: {why or 'no answer from the browser'}")
-    return {"ok": True, "session": session, "recording": os.path.relpath(target["path"], _workspace()),
-            "tab": page["url"], "max_seconds": seconds, "stop": f"cockpit record stop --session {session}"}
+    return {
+        "ok": True,
+        "session": session,
+        "recording": os.path.relpath(target["path"], _workspace()),
+        "tab": page["url"],
+        "max_seconds": seconds,
+        "stop": f"cockpit record stop --session {session}",
+    }
 
 
 def _profiles() -> list:
     from .paths import hermes_home
+
     folder = os.path.join(hermes_home(), "profiles")
     names = os.listdir(folder) if os.path.isdir(folder) else []
     return sorted(names, key=len, reverse=True)
@@ -340,6 +415,7 @@ def _profiles() -> list:
 
 def _workspace() -> str:
     from .paths import workspace
+
     return workspace()
 
 
@@ -366,8 +442,15 @@ def status(session: str = "") -> dict:
         if session and state.get("session") != session:
             continue
         frames = len(glob.glob(os.path.join(glob.escape(str(state.get("frames") or "")), "*.jpg")))
-        rows.append({"session": state.get("session"), "out": state.get("out"), "running": _alive(state.get("pid")),
-                     "seconds": round(time.time() - float(state.get("started") or time.time()), 1), "frames": frames})
+        rows.append(
+            {
+                "session": state.get("session"),
+                "out": state.get("out"),
+                "running": _alive(state.get("pid")),
+                "seconds": round(time.time() - float(state.get("started") or time.time()), 1),
+                "frames": frames,
+            }
+        )
     return {"recordings": rows}
 
 
@@ -406,6 +489,7 @@ def _card_open(state: dict) -> bool:
     if not card or not board:
         return _alive(state.get("pid"))
     from .kanban import OPEN, board_cards
+
     row = next((item for item in board_cards(board) if item["id"] == card), None)
     return bool(row) and str(row.get("status") or "") in OPEN
 
@@ -441,7 +525,7 @@ def sweep(pack=None, now=None) -> dict:
         path = os.path.join(folder, name)
         if not name.endswith(".frames") or os.path.realpath(path) in named or os.path.islink(path):
             continue
-        state_path = _state_file(name[:-len(".frames")])
+        state_path = _state_file(name[: -len(".frames")])
         try:
             age = now - os.path.getmtime(path)
         except OSError:
@@ -455,9 +539,11 @@ def sweep(pack=None, now=None) -> dict:
 
 # ---------- the detached recorder ----------
 
+
 def run_recorder(state_path: str) -> None:
     """The background process: screencast frames into the frames folder until stop, the time cap, or SIGTERM."""
     from .cdpws import Closed, Socket
+
     state = json.load(open(state_path, encoding="utf-8"))
     frames = state["frames"]
     stopping = {"why": ""}
@@ -481,8 +567,10 @@ def run_recorder(state_path: str) -> None:
         shot = socket.call("Page.captureScreenshot", {"format": "jpeg", "quality": 85})
         if shot.get("data"):
             _keep(shot["data"], time.time())
-        socket.call("Page.startScreencast", {"format": "jpeg", "quality": 85, "maxWidth": 1600, "maxHeight": 1600,
-                                             "everyNthFrame": 1})
+        socket.call(
+            "Page.startScreencast",
+            {"format": "jpeg", "quality": 85, "maxWidth": 1600, "maxHeight": 1600, "everyNthFrame": 1},
+        )
         open(os.path.join(frames, "ready"), "w").close()
         while not stopping["why"]:
             if os.path.exists(os.path.join(frames, "stop")):
@@ -502,12 +590,14 @@ def run_recorder(state_path: str) -> None:
                 continue
             params = event.get("params") or {}
             _keep(params.get("data") or "", time.time())
-            socket.send({"id": 0, "method": "Page.screencastFrameAck", "params": {"sessionId": params.get("sessionId")}})
+            socket.send(
+                {"id": 0, "method": "Page.screencastFrameAck", "params": {"sessionId": params.get("sessionId")}}
+            )
         try:
             socket.call("Page.stopScreencast", {}, timeout=3)
             last = socket.call("Page.captureScreenshot", {"format": "jpeg", "quality": 85}, timeout=5)
             if last.get("data"):
-                _keep(last["data"], time.time())   # the screen as it was when the recording ended
+                _keep(last["data"], time.time())  # the screen as it was when the recording ended
         except (Closed, OSError, RuntimeError, TimeoutError):
             pass
     except (Closed, OSError, RuntimeError, TimeoutError) as exc:
@@ -515,17 +605,21 @@ def run_recorder(state_path: str) -> None:
         print(f"recorder: {exc}", flush=True)
     finally:
         socket.close()
-        _write_json(os.path.join(frames, "frames.json"), {"frames": index, "ended": time.time(), "why": stopping["why"]})
+        _write_json(
+            os.path.join(frames, "frames.json"), {"frames": index, "ended": time.time(), "why": stopping["why"]}
+        )
         open(os.path.join(frames, "done"), "w").close()
 
 
 # ---------- encode and verify ----------
+
 
 def _tool(name: str) -> str:
     found = shutil.which(name)
     if found:
         return found
     from .paths import hermes_home
+
     bundled = sorted(glob.glob(os.path.join(hermes_home(), "tools", "ffmpeg-*", "**", name), recursive=True))
     if bundled:
         return bundled[-1]
@@ -538,8 +632,14 @@ def encode(state: dict) -> dict:
     try:
         listed = json.load(open(os.path.join(frames, "frames.json"), encoding="utf-8"))
     except (OSError, ValueError):
-        listed = {"frames": [{"file": name, "t": os.path.getmtime(os.path.join(frames, name))}
-                             for name in sorted(os.listdir(frames)) if name.endswith(".jpg")], "ended": time.time()}
+        listed = {
+            "frames": [
+                {"file": name, "t": os.path.getmtime(os.path.join(frames, name))}
+                for name in sorted(os.listdir(frames))
+                if name.endswith(".jpg")
+            ],
+            "ended": time.time(),
+        }
     shots = [item for item in listed.get("frames") or [] if os.path.getsize(os.path.join(frames, item["file"])) > 0]
     if not shots:
         raise CockpitError("the recording has no frames: nothing was on screen to record (the video was not written)")
@@ -553,10 +653,38 @@ def encode(state: dict) -> dict:
     open(concat, "w", encoding="utf-8").write("\n".join(lines) + "\n")
     out = state["out"]
     temp = os.path.join(os.path.dirname(out), f".{os.path.basename(out)}.part.mp4")
-    done = subprocess.run([_tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
-                           "-i", concat, "-vf", f"fps={FPS},scale=trunc(iw/2)*2:trunc(ih/2)*2:out_range=tv,format=yuv420p",
-                           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-color_range", "tv", "-r", str(FPS), "-movflags", "+faststart", temp],
-                          capture_output=True, text=True, timeout=600, check=False)
+    done = subprocess.run(
+        [
+            _tool("ffmpeg"),
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-f",
+            "concat",
+            "-safe",
+            "0",
+            "-i",
+            concat,
+            "-vf",
+            f"fps={FPS},scale=trunc(iw/2)*2:trunc(ih/2)*2:out_range=tv,format=yuv420p",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-color_range",
+            "tv",
+            "-r",
+            str(FPS),
+            "-movflags",
+            "+faststart",
+            temp,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
     if done.returncode != 0:
         _remove(temp)
         raise CockpitError(f"ffmpeg could not encode the video: {(done.stderr or '').strip()[-300:]}")
@@ -569,8 +697,15 @@ def encode(state: dict) -> dict:
     probe = _probe(final)
     readme = _readme(state, final, probe, len(shots))
     workspace = _workspace()
-    return {"ok": True, "video": os.path.relpath(final, workspace), "readme": os.path.relpath(readme, workspace),
-            "duration": probe["duration"], "fps": FPS, "frames_captured": len(shots), "ended_by": listed.get("why") or "stopped"}
+    return {
+        "ok": True,
+        "video": os.path.relpath(final, workspace),
+        "readme": os.path.relpath(readme, workspace),
+        "duration": probe["duration"],
+        "fps": FPS,
+        "frames_captured": len(shots),
+        "ended_by": listed.get("why") or "stopped",
+    }
 
 
 def _place(temp: str, out: str) -> str:
@@ -593,9 +728,24 @@ def _remove(path: str) -> None:
 
 
 def _probe(path: str) -> dict:
-    done = subprocess.run([_tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
-                           "stream=codec_name,pix_fmt,r_frame_rate:format=duration", "-of", "json", path],
-                          capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(
+        [
+            _tool("ffprobe"),
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=codec_name,pix_fmt,r_frame_rate:format=duration",
+            "-of",
+            "json",
+            path,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
     try:
         data = json.loads(done.stdout or "{}")
     except ValueError:
@@ -605,8 +755,12 @@ def _probe(path: str) -> dict:
         duration = round(float((data.get("format") or {}).get("duration") or 0), 2)
     except ValueError:
         duration = 0.0
-    return {"codec": stream.get("codec_name"), "pix_fmt": stream.get("pix_fmt"), "rate": stream.get("r_frame_rate"),
-            "duration": duration}
+    return {
+        "codec": stream.get("codec_name"),
+        "pix_fmt": stream.get("pix_fmt"),
+        "rate": stream.get("r_frame_rate"),
+        "duration": duration,
+    }
 
 
 def playable(path: str) -> str:
@@ -614,10 +768,20 @@ def playable(path: str) -> str:
     if not os.path.isfile(path) or os.path.getsize(path) == 0:
         return "empty file"
     probe = _probe(path)
-    if probe["codec"] != "h264" or probe["pix_fmt"] != "yuv420p" or probe["rate"] != f"{FPS}/1" or probe["duration"] <= 0:
+    if (
+        probe["codec"] != "h264"
+        or probe["pix_fmt"] != "yuv420p"
+        or probe["rate"] != f"{FPS}/1"
+        or probe["duration"] <= 0
+    ):
         return f"ffprobe: {probe}"
-    decoded = subprocess.run([_tool("ffmpeg"), "-v", "error", "-i", path, "-f", "null", "-"], capture_output=True,
-                             text=True, timeout=300, check=False)
+    decoded = subprocess.run(
+        [_tool("ffmpeg"), "-v", "error", "-i", path, "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
     if decoded.returncode != 0 or decoded.stderr.strip():
         return f"decode: {(decoded.stderr or '').strip()[-200:]}"
     return ""
@@ -630,8 +794,13 @@ def _legacy_playable(path: str) -> str:
     probe = _probe(path)
     if not probe["codec"] or probe["duration"] <= 0:
         return f"ffprobe: {probe}"
-    decoded = subprocess.run([_tool("ffmpeg"), "-v", "error", "-i", path, "-f", "null", "-"], capture_output=True,
-                             text=True, timeout=300, check=False)
+    decoded = subprocess.run(
+        [_tool("ffmpeg"), "-v", "error", "-i", path, "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
     if decoded.returncode != 0 or decoded.stderr.strip():
         return f"decode: {(decoded.stderr or '').strip()[-200:]}"
     return ""
@@ -641,6 +810,7 @@ def accepted(path: str) -> str:
     """playable() for a failure video the close gate reads (a legacy .mov by _legacy_playable), cached by the file's
     mtime and size in watch/record-playable.json (beside watch/record/, whose .json files are recordings) so a gate that runs on every complete stays cheap."""
     from .paths import watch_dir
+
     try:
         stat = os.stat(path)
     except OSError:
@@ -659,7 +829,7 @@ def accepted(path: str) -> str:
     try:
         verdict = _legacy_playable(path) if path.lower().endswith(".mov") else playable(path)
     except (CockpitError, subprocess.TimeoutExpired) as exc:
-        return str(exc) or "the check timed out"   # not cached: a missing ffprobe is not the file's fault
+        return str(exc) or "the check timed out"  # not cached: a missing ffprobe is not the file's fault
     cache[key] = mark + [verdict]
     try:
         os.makedirs(os.path.dirname(cache_path), exist_ok=True)
@@ -674,17 +844,29 @@ def _readme(state: dict, video: str, probe: dict, frames: int) -> str:
     path = os.path.join(os.path.dirname(video), "README.md")
     fresh = not os.path.isfile(path)
     when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(state["started"])))
-    browser = "the external browser (test kickoff option)" if state.get("external") else f"built-in browser, session {state['session']}"
+    browser = (
+        "the external browser (test kickoff option)"
+        if state.get("external")
+        else f"built-in browser, session {state['session']}"
+    )
     lines = []
     if fresh:
-        lines += [f"# {state['ticket']} {state['run']} · failure videos", "",
-                  "One reproduction video per failed scenario, recorded with `cockpit record`.", ""]
-    lines += [f"## {os.path.basename(video)}", "",
-              f"- Scenario: #{state['scenario']} ({state['slug'].replace('-', ' ')})",
-              f"- Test record: {state.get('record_id') or '(not given)'}",
-              f"- On screen at start: {state.get('on_screen') or '(not given)'}",
-              f"- Tab at start: {state.get('url') or '?'}",
-              f"- Duration: {probe['duration']} s at {FPS} fps ({frames} frames captured), {browser}",
-              f"- Recorded: {when}" + (f" by {state['lane']}" if state.get("lane") else ""), ""]
+        lines += [
+            f"# {state['ticket']} {state['run']} · failure videos",
+            "",
+            "One reproduction video per failed scenario, recorded with `cockpit record`.",
+            "",
+        ]
+    lines += [
+        f"## {os.path.basename(video)}",
+        "",
+        f"- Scenario: #{state['scenario']} ({state['slug'].replace('-', ' ')})",
+        f"- Test record: {state.get('record_id') or '(not given)'}",
+        f"- On screen at start: {state.get('on_screen') or '(not given)'}",
+        f"- Tab at start: {state.get('url') or '?'}",
+        f"- Duration: {probe['duration']} s at {FPS} fps ({frames} frames captured), {browser}",
+        f"- Recorded: {when}" + (f" by {state['lane']}" if state.get("lane") else ""),
+        "",
+    ]
     append_line(path, "\n".join(lines) + "\n")
     return path

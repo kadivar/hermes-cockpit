@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Every built-in forge passes the one conformance suite (tests/forge_conformance.py): GitHub through the stand-in `gh`,
 and the local forge over its files and a bare repository."""
+
 import os
 import subprocess
 
@@ -33,7 +34,10 @@ class GitHubWorld(World):
         sha = _commit(self.repo, name)
         fakegh.head(self.full, name, sha)
         data = fakegh.state()
-        fakegh.repo(data, self.full).setdefault("compares", {})[f"{self.main()}...{sha}"] = {"total_commits": 1, "files": [{"filename": "one.txt"}]}
+        fakegh.repo(data, self.full).setdefault("compares", {})[f"{self.main()}...{sha}"] = {
+            "total_commits": 1,
+            "files": [{"filename": "one.txt"}],
+        }
         fakegh.save(data)
         return sha
 
@@ -65,14 +69,20 @@ class LocalWorld(World):
     def branch(self, name: str) -> str:
         sha = _commit(self.repo, name)
         folder = os.path.join(os.environ["COCKPIT_ROOT"], "repos", self.repo)
-        subprocess.run(["git", "-C", folder, "push", "-q", self.forge.remote(self.repo), "main", name], check=True, capture_output=True)
+        subprocess.run(
+            ["git", "-C", folder, "push", "-q", self.forge.remote(self.repo), "main", name],
+            check=True,
+            capture_output=True,
+        )
         return sha
 
     def draft(self, head: str) -> int:
         return self.forge.create_pr(self.repo, "A draft", "", head, "main", draft=True)["number"]
 
     def their_thread(self, number: int, body: str) -> int:
-        made = self.forge.create_review(self.repo, number, "", [{"path": "src/a.txt", "line": 1, "side": "RIGHT", "body": body}], author="reviewer")
+        made = self.forge.create_review(
+            self.repo, number, "", [{"path": "src/a.txt", "line": 1, "side": "RIGHT", "body": body}], author="reviewer"
+        )
         self.forge.submit_review(self.repo, number, made["id"], "COMMENT", "")
         return self.forge.review_comments(self.repo, number, made["id"])[0]["id"]
 
@@ -88,7 +98,7 @@ def test_every_built_in_forge_has_a_world_here():
     assert len(CHECKS) >= 12 and all(check.__name__.startswith("check_") for check in CHECKS)
 
 
-@pytest.mark.parametrize("check", CHECKS, ids=lambda check: check.__name__[len("check_"):])
+@pytest.mark.parametrize("check", CHECKS, ids=lambda check: check.__name__[len("check_") :])
 @pytest.mark.parametrize("kind", sorted(WORLDS))
 def test_a_forge_passes_the_conformance_check(env, kind, check):
     world = WORLDS[kind]()

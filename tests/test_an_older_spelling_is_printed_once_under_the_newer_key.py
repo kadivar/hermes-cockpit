@@ -3,6 +3,7 @@
 """The registry records github_org, jira_url and jira_project as older spellings of forge.org, tracker.url and
 tracker.project. The effective dump of a pack that uses the older ones is what it always was; a pack that uses only the
 newer ones has each value printed once, under the newer key, which names the spelling it also answers for."""
+
 import json
 
 import pytest
@@ -21,8 +22,15 @@ def test_the_registry_names_each_older_spelling_on_the_key_it_stands_for():
     for old, newer in PAIRS:
         assert packkeys.find(newer)["aliases"] == (old,) and packkeys.spelling_of(old) is packkeys.find(newer)
         assert packkeys.find(old)["aliases"] == () and packkeys.spelling_of(newer) is None
-        assert packkeys.find(old)["doc"].startswith(f"An accepted older spelling of {newer}: ") and old in packkeys.find(newer)["doc"]
-    assert [packkeys.label(entry) for entry in packkeys.ENTRIES if entry["aliases"]] == ["tracker.url", "tracker.project", "forge.org"]
+        assert (
+            packkeys.find(old)["doc"].startswith(f"An accepted older spelling of {newer}: ")
+            and old in packkeys.find(newer)["doc"]
+        )
+    assert [packkeys.label(entry) for entry in packkeys.ENTRIES if entry["aliases"]] == [
+        "tracker.url",
+        "tracker.project",
+        "forge.org",
+    ]
     assert packkeys.spelling_of("repos.yaml:repos[].base") is None and packkeys.spelling_of("no.such.key") is None
 
 
@@ -45,12 +53,17 @@ def test_a_pack_written_with_the_newer_spellings_prints_each_value_once_and_name
     for old, newer in PAIRS:
         assert old not in dump
         assert dump[newer] == {"value": plain[old], "source": "pack", "aliases": [old]}
-        assert f"{newer} = {json.dumps(plain[old])}  [pack; also read as {old}]" in render(pack, sources=True).splitlines()
+        assert (
+            f"{newer} = {json.dumps(plain[old])}  [pack; also read as {old}]" in render(pack, sources=True).splitlines()
+        )
         assert f"{newer} = {json.dumps(plain[old])}" in render(pack).splitlines()
     assert [key for key, row in dump.items() if "aliases" in row] == sorted(newer for _, newer in PAIRS)
     assert json.loads(render(pack, sources=True, as_json=True)) == dump
     # another key whose default is an older spelling still resolves, from the newer one
-    assert _Dump(_files(pack)).lookup("jira_url") == plain["jira_url"] and _Dump(_files(pack)).lookup("github_org") == plain["github_org"]
+    assert (
+        _Dump(_files(pack)).lookup("jira_url") == plain["jira_url"]
+        and _Dump(_files(pack)).lookup("github_org") == plain["github_org"]
+    )
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -59,8 +72,12 @@ def test_explain_of_either_spelling_answers_whichever_the_pack_used(pack_file, t
     pack = load(_copy(pack_file, tmp_path, _newer))
     for old, newer in PAIRS:
         asked_old, asked_new = explain(pack, old), explain(pack, newer)
-        assert asked_old["key"] == old and asked_old["values"] == {newer: {"value": plain[old], "source": "pack", "aliases": [old]}}
-        assert asked_new["values"] == asked_old["values"] and asked_new["aliases"] == [old] and "aliases" not in asked_old
+        assert asked_old["key"] == old and asked_old["values"] == {
+            newer: {"value": plain[old], "source": "pack", "aliases": [old]}
+        }
+        assert (
+            asked_new["values"] == asked_old["values"] and asked_new["aliases"] == [old] and "aliases" not in asked_old
+        )
         assert f"{newer} = {json.dumps(plain[old])}  [pack]" in render_explain(asked_old)
         assert explain(plain, old)["values"] == {old: {"value": plain[old], "source": "pack"}}
         assert explain(plain, newer)["values"] == {newer: {"value": plain[old], "source": "default"}}

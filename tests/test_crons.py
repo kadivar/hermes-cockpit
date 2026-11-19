@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Cron scripts find cockpit without PATH, and state-commit writes local commits only."""
+
 import json
 import os
 import subprocess
@@ -29,14 +30,19 @@ def test_state_commit_is_local_and_quiet(env):
     pack = load(os.environ["COCKPIT_PACK"])
     assert state_commit(pack) == "HOLD no git workspace"
     from cockpitlib.ops import workspace_watch
+
     assert workspace_watch(pack) == "no git workspace"
-    health = json.load(open(os.path.join(str(env["workspace"]), "hermes", "watch", "workspace-watch.json"), encoding="utf-8"))
+    health = json.load(
+        open(os.path.join(str(env["workspace"]), "hermes", "watch", "workspace-watch.json"), encoding="utf-8")
+    )
     assert health["ok"] is False and health["summary"] == "no git workspace"
     os.remove(os.path.join(str(env["workspace"]), "hermes", "watch", "workspace-watch.json"))
     assert pack["workspace_branch"] == "master"
     root = str(env["workspace"])
     _git(root, "init", "-b", "master")
-    git_dir = subprocess.run(["git", "-C", root, "rev-parse", "--git-dir"], check=True, capture_output=True, text=True).stdout.strip()
+    git_dir = subprocess.run(
+        ["git", "-C", root, "rev-parse", "--git-dir"], check=True, capture_output=True, text=True
+    ).stdout.strip()
     if not os.path.isabs(git_dir):
         git_dir = os.path.join(root, git_dir)
     for name in ("index.lock", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"):
@@ -78,11 +84,15 @@ def test_state_commit_is_local_and_quiet(env):
     assert "TASK-200" in made and "api-1.json" in made and "receipt log" in made
     logged = subprocess.run(["git", "-C", root, "log", "--oneline"], check=True, capture_output=True, text=True).stdout
     assert "TASK-200" in logged and "api-1.json" in logged
-    assert "origin" not in subprocess.run(["git", "-C", root, "remote"], check=True, capture_output=True, text=True).stdout
+    assert (
+        "origin" not in subprocess.run(["git", "-C", root, "remote"], check=True, capture_output=True, text=True).stdout
+    )
     open(receipt, "a", encoding="utf-8").write("two\n")
     _old(receipt)
     assert "within the hour" in state_commit(pack, quiet_seconds=0)
-    status = subprocess.run(["git", "-C", root, "status", "--porcelain"], check=True, capture_output=True, text=True).stdout
+    status = subprocess.run(
+        ["git", "-C", root, "status", "--porcelain"], check=True, capture_output=True, text=True
+    ).stdout
     assert "README" in status and "hermes/watch/" in status and "_sweep.requested" in status
     _git(root, "checkout", "-b", "elsewhere")
     held = os.path.join(root, "hermes", "qa", "TASK-300", "held.txt")
@@ -93,9 +103,15 @@ def test_state_commit_is_local_and_quiet(env):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from dashboard.cockpit.api import router
+
     text = workspace_watch(pack)
     assert text == "workspace is on elsewhere; workspace-watch commits only on master"
-    assert "TASK-300" not in subprocess.run(["git", "-C", root, "log", "--oneline"], check=True, capture_output=True, text=True).stdout
+    assert (
+        "TASK-300"
+        not in subprocess.run(
+            ["git", "-C", root, "log", "--oneline"], check=True, capture_output=True, text=True
+        ).stdout
+    )
     health = json.load(open(os.path.join(root, "hermes", "watch", "workspace-watch.json"), encoding="utf-8"))
     assert health["ok"] is False and health["fails"] == 1
     app = FastAPI()
@@ -120,14 +136,20 @@ def test_a_pack_with_no_branch_does_not_commit(env):
     open(note, "w", encoding="utf-8").write("x\n")
     _old(note)
     from cockpitlib.ops import workspace_watch
+
     text = workspace_watch({"board": "acme", "name": "bare"})
-    assert text == "workspace-watch: records stay uncommitted (the pack names no workspace_branch)"   # a choice, not a fault
+    assert (
+        text == "workspace-watch: records stay uncommitted (the pack names no workspace_branch)"
+    )  # a choice, not a fault
     assert "master" not in text
     from cockpitlib.paths import watch_dir
+
     assert json.load(open(os.path.join(watch_dir(), "workspace-watch.json"), encoding="utf-8"))["ok"] is True
     logged = subprocess.run(["git", "-C", root, "log", "--oneline"], check=True, capture_output=True, text=True).stdout
     assert "TASK-100" not in logged
-    status = subprocess.run(["git", "-C", root, "status", "--porcelain"], check=True, capture_output=True, text=True).stdout
+    status = subprocess.run(
+        ["git", "-C", root, "status", "--porcelain"], check=True, capture_output=True, text=True
+    ).stdout
     assert "hermes/" in status
 
 
@@ -140,7 +162,11 @@ def test_retired_cron_name_and_stale_script(env, monkeypatch):
     assert retired_job_ids(path) == []
     open(path, "w", encoding="utf-8").write("[]")
     assert retired_job_ids(path) == []
-    open(path, "w", encoding="utf-8").write(json.dumps({"jobs": [{"name": "rc-watch", "id": "abc"}, {"name": "ci-watch", "id": "def"}, {"name": "rc-watch"}]}))
+    open(path, "w", encoding="utf-8").write(
+        json.dumps(
+            {"jobs": [{"name": "rc-watch", "id": "abc"}, {"name": "ci-watch", "id": "def"}, {"name": "rc-watch"}]}
+        )
+    )
     calls = []
 
     def runner(argv):
@@ -159,6 +185,7 @@ def test_retired_cron_name_and_stale_script(env, monkeypatch):
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
     monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: "")
     from cockpitlib.setup import _retire_crons
+
     _retire_crons()
     monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: "/bin/hermes")
 
@@ -178,18 +205,29 @@ def test_the_entry_points_run_on_a_bare_path(env):
     bare = dict(os.environ, PATH="/usr/bin:/bin")
     done = subprocess.run([os.path.join(root, "bin", "cockpit")], capture_output=True, text=True, env=bare)
     assert done.returncode == 2 and "usage" in (done.stdout + done.stderr).lower(), done.stderr[-400:]
-    hook = subprocess.run([os.path.join(root, "hooks", "egress.py")], input='{"tool":"terminal","tool_input":{"command":"git status"}}', capture_output=True, text=True, env=bare)
+    hook = subprocess.run(
+        [os.path.join(root, "hooks", "egress.py")],
+        input='{"tool":"terminal","tool_input":{"command":"git status"}}',
+        capture_output=True,
+        text=True,
+        env=bare,
+    )
     assert hook.returncode == 0, hook.stderr[-400:]
 
 
 def test_a_bare_path_gets_the_users_bin_folders(tmp_path):
     """A helper's probe started from cron must find a tool in ~/bin (kubectl, say): without it a healthy stack reads down."""
     import sys
+
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     (tmp_path / "bin").mkdir()
     script = f"import os, runpy; runpy.run_path({os.path.join(root, 'bin', 'cockpit')!r}, run_name='entry'); print(os.environ['PATH'])"
-    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
-                          env=dict(os.environ, PATH="/usr/bin:/bin", HOME=str(tmp_path)))
+    done = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env=dict(os.environ, PATH="/usr/bin:/bin", HOME=str(tmp_path)),
+    )
     parts = done.stdout.strip().splitlines()[-1].split(os.pathsep)
     assert parts[:2] == ["/usr/bin", "/bin"] and str(tmp_path / "bin") in parts, done.stderr[-400:]
 
@@ -197,9 +235,11 @@ def test_a_bare_path_gets_the_users_bin_folders(tmp_path):
 def test_the_slot_cleanup_cadence_comes_from_the_pack():
     """slots.gc_minutes: a pack whose tickets finish often frees a slot within minutes; without it the job stays hourly."""
     from cockpitlib.setup import cron_schedule
+
     assert cron_schedule({"slots": {"gc_minutes": 10}}, "slot-gc", "1h") == "10m"
     assert cron_schedule({"slots": {}}, "slot-gc", "1h") == "1h" and cron_schedule({}, "slot-gc", "1h") == "1h"
     import pytest
     from cockpitlib.pack import PackError, _slots
+
     with pytest.raises(PackError, match="gc_minutes"):
         _slots({"slots": {"provider": "command", "commands": {}, "gc_minutes": 0}})

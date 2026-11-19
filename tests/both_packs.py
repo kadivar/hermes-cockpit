@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """What the tests that run over both fixture packs share: the packs, a client of the routes, and stand-ins."""
+
 import os
 import re
 
@@ -27,14 +28,17 @@ def _client():
 
 
 # Each fixture's plugin adds its own card kind and kickoff mode, and the pack sends that mode to a seat of its choice.
-PLUGIN_MODES = {"acme": ("ledger-view", "ledger-close", "{ticket}: ledger close", "ledger", "question", "reviewer"),
-                "bravo": ("trace-tap", "trace-sample", "{ticket}: trace sample", "trace", "dev", "tester")}
+PLUGIN_MODES = {
+    "acme": ("ledger-view", "ledger-close", "{ticket}: ledger close", "ledger", "question", "reviewer"),
+    "bravo": ("trace-tap", "trace-sample", "{ticket}: trace sample", "trace", "dev", "tester"),
+}
 
 
 def _plugged(pack_file, tmp_path) -> str:
     """A copy of the fixture whose plugin block registers the plugin's card kind and kickoff mode."""
     import shutil
     import yaml
+
     name = os.path.basename(os.path.dirname(pack_file))
     plugin, kind, title, flow, bucket, lane = PLUGIN_MODES[name]
     copied = tmp_path / "packs" / name
@@ -42,8 +46,16 @@ def _plugged(pack_file, tmp_path) -> str:
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
     block = raw["plugins"][plugin]
     block["card_kinds"] = {kind: {"title": title, "flow": flow, "role": "analyst"}}
-    block["kickoff_modes"] = {kind: {"lane_kind": "analyst", "capacity_bucket": bucket, "title_kind": kind, "preflight": [],
-                                     "text": f"{plugin} starts {kind}", "label": f"{kind} → {lane}"}}
+    block["kickoff_modes"] = {
+        kind: {
+            "lane_kind": "analyst",
+            "capacity_bucket": bucket,
+            "title_kind": kind,
+            "preflight": [],
+            "text": f"{plugin} starts {kind}",
+            "label": f"{kind} → {lane}",
+        }
+    }
     raw["kickoff"] = {"lanes": {kind: lane}}
     (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return str(copied / "pack.yaml")
@@ -117,6 +129,7 @@ def _notified():
 def _parents(pack, card):
     import sqlite3
     from cockpitlib.kanban import db_path
+
     connection = sqlite3.connect(db_path(pack["board"]))
     found = [row[0] for row in connection.execute("select parent_id from task_links where child_id = ?", (card,))]
     connection.close()

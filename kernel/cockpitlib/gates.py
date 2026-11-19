@@ -7,6 +7,7 @@ failing tests; `--baseline` records the names already failing on this ticket's s
 ones. The exit code is the gate's own. One run per ticket at a time; a gate command already running in one of the
 ticket's checkouts (even one started outside cockpit) counts.
 """
+
 import json
 import os
 import re
@@ -61,7 +62,7 @@ def _is_gate(argv, command: str) -> bool:
     if argv[0] == command:
         return True
     parts = command.split()
-    if parts and argv[:len(parts)] == parts:
+    if parts and argv[: len(parts)] == parts:
         return True
     return False
 
@@ -87,7 +88,10 @@ def _outside(command: str, roots) -> bool:
             if inside(cwd) and _is_gate(argv, command):
                 return True
         return False
-    for pid, argv in _ps_processes():   # no /proc (macOS): ps lists every command line; lsof answers one matching process's folder
+    for (
+        pid,
+        argv,
+    ) in _ps_processes():  # no /proc (macOS): ps lists every command line; lsof answers one matching process's folder
         if pid == me or not _is_gate(argv, command):
             continue
         cwd = _cwd_of(pid)
@@ -99,7 +103,9 @@ def _outside(command: str, roots) -> bool:
 def _ps_processes() -> list:
     """(pid, argv) for every process, from `ps`. A `bash -c <script>` keeps the script as one argv word, as /proc reports it."""
     try:
-        out = subprocess.run(["ps", "-axo", "pid=,args="], capture_output=True, text=True, check=False, timeout=5).stdout
+        out = subprocess.run(
+            ["ps", "-axo", "pid=,args="], capture_output=True, text=True, check=False, timeout=5
+        ).stdout
     except (OSError, subprocess.TimeoutExpired):
         return []
     rows = []
@@ -117,7 +123,9 @@ def _ps_processes() -> list:
 def _cwd_of(pid: int) -> str:
     """A process's working folder through lsof, or "" when lsof is missing or the process is gone."""
     try:
-        out = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True, check=False, timeout=5).stdout
+        out = subprocess.run(
+            ["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True, check=False, timeout=5
+        ).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ""
     for line in out.splitlines():
@@ -146,6 +154,7 @@ def stop_gate(ticket: str) -> str:
     if not record:
         return ""
     from .slots import _stop_pid
+
     for pid in (record.get("child"), record.get("pid")):
         if pid and int(pid) != os.getpid():
             _stop_pid(int(pid))
@@ -165,6 +174,7 @@ def _gate_folder(pack, repo, ticket: str) -> str:
 
 def _slot_key(ticket: str) -> str:
     from .slots import slot_of
+
     number = slot_of(ticket)
     return f"slot-{number}" if number else "no-slot"
 
@@ -200,6 +210,7 @@ def run_gates(pack, repo_name: str = "", record_baseline: bool = False, run_id: 
     the caller's card's; each gate runs with COCKPIT_TICKET set to it."""
     from .skilllog import current_ticket
     from .slots import touch_ticket
+
     ticket = ticket or current_ticket()
     repos = _repos(pack, repo_name)
     if repo_name and not repos:
@@ -248,6 +259,7 @@ def _ticket_repos(repos, roots, ticket: str) -> tuple:
     if not ticket:
         return repos, roots
     from .paths import workspace
+
     base = os.path.realpath(workspace())
     kept = [(repo, root) for repo, root in zip(repos, roots) if os.path.realpath(root) != base]
     if not kept:
@@ -266,9 +278,15 @@ def _run(pack, repos, roots, log_path, record, ticket) -> tuple:
                 ran = True
                 log.write(f"$ ({repo.get('name')}) {command}\n")
                 log.flush()
-                proc = subprocess.Popen(["bash", "-o", "pipefail", "-c", command], cwd=folder, stdout=subprocess.PIPE,
-                                        stderr=subprocess.STDOUT, text=True, start_new_session=True,
-                                        env={**os.environ, "COCKPIT_TICKET": ticket} if ticket else None)
+                proc = subprocess.Popen(
+                    ["bash", "-o", "pipefail", "-c", command],
+                    cwd=folder,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    start_new_session=True,
+                    env={**os.environ, "COCKPIT_TICKET": ticket} if ticket else None,
+                )
                 record["child"] = proc.pid
                 _write(_record_path(ticket, record["id"]), record)
                 output, _ = proc.communicate()
@@ -276,7 +294,10 @@ def _run(pack, repos, roots, log_path, record, ticket) -> tuple:
                 log.flush()
                 status = proc.returncode if proc.returncode is not None else 1
                 tail = (output or "").strip().splitlines()[-1:] or [""]
-                lines.append(f"{repo.get('name')}: {'ok' if status == 0 else 'failed'} {command}" + (f" — {tail[0]}" if tail[0] else ""))
+                lines.append(
+                    f"{repo.get('name')}: {'ok' if status == 0 else 'failed'} {command}"
+                    + (f" — {tail[0]}" if tail[0] else "")
+                )
                 failing += [name for name in _failures(repo, output or "") if name not in failing]
                 if status != 0 and not code:
                     code = status
@@ -289,6 +310,7 @@ def start_background(pack, repo_name: str = "", record_baseline: bool = False) -
     """Start the run in its own session and answer its id at once. `cockpit gate --wait ID` collects it."""
     from .paths import PLUGIN_ROOT
     from .skilllog import current_ticket
+
     ticket = current_ticket()
     live = _running(ticket)
     if live:
@@ -301,16 +323,25 @@ def start_background(pack, repo_name: str = "", record_baseline: bool = False) -
         argv.append("--baseline")
     os.makedirs(gates_dir(ticket), exist_ok=True)
     env = {**os.environ, "COCKPIT_TICKET": ticket}
-    child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             start_new_session=True, env=env)
-    _write(_record_path(ticket, run_id), {"id": run_id, "ticket": ticket, "pid": child.pid, "status": "running",
-                                          "started": int(time.time())})
+    child = subprocess.Popen(
+        argv,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        env=env,
+    )
+    _write(
+        _record_path(ticket, run_id),
+        {"id": run_id, "ticket": ticket, "pid": child.pid, "status": "running", "started": int(time.time())},
+    )
     return run_id
 
 
 def wait(run_id: str, timeout: float = 3600.0) -> tuple:
     """Block until that run of this ticket ends. Its exit code and lines."""
     from .skilllog import current_ticket
+
     path = _record_path(current_ticket(), run_id)
     deadline = time.time() + timeout
     while True:

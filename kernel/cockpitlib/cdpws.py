@@ -5,6 +5,7 @@
 Cockpit's runtime carries no WebSocket package, and `cockpit record` needs only this: open a page target's
 webSocketDebuggerUrl on loopback, send commands, and read their answers and the events in between.
 """
+
 import base64
 import hashlib
 import json
@@ -52,10 +53,10 @@ def decode_frame(buffer: bytes):
     if masked:
         if len(buffer) < at + 4:
             return None
-        key, at = buffer[at:at + 4], at + 4
+        key, at = buffer[at : at + 4], at + 4
     if len(buffer) < at + size:
         return None
-    payload = buffer[at:at + size]
+    payload = buffer[at : at + size]
     if masked:
         payload = bytes(byte ^ key[index % 4] for index, byte in enumerate(payload))
     return bool(fin), opcode, payload, at + size
@@ -75,8 +76,10 @@ class Socket:
         self.sock = socket.create_connection((parsed.hostname, parsed.port or 80), timeout=timeout)
         key = base64.b64encode(os.urandom(16)).decode()
         path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
-        request = (f"GET {path or '/'} HTTP/1.1\r\nHost: {parsed.hostname}:{parsed.port or 80}\r\nUpgrade: websocket\r\n"
-                   f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n")
+        request = (
+            f"GET {path or '/'} HTTP/1.1\r\nHost: {parsed.hostname}:{parsed.port or 80}\r\nUpgrade: websocket\r\n"
+            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        )
         self.sock.sendall(request.encode())
         self.buffer = b""
         while b"\r\n\r\n" not in self.buffer:
@@ -89,7 +92,9 @@ class Socket:
         if " 101 " not in lines[0] + " ":
             raise Closed(f"the target refused the WebSocket: {lines[0]}")
         accept = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
-        headers = {line.split(":", 1)[0].strip().lower(): line.split(":", 1)[1].strip() for line in lines[1:] if ":" in line}
+        headers = {
+            line.split(":", 1)[0].strip().lower(): line.split(":", 1)[1].strip() for line in lines[1:] if ":" in line
+        }
         if headers.get("sec-websocket-accept") != accept:
             raise Closed("the target answered the handshake with a wrong key")
         self.next_id = 0
@@ -137,6 +142,7 @@ class Socket:
         mine = self.next_id
         self.send({"id": mine, "method": method, "params": params or {}})
         import time
+
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             message = self._message(max(0.05, deadline - time.monotonic()))

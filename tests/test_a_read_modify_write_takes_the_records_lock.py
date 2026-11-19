@@ -6,6 +6,7 @@ The lock is a flock on outbox/<ticket>/.lock (or the dot file beside a shared fi
 for a bounded time and then refused with a Conflict that names the holder. It is held for re-read, check and write
 only; a publish, which is slow, holds a claim kept in the lock file instead. The lock file is no record anywhere.
 """
+
 import json
 import os
 import subprocess
@@ -17,14 +18,26 @@ import pytest
 
 from cockpitlib import intents, store
 from cockpitlib.errors import CockpitError, Conflict
-from cockpitlib.intents import Intent, all_intents, is_intent_file, load, next_seq, release_seq, reserve_seq, save, settle
+from cockpitlib.intents import (
+    Intent,
+    all_intents,
+    is_intent_file,
+    load,
+    next_seq,
+    release_seq,
+    reserve_seq,
+    save,
+    settle,
+)
 from cockpitlib.paths import outbox, receipt_log
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TICKET = "TASK-100"
 IID = f"{TICKET}/001-infra-note"
-HOLD = (f"import sys, time\nsys.path.insert(0, {os.path.join(ROOT, 'kernel')!r})\nfrom cockpitlib import store\n"
-        "with store.{how}:\n    {inside}\n    print('held', flush=True)\n    time.sleep(30)\n")
+HOLD = (
+    f"import sys, time\nsys.path.insert(0, {os.path.join(ROOT, 'kernel')!r})\nfrom cockpitlib import store\n"
+    "with store.{how}:\n    {inside}\n    print('held', flush=True)\n    time.sleep(30)\n"
+)
 
 
 def _intent(status="pending") -> dict:
@@ -38,7 +51,9 @@ class _Other:
         self.code = HOLD.format(how=how, inside=inside)
 
     def __enter__(self):
-        self.child = subprocess.Popen([sys.executable, "-c", self.code, "outbox", "endorse", "a secret"], stdout=subprocess.PIPE, text=True)
+        self.child = subprocess.Popen(
+            [sys.executable, "-c", self.code, "outbox", "endorse", "a secret"], stdout=subprocess.PIPE, text=True
+        )
         assert self.child.stdout.readline().strip() == "held"
         return self.child
 
@@ -68,11 +83,11 @@ def test_a_writer_waits_a_bounded_time_and_is_then_refused_with_who_holds_the_lo
         assert 0.15 < time.monotonic() - started < 5
         said = str(refused.value)
         assert f"the intents of {TICKET}" in said and f"pid {other.pid}" in said and "try again" in said
-        assert "outbox endorse" in said and "secret" not in said   # the command's words, never an argument's value
-        monkeypatch.setattr(store, "WAIT", 0.2)   # the wait every writer has when it names none
+        assert "outbox endorse" in said and "secret" not in said  # the command's words, never an argument's value
+        monkeypatch.setattr(store, "WAIT", 0.2)  # the wait every writer has when it names none
         with pytest.raises(Conflict):
             save(_intent())
-    with store.locked(TICKET, wait=0.2):   # the holder is gone: the lock is free at once
+    with store.locked(TICKET, wait=0.2):  # the holder is gone: the lock is free at once
         pass
 
 
@@ -92,6 +107,7 @@ def test_two_threads_of_one_process_do_not_hold_the_lock_together(tmp_path):
                 inside.append(1)
                 most.append(len(inside))
                 inside.pop()
+
     threads = [threading.Thread(target=work) for _ in range(4)]
     for thread in threads:
         thread.start()
@@ -102,7 +118,11 @@ def test_two_threads_of_one_process_do_not_hold_the_lock_together(tmp_path):
     held.gate.acquire()
     try:
         refused = []
-        waiter = threading.Thread(target=lambda: refused.append(pytest.raises(Conflict, lambda: store.locked_file(path, wait=0.05).__enter__())))
+        waiter = threading.Thread(
+            target=lambda: refused.append(
+                pytest.raises(Conflict, lambda: store.locked_file(path, wait=0.05).__enter__())
+            )
+        )
         waiter.start()
         waiter.join()
         assert "cards.json: another process is writing" in str(refused[0].value)
@@ -119,6 +139,7 @@ def test_a_system_without_flock_is_told_so_and_nothing_crashes(bare, monkeypatch
 
 def test_a_lock_that_cannot_be_asked_for_is_an_error_and_not_a_wait(bare, monkeypatch):
     import fcntl
+
     monkeypatch.setattr(fcntl, "flock", lambda *_args: (_ for _ in ()).throw(OSError(5, "no locks here")))
     with pytest.raises(OSError):
         with store.locked(TICKET, wait=0.1):
@@ -135,15 +156,19 @@ def test_an_intent_that_changed_underneath_is_not_written_over(bare):
     mine["status"] = "endorsed"
     with pytest.raises(Conflict) as refused:
         save(mine)
-    assert "it is held now" in str(refused.value) and "nothing was written" in str(refused.value) and load(IID)["status"] == "held"
+    assert (
+        "it is held now" in str(refused.value)
+        and "nothing was written" in str(refused.value)
+        and load(IID)["status"] == "held"
+    )
     theirs["status"] = "pending"
-    save(theirs)   # the copy that was written is the copy that is there: it is saved again without a re-read
+    save(theirs)  # the copy that was written is the copy that is there: it is saved again without a re-read
     assert load(IID)["status"] == "pending"
     os.remove(intents.path_of(IID))
     with pytest.raises(Conflict) as gone:
         save(theirs)
     assert "it is gone now" in str(gone.value)
-    save(dict(theirs))   # a plain record (a new intent, a copy) is written as it always was
+    save(dict(theirs))  # a plain record (a new intent, a copy) is written as it always was
     assert [row["id"] for row in all_intents(TICKET)] == [IID] and isinstance(all_intents()[0], Intent)
 
 
@@ -155,23 +180,28 @@ def test_a_number_is_taken_by_an_empty_file_no_reader_takes_for_an_intent(bare):
     with pytest.raises(FileNotFoundError):
         load(IID)
     release_seq(TICKET, "002", "open-pr")
-    release_seq(TICKET, "002", "open-pr")   # twice is nothing
+    release_seq(TICKET, "002", "open-pr")  # twice is nothing
     save(_intent())
-    release_seq(TICKET, "001", "infra-note")   # a written intent is never taken away
-    assert load(IID) == _intent() and next_seq(TICKET) == "002" and oct(os.stat(intents.path_of(IID)).st_mode & 0o777) == "0o600"
+    release_seq(TICKET, "001", "infra-note")  # a written intent is never taken away
+    assert (
+        load(IID) == _intent()
+        and next_seq(TICKET) == "002"
+        and oct(os.stat(intents.path_of(IID)).st_mode & 0o777) == "0o600"
+    )
 
 
 def test_a_refused_intent_gives_its_number_back(bare, monkeypatch):
     from cockpitlib import outbox as box
     from cockpitlib.pack import load as load_pack
     from tests.both_packs import PACKS
+
     pack, real = load_pack(PACKS[0]), box._prepare
     for error in (CockpitError("not this one"), RuntimeError("the probe broke")):
         monkeypatch.setattr(box, "_prepare", lambda *_args, **_kwargs: (_ for _ in ()).throw(error))
         with pytest.raises(type(error)):
             box.create(pack, TICKET, "infra-note", "card", "note", {"body": "x"})
         assert [name for name in os.listdir(os.path.join(outbox(), TICKET)) if not store.scratch(name)] == []
-    monkeypatch.setattr(box, "_prepare", real)   # never monkeypatch.undo(): it would drop the test's own workspace too
+    monkeypatch.setattr(box, "_prepare", real)  # never monkeypatch.undo(): it would drop the test's own workspace too
     assert box.create(pack, TICKET, "infra-note", "card", "note", {"body": "x"})["id"] == IID
 
 
@@ -180,13 +210,19 @@ def test_an_intent_being_published_elsewhere_is_neither_written_nor_published_un
     with _Other(f"locked({TICKET!r})", f"store.claim({TICKET!r}, {IID!r})") as other:
         other.kill()
         other.wait()
-        save(load(IID))   # a claim whose process is gone no longer counts
-    code = (f"import sys, time\nsys.path.insert(0, {os.path.join(ROOT, 'kernel')!r})\nfrom cockpitlib import store\n"
-            f"store.claim({TICKET!r}, {IID!r})\nprint('held', flush=True)\ntime.sleep(30)\n")
+        save(load(IID))  # a claim whose process is gone no longer counts
+    code = (
+        f"import sys, time\nsys.path.insert(0, {os.path.join(ROOT, 'kernel')!r})\nfrom cockpitlib import store\n"
+        f"store.claim({TICKET!r}, {IID!r})\nprint('held', flush=True)\ntime.sleep(30)\n"
+    )
     child = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
     try:
         assert child.stdout.readline().strip() == "held"
-        for write in (lambda: save(load(IID)), lambda: save(_intent("dropped")), lambda: intents.publishing(load(IID)).__enter__()):
+        for write in (
+            lambda: save(load(IID)),
+            lambda: save(_intent("dropped")),
+            lambda: intents.publishing(load(IID)).__enter__(),
+        ):
             with pytest.raises(Conflict) as refused:
                 write()
             assert f"{IID} is being published right now (pid {child.pid}" in str(refused.value)
@@ -205,9 +241,9 @@ def test_a_publisher_claims_its_intent_only_while_it_runs_and_only_as_it_read_it
         claims = json.load(open(store.ticket_lock(TICKET))).get("claims") or {}
         seen.append(dict(claims.get(intent["id"]) or {}))
         if not dry_run and len(seen) < 3:
-            execute(intent, forge)   # a pair: the same intent again, inside its own claim
+            execute(intent, forge)  # a pair: the same intent again, inside its own claim
         intent["status"] = "published"
-        save(intent)   # the claim is this thread's own: its writes go through
+        save(intent)  # the claim is this thread's own: its writes go through
         return "out"
 
     mine = load(IID)
@@ -218,15 +254,15 @@ def test_a_publisher_claims_its_intent_only_while_it_runs_and_only_as_it_read_it
     stale_twin["agent_summary"] = "amended meanwhile"
     save(stale_twin)
     with pytest.raises(Conflict):
-        execute(stale)   # what the human decided to publish is no longer what the file says
+        execute(stale)  # what the human decided to publish is no longer what the file says
     assert len(seen) == 1
     assert execute(load(IID)) == "out"
     assert [row["depth"] for row in seen[1:]] == [1, 2] and seen[1]["pid"] == os.getpid()
     assert json.load(open(store.ticket_lock(TICKET)))["claims"] == {}
-    store.unclaim(TICKET, IID)   # letting go of nothing is nothing
+    store.unclaim(TICKET, IID)  # letting go of nothing is nothing
     monkeypatch.setattr(store, "CLAIM_MAX", 0)
     store.claim(TICKET, IID)
-    store.refuse_claimed(TICKET, IID)   # a claim past its time no longer counts
+    store.refuse_claimed(TICKET, IID)  # a claim past its time no longer counts
 
 
 def test_the_record_of_what_left_is_written_whatever_the_file_says_and_the_log_says_so(bare):
@@ -240,19 +276,30 @@ def test_the_record_of_what_left_is_written_whatever_the_file_says_and_the_log_s
     assert load(IID)["status"] == "published" and "agent_summary" not in load(IID)
     with open(receipt_log(), encoding="utf-8") as handle:
         assert [line.split()[0] for line in handle] == ["OVERWRITE?"]
-    settle({**_intent("published"), "id": f"{TICKET}/002-infra-note"})   # a plain record too
+    settle({**_intent("published"), "id": f"{TICKET}/002-infra-note"})  # a plain record too
     assert load(f"{TICKET}/002-infra-note")["status"] == "published"
 
 
 def test_a_lock_or_a_temp_file_is_no_record_anywhere(bare, monkeypatch):
     from cockpitlib import statecommit
     from scripts.replay_support import tool
+
     assert not is_intent_file(".lock") and not is_intent_file(".001-open-pr.json.12.0.abc.tmp")
-    for name, own in ((".lock", True), (".cards.json.lock", True), (".001-open-pr.json.7.0.ab12cd.tmp", True), ("001-open-pr.json", False),
-                      ("lock", False), (".gitkeep", False), ("outbox/TASK-100/.lock", True)):
+    for name, own in (
+        (".lock", True),
+        (".cards.json.lock", True),
+        (".001-open-pr.json.7.0.ab12cd.tmp", True),
+        ("001-open-pr.json", False),
+        ("lock", False),
+        (".gitkeep", False),
+        ("outbox/TASK-100/.lock", True),
+    ):
         assert store.scratch(name) is own and tool.scratch(os.path.basename(name)) is own
     monkeypatch.setattr(statecommit, "records_name", lambda: "hermes")
-    assert statecommit._concern("hermes/outbox/TASK-100/.lock") == "" and statecommit._concern("hermes/qa/TASK-100/pr/.api-1.json.lock") == ""
+    assert (
+        statecommit._concern("hermes/outbox/TASK-100/.lock") == ""
+        and statecommit._concern("hermes/qa/TASK-100/pr/.api-1.json.lock") == ""
+    )
     assert statecommit._concern("hermes/outbox/TASK-100/001-open-pr.json") == "ticket:TASK-100"
     save(_intent())
     folder = os.path.join(outbox(), TICKET)
@@ -264,6 +311,7 @@ def test_a_lock_or_a_temp_file_is_no_record_anywhere(bare, monkeypatch):
 
 def test_the_slot_lock_appears_with_its_holder_in_it_and_is_handed_over_whole(bare):
     from cockpitlib import slots
+
     assert slots._acquire(1) is True and slots._acquire(1) is False
     path = slots._lock_path(1)
     assert open(path).read() == slots._lock_token() and oct(os.stat(path).st_mode & 0o777) == "0o600"

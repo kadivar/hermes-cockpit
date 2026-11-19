@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """An intent as the Inbox and Outbox panes read it: the list row plus what leaves (the drafted files, rendered), its
 receipt log lines, and the Brief: four fields derived from what the lane and the gatekeeper already wrote."""
+
 import json
 import os
 import re
@@ -32,11 +33,16 @@ def adf_of(text: str):
 def plan_one_liner(ticket: str) -> tuple:
     """(the plan's one-line change or its Brief's first line, the plan's section names)."""
     from .plan import brief_of, show
+
     text = show(ticket)
     if not text:
         return "", []
     match = re.search(r"\*\*Change in one line:\*\*\s*(.+)", text)
-    line = match.group(1).strip() if match else next((row.strip() for row in brief_of(text).splitlines() if row.strip()), "")
+    line = (
+        match.group(1).strip()
+        if match
+        else next((row.strip() for row in brief_of(text).splitlines() if row.strip()), "")
+    )
     return line, [row[3:].strip() for row in text.splitlines() if row.startswith("## ")]
 
 
@@ -54,8 +60,10 @@ def push_shape(row: dict, pack=None) -> tuple:
         return commits, files, stat
     try:
         from .diffs import checkout_of, git, ref_ok
+
         folder = checkout_of(row.get("ticket") or "", repo, pack)
         from .gitpush import repo_branch
+
         base = payload.get("base") if ref_ok(str(payload.get("base") or "")) else "origin/" + repo_branch(pack, repo)
         try:
             merge_base = git(folder, "merge-base", base, sha).strip()
@@ -73,25 +81,44 @@ def push_shape(row: dict, pack=None) -> tuple:
 def brief_fields(row: dict, pack=None) -> list:
     """What leaves, why, what was checked, what it touches: platform words, nothing invented."""
     from .patchapply import pushes
+
     payload = row.get("payload") or {}
     kind = row.get("type") or ""
     target = row.get("target") or ""
     commits, files, diffstat = push_shape(row, pack) if kind in PUSHES else ([], [], "")
     if kind == "push-branch":
-        what = f"branch `{payload.get('publish_as') or payload.get('branch') or ''}` of {payload.get('repo')} → origin" + \
-            (": rebase only, no content change" if payload.get("rebase_only") else f", {len(commits)} commit(s), {len(files)} file(s)")
+        what = (
+            f"branch `{payload.get('publish_as') or payload.get('branch') or ''}` of {payload.get('repo')} → origin"
+            + (
+                ": rebase only, no content change"
+                if payload.get("rebase_only")
+                else f", {len(commits)} commit(s), {len(files)} file(s)"
+            )
+        )
     elif kind == "open-pr":
         what = f"a new PR on {payload.get('repo')}: {payload.get('title') or ''} ({payload.get('branch') or ''} → {payload.get('base') or 'the base branch'})"
     elif kind == "pr-patch-apply":
-        push = (f"the push of `{payload.get('publish_as') or payload.get('branch') or ''}` ({len(commits)} commit(s), {len(files)} file(s))"
-                if pushes(payload) else "no push (nothing new on the branch)")
+        push = (
+            f"the push of `{payload.get('publish_as') or payload.get('branch') or ''}` ({len(commits)} commit(s), {len(files)} file(s))"
+            if pushes(payload)
+            else "no push (nothing new on the branch)"
+        )
         what = f"the patch apply on {payload.get('repo')}#{payload.get('number')}, in one go: {push}, then every agreed review-thread action (👍 + resolve, or a reply)"
     elif kind == "pr-comment":
-        what = f"a comment on {payload.get('repo')}#{payload.get('number')}" + \
-            ((" as a reply in a review thread" + (", resolving it" if payload.get("resolve") else "")) if payload.get("in_reply_to") else ", top level")
+        what = f"a comment on {payload.get('repo')}#{payload.get('number')}" + (
+            (" as a reply in a review thread" + (", resolving it" if payload.get("resolve") else ""))
+            if payload.get("in_reply_to")
+            else ", top level"
+        )
     elif kind == "pr-review-submit":
-        what = f"a review on {payload.get('repo')}#{payload.get('number')}: {payload.get('event') or 'verdict to confirm'}" + \
-            (" (stage 2 of 2: it is pending on the forge now)" if row.get("status") == "posted" else " (stage 1: posted as pending first)")
+        what = (
+            f"a review on {payload.get('repo')}#{payload.get('number')}: {payload.get('event') or 'verdict to confirm'}"
+            + (
+                " (stage 2 of 2: it is pending on the forge now)"
+                if row.get("status") == "posted"
+                else " (stage 1: posted as pending first)"
+            )
+        )
     elif kind == "pr-edit":
         what = f"PR metadata on {target}"
     elif kind == "jira-comment":
@@ -106,26 +133,41 @@ def brief_fields(row: dict, pack=None) -> list:
         what = "nothing. Your acknowledgement that the ticket is done in dev, recorded locally"
     else:
         what = target
-    fields = [{"label": "What leaves", "text": what, "items": []}, {"label": "Why", "text": row.get("summary") or "", "items": []}]
+    fields = [
+        {"label": "What leaves", "text": what, "items": []},
+        {"label": "Why", "text": row.get("summary") or "", "items": []},
+    ]
     checked = []
     endorsed = row.get("endorsed") or {}
     hold = row.get("hold") or {}
     status = row.get("status")
     if endorsed:
-        checked.append(f"{endorsed.get('by') or 'gatekeeper'} endorsed, risk {endorsed.get('risk')}: {endorsed.get('notes') or 'no notes'}")
+        checked.append(
+            f"{endorsed.get('by') or 'gatekeeper'} endorsed, risk {endorsed.get('risk')}: {endorsed.get('notes') or 'no notes'}"
+        )
     elif hold:
         checked.append(f"held by the gatekeeper: {hold.get('reason')}")
     elif status == "pending":
         checked.append("waiting for the gatekeeper")
     skills = row.get("skills") or {}
     if skills.get("required"):
-        checked.append("skills " + ("✓ " + ", ".join(skills["required"]) if skills.get("ok") else "missing " + ", ".join(skills.get("missing") or [])))
+        checked.append(
+            "skills "
+            + (
+                "✓ " + ", ".join(skills["required"])
+                if skills.get("ok")
+                else "missing " + ", ".join(skills.get("missing") or [])
+            )
+        )
     chain = row.get("chain") or {}
     if chain.get("role") == "content":
         checked.append(f"paired with the rebase step {(payload.get('after') or '')} ({chain.get('step1_status')})")
     returned = row.get("returned") or {}
     if returned:
-        checked.append(f"sent back once to {returned.get('lane')}: {(returned.get('instruction') or '')[:120]}" + (" · reworked" if returned.get("resolved") else " · rework pending"))
+        checked.append(
+            f"sent back once to {returned.get('lane')}: {(returned.get('instruction') or '')[:120]}"
+            + (" · reworked" if returned.get("resolved") else " · rework pending")
+        )
     pr = row.get("pr") or {}
     if pr.get("new_count"):
         checked.append(f"{pr['new_count']} PR comment(s) arrived after the pipeline's pass")
@@ -144,7 +186,9 @@ def brief_fields(row: dict, pack=None) -> list:
         body = (row.get("file_contents") or {}).get("body_file") or ""
         counts = {key: len(re.findall(rf"(?m)^\s*(?:\d+\.\s*|[-*]\s*)?\**{key}:", body)) for key in ("B", "CS", "Q")}
         if any(counts.values()):
-            touches.append(f"findings: {counts['B']} blocking (B), {counts['CS']} code style (CS), {counts['Q']} question (Q)")
+            touches.append(
+                f"findings: {counts['B']} blocking (B), {counts['CS']} code style (CS), {counts['Q']} question (Q)"
+            )
         review = row.get("review") or {}
         if review.get("url"):
             touches.append(f"pending review: {review['url']}")
@@ -155,9 +199,19 @@ def brief_fields(row: dict, pack=None) -> list:
         if sections:
             touches.append("trail: " + ", ".join(sections))
         if pr.get("merged") or payload.get("merged_at"):
-            touches.append(f"PR #{pr.get('number') or payload.get('number')} merged" + (f" at {str(payload.get('merged_at') or pr.get('merged_at') or '')[:16]}" if payload.get("merged_at") or pr.get("merged_at") else ""))
+            touches.append(
+                f"PR #{pr.get('number') or payload.get('number')} merged"
+                + (
+                    f" at {str(payload.get('merged_at') or pr.get('merged_at') or '')[:16]}"
+                    if payload.get("merged_at") or pr.get("merged_at")
+                    else ""
+                )
+            )
     elif kind == "ci-rerun":
-        touches.append(f"run {payload.get('run_id') or ''}" + (f" · attempt {payload.get('attempt')}" if payload.get("attempt") else ""))
+        touches.append(
+            f"run {payload.get('run_id') or ''}"
+            + (f" · attempt {payload.get('attempt')}" if payload.get("attempt") else "")
+        )
     fields.append({"label": "Touches", "text": "", "items": touches})
     return fields
 
@@ -169,15 +223,25 @@ def enrich(row: dict, pack=None) -> dict:
     from .paths import receipt_log as published_log
     from .render import adf, markdown
     from .boardview import brief_html
+
     out = dict(row)
     payload = out.get("payload") or {}
     from .outbox import ci_override_allowed
-    out["ci_override_allowed"] = ci_override_allowed(pack) and out.get("type") == "pr-review-submit" \
+
+    out["ci_override_allowed"] = (
+        ci_override_allowed(pack)
+        and out.get("type") == "pr-review-submit"
         and str(payload.get("event") or (out.get("review") or {}).get("proposed_event") or "").upper() == "APPROVE"
+    )
     files = out.get("files") or {}
-    out["file_contents"] = {key: read_text(path, BODY_LIMIT if key == "body_file" else FILE_LIMIT) for key, path in files.items()}
-    out["file_truncated"] = [key for key, path in files.items()
-                             if os.path.exists(path) and os.path.getsize(path) > (BODY_LIMIT if key == "body_file" else FILE_LIMIT)]
+    out["file_contents"] = {
+        key: read_text(path, BODY_LIMIT if key == "body_file" else FILE_LIMIT) for key, path in files.items()
+    }
+    out["file_truncated"] = [
+        key
+        for key, path in files.items()
+        if os.path.exists(path) and os.path.getsize(path) > (BODY_LIMIT if key == "body_file" else FILE_LIMIT)
+    ]
     out["file_html"] = {key: markdown(out["file_contents"][key]) for key, path in files.items() if path.endswith(".md")}
     for key, path in files.items():
         document = adf_of(out["file_contents"][key]) if path.endswith(".json") else None
@@ -185,7 +249,11 @@ def enrich(row: dict, pack=None) -> dict:
             out["file_html"][key] = adf(document)
     log_path = published_log()
     iid = str(out.get("id") or "")
-    out["log"] = [line for line in read_text(log_path, 400_000).splitlines() if iid and iid in line][-20:] if os.path.isfile(log_path) else []
+    out["log"] = (
+        [line for line in read_text(log_path, 400_000).splitlines() if iid and iid in line][-20:]
+        if os.path.isfile(log_path)
+        else []
+    )
     out["brief"] = brief_html(brief_fields(out, pack))
     out["outgoing"] = "body_file" if out.get("type") in OUTGOING and "body_file" in files else None
     return out

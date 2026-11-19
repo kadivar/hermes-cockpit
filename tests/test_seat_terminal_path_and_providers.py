@@ -38,6 +38,7 @@ def test_discovered_provider_and_context(bare, tmp_path):
     (home / "config.yaml").write_text("model:\n  provider: cursor-agent\n", encoding="utf-8")
     from cockpitlib.pack import _listed_providers, _plugin_providers
     from cockpitlib.setup import _profile
+
     assert "cursor-agent" in _listed_providers(str(home)) | _plugin_providers(str(home))
     pack = load_pack(os.environ["COCKPIT_PACK"])
     pack["providers"]["judgment"]["context_length"] = 246000
@@ -69,6 +70,7 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     all_intents()
     init_db("broken")
     from cockpitlib.kanban import db_path
+
     open(db_path("broken"), "w", encoding="utf-8").write("nope")
     assert open_same("broken", "t") == ""
     with pytest.raises(PackError):
@@ -104,7 +106,9 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     with pytest.raises(PackError):
         load_pack(str(copied / "pack.yaml"))
     base = yaml.safe_load(open(os.environ["COCKPIT_PACK"], encoding="utf-8"))
-    base["roles"] = {role: "judgment" for role in ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")}
+    base["roles"] = {
+        role: "judgment" for role in ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
+    }
     base["providers"]["judgment"] = {"hermes_provider": "", "model": ""}
     (copied / "pack.yaml").write_text(yaml.safe_dump(base), encoding="utf-8")
     with pytest.raises(PackError):
@@ -138,13 +142,21 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     with pytest.raises(PackError, match="not found"):
         load_pack(str(copied / "pack.yaml"))
     with pytest.raises(CockpitError, match="no intent TASK-700/000-push-branch"):
-        create(pack, "TASK-700", "open-pr", "c", "open", {"repo": "api", "branch": "work/TASK-700", "title": "x", "after": "TASK-700/000-push-branch"})
+        create(
+            pack,
+            "TASK-700",
+            "open-pr",
+            "c",
+            "open",
+            {"repo": "api", "branch": "work/TASK-700", "title": "x", "after": "TASK-700/000-push-branch"},
+        )
     intent = create(pack, "TASK-700", "infra-note", "c", "note", {"body": "a note"})
     with pytest.raises(CockpitError, match="unknown type"):
         create(pack, "TASK-700", "nope", "c", "x", {})
     jira = create(pack, "TASK-700", "jira-comment", "c", "body", {"body": "hello"})
     jira_path = os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "outbox", "TASK-700")
     from cockpitlib.intents import load as load_intent, save
+
     row = load_intent(jira["id"])
     row["payload"]["body"] = "qa/secret"
     save(row)
@@ -152,8 +164,16 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     with pytest.raises(CockpitError, match="ticket-done"):
         ack(intent["id"])
     fakegh.pull("acme/api", 1, "work/TASK-700", "a" * 40)
-    review = create(pack, "TASK-700", "pr-review-submit", "c", "r", {"repo": "api", "number": 1, "event": "COMMENT", "body": "n", "sha": "a" * 40})
+    review = create(
+        pack,
+        "TASK-700",
+        "pr-review-submit",
+        "c",
+        "r",
+        {"repo": "api", "number": 1, "event": "COMMENT", "body": "n", "sha": "a" * 40},
+    )
     from cockpitlib.outbox import endorse
+
     endorse(review["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     posted = load_intent(review["id"])
     assert execute(posted, pack=pack)["ok"] and posted["status"] == "posted"
@@ -164,6 +184,7 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     none = NoneProvider()
     assert none.down(1) is None and none.reset(1) is None
     from cockpitlib.slots import claim, read_owner
+
     write_owner(1, "lane:worker-1")
     assert none.gc(60, 1) == [1]
     assert read_owner(1) == "free"
@@ -209,23 +230,37 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     os.environ_copy = None
     subprocess_env = os.environ.copy()
     import subprocess
+
     subprocess.run(["git", "init", str(git)], check=True, capture_output=True)
     subprocess.run(["git", "-C", str(git), "config", "user.email", "dev@example.test"], check=True)
     subprocess.run(["git", "-C", str(git), "config", "user.name", "Dev"], check=True)
     (git / "README").write_text("a\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(git), "add", "README"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(git), "commit", "-m", "init"], check=True, capture_output=True, env={**os.environ, "GIT_AUTHOR_NAME": "Dev", "GIT_AUTHOR_EMAIL": "dev@example.test", "GIT_COMMITTER_NAME": "Dev", "GIT_COMMITTER_EMAIL": "dev@example.test"})
+    subprocess.run(
+        ["git", "-C", str(git), "commit", "-m", "init"],
+        check=True,
+        capture_output=True,
+        env={
+            **os.environ,
+            "GIT_AUTHOR_NAME": "Dev",
+            "GIT_AUTHOR_EMAIL": "dev@example.test",
+            "GIT_COMMITTER_NAME": "Dev",
+            "GIT_COMMITTER_EMAIL": "dev@example.test",
+        },
+    )
     found = discover(str(env["workspace"]), skill_dirs=[str(copied / "skills")])
     assert found["repos"]
     assert journal(str(env["workspace"]))
     secret = {"name": "ok", "skills_dir": ["/tmp"], "repos": []}
     dest = env["workspace"] / "secret-draft"
     calls = {"n": 0}
+
     def scan(text):
         calls["n"] += 1
         if calls["n"] == 1:
             return ""
         return "password=x"
+
     monkeypatch.setattr("cockpitlib.migrate.secrets_scan", scan)
     with pytest.raises(Exception, match="secret"):
         draft(secret, str(dest))
@@ -245,9 +280,12 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     (env["home"] / "cockpit.yaml").write_text("workspace: /missing\n", encoding="utf-8")
     assert client.get("/capacity").status_code == 409
     monkeypatch.setenv("COCKPIT_WORKSPACE", str(env["workspace"]))
-    monkeypatch.setenv("COCKPIT_PACK", os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme", "pack.yaml"))
+    monkeypatch.setenv(
+        "COCKPIT_PACK", os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme", "pack.yaml")
+    )
     monkeypatch.setenv("COCKPIT_HUMAN", "1")
     from tests.boards import insert_card
+
     insert_card("acme", "busy", "x", "intake", "running")
     insert_card("acme", "busy2", "x", "reviewer", "running")
     insert_card("acme", "busy3", "x", "analyst", "running")
@@ -255,9 +293,11 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     assert client.post("/kickoff", json={"ticket": "TASK-100", "mode": "intake"}).status_code == 409
     pushed = create(pack, "TASK-702", "ci-rerun", "c", "r", {"repo": "api", "run_id": "9"})
     from cockpitlib.outbox import endorse
+
     endorse(pushed["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     assert client.post("/publish", json={"id": pushed["id"], "confirm": pushed["id"]}).status_code == 200
     import subprocess as sp
+
     try:
         run_json(["git", "--version"])
     except Exception:
@@ -270,6 +310,7 @@ def test_every_seat_gets_cockpit_on_its_own_terminal_path(env):
     link alone leaves every lane with `cockpit: command not found`."""
     from cockpitlib.pack import plugin_root
     from cockpitlib.setup import seat_cockpit, seat_drift
+
     pack = load_pack(os.environ["COCKPIT_PACK"])
     setup(pack)
     target = os.path.join(plugin_root(), "bin", "cockpit")
@@ -295,11 +336,14 @@ def test_every_seat_gets_cockpit_on_its_own_terminal_path(env):
 
 def test_on_windows_a_seat_gets_a_cmd_shim(env, monkeypatch):
     from cockpitlib import setup as setup_module
+
     monkeypatch.setattr(setup_module.os, "name", "nt")
     made = setup_module._place_cockpit(os.path.join(profile_dir("intake"), "bin"))
     assert made.endswith("cockpit.cmd") and "%*" in open(made, encoding="utf-8").read()
     sh = os.path.join(profile_dir("intake"), "bin", "cockpit")
-    assert open(sh, encoding="utf-8").read().startswith("#!/bin/sh\nexec ") and '"$@"' in open(sh, encoding="utf-8").read()
+    assert (
+        open(sh, encoding="utf-8").read().startswith("#!/bin/sh\nexec ") and '"$@"' in open(sh, encoding="utf-8").read()
+    )
     assert setup_module.seat_cockpit("intake") == ""
     open(sh, "w", encoding="utf-8").write('#!/bin/sh\nexec py "/old/bin/cockpit" "$@"\n')
     assert "another checkout" in setup_module.seat_cockpit("intake")
@@ -307,8 +351,11 @@ def test_on_windows_a_seat_gets_a_cmd_shim(env, monkeypatch):
     assert "cockpit.cmd" in setup_module.seat_cockpit("intake")
 
 
-def test_a_seat_left_over_after_a_lower_count_is_linked_and_a_seat_it_cannot_reach_does_not_stop_setup(env, monkeypatch):
+def test_a_seat_left_over_after_a_lower_count_is_linked_and_a_seat_it_cannot_reach_does_not_stop_setup(
+    env, monkeypatch
+):
     from cockpitlib import setup as setup_module
+
     pack = load_pack(os.environ["COCKPIT_PACK"])
     setup(pack)
     assert "intake" in setup_module._linked_lanes(pack, [])

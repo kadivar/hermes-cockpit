@@ -3,6 +3,7 @@
 """Where the kernel gives a pack key a default at the place it reads it: `x.get("key") or DEFAULT` and
 `x.get("key", DEFAULT)`, found by reading the source. A receiver counts when it is the pack, a block of it, or a name
 the function set from one; the key must be one the registry knows."""
+
 import ast
 import glob
 import os
@@ -35,8 +36,13 @@ GIVEN = {
     ("helpers.py", "raw"): "helpers.yaml:helpers.*",
 }
 # A function whose answer is a block of the pack.
-CALLS = {("gitpush.py", "repo_entry"): "repos.yaml:repos[]", ("publish.py", "repo_entry"): "repos.yaml:repos[]",
-         ("advise.py", "config"): "advisor", ("tracker.py", "_config"): "tracker", ("egress.py", "_config"): "tracker"}
+CALLS = {
+    ("gitpush.py", "repo_entry"): "repos.yaml:repos[]",
+    ("publish.py", "repo_entry"): "repos.yaml:repos[]",
+    ("advise.py", "config"): "advisor",
+    ("tracker.py", "_config"): "tracker",
+    ("egress.py", "_config"): "tracker",
+}
 EMPTY = ("{}", "[]", "()", "''", "None", "set()", "dict()", "list()")
 
 
@@ -94,8 +100,14 @@ def _has_items(place) -> bool:
 
 
 def _is_get(node) -> bool:
-    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and 1 <= len(node.args) <= 2
-            and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str))
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "get"
+        and 1 <= len(node.args) <= 2
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(node.args[0].value, str)
+    )
 
 
 def _functions(tree):
@@ -129,7 +141,7 @@ def _own(node):
 def _scan_function(file, name, node, trivial) -> list:
     scope = _Function(file, {})
     own = list(_own(node))
-    for _ in range(3):   # an alias may be set from another alias written further down
+    for _ in range(3):  # an alias may be set from another alias written further down
         for item in own:
             if isinstance(item, ast.Assign) and len(item.targets) == 1 and isinstance(item.targets[0], ast.Name):
                 place = scope.place(item.value)
@@ -144,7 +156,7 @@ def _scan_function(file, name, node, trivial) -> list:
         if isinstance(item, ast.BoolOp) and isinstance(item.op, ast.Or):
             for index, value in enumerate(item.values[:-1]):
                 if _is_get(value) and len(value.args) == 1:
-                    fallbacks[id(value)] = ("or", " or ".join(_text(rest) for rest in item.values[index + 1:]))
+                    fallbacks[id(value)] = ("or", " or ".join(_text(rest) for rest in item.values[index + 1 :]))
     hits = []
     for item in own:
         if not _is_get(item):
@@ -154,9 +166,18 @@ def _scan_function(file, name, node, trivial) -> list:
         if not form or key is None or (fallback in EMPTY and not trivial):
             continue
         entry = packkeys.find(key)
-        if entry is None:   # a whole companion file (pack["egress"]) is no key of its own
+        if entry is None:  # a whole companion file (pack["egress"]) is no key of its own
             continue
-        hits.append({"file": file, "function": name, "key": packkeys.label(entry), "form": form, "fallback": fallback, "line": item.lineno})
+        hits.append(
+            {
+                "file": file,
+                "function": name,
+                "key": packkeys.label(entry),
+                "form": form,
+                "fallback": fallback,
+                "line": item.lineno,
+            }
+        )
     return hits
 
 
@@ -174,7 +195,7 @@ def scan(trivial: bool = False) -> list:
     hits = []
     for path in sorted(glob.glob(os.path.join(KERNEL, "**", "*.py"), recursive=True)):
         file = os.path.relpath(path, KERNEL)
-        if file != "packkeys.py":   # the table itself reads no pack
+        if file != "packkeys.py":  # the table itself reads no pack
             hits.extend(scan_source(file, open(path, encoding="utf-8").read(), trivial))
     return hits
 

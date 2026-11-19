@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The schemas under kernel/schema describe the shape of each pack file for an editor: a pack that loads fits them, a
 key the loader refuses is refused, and a wrong type is named."""
+
 import json
 import os
 
@@ -18,16 +19,24 @@ PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "p
 
 
 def _schema(file: str) -> dict:
-    with open(os.path.join(ROOT, "kernel", "schema", file.replace(".yaml", "") + ".schema.json"), encoding="utf-8") as handle:
+    with open(
+        os.path.join(ROOT, "kernel", "schema", file.replace(".yaml", "") + ".schema.json"), encoding="utf-8"
+    ) as handle:
         return json.load(handle)
 
 
 def _files(pack) -> dict:
     """{registry file name: path} of the files this pack has."""
-    beside = (lambda name: os.path.join(pack["_dir"], name))
-    found = {packkeys.PACK: pack["_path"], packkeys.REPOS: beside("repos.yaml"), packkeys.SKILLS: beside("skills.yaml"),
-             packkeys.EGRESS: beside("egress.yaml"), packkeys.STAGING: beside("staging.yaml"), packkeys.MIGRATE: beside("migrate.yaml"),
-             packkeys.ACCOUNTS: manifest_path(pack)}
+    beside = lambda name: os.path.join(pack["_dir"], name)
+    found = {
+        packkeys.PACK: pack["_path"],
+        packkeys.REPOS: beside("repos.yaml"),
+        packkeys.SKILLS: beside("skills.yaml"),
+        packkeys.EGRESS: beside("egress.yaml"),
+        packkeys.STAGING: beside("staging.yaml"),
+        packkeys.MIGRATE: beside("migrate.yaml"),
+        packkeys.ACCOUNTS: manifest_path(pack),
+    }
     if isinstance(pack.get("helpers"), str):
         found[packkeys.HELPERS] = beside(pack["helpers"])
     return {name: path for name, path in found.items() if path and os.path.isfile(path)}
@@ -46,8 +55,13 @@ def test_every_file_of_a_pack_that_loads_fits_its_schema(pack_file):
     for name, path in files.items():
         with open(path, encoding="utf-8") as handle:
             data = yaml.safe_load(handle)
-        problems = sorted(jsonschema.Draft202012Validator(_schema(name)).iter_errors(data), key=lambda error: list(error.absolute_path))
-        assert [f"{name} {'.'.join(str(part) for part in error.absolute_path)}: {error.message}" for error in problems] == []
+        problems = sorted(
+            jsonschema.Draft202012Validator(_schema(name)).iter_errors(data),
+            key=lambda error: list(error.absolute_path),
+        )
+        assert [
+            f"{name} {'.'.join(str(part) for part in error.absolute_path)}: {error.message}" for error in problems
+        ] == []
 
 
 def test_between_them_the_fixture_packs_exercise_every_schema():
@@ -64,7 +78,9 @@ def test_a_key_the_loader_refuses_is_refused_by_the_schema(pack_file):
     validator = jsonschema.Draft202012Validator(_schema(packkeys.PACK))
     assert not list(validator.iter_errors(data))
     assert any("no_such_key" in error.message for error in validator.iter_errors({**data, "no_such_key": 1}))
-    assert any("no_such_key" in error.message for error in validator.iter_errors({**data, "tracker": {"no_such_key": 1}}))
+    assert any(
+        "no_such_key" in error.message for error in validator.iter_errors({**data, "tracker": {"no_such_key": 1}})
+    )
     assert list(validator.iter_errors({**data, "notify": {"Not An Event": ["true"]}}))
 
 
@@ -76,5 +92,7 @@ def test_a_wrong_type_a_range_and_a_missing_required_key_are_named(pack_file):
     assert list(validator.iter_errors({**data, "name": 7}))
     assert list(validator.iter_errors({**data, "seats": {**data["seats"], "intake": 99}}))
     assert list(validator.iter_errors({**data, "runtime": "elsewhere"}))
-    assert any("'board' is a required property" in error.message
-               for error in validator.iter_errors({key: value for key, value in data.items() if key != "board"}))
+    assert any(
+        "'board' is a required property" in error.message
+        for error in validator.iter_errors({key: value for key, value in data.items() if key != "board"})
+    )
