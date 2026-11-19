@@ -313,6 +313,7 @@ CHECKS = {
     "repos.path-missing": _c(W, "clone that repository there, or correct its path in {pack}/repos.yaml (a relative path starts at the workspace's parent)",
                              born=True),
     "python.yaml-missing": _c(W, "python3 -m venv .venv && .venv/bin/pip install -e . in {plugin}", born=True),
+    "pack.finding-labels": _c(W, "write finding_labels in {pack}/pack.yaml as a list of tags, e.g. finding_labels: [B, Q]", born=True),
 }
 
 LOGIN_TIMEOUT = 15   # seconds the forge's sign-in question may take; it is asked only with --online
@@ -605,6 +606,10 @@ def _collect(pack, online: bool) -> tuple:
         add("repos.path-missing", f"repo {name}: missing {path}", name)
     for line in _python_problems():
         add("python.yaml-missing", line)
+    from .prwatch import finding_labels_problem
+    labels_problem = finding_labels_problem(pack)
+    if labels_problem:
+        add("pack.finding-labels", f"finding_labels {labels_problem}", "finding_labels")
     if hermes["note"]:
         add("hermes.note", hermes["note"])
     return found, hermes

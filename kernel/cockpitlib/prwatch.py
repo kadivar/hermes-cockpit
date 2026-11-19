@@ -35,6 +35,26 @@ def _tag_pattern(pack) -> "re.Pattern":
     return re.compile(r"(?m)^[ \t]*(?:[-*>][ \t]*)?(?:\*\*)?[ \t]*(?:" + "|".join(re.escape(tag) for tag in tags) + r")[ \t]*(?:\*\*)?[ \t]*:")
 
 
+TAG_MAX = 16   # a tag is a few letters before a colon; a longer one is a sentence that slipped in
+
+
+def finding_labels_problem(pack) -> str:
+    """What is wrong with the pack's finding_labels, as the words after the key's name, or "": it is a list of short texts. An empty list, like no key,
+    means the kernel's own tags. A value of another shape still loads, as it always did, and is read as it always was
+    (no list: the kernel's own tags; an item that is no text: its text), so this says what the pack probably meant."""
+    labels = (pack or {}).get("finding_labels")
+    if labels is None or labels == []:
+        return ""
+    if not isinstance(labels, list):
+        return (f"is {type(labels).__name__} {str(labels)[:40]!r}, not a list, so the kernel's own tags "
+                f"({', '.join(DEFAULT_TAGS)}) are used")
+    odd = [label for label in labels if not isinstance(label, str) or not label.strip() or label != label.strip() or len(label) > TAG_MAX]
+    if odd:
+        return (f"has an item that is not a tag: {str(odd[0])[:40]!r} (a tag is a text of 1 to {TAG_MAX} characters with no space "
+                f"around it, written before a colon); it is matched as written")
+    return ""
+
+
 def legacy_id(value: str) -> str:
     """A comment id as an earlier pipeline wrote it (rc<n>, ic<n>, rv<n>) in this watch's form; others unchanged."""
     text = str(value or "")

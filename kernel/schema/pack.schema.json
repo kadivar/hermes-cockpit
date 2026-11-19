@@ -396,7 +396,7 @@
       }
     },
     "finding_labels": {
-      "description": "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work.",
+      "description": "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; an empty list, like a value that is no list, means the kernel's own tags.",
       "type": [
         "array",
         "null"

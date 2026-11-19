@@ -24,7 +24,7 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | `shared_chrome_hours` | int | security | `0` (also when empty) | How many hours a loan of the human's browser lasts; the Settings page overlays it. | `4` |
 | `skills_dir` | list | required |  | The folders the pack's skills are found in, each absolute or {pack}/<folder> for one inside the pack (a fixture pack may name @<folder>). | `["/srv/example/skills"]` |
 | `slot_provider` | str |  | `"pack"`; `"none"` when `seats.slots` is `0` | What runs a slot's stack: none, pack (the pack's slots block) or a provider's name. | `none` |
-| `finding_labels` | list |  | `["B", "CS", "Q", "PP", "NTH"]` (for anything but a list with items) | The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work. | `["B", "Q"]` |
+| `finding_labels` | list |  | `["B", "CS", "Q", "PP", "NTH"]` (for anything but a list with items) | The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; an empty list, like a value that is no list, means the kernel's own tags. | `["B", "Q"]` |
 | `working_days` | list |  | `[]` (also when the key has no value) | The days of the week work happens on, Monday 0 to Sunday 6: the crons and the standup window follow them. | `[0, 1, 2, 3, 4]` |
 | `scratch` | path | security | `""` (also when empty or 0) | A folder outside the workspace a lane may write throwaway files in. | `/tmp/example-scratch` |
 | `standup_hour` | time |  |  | The older spelling of hours.standup, read when hours names no standup time. | `11` |

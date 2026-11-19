@@ -129,7 +129,8 @@ _TOP = (
          required=True) for role in _SEATS),
     _k("slot_provider", "str", "What runs a slot's stack: none, pack (the pack's slots block) or a provider's name.", "none",
        default="pack", cases=(("seats.slots", 0, "none"),), when=ABSENT, site="pack._seats"),
-    _k("finding_labels", "list", "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work.",
+    _k("finding_labels", "list", "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; "
+       "an empty list, like a value that is no list, means the kernel's own tags.",
        ["B", "Q"], default=Ref("prwatch:DEFAULT_TAGS"), when=NOT_LIST, site="prwatch._tag_pattern"),
     _k("agent", "map", "Where the coding tool starts and the arguments it gets.", {"home": "homes/example"}),
     _k("agent.home", "path", "The folder the coding tool starts in, absolute or inside the workspace.", "homes/example", default="", when=FALSY,
