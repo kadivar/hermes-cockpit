@@ -151,10 +151,10 @@ def test_video_not_possible_closes_only_after_the_human_saw_why(env, pack_file, 
     assert check_tool("kanban_complete", {"summary": "run done"}) == ""
 
 
-def test_the_tester_soul_and_the_readme_name_the_video_gate():
+def test_the_tester_soul_and_the_recording_page_name_the_video_gate():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     soul = open(os.path.join(root, "souls", "tester.md"), encoding="utf-8").read()
-    readme = open(os.path.join(root, "README.md"), encoding="utf-8").read()
-    for text in (soul, readme):
+    page = open(os.path.join(root, "docs", "operations", "browser-and-recording.md"), encoding="utf-8").read()   # where the README's text on it lives now
+    for text in (soul, page):
         assert "video: not possible" in text
     assert "cannot close" in soul or "refuses the close" in soul
