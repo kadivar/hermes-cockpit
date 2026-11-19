@@ -484,6 +484,10 @@ def _refuse(intent, pack, explicit_approve) -> None:
         changed = changed_drafts(intent)
         if changed:
             raise CockpitError(f"{intent['id']}: the {' and the '.join(changed)} changed after it was endorsed: endorse it again")
+        from .outbox import changed_attachments
+        moved = changed_attachments(intent)
+        if moved:
+            raise CockpitError(f"{intent['id']}: an attachment changed after it was endorsed: endorse it again ({', '.join(moved)})")
     from .sequence import said, waits
     wait = waits(intent, pack)
     if wait:
@@ -555,6 +559,9 @@ def execute(intent, forge=None, dry_run=False, by_id=None, explicit_approve=Fals
         return {"ok": True, "dry_run": True, "id": intent["id"], "url": url, "output": out, "actions": writes}
     if intent["type"] == "pr-review-submit" and intent.get("review") and not intent["payload"].get("review_id"):
         advance(intent, "posted", "human")
+        summary = _summary_digest(intent["payload"])
+        if summary:
+            intent["review"]["files"] = summary   # the summary the human published stage one with: stage two compares
         intent["receipt"] = {"ok": True, "url": url, "output": out, "time": iso(), "stage": "pending"}
         save(intent)
         log(f"POST-PENDING {intent['id']} {url}")
@@ -607,8 +614,16 @@ def publish_all(rows, forge, confirms=None, pack=None) -> list:
     return done
 
 
+def _summary_digest(payload) -> dict:
+    """The digest of a review's drafted summary ({} when the summary is inline or there is none)."""
+    from .outbox import draft_digests
+    return draft_digests({"body_file": (payload or {}).get("body_file")})
+
+
 def submit_review(intent, forge, event=None, body=None, explicit=True, pack=None, dry_run=False) -> dict:
-    """Stage 2: submit the human's pending review with the verdict and summary the human confirmed."""
+    """Stage 2: submit the human's pending review with the verdict and summary the human confirmed. A summary the human
+    gives now is theirs; the drafted one is sent only while it is still the file stage one was published with (a review
+    posted before that digest was kept has none, and is submitted as it always was)."""
     _refuse_lane()
     pack = _pack(pack)
     forge = _seam(forge)
@@ -627,6 +642,10 @@ def submit_review(intent, forge, event=None, body=None, explicit=True, pack=None
         bad = [] if ci_overridden(intent, pack) else forge.checks(repo, payload["sha"])
         if bad:
             raise CockpitError(f"APPROVE waits for green checks on {repo}#{number}: {', '.join(bad[:4])}")
+    posted_with = intent["review"].get("files")
+    if body is None and isinstance(posted_with, dict) and _summary_digest(payload) != posted_with:
+        raise CockpitError(f"{intent['id']}: the body changed after its pending review was posted: give the summary you mean when you "
+                           "submit it, or discard the pending review and endorse it again")
     text = body if body is not None else _text(payload)
     want = REVIEW_STATES[event]
     state = forge.review(repo, number, review).get("state")

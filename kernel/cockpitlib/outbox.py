@@ -371,7 +371,7 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
 
 def draft_digests(payload) -> dict:
     """The sha256 of each draft kept beside the intent, by payload field ("" for one that is not there): what whoever
-    endorses it read. Attachments are not drafts and are not counted."""
+    endorses it read. Attachments are not drafts: attachment_digests counts them."""
     import hashlib
     from .intents import FIELDS
     from .paths import workspace
@@ -398,6 +398,36 @@ def changed_drafts(intent) -> list:
     return [field.replace("_file", "").replace("_", " ") for field in sorted({*kept, *now}) if now.get(field) != kept.get(field)]
 
 
+def attachment_digests(payload) -> dict:
+    """The sha256 of each attachment, by its path as the payload names it ("" for one that is not there). An attachment
+    is not copied beside the intent: it stays in the workspace and is read at publish, so its digest is what binds the
+    file that leaves to the one that was endorsed."""
+    import hashlib
+    from .paths import workspace
+    found = {}
+    listed = (payload or {}).get("attach")
+    for item in listed if isinstance(listed, list) else []:
+        digest = hashlib.sha256()
+        try:
+            with open(item if os.path.isabs(str(item)) else os.path.join(workspace(), str(item)), "rb") as handle:
+                for block in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(block)
+            found[str(item)] = digest.hexdigest()
+        except OSError:
+            found[str(item)] = ""
+    return found
+
+
+def changed_attachments(intent) -> list:
+    """The attachments that are no longer the files that were endorsed (changed, gone, or not the same list). An
+    endorsement made before attachments were digested has none: nothing is compared."""
+    kept = (intent.get("endorsement") or {}).get("attachments")
+    if not isinstance(kept, dict):
+        return []
+    now = attachment_digests(intent.get("payload"))
+    return [path for path in sorted({*kept, *now}) if now.get(path) != kept.get(path)]
+
+
 def _request_sweep(ticket: str) -> None:
     from .gate import request_sweep
     request_sweep(ticket)
@@ -416,6 +446,7 @@ def endorse(iid, risk, notes, lane, provider, model, pack=None) -> dict:
         intent = load(iid)
     advance(intent, "endorsed", lane or "gatekeeper")
     drafts = draft_digests(intent.get("payload"))
+    attached = attachment_digests(intent.get("payload"))
     intent["endorsement"] = {
         "sha": (intent.get("payload") or {}).get("sha") or "",
         "time": iso(),
@@ -425,6 +456,7 @@ def endorse(iid, risk, notes, lane, provider, model, pack=None) -> dict:
         "provider": provider,
         "model": model,
         **({"files": drafts} if drafts else {}),   # what was read is what may leave: publish compares
+        **({"attachments": attached} if attached else {}),
     }
     save(intent)
     return intent

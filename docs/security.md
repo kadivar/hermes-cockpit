@@ -75,17 +75,21 @@ status command. `GET /settings` reads the plan's usage windows, which writes the
 
 ## What an endorsement binds
 
-An endorsement records the commit it was given for and the SHA-256 of each **drafted file** kept beside the intent (the
-body, the review threads, a patch, patch comments, a review-body update). A publish compares them and refuses a draft
-that changed since; an amend asks for a new endorsement.
+An endorsement records the commit it was given for, the SHA-256 of each **drafted file** kept beside the intent (the
+body, the review threads, a patch, patch comments, a review-body update) and the SHA-256 of each **attachment**
+(`--attach`: the file stays where it is in the workspace and is read at publish). A publish compares them and refuses a
+draft or an attachment that changed or vanished since; an amend asks for a new endorsement. Putting an intent into a
+sequence afterwards (`outbox relink`) changes only its order: the endorsement and its digests stay.
+
+A review leaves in two stages: first as a pending review only the human sees on the code host, then its submission. The
+drafts are compared at the first stage, and the digest of the drafted summary is kept with the pending review. The
+second stage sends the threads that are on the code host by then, with either the summary the human gives at that moment
+or the drafted one, and the drafted one only while it is still the file the first stage was published with.
 
 It does **not** bind:
 
-- **attachments** (`--attach`): they are not drafts and are not digested;
-- **the second stage of a pending review**: a review leaves in two stages, first as a pending review only the human
-  sees on the code host, then its submission. The drafts are compared at the first stage; the submission sends what is
-  on the code host by then;
-- an intent endorsed by a kernel from before digests were kept: nothing is compared, and it publishes as it did then;
+- an intent endorsed, or a review posted, by a kernel from before the digest in question was kept: nothing is compared,
+  and it publishes as it did then;
 - anything outside the intent: the state of the branch on the code host is checked by the publish's own lease and
   read-back, not by the endorsement.
 
