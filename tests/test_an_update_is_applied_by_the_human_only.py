@@ -15,6 +15,8 @@ PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "p
 REFUSED = (
     "cockpit update apply",
     "cockpit update apply --no-restart",
+    "cockpit update rollback",
+    "cockpit update rollback --to abc1234",
     "cockpit  update   apply",
     "cockpit update rollback",
     "cd /tmp && cockpit update apply",
@@ -35,7 +37,7 @@ def _client():
 def applied(monkeypatch):
     """The updater stands in: it records each call and changes nothing."""
     calls = []
-    monkeypatch.setattr(selfupdate, "apply", lambda root="", restart=True, now=None: calls.append(restart) or {"ok": True, "next": {}})
+    monkeypatch.setattr(selfupdate, "apply", lambda root="", restart=True, now=None, to="": calls.append(restart) or {"ok": True, "next": {}})
     return calls
 
 
