@@ -7,6 +7,12 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 
 ### Added
 
+- **`cockpit demo gate`** plays one ticket through the outbox gate in a sandbox under the temp folder, with no Hermes,
+  no code-host account and no tracker: a lane's own `git push` is refused, then intent, verify, endorse and the human's
+  send. See `docs/demo.md`.
+- **A tracker protocol.** `tracker.kind: local` keeps tickets as files; `tracker.browse_url` is a ticket's page as a
+  template; a tracker command may answer reads (`tracker.reads: [comments, me, status]`), which turns the comment watch
+  on for it. A pack that sets none of these behaves as before.
 - **A key registry.** Every key a pack may set is listed as data, with its shape, its default and one sentence on what
   it does. It is held against the validators, both fixture packs and the code that reads each key.
 - **`cockpit pack effective`** prints every setting of the bound pack with the value in force and where it came from;
