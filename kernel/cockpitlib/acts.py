@@ -1474,20 +1474,19 @@ def taken_over(pr, pack, repo_default) -> bool:
     return bool(repo_default and integration and repo_default != integration and base == integration)
 
 
-def list_prs(org, repo, state, runner=None, base="") -> list:
-    args = [
-        "gh", "pr", "list", "--repo", f"{org}/{repo}", "--state", state, "--limit", "40",
-        "--json", "number,title,body,headRefName,headRefOid,baseRefName,url,createdAt,mergedAt,author,files",
-    ]
-    if base:
-        args.extend(["--base", base])
+def _bound_forge():
+    """The bound pack's forge, for a read that is handed an organisation and no pack; GitHub when no pack is bound."""
+    from .forges import make
     try:
-        data = run_json(args, runner=runner)
-    except json.JSONDecodeError as exc:
-        raise ForgeError(str(exc)) from exc
-    if not isinstance(data, list):
-        return []
-    return data
+        from .pack import load
+        from .paths import pack_path
+        return make(load(pack_path()))
+    except Exception:   # noqa: BLE001 - no workspace, or a pack that does not load: the read still names its forge
+        return make({})
+
+
+def list_prs(org, repo, state, runner=None, base="") -> list:
+    return _bound_forge().list_prs(f"{org}/{repo}", state, base=base, runner=runner)
 
 
 def _bump_row(pr) -> dict:
@@ -2100,12 +2099,7 @@ def compare_diff_text(org, repo, base, head, runner=None) -> str:
         return runner(org, repo, base, head)
     if os.environ.get("PYTEST_CURRENT_TEST") or not (base and head):
         return ""
-    try:
-        done = subprocess.run(["gh", "api", f"repos/{org}/{repo}/compare/{base}...{head}", "-H", "Accept: application/vnd.github.diff"],
-                              capture_output=True, text=True, timeout=15, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-    return done.stdout if done.returncode == 0 else ""
+    return _bound_forge().compare_diff(f"{org}/{repo}", base, head)
 
 
 def pr_diff_text(org, repo, number, runner=None) -> str:
@@ -2117,16 +2111,7 @@ def pr_diff_text(org, repo, number, runner=None) -> str:
         return runner(org, repo, number)
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return ""
-    try:
-        done = subprocess.run(
-            ["gh", "pr", "diff", str(number), "--repo", f"{org}/{repo}"],
-            capture_output=True, text=True, timeout=8, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-    if done.returncode != 0:
-        return ""
-    return done.stdout or ""
+    return _bound_forge().pr_diff(f"{org}/{repo}", number)
 
 
 def checkout_diff(pack, ticket: str, repo: str) -> str:

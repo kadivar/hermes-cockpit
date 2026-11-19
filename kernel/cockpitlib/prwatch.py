@@ -176,22 +176,8 @@ def open_pr_tickets() -> set:
 
 def _comments(forge, repo: str, number) -> list:
     """Every comment on the PR, oldest first: {id, kind, author, body, path, url, at, in_reply_to, review_state}."""
-    prefix = f"repos/{forge.repo(repo)}"
-    rows = []
-    for item in forge.get(f"{prefix}/issues/{number}/comments?per_page=100") or []:
-        rows.append({"id": f"issue:{item['id']}", "kind": "comment", "author": (item.get("user") or {}).get("login") or "",
-                     "body": item.get("body") or "", "url": item.get("html_url") or "", "at": item.get("created_at") or ""})
-    for item in forge.get(f"{prefix}/pulls/{number}/comments?per_page=100") or []:
-        rows.append({"id": f"inline:{item['id']}", "kind": "inline", "author": (item.get("user") or {}).get("login") or "",
-                     "body": item.get("body") or "", "path": item.get("path") or "", "url": item.get("html_url") or "",
-                     "at": item.get("created_at") or "", "in_reply_to": item.get("in_reply_to_id") or item.get("in_reply_to")})
-    for item in forge.get(f"{prefix}/pulls/{number}/reviews?per_page=100") or []:
-        if item.get("state") == "PENDING":
-            continue
-        rows.append({"id": f"review:{item['id']}", "kind": "review", "author": (item.get("user") or {}).get("login") or "",
-                     "body": item.get("body") or "", "url": item.get("html_url") or "", "at": item.get("submitted_at") or "",
-                     "review_state": item.get("state") or "", "commit": item.get("commit_id") or ""})
-    return sorted(rows, key=lambda row: (row["at"], row["id"]))
+    from .forges import seam
+    return seam(forge).comments(repo, number)
 
 
 # A folded section of a review's body that its own writer files as an aside: a review bot's "Nitpick comments: 1".
@@ -353,7 +339,8 @@ def _since_review(forge, repo: str, record: dict, previous: dict) -> dict:
         return kept
     found = {"commits": 1, "files": 0, "head": head, "reviewed": reviewed}
     try:
-        compared = forge.get(f"repos/{forge.repo(repo)}/compare/{reviewed}...{head}") or {}
+        from .forges import seam
+        compared = seam(forge).compare(repo, reviewed, head)
         found["commits"] = int(compared.get("total_commits") or 1)
         found["files"] = len(compared.get("files") or [])
     except Exception:   # a history rewritten since the review compares to nothing: still one push to look at
@@ -392,6 +379,8 @@ def first_baseline(previous: dict, ids: list, opened: bool, created: float, now:
 
 def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     """Read one PR and merge it into its record."""
+    from .forges import seam
+    forge = seam(forge)
     path = record_path(ticket, repo, number)
     previous = _read(path)
     pull = forge.pr(repo, number)
@@ -633,8 +622,8 @@ def discover(pack, forge) -> list:
             continue
         asked.add((intent["ticket"], payload["repo"], branch))
         try:
-            owner = forge.repo(payload["repo"]).split("/", 1)[0]
-            listed = forge.get(f"repos/{forge.repo(payload['repo'])}/pulls?state=open&head={owner}:{branch}") or []
+            from .forges import seam
+            listed = seam(forge).open_prs_for_branch(payload["repo"], branch)
         except CockpitError:
             continue
         for pull in listed:

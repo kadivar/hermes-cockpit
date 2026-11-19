@@ -77,7 +77,7 @@
    "key": "environments[].slot"
   },
   {
-   "file": "forge.py",
+   "file": "forges/github.py",
    "key": "forge.org"
   },
   {

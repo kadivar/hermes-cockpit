@@ -21,8 +21,14 @@ def _refuse_lane() -> None:
 
 
 def forge_for(pack, dry_run: bool = False):
-    from .forge import Forge
-    return Forge(pack, dry_run=dry_run)
+    """The pack's forge (forge.kind), as the human: the one place a forge is made."""
+    from .forges import make
+    return make(pack, dry_run=dry_run)
+
+
+def _seam(forge):
+    from .forges import seam
+    return seam(forge)
 
 
 def _pack(pack):
@@ -78,11 +84,12 @@ def _push_branch(pack, intent, forge, dry_run):
     from .gitpush import push
     payload = intent["payload"]
     out = push(pack, intent, dry_run=dry_run)
-    return f"{forge.url(payload['repo'])}/tree/{payload.get('publish_as') or payload['branch']}", out
+    return _seam(forge).branch_url(payload["repo"], payload.get("publish_as") or payload["branch"]), out
 
 
 def _verify_pr(forge, repo, number, want) -> None:
     """Never trust a write's own answer: read the PR again and compare each field asked for."""
+    forge = _seam(forge)
     found = forge.pr(repo, number)
     labels = forge.labels(repo, number)
     norm = lambda text: str(text or "").replace("\r\n", "\n").strip()  # noqa: E731
@@ -107,14 +114,8 @@ def _verify_pr(forge, repo, number, want) -> None:
         raise CockpitError("read-back after the edit: " + "; ".join(bad))
 
 
-def _mark_ready(forge, repo, number) -> None:
-    from .forge import READY
-    found = forge.pr(repo, number)
-    if found.get("draft"):
-        forge.graphql(READY, {"id": found.get("node_id")}, write=True)
-
-
 def _open_pr(pack, intent, forge, dry_run):
+    forge = _seam(forge)
     payload = intent["payload"]
     repo, head = payload["repo"], payload["head"]
     base = payload.get("base") or _base(pack, repo)
@@ -123,18 +124,18 @@ def _open_pr(pack, intent, forge, dry_run):
     want = {"title": payload["title"], "body": body}
     if existing:
         number = existing["number"]
-        forge.write("PATCH", f"repos/{forge.repo(repo)}/pulls/{number}", want)
+        forge.update_pr(repo, number, want)
         out = f"PR #{number} already open for {head} → {base}: title and body edited"
     else:
-        made = forge.write("POST", f"repos/{forge.repo(repo)}/pulls", {**want, "head": head, "base": base, "draft": False})
+        made = forge.create_pr(repo, want["title"], want["body"], head, base)
         number = made.get("number")
         out = f"PR #{number} opened" if number else "would open the PR"
         want["base"] = base
     if payload.get("labels") and number:
-        forge.write("POST", f"repos/{forge.repo(repo)}/issues/{number}/labels", {"labels": payload["labels"]})
+        forge.add_labels(repo, number, payload["labels"])
         want["add_labels"] = payload["labels"]
     if payload.get("ready") and number:
-        _mark_ready(forge, repo, number)
+        forge.mark_ready(repo, number)
         want["ready"] = True
     if dry_run:
         return forge.url(repo, number), out
@@ -145,9 +146,9 @@ def _open_pr(pack, intent, forge, dry_run):
 
 
 def _pr_edit(pack, intent, forge, dry_run):
+    forge = _seam(forge)
     payload = intent["payload"]
     repo, number = payload["repo"], payload["number"]
-    prefix = f"repos/{forge.repo(repo)}"
     current = forge.pr(repo, number)
     patch, want, out = {}, {}, []
     def keyed(text: str) -> str:   # {key}: the ticket the --issue-from create made, once it is out
@@ -162,28 +163,28 @@ def _pr_edit(pack, intent, forge, dry_run):
     if payload.get("body_file") or payload.get("body"):
         patch["body"] = _text(payload)
     if patch:
-        forge.write("PATCH", f"{prefix}/pulls/{number}", patch)
+        forge.update_pr(repo, number, patch)
         want.update(patch)
         out.append(f"patched {', '.join(patch)}")
     if payload.get("labels"):
-        forge.write("PUT", f"{prefix}/issues/{number}/labels", {"labels": payload["labels"]})
+        forge.set_labels(repo, number, payload["labels"])
         want["labels"] = payload["labels"]
     if payload.get("add_labels"):
-        forge.write("POST", f"{prefix}/issues/{number}/labels", {"labels": payload["add_labels"]})
+        forge.add_labels(repo, number, payload["add_labels"])
         want["add_labels"] = payload["add_labels"]
     for label in payload.get("remove_labels") or []:
         if label in forge.labels(repo, number):
-            forge.write("DELETE", f"{prefix}/issues/{number}/labels/{label}")
+            forge.remove_label(repo, number, label)
     if payload.get("remove_labels"):
         want["remove_labels"] = payload["remove_labels"]
     if payload.get("labels") and (payload.get("add_labels") or payload.get("remove_labels")):
         want["labels"] = sorted((set(payload["labels"]) | set(payload.get("add_labels") or [])) - set(payload.get("remove_labels") or []))
     if payload.get("assignee"):
         login = forge.me() if payload["assignee"] == "me" else payload["assignee"]
-        forge.write("POST", f"{prefix}/issues/{number}/assignees", {"assignees": [login]})
+        forge.assign(repo, number, [login])
         want["assignee"] = login
     if payload.get("ready"):
-        _mark_ready(forge, repo, number)
+        forge.mark_ready(repo, number)
         want["ready"] = True
     out += [name.replace("_", " ") for name in ("labels", "add_labels", "remove_labels", "assignee", "ready") if payload.get(name)]
     if not dry_run:
@@ -195,8 +196,8 @@ def _pr_edit(pack, intent, forge, dry_run):
 def _thread(forge, intent, repo, number, comment_id, thread_id, reply, react, resolve, key, dry_run):
     """One review thread: reply (when there is text), thumbs-up, resolve, then read the end state back. A newer comment by
     someone else since the plan leaves the thread open: the human has not seen it."""
+    forge = _seam(forge)
     me = forge.me()
-    prefix = f"repos/{forge.repo(repo)}"
 
     def find(threads):
         return next((row for row in threads if any(c["databaseId"] == comment_id for c in row["comments"]["nodes"])), None)
@@ -221,22 +222,21 @@ def _thread(forge, intent, repo, number, comment_id, thread_id, reply, react, re
         elif mine and not revised:
             out.append("reply skipped: you already replied")
         else:
-            made = forge.write("POST", f"{prefix}/pulls/{number}/comments/{comment_id}/replies", {"body": reply})
+            made = forge.reply(repo, number, comment_id, reply)
             _keep(intent, name, made.get("html_url") or "", dry_run, body=reply)
             out.append("replied again with the revised text" if revised else "replied")
     if others and (react or resolve):
         out.append(f"left open: {others[-1]['author']['login']} wrote after the plan")
         react = resolve = False
     if react and not _done(intent, f"{key}react"):
-        reactions = forge.get(f"{prefix}/pulls/comments/{comment_id}/reactions") or []
+        reactions = forge.reactions(repo, comment_id)
         if not any(row.get("user", {}).get("login") == me and row.get("content") == "+1" for row in reactions):
-            forge.write("POST", f"{prefix}/pulls/comments/{comment_id}/reactions", {"content": "+1"})
+            forge.react(repo, comment_id, "+1")
         _keep(intent, f"{key}react", "+1", dry_run)
         out.append("thumbs-up")
     if resolve and not _done(intent, f"{key}resolve"):
         if not found["isResolved"]:
-            from .forge import RESOLVE
-            forge.graphql(RESOLVE, {"id": found["id"]}, write=True)
+            forge.resolve_thread(found["id"])
         _keep(intent, f"{key}resolve", found["id"], dry_run)
         out.append("resolved")
     if not dry_run:
@@ -259,7 +259,8 @@ def _pr_comment(pack, intent, forge, dry_run):
         return _thread(forge, intent, payload["repo"], payload["number"], int(payload["in_reply_to"]), payload.get("thread"),
                        _text(payload) if (payload.get("body_file") or payload.get("body")) else "", bool(payload.get("react")),
                        bool(payload.get("resolve")), "", dry_run)
-    made = forge.write("POST", f"repos/{forge.repo(payload['repo'])}/issues/{payload['number']}/comments", {"body": _text(payload)})
+    forge = _seam(forge)
+    made = forge.add_comment(payload["repo"], payload["number"], _text(payload))
     return made.get("html_url") or forge.url(payload["repo"], payload["number"]), "commented"
 
 
@@ -281,7 +282,7 @@ def _pr_patch_apply(pack, intent, forge, dry_run):
         _url, out = _thread(forge, intent, payload["repo"], payload["number"], row["comment_id"], row.get("thread"), row["reply"],
                             row["react"], row["resolve"], f"{row['comment_id']}:", dry_run)
         done.append(f"#{row['n']} {out}")
-    return forge.url(payload["repo"], payload["number"]), " · ".join(done)
+    return _seam(forge).url(payload["repo"], payload["number"]), " · ".join(done)
 
 
 def _review_threads(payload) -> list:
@@ -297,64 +298,63 @@ def _review_threads(payload) -> list:
 
 def _pr_review_submit(pack, intent, forge, dry_run):
     """Stage 1: a pending review only the human sees, with the threads; or more threads on the human's pending review."""
+    forge = _seam(forge)
     payload = intent["payload"]
     repo, number = payload["repo"], payload["number"]
-    prefix = f"repos/{forge.repo(repo)}/pulls/{number}"
     head = ((forge.pr(repo, number).get("head") or {}).get("sha")) or ""
     if not head.startswith(payload["sha"]) and not dry_run:
         raise CockpitError(f"the PR head moved: reviewed {payload['sha'][:10]}, now {head[:10]}; re-review at the new head")
     me = forge.me()
-    pending = [row for row in forge.get(f"{prefix}/reviews") or [] if row.get("state") == "PENDING" and (row.get("user") or {}).get("login") == me]
+    pending = [row for row in forge.reviews(repo, number) if row.get("state") == "PENDING" and (row.get("user") or {}).get("login") == me]
     threads = _review_threads(payload)
     url = forge.url(repo, number)
     if payload.get("review_id"):
         review = int(payload["review_id"])
         if review not in [row["id"] for row in pending]:
             raise CockpitError(f"review {review} is not a pending review of yours on {repo}#{number}")
-        node = next(row.get("node_id") for row in pending if row["id"] == review)
-        before = len(forge.get(f"{prefix}/reviews/{review}/comments") or [])
-        from .forge import ADD_THREAD
+        mine = next(row for row in pending if row["id"] == review)
+        before = len(forge.review_comments(repo, number, review))
         added = 0
         for index, row in enumerate(threads):
             if _done(intent, f"append:{index}"):
                 continue
-            forge.graphql(ADD_THREAD, {"review": node, "path": row["path"], "body": row["body"], "line": row["line"], "side": row["side"]}, write=True)
+            forge.add_review_thread(repo, number, mine, row)
             _keep(intent, f"append:{index}", row["path"], dry_run)
             added += 1
         patches = _json_file(payload["patch_comments"]) if payload.get("patch_comments") else []
         for row in patches:
             if not _done(intent, f"patch:{row['id']}"):
-                forge.write("PATCH", f"repos/{forge.repo(repo)}/pulls/comments/{row['id']}", {"body": row["body"]})
+                forge.edit_review_comment(repo, row["id"], row["body"])
                 _keep(intent, f"patch:{row['id']}", "patched", dry_run)
         summary = _text({"body_file": payload["review_body_update"]}) if payload.get("review_body_update") else None
         if summary is not None and not _done(intent, "summary"):
-            forge.write("PUT", f"{prefix}/reviews/{review}", {"body": summary})
+            forge.update_review(repo, number, review, summary)
             _keep(intent, "summary", "updated", dry_run)
         if dry_run:
             return url, f"would add {added} thread(s) to pending review {review}"
-        got = forge.get(f"{prefix}/reviews/{review}/comments") or []
+        got = forge.review_comments(repo, number, review)
         if len(got) < before + added:
             raise CockpitError(f"read-back: review {review} shows {len(got)} comments, not {before + added}")
         by_id = {row["id"]: row.get("body") for row in got}
         if [row["id"] for row in patches if str(by_id.get(int(row["id"])) or "").strip() != row["body"].strip()]:
             raise CockpitError("read-back: a patched comment does not show its new text")
-        state = forge.get(f"{prefix}/reviews/{review}") or {}
+        state = forge.review(repo, number, review)
         if state.get("state") != "PENDING":
             raise CockpitError(f"read-back: review {review} is {state.get('state')}; it stays pending")
         if summary is not None and str(state.get("body") or "").strip() != summary.strip():
             raise CockpitError("read-back: the review summary did not change")
-        return f"{url}#pullrequestreview-{review}", f"pending review {review}: +{added} thread(s), {len(patches)} patched"
+        return forge.review_url(repo, number, review), f"pending review {review}: +{added} thread(s), {len(patches)} patched"
     if pending:
         raise CockpitError(f"you already have pending review {pending[0]['id']} on {repo}#{number}: amend the intent with "
                            f"--review-id {pending[0]['id']} to add to it, or finish or discard it on the forge")
-    made = forge.write("POST", f"{prefix}/reviews", {"commit_id": head or payload["sha"], "body": "", "comments": threads})
+    made = forge.create_review(repo, number, head or payload["sha"], threads)
     if dry_run:
         return url, f"would post a pending review with {len(threads)} thread(s)"
     review = made["id"]
-    got = forge.get(f"{prefix}/reviews/{review}/comments") or []
+    got = forge.review_comments(repo, number, review)
     if len(got) != len(threads) or sorted(row.get("path") for row in got) != sorted(row["path"] for row in threads):
         raise CockpitError(f"read-back: sent {len(threads)} thread(s), the forge shows {len(got)} on review {review}")
-    intent["review"] = {"id": review, "url": f"{url}#pullrequestreview-{review}", "posted_at": iso(),
+    intent["review"] = {"id": review, "url": forge.review_url(repo, number, review), "posted_at": iso(),
                         "proposed_event": payload.get("event") or "COMMENT"}
     return intent["review"]["url"], f"pending review {review} with {len(got)} thread(s): check it on the forge, then submit"
 
@@ -434,14 +434,15 @@ def _jira_transition(pack, intent, forge, dry_run, tracker):
 
 
 def _ci_rerun(pack, intent, forge, dry_run):
+    forge = _seam(forge)
     payload = intent["payload"]
-    forge.write("POST", f"repos/{forge.repo(payload['repo'])}/actions/runs/{payload['run_id']}/rerun-failed-jobs", {})
+    forge.rerun_failed(payload["repo"], payload["run_id"])
     out = "failed jobs started again"
     if not dry_run:
         from .ciwatch import rearm
         if rearm(intent["ticket"], payload["repo"], payload["run_id"]):
             out += "; the CI watch reads the commit again"
-    return f"{forge.url(payload['repo'])}/actions/runs/{payload['run_id']}", out
+    return forge.run_url(payload["repo"], payload["run_id"]), out
 
 
 FORGE = {"push-branch": _push_branch, "open-pr": _open_pr, "pr-edit": _pr_edit, "pr-comment": _pr_comment,
@@ -510,7 +511,7 @@ def execute(intent, forge=None, dry_run=False, by_id=None, explicit_approve=Fals
     if confirm is not None and confirm != intent.get("id"):
         raise CockpitError("confirm must echo the id")
     pack = _pack(pack)
-    forge = forge or forge_for(pack, dry_run)
+    forge = _seam(forge or forge_for(pack, dry_run))
     if tracker is None:
         from .tracker import tracker_for
         tracker = tracker_for(pack, dry_run)
@@ -610,6 +611,7 @@ def submit_review(intent, forge, event=None, body=None, explicit=True, pack=None
     """Stage 2: submit the human's pending review with the verdict and summary the human confirmed."""
     _refuse_lane()
     pack = _pack(pack)
+    forge = _seam(forge)
     review = (intent.get("review") or {}).get("id")
     if intent.get("status") != "posted" or not review:
         raise CockpitError(f"{intent['id']} is {intent.get('status')}; only a posted (pending) review is submitted")
@@ -627,15 +629,14 @@ def submit_review(intent, forge, event=None, body=None, explicit=True, pack=None
             raise CockpitError(f"APPROVE waits for green checks on {repo}#{number}: {', '.join(bad[:4])}")
     text = body if body is not None else _text(payload)
     want = REVIEW_STATES[event]
-    prefix = f"repos/{forge.repo(repo)}/pulls/{number}/reviews/{review}"
-    state = (forge.get(prefix) or {}).get("state")
+    state = forge.review(repo, number, review).get("state")
     if state not in ("PENDING", want):
         raise CockpitError(f"review {review} is {state}, not pending (submitted or discarded on the forge?)")
     if state == "PENDING":
-        forge.write("POST", f"{prefix}/events", {"event": event, "body": text})
+        forge.submit_review(repo, number, review, event, text)
     if dry_run:
         return {"ok": True, "dry_run": True, "id": intent["id"], "output": f"would submit review {review} as {event}"}
-    back = (forge.get(prefix) or {}).get("state")
+    back = forge.review(repo, number, review).get("state")
     if back != want:
         raise CockpitError(f"read-back: review {review} is {back} after the submit")
     labels = _review_labels(pack, forge, repo, number, event)
@@ -655,18 +656,19 @@ def _review_labels(pack, forge, repo, number, event) -> str:
     rule = ((((pack or {}).get("forge") or {}).get("review_labels") or {}).get(event)) or {}
     if not rule:
         return ""
-    names = {row["name"].lower(): row["name"] for row in forge.get(f"repos/{forge.repo(repo)}/labels?per_page=100") or []}
+    forge = _seam(forge)
+    names = {name.lower(): name for name in forge.repo_labels(repo)}
     current = set(forge.labels(repo, number))
     changed = []
     for label in rule.get("add") or []:
         real = names.get(label.lower())
         if real and real not in current:
-            forge.write("POST", f"repos/{forge.repo(repo)}/issues/{number}/labels", {"labels": [real]})
+            forge.add_labels(repo, number, [real])
             changed.append("+" + real)
     for label in rule.get("remove") or []:
         real = names.get(label.lower())
         if real and real in current:
-            forge.write("DELETE", f"repos/{forge.repo(repo)}/issues/{number}/labels/{real}")
+            forge.remove_label(repo, number, real)
             changed.append("-" + real)
     after = set(forge.labels(repo, number))
     missing = [names[label.lower()] for label in rule.get("add") or [] if label.lower() in names and names[label.lower()] not in after]
@@ -686,7 +688,7 @@ def discard_pending(intent, forge) -> dict:
         raise CockpitError("not a pending review")
     payload = intent.get("payload") or {}
     try:
-        forge.write("DELETE", f"repos/{forge.repo(payload['repo'])}/pulls/{payload['number']}/reviews/{review}")
+        _seam(forge).discard_review(payload["repo"], payload["number"], review)
     except CockpitError as exc:
         log(f"DISCARD FAIL {intent.get('id')} :: {exc}")
         raise
@@ -715,6 +717,7 @@ def link_siblings(forge, intent, receipt) -> None:
 def backfill_related(forge, ticket: str) -> list:
     """Once a ticket's PRs exist, each body's `- (<repo>) TBD` line gets the sibling PR's link. Read back."""
     from .intents import all_intents
+    forge = _seam(forge)
     prs = {}
     for intent in all_intents(ticket):
         url = ((intent.get("receipt") or {}).get("url") or "")
@@ -730,7 +733,7 @@ def backfill_related(forge, ticket: str) -> list:
                 new = re.sub(rf"^([ \t]*-[ \t]*\({re.escape(other)}\))[ \t]+TBD[ \t]*$", lambda match: f"{match.group(1)} {link}", new, flags=re.M)
         if new == body:
             continue
-        forge.write("PATCH", f"repos/{forge.repo(repo)}/pulls/{number}", {"body": new})
+        forge.update_pr(repo, number, {"body": new})
         left = [name for name in re.findall(r"^\s*-\s*\((\S+)\)\s+TBD\s*$", forge.pr(repo, number).get("body") or "", re.M)
                 if name in prs and name != repo]
         if left and not forge.dry_run:

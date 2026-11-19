@@ -107,6 +107,9 @@ SHORT = re.compile(r"\b[0-9a-f]{7,12}\b")
 STAMP = re.compile(r"\b(20\d\d)-(\d\d)-(\d\d)[T ](\d\d):(\d\d)(?::(\d\d))?(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?")
 EPOCH = re.compile(r"\b1[6-9]\d{8}(?:\.\d+)?\b")
 CARD = re.compile(r"\bt_[0-9a-f]{8}\b")
+DIGEST = re.compile(r"\b[0-9a-f]{64}\b")
+MAILDATE = re.compile(r"\b[A-Z][a-z]{2}, \d\d [A-Z][a-z]{2} 20\d\d \d\d:\d\d:\d\d [+-]\d{4}")
+PORT = re.compile(r"\b(127\.0\.0\.1|localhost):\d{2,5}\b")
 CLOCK = re.compile(r"\b\d\d:\d\d(?::\d\d)?\b")
 TMPDIRS = re.compile(r"(?:/private)?(?:/tmp|/var/folders/[^/\s\"]+/[^/\s\"]+/T)/pytest-of-[^/\s\"]+/pytest-\d+/[A-Za-z0-9_-]+?\d+")
 TMPFILE = re.compile(r"(?:/private)?(?:/tmp|/var/folders/[^/\s\"]+/[^/\s\"]+/T)/tmp[A-Za-z0-9_]{6,12}(\.[a-z]+)?")
@@ -115,8 +118,9 @@ TMPFILE = re.compile(r"(?:/private)?(?:/tmp|/var/folders/[^/\s\"]+/[^/\s\"]+/T)/
 class Canon:
     """One test's names for what changes from run to run: the same commit is the same <sha:n> wherever it appears."""
 
-    def __init__(self, meta: dict):
+    def __init__(self, meta: dict, numbered: bool = True):
         self.meta = meta or {}
+        self.numbered = numbered   # calls come in one order, so a commit keeps its number; records are keyed by what changes
         self.shas = {}
         self.cards = {}
         started = float(self.meta.get("started") or 0)
@@ -128,19 +132,20 @@ class Canon:
         self.seconds = (started - 5, ended + 5)
 
     def _sha(self, match) -> str:
+        if not self.numbered:
+            self.shas.setdefault(match.group(0), "<sha>")
+            return "<sha>"
         return self.shas.setdefault(match.group(0), f"<sha:{len(self.shas) + 1}>")
 
     def _short(self, match) -> str:
         text = match.group(0)
-        if not re.search(r"[a-f]", text) or not re.search(r"\d", text):
-            return text
         for full, name in list(self.shas.items()):
             if full.startswith(text):
-                return name.replace("sha:", "short:")
+                return name.replace("sha", "short")
         return text
 
     def _card(self, match) -> str:
-        return self.cards.setdefault(match.group(0), f"<card:{len(self.cards) + 1}>")
+        return self.cards.setdefault(match.group(0), f"<card:{len(self.cards) + 1}>") if self.numbered else "<card>"
 
     def _stamp(self, match) -> str:
         """A moment of the run itself, or one counted back from it by whole days (the same time of day, another date)."""
@@ -168,6 +173,9 @@ class Canon:
             text = text.replace(plugin, "<plugin>")
         text = TMPDIRS.sub("<tmp>", text)
         text = TMPFILE.sub("<tmpfile>", text)
+        text = DIGEST.sub("<digest>", text)
+        text = MAILDATE.sub("<now>", text)
+        text = PORT.sub(r"\1:<port>", text)
         text = SHA.sub(self._sha, text)
         text = CARD.sub(self._card, text)
         text = SHORT.sub(self._short, text)
@@ -188,14 +196,36 @@ def canonical_calls(lines: list, canon: Canon) -> list:
     return out
 
 
-def canonical_records(kept: dict, canon: Canon) -> dict:
-    out = {}
-    for name, text in sorted((kept or {}).items()):
-        said = canon.text(text)
-        if "<now>" in said:
-            said = CLOCK.sub("<clock>", said)
-        out[canon.text(name)] = said
-    return out
+def _ordered(value, canon: Canon):
+    """A JSON value with every name canonical and every dict as its pairs in the order of their canonical text: a record
+    keyed by a card id or a commit reads the same whichever id the run drew."""
+    if isinstance(value, dict):
+        pairs = [[canon.text(str(key)), _ordered(item, canon)] for key, item in value.items()]
+        return {"<pairs>": sorted(pairs, key=lambda pair: json.dumps(pair, sort_keys=True))}
+    if isinstance(value, list):
+        return [_ordered(item, canon) for item in value]
+    if isinstance(value, str):
+        said = canon.text(value)
+        return CLOCK.sub("<clock>", said) if "<now>" in said else said
+    if isinstance(value, float) or (isinstance(value, int) and not isinstance(value, bool)):
+        return canon.text(json.dumps(value))
+    return value
+
+
+def canonical_records(kept: dict, canon: Canon) -> list:
+    """The records as [canonical name, canonical text], in the order of those: two commits' files may share a name."""
+    names = Canon(canon.meta, numbered=False)
+    names.shas = canon.shas
+    out = []
+    for name, text in (kept or {}).items():
+        try:
+            said = json.dumps(_ordered(json.loads(text), names), sort_keys=True, indent=1)
+        except ValueError:
+            said = names.text(text)
+            if "<now>" in said:
+                said = CLOCK.sub("<clock>", said)
+        out.append([names.text(name), said])
+    return sorted(out)
 
 
 def load(folder: str) -> dict:
@@ -231,10 +261,12 @@ def compare(before: dict, after: dict, calls: bool = True, kept: bool = True, li
                 said.append(f"CALLS {stem}: {len(first)} before, {len(second)} after; first difference at call {at + 1}\n"
                             f"  before: {first[at] if at < len(first) else '(none)'}\n  after:  {second[at] if at < len(second) else '(none)'}")
         if kept:
-            first, second = (one or {}).get("records") or {}, (two or {}).get("records") or {}
-            for name in sorted(set(first) | set(second)):
-                if first.get(name) != second.get(name):
-                    left, right = (first.get(name) or "(none)").splitlines(), (second.get(name) or "(none)").splitlines()
+            first, second = (one or {}).get("records") or [], (two or {}).get("records") or []
+            for index in range(max(len(first), len(second))):
+                mine, theirs = (first[index] if index < len(first) else ["(none)", "(none)"]), (second[index] if index < len(second) else ["(none)", "(none)"])
+                name = mine[0] if mine[0] == theirs[0] else f"{mine[0]} / {theirs[0]}"
+                if mine != theirs:
+                    left, right = mine[1].splitlines(), theirs[1].splitlines()
                     at = next((index for index, (a, b) in enumerate(zip(left, right)) if a != b), min(len(left), len(right)))
                     said.append(f"RECORD {stem}: {name} line {at + 1}\n  before: {left[at] if at < len(left) else '(none)'}\n"
                                 f"  after:  {right[at] if at < len(right) else '(none)'}")
