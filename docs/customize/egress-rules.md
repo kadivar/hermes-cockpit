@@ -98,6 +98,8 @@ cockpit doctor
 #   production host NOT blocked: <command>                       a refused probe got through
 #   production_hosts refuses a command it must allow: <command>  an allowed probe was refused
 #   allowed.reads lists a command the kernel refuses: <entry>     the entry never runs: take it out
+#   the pack's own rules refuse git status to a worker (<rule>): its lanes cannot work
+#   warning: egress.yaml: unknown key production_host (did you mean production_hosts?): no kernel code reads it
 ```
 
 For the write fence, ask for one path as a card's lane would get it:

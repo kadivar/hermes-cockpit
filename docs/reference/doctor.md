@@ -20,6 +20,7 @@ An error fails doctor and `cockpit setup`.
 | `egress.forge-write-blocked` | **security** | `gh pr create NOT blocked` | `the kernel's own deny list is damaged: put the plugin's code back (cockpit update apply)` |
 | `egress.read-allowed` |  | `git status blocked` | `the kernel's own deny list is damaged: put the plugin's code back (cockpit update apply)` |
 | `egress.allowed-read-denied` | **security** | `allowed.reads lists a command the kernel refuses: <entry>` | `take that line out of allowed.reads in <pack>/pack.yaml: the kernel refuses it whatever a pack lists, and an outward act goes through the outbox` |
+| `egress.pack-refuses-read` |  | `the pack's own rules refuse <command> to a worker (<why>): its lanes cannot work` | `narrow that rule in <pack>/egress.yaml (or refused.commands in <pack>/pack.yaml) until git status, git diff and git log pass, or list the read under allowed.reads in <pack>/pack.yaml` |
 | `hermes.auto-decompose` | **security** | `auto_decompose is not false` | `cockpit setup (it writes kanban.auto_decompose: false into <Hermes home>/config.yaml)` |
 | `hermes.review-dispatch` | **security** | `review_dispatch is not false` | `cockpit setup (it writes kanban.review_dispatch: false into <Hermes home>/config.yaml)` |
 | `board.metadata` |  | `board metadata missing` | `cockpit setup` |
@@ -56,6 +57,7 @@ A warning is printed as `warning: …` and fails doctor only under `--strict`.
 
 | Check | Security | Line | What resolves it |
 |---|---|---|---|
+| `egress.unknown-key` |  | `egress.yaml: unknown key <key><f' (did you mean {close[0]}?)' if close else ''>: no kernel code reads it` | `rename that key in <pack>/egress.yaml to the key it was meant to be, or take it out` |
 | `seat.memory-full` |  | `<lane> MEMORY.md not writable` | `shorten <Hermes home>/profiles/<subject>/memories/MEMORY.md under 600 characters, or divide its notes with a line holding §` |
 | `provider.drift` |  | `<lane> ran its last two sessions on provider <used>, configured <configured>: another provider plugin may claim <configured>` | `hermes --profile <subject> plugins list, then remove the provider plugin that claims the same id` |
 | `provider.dependencies-unchecked` |  | `provider dependencies not checked: <found>`<br>`provider dependencies not checked: <exc>` | ``cockpit doctor again once `hermes` answers: the provider plugins' requirements could not be asked`` |
