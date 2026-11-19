@@ -478,6 +478,11 @@ def _refuse(intent, pack, explicit_approve) -> None:
         raise CockpitError(f"{intent['id']} is {intent.get('status')}, not endorsed")
     if not intent.get("endorsement") and intent.get("status") == "endorsed":
         raise CockpitError(f"{intent['id']} has no endorsement from the gatekeeper")
+    if intent.get("status") == "endorsed":
+        from .outbox import changed_drafts
+        changed = changed_drafts(intent)
+        if changed:
+            raise CockpitError(f"{intent['id']}: the {' and the '.join(changed)} changed after it was endorsed: endorse it again")
     from .sequence import said, waits
     wait = waits(intent, pack)
     if wait:
