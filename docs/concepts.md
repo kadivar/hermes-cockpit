@@ -37,7 +37,7 @@ The words cockpit uses, in an order where each is defined before it is used.
 | **Role** | The job a lane does: intake, worker, tester, reviewer, analyst, gatekeeper, advisor. The pack assigns each role a provider. |
 | **Provider** | A model endpoint Hermes already knows, plus a model id. Opaque strings to cockpit. The pages never print a vendor name. |
 | **Lane** | One Hermes profile with a role. A lane does one kind of work and cannot publish. |
-| **Seat** | One running copy of a lane. Three reviewer seats are three profiles (`reviewer-1`, ...). The least loaded seat gets the next card. |
+| **Seat** | One running copy of a lane. Three reviewer seats are three profiles (`reviewer`, `reviewer-2`, `reviewer-3`); worker and tester seats are numbered by slot (`worker-1`, `tester-1`). The least loaded seat gets the next card. |
 | **Soul** | The role prompt of a seat (`SOUL.md` in its profile): the kernel's text for the role, then the pack's additions. |
 | **Concierge** | The default Hermes profile. It runs `cockpit` for the human and never publishes. |
 | **Coding tool** | The process a worker starts inside a worktree to edit files. The pack configures it as an argv. It is not a lane and is not assumed to be any one product. |

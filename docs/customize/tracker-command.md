@@ -1,0 +1,108 @@
+# A tracker by command
+
+## Goal
+
+Cockpit writes to a tracker it has no client for (or to a file, while you try the pipeline out) through one command of
+yours. Every tracker write still goes through the outbox and the human's publish.
+
+## The pack lines
+
+In `pack.yaml`:
+
+```yaml
+jira_url: https://tracker.example.test     # the tracker's base URL: a ticket's link starts here
+jira_project: TASK
+tracker:
+  kind: command
+  command: ["{pack}/bin/tracker"]
+```
+
+`tracker.kind` is `connector` (the default: Hermes's hosted connector), `rest` (the tracker's REST API with the two
+environment names in `tracker.auth_env`; `jira` is its older name) or `command`. Naming `tracker.command` alone makes
+the kind `command`; `kind: command` without a command is refused. `{pack}` is the pack's folder.
+
+## The script contract
+
+Implemented in `kernel/cockpitlib/tracker.py` (`CommandTracker`).
+
+- **When:** a tracker intent is published (`jira-comment`, `jira-create`, `jira-transition`: the type names are the
+  kernel's, whatever your tracker is), and when cockpit needs a ticket's title.
+- **Arguments:** the command as written, nothing added.
+- **Environment:** the caller's, plus `COCKPIT_TRACKER_ACTION`: `comment`, `create`, `transition` or `summary`.
+- **Standard input:** the whole intent as JSON: `id`, `ticket`, `type`, `summary`, `payload` and the rest of the
+  record. The payload's fields are those of the type ([reference/intents.md](../reference/intents.md)). For `summary`
+  it is `{"ticket": "<key>", "payload": {"issue": "<key>"}}`.
+- **Standard output:** one JSON object.
+
+  | Action | Expected keys |
+  |---|---|
+  | `comment` | `url`, `id` |
+  | `create` | `url`, `key` (the new ticket's key) |
+  | `transition` | `url`, and `output` or `status` |
+  | `summary` | `summary` (the ticket's title) |
+
+- **Exit codes:** 0 is done. Anything else fails the publish with the last 300 characters the command printed
+  (`tracker command <action>: ...`). Output that is not JSON fails it too (`its answer is not JSON`).
+- **Time limit:** 300 seconds.
+- **A dry run** (`cockpit publish --id <intent> --dry-run`) records the write and does not call the command.
+
+A drafted body is a file path in the payload (`body_file`), relative to the workspace; read the file, do not expect the
+text inline.
+
+## A copy-paste example
+
+`bin/tracker` in the pack folder (make it executable; also in `starter/bin/`). It keeps a tracker in a JSON-lines file:
+
+```python
+#!/usr/bin/env python3
+"""A tracker in one file: the intent on standard input, the action in COCKPIT_TRACKER_ACTION, JSON back."""
+import json
+import os
+import sys
+import time
+
+BOOK = os.path.expanduser("~/cockpit-tracker.jsonl")
+BASE = "https://tracker.example.test/browse/"
+action = os.environ.get("COCKPIT_TRACKER_ACTION", "")
+intent = json.load(sys.stdin)
+payload = intent.get("payload") or {}
+issue = payload.get("issue") or intent.get("ticket") or ""
+
+if action == "summary":
+    print(json.dumps({"summary": f"{issue} (from the file tracker)"}))
+    sys.exit(0)
+if action not in ("comment", "create", "transition"):
+    print(f"unknown action {action!r}", file=sys.stderr)
+    sys.exit(1)
+row = {"at": int(time.time()), "action": action, "issue": issue, "payload": payload}
+if action == "create":
+    row["issue"] = issue = f"{payload.get('project') or 'TASK'}-{int(time.time()) % 100000}"
+with open(BOOK, "a", encoding="utf-8") as book:
+    book.write(json.dumps(row) + "\n")
+answer = {"url": BASE + issue}
+if action == "comment":
+    answer["id"] = str(row["at"])
+elif action == "create":
+    answer["key"] = issue
+else:
+    answer["status"] = payload.get("to") or ""
+print(json.dumps(answer))
+```
+
+## How to test it
+
+Run the script as the kernel would:
+
+```sh
+echo '{"ticket": "TASK-100", "type": "jira-comment", "payload": {"issue": "TASK-100", "body_file": "note.md"}}' | \
+  COCKPIT_TRACKER_ACTION=comment bin/tracker
+# {"url": "https://tracker.example.test/browse/TASK-100", "id": "..."}
+```
+
+Then `cockpit pack check`, and with a tracker intent in the outbox:
+
+```sh
+cockpit publish --id TASK-100/002-jira-comment --dry-run     # what would be sent; the command is not called
+```
+
+A real publish is yours to run, from the Inbox or your own terminal.
