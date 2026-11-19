@@ -1,11 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 [project]
 name = "hermes-cockpit"
 version = "0.1.0"
 description = "Lanes, an outbox gate, and a workspace pack for Hermes."
 readme = "README.md"
 requires-python = ">=3.11"
-license = "PolyForm-Noncommercial-1.0.0"
-license-files = ["LICENSE"]
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE", "NOTICE"]
 # what the kernel, the dashboard routes, the hooks and the scripts import at run time. `packaging` is not here on
 # purpose: only hermes_side/plugins.py imports it, that file runs in Hermes's own interpreter, and it works without it
 dependencies = [
