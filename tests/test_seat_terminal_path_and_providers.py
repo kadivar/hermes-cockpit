@@ -17,19 +17,19 @@ from cockpitlib.gh import run_json
 from cockpitlib.health import load as load_health
 from cockpitlib.intents import all_intents, check_ticket, next_seq
 from cockpitlib.kanban import open_same
-from tests.boards import init_db
 from cockpitlib.localrefs import find_local_refs
 from cockpitlib.migrate import discover, draft, journal, rollback
 from cockpitlib.outbox import ack, create, verify
 from cockpitlib.pack import load as load_pack
 from cockpitlib.paths import qa
-from cockpitlib.publish import execute, forge_for
-from tests import fakegh
+from cockpitlib.publish import execute
 from cockpitlib.setup import _bin_link, _board_flags, profile_dir, setup
 from cockpitlib.slots import NoneProvider, provider_for, write_owner
 from cockpitlib.testflow import row_state
 from cockpitlib.worktree import add, list_worktrees, repo_source
 from dashboard.cockpit.api import router
+from tests import fakegh
+from tests.boards import init_db
 
 
 def test_discovered_provider_and_context(bare, tmp_path):
@@ -154,8 +154,9 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     with pytest.raises(CockpitError, match="unknown type"):
         create(pack, "TASK-700", "nope", "c", "x", {})
     jira = create(pack, "TASK-700", "jira-comment", "c", "body", {"body": "hello"})
-    jira_path = os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "outbox", "TASK-700")
-    from cockpitlib.intents import load as load_intent, save
+    os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "outbox", "TASK-700")
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
 
     row = load_intent(jira["id"])
     row["payload"]["body"] = "qa/secret"
@@ -228,7 +229,7 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     git = env["workspace"] / "demo"
     git.mkdir()
     os.environ_copy = None
-    subprocess_env = os.environ.copy()
+    os.environ.copy()
     import subprocess
 
     subprocess.run(["git", "init", str(git)], check=True, capture_output=True)
@@ -296,11 +297,10 @@ def test_cover_rest(env, monkeypatch, tmp_path):
 
     endorse(pushed["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     assert client.post("/publish", json={"id": pushed["id"], "confirm": pushed["id"]}).status_code == 200
-    import subprocess as sp
 
     try:
         run_json(["git", "--version"])
-    except Exception:
+    except Exception:  # noqa: BLE001 - the test only needs to know that it raised
         pass
     assert qa()
 

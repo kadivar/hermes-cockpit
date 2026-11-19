@@ -40,9 +40,7 @@ def note(tmp_path, monkeypatch):
         "payload": {"repo": "api", "branch": "bump/x", "patch_file": str(patch), "waits_for": "BATCH-1/002-pr-edit"},
     }
     made = []
-    import cockpitlib.outbox as outbox
-    import cockpitlib.paths as paths
-    import cockpitlib.worktree as worktree
+    from cockpitlib import outbox, paths, worktree
 
     monkeypatch.setattr(infranote, "load", lambda _id: intent)
     monkeypatch.setattr(infranote, "save", lambda _row: None)

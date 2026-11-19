@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The page gets only the markup the renderer made: a link's target is never scanned again for more links or emphasis."""
 
-import html
 import re
 from html.parser import HTMLParser
 

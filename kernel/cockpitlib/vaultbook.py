@@ -86,7 +86,7 @@ def _host(origin: str) -> str:
 
 def legacy_id(scope: str, origin: str, email: str) -> str:
     """A login written before records had ids is told apart by its vault, origin and email."""
-    return hashlib.sha1(f"{scope}|{origin}|{email}".encode()).hexdigest()[:12]
+    return hashlib.sha1(f"{scope}|{origin}|{email}".encode(), usedforsecurity=False).hexdigest()[:12]
 
 
 def clean_tags(value) -> list:

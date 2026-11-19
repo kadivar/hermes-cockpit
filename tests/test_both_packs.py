@@ -191,8 +191,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     from cockpitlib.gates import run_gates
     from cockpitlib.plan import init, require_decision, require_section, show
     from cockpitlib.setup import cron_schedule, setup
-    from cockpitlib.slots import _finish, data_ready, warm_slot
-    from cockpitlib.slots import provider_for
+    from cockpitlib.slots import _finish, data_ready, provider_for, warm_slot
 
     setup(pack)
     assert doctor_run(pack) == []
@@ -211,6 +210,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert pack["working_days"] != other["working_days"]
     assert pack["workspace_branch"] and pack["workspace_branch"] != other["workspace_branch"]
     import copy
+
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import seat_drift
 
@@ -419,6 +419,8 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
 
 def test_watchers_publish_demo_and_usage(env, monkeypatch):
     from cockpitlib.acts import (
+        _write,
+        bumps_path,
         forget_ci,
         forget_pr,
         graduate_bumps,
@@ -427,22 +429,21 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
         save_demo,
         take_bumps,
     )
-    from cockpitlib.acts import _write, bumps_path
-    from cockpitlib.intents import save
     from cockpitlib.ops import morning_digest, perf_sync, require_record, standup_draft, watch_ci, with_retry
     from cockpitlib.outbox import create, endorse, verify
     from cockpitlib.pack import load
     from cockpitlib.paths import platform_dir, qa
     from cockpitlib.publish import forge_for, publish_all
-    from cockpitlib.settings import frozen, save as save_settings
-    from tests import fakegh
+    from cockpitlib.settings import frozen
+    from cockpitlib.settings import save as save_settings
     from cockpitlib.testflow import accept_block, complete, keep_finding, require_restatement
+    from tests import fakegh
     from tests.test_vault import seal_ephemeral
 
     pack = load(os.environ["COCKPIT_PACK"])
     seal_ephemeral(monkeypatch, str(env["home"]))
     client = _client()
-    intent = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "main", "number": 7})
+    create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "main", "number": 7})
     fakegh.pull("acme/api", 7, "main", "e" * 40)
     fakegh.comment("acme/api", 7, "reviewer-x", "please")
     from cockpitlib.ops import watch_pr
@@ -598,8 +599,17 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
 
 def test_remaining_branches(env, monkeypatch):
     import sqlite3
-    from cockpitlib.acts import _noise_only, audit_bumps, forget_pr, mark_unseen, pr_diff_text, save_demo
-    from cockpitlib.acts import _write, bumps_path
+
+    from cockpitlib.acts import (
+        _noise_only,
+        _write,
+        audit_bumps,
+        bumps_path,
+        forget_pr,
+        mark_unseen,
+        pr_diff_text,
+        save_demo,
+    )
     from cockpitlib.cli import main
     from cockpitlib.egress import check_bound
     from cockpitlib.housekeeping import run
@@ -727,11 +737,11 @@ def test_remaining_branches(env, monkeypatch):
     )
     detail = run(pack)
     assert "own-session: 1" in detail
-    from cockpitlib.slots import _finish, state_dir, warm_slot
-    from cockpitlib.kanban import open_same, place_card
     from cockpitlib.acts import answer_card
+    from cockpitlib.kanban import place_card
     from cockpitlib.plan import append, init
     from cockpitlib.resume import note_from_transcript
+    from cockpitlib.slots import _finish, state_dir, warm_slot
     from cockpitlib.usage import collect
     from cockpitlib.vault import human_secret
 
@@ -870,8 +880,8 @@ def test_remaining_branches(env, monkeypatch):
         json.dumps({"ticket": "TASK-100", "until": 9_999_999_999})
     )
     assert check_bound("curl http://127.0.0.1:9222") == "blocked"
-    from tests.boards import set_body
     from cockpitlib.kanban import place_card
+    from tests.boards import set_body
 
     lent = place_card(pack["board"], "TASK-100: work", "worker-1", "ready")
     set_body(pack["board"], lent, "browser lent\n")
@@ -916,6 +926,7 @@ def test_remaining_branches(env, monkeypatch):
 
 def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
     import sqlite3
+
     from cockpitlib.acts import answer_card, reviewer_ready
     from cockpitlib.cli import main
     from cockpitlib.egress import check_bound

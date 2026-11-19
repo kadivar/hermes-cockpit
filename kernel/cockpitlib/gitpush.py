@@ -7,7 +7,6 @@ pushes with --force-with-lease on the remote tip recorded when the intent was wr
 A rebase-only push re-applies the same patches on a new base; its proof compares patch-ids.
 """
 
-import os
 import re
 import subprocess
 
@@ -239,7 +238,9 @@ def push(pack, intent: dict, dry_run: bool = False) -> str:
         return "already on the remote (nothing pushed)"
     if (
         not tip
-        or subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", tip, head], capture_output=True).returncode
+        or subprocess.run(
+            ["git", "-C", repo, "merge-base", "--is-ancestor", tip, head], check=False, capture_output=True
+        ).returncode
         == 0
     ):
         argv, how = ["git", "-C", repo, "push", url, f"{head}:refs/heads/{target}"], "fast-forward"

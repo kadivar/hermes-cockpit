@@ -155,7 +155,9 @@ def commit(
     current = run("branch", "--show-current")
     exists = (
         subprocess.run(
-            ["git", "-C", folder, "rev-parse", "--verify", "-q", f"refs/heads/{branch}"], capture_output=True
+            ["git", "-C", folder, "rev-parse", "--verify", "-q", f"refs/heads/{branch}"],
+            check=False,
+            capture_output=True,
         ).returncode
         == 0
     )
@@ -165,9 +167,9 @@ def commit(
     env = {
         **os.environ,
         "GIT_AUTHOR_EMAIL": email,
-        "GIT_AUTHOR_NAME": email.split("@")[0],
+        "GIT_AUTHOR_NAME": email.split("@", maxsplit=1)[0],
         "GIT_COMMITTER_EMAIL": email,
-        "GIT_COMMITTER_NAME": email.split("@")[0],
+        "GIT_COMMITTER_NAME": email.split("@", maxsplit=1)[0],
     }
     subprocess.run(
         ["git", "-C", folder, "commit", "-q", "-m", message or f"change {name}"],
@@ -194,6 +196,7 @@ def remote(repo: str, branch: str) -> str:
             "-q",
             f"refs/heads/{branch}",
         ],
+        check=False,
         capture_output=True,
         text=True,
     )

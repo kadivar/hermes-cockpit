@@ -16,7 +16,7 @@ def register(ctx):
         from cockpitlib.connector import record_runtime
 
         record_runtime()
-    except Exception:
+    except Exception:  # noqa: BLE001, S110 - the record of the runtime is advisory: the load goes on without it
         pass
     for name in ("outbox", "cockpit-ops", "cockpit-migrate", "platform-map"):
         ctx.register_skill(name, os.path.join(root, "skills", name, "SKILL.md"))
@@ -52,7 +52,7 @@ def register(ctx):
                 from cockpitlib.skilllog import record_view
 
                 record_view(args, result)
-            except Exception:
+            except Exception:  # noqa: BLE001, S110 - the view record is advisory: the tool's result is returned either way
                 pass
         return _scrubbed(result)
 

@@ -10,7 +10,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cockpitlib.errors import CockpitError
-from cockpitlib.intents import load as load_intent, save
+from cockpitlib.intents import load as load_intent
+from cockpitlib.intents import save
 from cockpitlib.ops import worktree_add
 from cockpitlib.outbox import create, endorse
 from cockpitlib.pack import load

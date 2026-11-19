@@ -67,6 +67,7 @@ def test_intake_finish_writes_the_proposal_and_blocks_for_go(env, pack_file, mon
     assert other["name"] not in plan
     require_decision(ticket)
     import sqlite3
+
     from cockpitlib.kanban import db_path
 
     connection = sqlite3.connect(db_path(pack["board"]))
@@ -318,7 +319,9 @@ def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failu
 ):
     import shutil
     import sqlite3
+
     import yaml
+
     from cockpitlib.errors import PackError
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -326,7 +329,6 @@ def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failu
     other = _other(pack)
     from cockpitlib.acts import answer_card
     from cockpitlib.advise import advise, calls, parse, report_refusal
-    from cockpitlib.cli import main
     from cockpitlib.egress import check_tool
     from cockpitlib.kanban import board_cards, db_path, place_card
     from cockpitlib.lanes import advisor_seat, seats_from
@@ -411,7 +413,7 @@ def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failu
     (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "advisor": seated}, sort_keys=False), encoding="utf-8")
     seat_pack = load(str(copied / "pack.yaml"))
     assert advisor_seat(seat_pack) and seats_from(seat_pack)["advisor"] == ["advisor"]
-    from cockpitlib.setup import _seat_settings, _soul, calls_tools
+    from cockpitlib.setup import _seat_settings, _soul
 
     assert _seat_settings(seat_pack, "advisor", "advisor")["platform_toolsets"] == {"cli": []}
     assert "You have no tools" in _soul(seat_pack, "advisor", "advisor")
@@ -468,13 +470,14 @@ def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_p
     env, pack_file, monkeypatch, tmp_path, capsys
 ):
     import shutil
+
     import yaml
+
     from cockpitlib.errors import PackError
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = _other(pack)
-    from cockpitlib.cli import main
     from cockpitlib.decompose import chain, check, decompose
     from cockpitlib.kanban import BoardWrites, board_cards, place_card
     from cockpitlib.outbox import create

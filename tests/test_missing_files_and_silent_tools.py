@@ -12,7 +12,6 @@ import json
 import os
 import re
 import signal
-import socket
 import sqlite3
 import subprocess
 import sys
@@ -746,7 +745,7 @@ def test_a_call_answers_pings_joins_fragments_and_skips_what_is_not_json_until_i
         bytes([0x01, 10]) + event[:10],  # an event in two fragments
         bytes([0x80, len(event) - 10]) + event[10:],
         cdpws.encode_frame(b"\xff\xfe not json", mask=False),
-        socket.timeout("timed out"),
+        TimeoutError("timed out"),
         {"id": 1, "result": {"frameId": "F"}},
     )
     assert link.call("Page.enable") == {"frameId": "F"}
@@ -786,7 +785,7 @@ DAY = 1_800_000_000.0
 def _iso(epoch: float) -> str:
     import datetime
 
-    return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).isoformat()
+    return datetime.datetime.fromtimestamp(epoch, datetime.UTC).isoformat()
 
 
 def _intent(kind, payload=None, receipt=None, at=DAY + 60, status="published"):
@@ -1515,6 +1514,7 @@ def test_a_login_file_without_an_access_token_is_no_login(monkeypatch, tmp_path)
 def test_the_fetch_answers_json_and_names_what_went_wrong_without_the_request(monkeypatch):
     import urllib.error
     import urllib.request
+
     from cockpitlib import planwindows
 
     answer = {}

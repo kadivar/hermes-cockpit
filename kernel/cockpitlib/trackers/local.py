@@ -92,7 +92,7 @@ class LocalTracker(Tracker):
 
     @staticmethod
     def _now() -> str:
-        return datetime.datetime.now(datetime.timezone.utc).isoformat()
+        return datetime.datetime.now(datetime.UTC).isoformat()
 
     def _text(self, payload: dict) -> str:
         """The intent's draft: a file in the workspace, or the text itself."""

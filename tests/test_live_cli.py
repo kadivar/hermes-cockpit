@@ -9,7 +9,8 @@ import time
 
 import pytest
 
-from cockpitlib import cli, livecli as L
+from cockpitlib import cli
+from cockpitlib import livecli as L
 
 
 @pytest.fixture
@@ -335,7 +336,7 @@ def test_the_cli_runs_them_and_a_wrong_argument_prints_the_usage(world, monkeypa
     assert cli.main(["board"]) == 0 and "t_a" in capsys.readouterr().out
     assert cli.main(["live", "--once"]) == 0
     capsys.readouterr()
-    assert cli.main(["board", "--lane"]) == 2 and "cockpit board --watch" in (lambda c: c.out + c.err)(
+    assert cli.main(["board", "--lane"]) == 2 and "cockpit board --watch" in (lambda c: c.out + c.err)(  # noqa: PLC3002 - one read of the captured output, used twice
         capsys.readouterr()
     )
     assert cli.main(["live", "--bad"]) == 2

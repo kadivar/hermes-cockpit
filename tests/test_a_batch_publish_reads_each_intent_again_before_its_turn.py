@@ -84,7 +84,8 @@ def test_a_row_whose_file_is_gone_is_refused_and_a_row_built_in_memory_is_publis
 ):
     import os
 
-    from cockpitlib.intents import load as load_intent, path_of
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import path_of
     from cockpitlib.publish import forge_for, publish_all
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

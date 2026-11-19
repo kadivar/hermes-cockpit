@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 from cockpitlib import gate
 from cockpitlib.errors import CockpitError
 from cockpitlib.inbox import rows
-from cockpitlib.intents import load as load_intent, save
+from cockpitlib.intents import load as load_intent
+from cockpitlib.intents import save
 from cockpitlib.kanban import BoardWrites
 from cockpitlib.outbox import amend, create
 from cockpitlib.pack import load
@@ -87,7 +88,8 @@ def test_a_close_out_card_that_ended_without_an_amend_is_a_row_and_send_back_aga
 def test_a_return_whose_instruction_file_is_gone_and_one_whose_close_out_cannot_be_placed_are_rows(
     env, pack_file, monkeypatch
 ):
-    from cockpitlib.halt import path as halt_path, write as halt
+    from cockpitlib.halt import path as halt_path
+    from cockpitlib.halt import write as halt
     from cockpitlib.owners import own
     from cockpitlib.paths import workspace
 

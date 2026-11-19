@@ -29,7 +29,6 @@ def discover(workspace: str, skill_dirs=None) -> dict:
         if "SKILL.md" in filenames:
             parent = os.path.dirname(dirpath)
             if os.path.basename(os.path.dirname(parent)) in ("skills",) or os.path.basename(parent) == "skills":
-                root = parent if os.path.basename(parent) == "skills" else os.path.dirname(parent)
                 # SKILL.md lives at <skills>/<name>/SKILL.md
                 skills_root = os.path.dirname(dirpath)
                 if skills_root not in dirs:

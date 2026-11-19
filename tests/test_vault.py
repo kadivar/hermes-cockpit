@@ -13,7 +13,6 @@ from cockpitlib.ops import vault_put
 from cockpitlib.pack import load
 from cockpitlib.vault import choose_fingerprint, init_vault, login_metadata, sealed_to
 
-
 _KEYRINGS = {}  # script text -> a GPG home holding the key it makes, generated once in this process
 
 

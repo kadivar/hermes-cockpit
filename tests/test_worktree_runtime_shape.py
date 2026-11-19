@@ -63,7 +63,7 @@ def test_worktree_add_makes_wt_ticket_repo_on_the_ticket_branch(shaped, capsys):
 
 
 def test_worktree_add_without_a_repo_makes_every_repo_and_from_starts_at_the_ref(shaped, capsys):
-    pack, wt, repos = shaped["pack"], shaped["wt"], shaped["repos"]
+    _pack, wt, repos = shaped["pack"], shaped["wt"], shaped["repos"]
     assert cmd_worktree(["add", "NORTH-7002"]) == 0
     assert capsys.readouterr().out == f"{wt / 'NORTH-7002' / 'ledger'}\n{wt / 'NORTH-7002' / 'site'}\n"
     assert _files(wt / "NORTH-7002") == ["ledger", "site"]
@@ -124,7 +124,7 @@ def test_the_list_the_status_and_the_checkout_every_reader_uses(shaped):
 
 
 def test_the_gate_runs_in_the_worktree(shaped):
-    pack, wt, repos = shaped["pack"], shaped["wt"], shaped["repos"]
+    pack, wt, _repos = shaped["pack"], shaped["wt"], shaped["repos"]
     worktree_add(pack, "NORTH-7005", "site")
     by_name = {repo["name"]: repo for repo in pack["repos"]["repos"]}
     assert gates._gate_folder(pack, by_name["site"], "NORTH-7005") == str(wt / "NORTH-7005" / "site")

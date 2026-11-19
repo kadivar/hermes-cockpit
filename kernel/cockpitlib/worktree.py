@@ -6,8 +6,7 @@ import os
 import subprocess
 
 from .errors import CockpitError
-from .paths import root, wt
-from .paths import worktree_of
+from .paths import root, worktree_of, wt
 
 
 def dest(ticket: str, repo: str) -> str:

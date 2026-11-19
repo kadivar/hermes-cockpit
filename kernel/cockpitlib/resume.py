@@ -272,6 +272,7 @@ def latest_transcript() -> str:
 def shown_resume(key: str) -> bool:
     """True when this run's note was already inserted on an earlier turn."""
     import json
+
     from .paths import watch_dir
 
     path = os.path.join(watch_dir(), "resume-shown.json")
@@ -288,6 +289,7 @@ def shown_resume(key: str) -> bool:
 
 def mark_resume(key: str) -> None:
     import json
+
     from .paths import watch_dir
 
     folder = watch_dir()

@@ -131,7 +131,7 @@ class _Forge:
 
 
 def test_a_record_of_an_earlier_pipeline_keeps_its_baseline_and_an_old_new_comment_is_read_again(bare, monkeypatch):
-    import cockpitlib.prwatch as prwatch
+    from cockpitlib import prwatch
     from cockpitlib.prwatch import record_path
 
     pack = load(os.environ["COCKPIT_PACK"])
@@ -307,6 +307,7 @@ def test_a_bumps_card_that_ended_makes_no_in_progress_row(env):
 def test_setup_bumps_the_desktop_entry_when_the_ui_changed_and_doctor_names_a_stale_copy(bare, tmp_path, monkeypatch):
     import json
     import time
+
     from cockpitlib.setup import desktop_copy_stale, desktop_refresh
 
     root = tmp_path / "plugin"
@@ -339,7 +340,9 @@ def test_a_repo_the_watches_leave_out_is_skipped_by_the_base_and_bump_scans_but_
     env, monkeypatch, tmp_path
 ):
     import shutil
+
     import yaml
+
     from cockpitlib.pack import PackError, watched
 
     assert (
@@ -357,13 +360,9 @@ def test_a_repo_the_watches_leave_out_is_skipped_by_the_base_and_bump_scans_but_
     monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
     pack = load(str(copied / "pack.yaml"))
     assert pack["repos"]["repos"][0]["watched"] is False
-    import cockpitlib.acts as acts
+    from cockpitlib import acts
 
     asked = []
-
-    def runner(*args, **kwargs):
-        asked.append(args)
-        return []
 
     class Done:
         returncode = 0

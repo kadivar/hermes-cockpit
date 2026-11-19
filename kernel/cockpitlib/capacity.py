@@ -84,7 +84,8 @@ def caps_for(pack, seats, free: int, open_cards: dict) -> dict:
     if rules.get("waiting_holds_seat") is False:
         # The pack's choice: a card blocked on the human's answer does no work, so it does not keep another card from
         # starting. It runs again once answered, whatever the seats say then.
-        from .kanban import OPEN, open_cards as counted
+        from .kanban import OPEN
+        from .kanban import open_cards as counted
 
         open_cards = counted(pack["board"], tuple(status for status in OPEN if status != "blocked"))
     blocked = ""
@@ -105,6 +106,7 @@ def audit_finding() -> str:
     """The open finding of the last vault audit (housekeeping staging-audit), or empty."""
     import json
     import os
+
     from .paths import watch_dir
 
     try:

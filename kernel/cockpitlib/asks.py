@@ -38,10 +38,10 @@ def row(pack, question: str) -> dict:
 
 def approve(pack, card_id: str, timeout: int = 600) -> dict:
     """Run the ask's command for the card that made it, then resume the card with the command's last lines."""
+
     from .acts import answer_card
     from .kanban import block_reason, db_path, ticket_of
     from .skilllog import card_of
-    import sqlite3
 
     card = card_of(str(pack["board"]), card_id)
     if not card:

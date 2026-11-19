@@ -40,6 +40,7 @@ def _rehome(op):
     """The record's source and revision after the checkout moved to another repository. The sidecar is first copied
     beside itself, which is the way back; a plugin Hermes never installed keeps no record and gets none."""
     import shutil
+
     from hermes_cli.plugins_cmd_git import _install_metadata_path, _update_install_record
 
     revision, source = str(op.get("revision") or ""), _without_credentials(op.get("source") or "")
@@ -63,6 +64,7 @@ def _rehome(op):
 def _restore_record(op):
     """The plugin's record as the snapshot has it: only that plugin's, since the others may have changed since."""
     import os
+
     from hermes_cli.plugins_cmd_git import _install_metadata_path, _update_install_record
 
     snapshot = str(_install_metadata_path()) + SNAPSHOT
@@ -122,7 +124,7 @@ def _canonical(op):
         from hermes_cli.auth import _plugin_aliases
 
         plugin = _plugin_aliases()
-    except Exception:
+    except Exception:  # noqa: BLE001 - aliases that cannot be read are no aliases
         plugin = {}
     found = {}
     for name in op.get("names") or []:
@@ -147,7 +149,7 @@ def main() -> int:
     for op in request.get("ops") or []:
         try:
             results.append(OPS[op["op"]](op))
-        except Exception as exc:  # the op answers, the batch goes on
+        except Exception as exc:  # noqa: BLE001 - the op answers, the batch goes on
             results.append({"error": str(exc)})
     print(json.dumps({"results": results}, default=str))
     return 0

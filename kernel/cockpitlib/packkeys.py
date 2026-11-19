@@ -522,7 +522,7 @@ _TOP = (
         "scratch",
         "path",
         "A folder outside the workspace a lane may write throwaway files in.",
-        "/tmp/example-scratch",
+        "/tmp/example-scratch",  # noqa: S108 - an example value in the key's documentation
         default="",
         when=FALSY,
         site="pack.policy",

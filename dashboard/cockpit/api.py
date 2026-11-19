@@ -34,7 +34,7 @@ def origin_refusal(origin: str, host: str, allowed=()) -> str:
     try:
         parsed = urlsplit(text)
         name, netloc = (parsed.hostname or "").lower(), parsed.netloc.lower()
-        parsed.port  # a port that is no number is no origin
+        parsed.port  # noqa: B018 - a port that is no number is no origin
     except ValueError:
         name, netloc, parsed = "", "", None
     if parsed is not None and parsed.scheme in ("http", "https") and name:
@@ -330,10 +330,9 @@ def _rows(pack) -> list:
     """Every intent with the fields the Outbox and Inbox read (tests/contract/outbox-list-fields.json)."""
     from cockpitlib.ciwatch import state_for
     from cockpitlib.gate import numbers
-    from cockpitlib.prwatch import prs_of
     from cockpitlib.intents import all_intents
+    from cockpitlib.prwatch import inbox_rows, prs_of
     from cockpitlib.sequence import waits
-    from cockpitlib.prwatch import inbox_rows
 
     rows = []
     counts = {}
@@ -516,11 +515,10 @@ def held_slots(count: int) -> list:
 @router.get("/capacity")
 def capacity():
     pack = _guard()
-    from cockpitlib.capacity import compute
-    from cockpitlib.kanban import open_cards
-    from cockpitlib.slots import free_slots
-    from cockpitlib.settings import load as load_settings
     from cockpitlib.capacity import caps_for
+    from cockpitlib.kanban import open_cards
+    from cockpitlib.settings import load as load_settings
+    from cockpitlib.slots import free_slots
 
     seats = load_settings(pack)["seats"]
     caps = caps_for(pack, seats, len(free_slots(seats["slots"])), open_cards(pack["board"]))
@@ -800,8 +798,8 @@ def needs_you():
     }
 
 
-from dashboard.cockpit.routes import mount
-from dashboard.cockpit.vault_routes import mount as mount_vault
+from dashboard.cockpit.routes import mount  # noqa: E402 - the routes import this module's names: they are mounted once those exist
+from dashboard.cockpit.vault_routes import mount as mount_vault  # noqa: E402 - the routes import this module's names: they are mounted once those exist
 
 mount(router)
 mount_vault(router)

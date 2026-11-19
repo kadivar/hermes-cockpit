@@ -27,6 +27,7 @@ import datetime
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+
 from .store import read_db
 
 BAND = 3.0
@@ -208,7 +209,7 @@ def _epoch(stamp):
         moment = datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
-    return (moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)).timestamp()
+    return (moment if moment.tzinfo else moment.replace(tzinfo=datetime.UTC)).timestamp()
 
 
 class PlanPaceSource(ABC):
@@ -262,9 +263,10 @@ class MaxPlanSource(PlanPaceSource):
                 stale = True
                 read_at = min(read_at, float(window.get("read_at") or now))
         if not mine:
-            from .paths import watch_dir
             import json
             import os
+
+            from .paths import watch_dir
 
             try:
                 kept = json.load(open(os.path.join(watch_dir(), "plan-windows.json"), encoding="utf-8"))
@@ -282,6 +284,7 @@ def _card_runs(pack, since: float) -> dict:
     """{runs, wasted}: the board's card runs that ended since then; zeros without a board."""
     import os
     import sqlite3
+
     from .kanban import db_path
 
     try:
@@ -325,7 +328,7 @@ def efficiency(pack, now: float) -> dict:
     share = lambda part, whole: round(part / whole, 4) if whole else None  # noqa: E731
     return {
         "basis": "card run",
-        "since": datetime.datetime.fromtimestamp(since, datetime.timezone.utc).isoformat(),
+        "since": datetime.datetime.fromtimestamp(since, datetime.UTC).isoformat(),
         "tokens": tokens,
         "sessions": len(rows),
         "card_runs": runs["runs"],
@@ -363,7 +366,7 @@ def parse_schedule(days=None, start=None, end=None, tz=None) -> Schedule:
 
 
 def _iso(epoch) -> str:
-    return datetime.datetime.fromtimestamp(float(epoch), datetime.timezone.utc).isoformat() if epoch else ""
+    return datetime.datetime.fromtimestamp(float(epoch), datetime.UTC).isoformat() if epoch else ""
 
 
 def _provider(pack) -> str:

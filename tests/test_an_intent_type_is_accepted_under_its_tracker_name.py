@@ -13,10 +13,10 @@ import pytest
 import yaml
 
 from cockpitlib import intents
-from cockpitlib.store import scratch
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.pack import load
+from cockpitlib.store import scratch
 from tests.both_packs import PACKS, _client
 
 OTHER = {"jira-comment": "tracker-comment", "jira-create": "tracker-create", "jira-transition": "tracker-transition"}
@@ -108,7 +108,8 @@ def test_a_record_written_before_lists_shows_endorses_and_dry_runs_as_it_did(env
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    from cockpitlib.intents import all_intents, load as load_intent, path_of, save
+    from cockpitlib.intents import all_intents, path_of, save
+    from cockpitlib.intents import load as load_intent
     from cockpitlib.publish import execute
 
     # the record as an older kernel left it: written by hand, with the type's own name everywhere

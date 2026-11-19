@@ -11,6 +11,7 @@ import os
 def _version() -> str:
     """The plugin's version as its manifest states it; empty when the manifest is unreadable."""
     import yaml
+
     from .paths import PLUGIN_ROOT
 
     try:

@@ -7,6 +7,7 @@ import datetime
 import json
 import os
 import sqlite3
+
 from .store import read_db
 
 # A card's heartbeat is liveness, not a step: the board shows it ("alive · heartbeat N ago"). As activity it was one empty
@@ -23,7 +24,7 @@ def _stamp(epoch) -> str:
     from .timeutil import iso
 
     try:
-        return iso(datetime.datetime.fromtimestamp(float(epoch), datetime.timezone.utc))
+        return iso(datetime.datetime.fromtimestamp(float(epoch), datetime.UTC))
     except (TypeError, ValueError, OverflowError, OSError):
         return ""
 

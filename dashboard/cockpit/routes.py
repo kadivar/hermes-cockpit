@@ -6,13 +6,13 @@ import json
 import os
 import re
 import time
+from datetime import UTC
 
 from fastapi import HTTPException, Request
 
 from cockpitlib.errors import CockpitError, NeedMigrate
-from cockpitlib.paths import chat_dir, outbox, pack_path, platform_dir, qa, watch_dir
+from cockpitlib.paths import chat_dir, outbox, pack_path, platform_dir, qa, qa_of, watch_dir, worktree_of
 from cockpitlib.store import dump_json, read_db, write_bytes, write_text
-from cockpitlib.paths import qa_of, worktree_of
 
 
 def _pack():
@@ -53,7 +53,7 @@ def _vault_secret(text: str) -> bool:
         from cockpitlib.vault import _items
 
         items = _items()
-    except Exception:
+    except Exception:  # noqa: BLE001 - items that cannot be read are answered as no
         return False
     for item in items or []:
         if not isinstance(item, dict):
@@ -264,9 +264,9 @@ def _iso(value):
     stamp = float(value)
     if stamp > 1e12:
         stamp = stamp / 1000
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    return datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(stamp, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _plain_html(text):
@@ -308,6 +308,7 @@ def _empty_card(card_id):
 
 def _card_detail(pack, card_id):
     import sqlite3
+
     from cockpitlib.kanban import db_path
 
     empty = _empty_card(card_id)
@@ -565,7 +566,8 @@ def mount(router):
     @router.post("/hold")
     def hold(body: dict):
         pack = _guard()
-        from cockpitlib.outbox import hold as do_hold, human_gate
+        from cockpitlib.outbox import hold as do_hold
+        from cockpitlib.outbox import human_gate
 
         try:
             human_gate()
@@ -589,7 +591,8 @@ def mount(router):
     @router.post("/drop")
     def drop(body: dict):
         _guard()
-        from cockpitlib.outbox import drop as do_drop, human_gate
+        from cockpitlib.outbox import drop as do_drop
+        from cockpitlib.outbox import human_gate
 
         try:
             human_gate()
@@ -816,7 +819,8 @@ def mount(router):
     def reprobe(body: dict):
         """Read git again for a push intent whose probe failed when it was written; it goes back to the gatekeeper."""
         pack = _guard()
-        from cockpitlib.outbox import human_gate, reprobe as do_reprobe
+        from cockpitlib.outbox import human_gate
+        from cockpitlib.outbox import reprobe as do_reprobe
 
         try:
             human_gate("re-probe")
@@ -1003,10 +1007,11 @@ def mount(router):
     @router.post("/platform-scan")
     def platform_scan(body: dict):
         pack = _guard()
-        from datetime import datetime, timezone
+        from datetime import datetime
+
         from cockpitlib.ops import map_build
 
-        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         base = _base(pack)
         from cockpitlib.acts import scan_base
 
@@ -2103,6 +2108,7 @@ def mount(router):
     def chat_write(body: dict):
         _guard()
         import base64
+
         from cockpitlib.chat import write_chat
         from cockpitlib.errors import CockpitError
 
@@ -2159,6 +2165,7 @@ def mount(router):
         pack = _guard()
         import sqlite3
         import time
+
         from cockpitlib.kanban import db_path
 
         path = db_path(pack["board"])

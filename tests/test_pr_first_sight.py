@@ -33,7 +33,7 @@ def test_a_record_written_by_the_old_first_read_is_read_once_more_while_the_pr_i
 
 
 def test_a_pr_is_opened_here_when_a_published_open_pr_of_the_ticket_names_it(monkeypatch):
-    import cockpitlib.intents as intents
+    from cockpitlib import intents
 
     rows = [
         {

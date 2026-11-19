@@ -190,7 +190,7 @@ def pnpm_lock(text, repo, rel) -> list:
 
 def _images(image: str, repo: str, where: str) -> list:
     """name[:tag] → an image component, plus a runtime (php or node base) and an os (bookworm or alpine tag) one."""
-    image = image.split("@")[0]
+    image = image.split("@", maxsplit=1)[0]
     name, _, tag = image.rpartition(":") if re.search(r":[^/]+$", image) else (image, "", "")
     for prefix in ("docker.io/", "library/"):
         name = name[len(prefix) :] if name.startswith(prefix) else name
@@ -312,7 +312,7 @@ def build(pack, files=None) -> dict:
         text = open(os.path.join(top, rel), encoding="utf-8", errors="replace").read()
         try:
             parsed = reader["parse"](text, repo, rel)
-        except Exception as exc:  # one unreadable file is reported, never the end of the manifest
+        except Exception as exc:  # noqa: BLE001 - one unreadable file is reported, never the end of the manifest
             errors.append(f"{repo}/{rel}: {type(exc).__name__}: {exc}"[:300])
             continue
         for item in parsed:

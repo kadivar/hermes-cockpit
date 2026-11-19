@@ -46,8 +46,7 @@ def test_the_resweep_hands_an_answered_hold_back_to_the_gatekeeper(monkeypatch):
 
 
 def test_the_board_has_a_card_for_a_ticket_whose_outbox_waits_and_no_lane_works_on(monkeypatch):
-    import cockpitlib.intents as intents
-    import cockpitlib.sequence as sequence
+    from cockpitlib import intents, sequence
 
     rows = [
         {
@@ -156,8 +155,7 @@ def test_a_rework_card_of_a_returned_push_waits_for_the_pushes_filed_before_it_o
 def test_the_desktops_publish_of_one_review_carries_the_humans_approval_only_when_it_says_so(monkeypatch):
     """A lane proposes APPROVE on a bump; the human approves by publishing that one review (`approve`), as naming its
     number does in a digest reply. Without it the publish is as before: an APPROVE is refused."""
-    import cockpitlib.intents as intents
-    import cockpitlib.publish as publish
+    from cockpitlib import intents, publish
     from dashboard.cockpit import api
 
     seen = []
@@ -197,7 +195,7 @@ def test_a_card_note_that_cannot_be_written_never_fails_the_act_it_reports(monke
     monkeypatch.setattr(acts, "_open", lambda _slug: board)
     monkeypatch.setattr(acts, "_task", lambda _connection, _card: {"id": "c-1"})
     monkeypatch.setattr(acts, "_comment", lambda *_args: None)
-    import cockpitlib.store as store
+    from cockpitlib import store
 
     lines = []
     monkeypatch.setattr(store, "log", lines.append)
@@ -208,8 +206,7 @@ def test_a_card_note_that_cannot_be_written_never_fails_the_act_it_reports(monke
 def test_a_blocked_sweep_is_run_again_once_and_a_second_block_is_the_humans(monkeypatch, tmp_path):
     import sqlite3
 
-    from cockpitlib import housekeeping, kanban
-    import cockpitlib.paths as paths
+    from cockpitlib import housekeeping, kanban, paths
 
     db = tmp_path / "kanban.db"
     connection = sqlite3.connect(db)
@@ -248,9 +245,8 @@ def test_a_blocked_sweep_is_run_again_once_and_a_second_block_is_the_humans(monk
 def test_a_rework_a_lane_asks_for_while_the_board_is_closed_is_queued_and_made_by_the_housekeeping(
     monkeypatch, tmp_path
 ):
-    from cockpitlib import acts
+    from cockpitlib import acts, paths
     from cockpitlib.errors import CockpitError
-    import cockpitlib.paths as paths
 
     monkeypatch.setattr(paths, "watch_dir", lambda: str(tmp_path))
     request = {
@@ -275,7 +271,7 @@ def test_a_rework_a_lane_asks_for_while_the_board_is_closed_is_queued_and_made_b
     monkeypatch.setattr(
         acts, "_retire_done_rows", lambda _pack, ticket, card, mode: retired.append((ticket, card, mode)) or []
     )
-    import cockpitlib.store as store
+    from cockpitlib import store
 
     monkeypatch.setattr(store, "log", lines.append)
     assert acts.rework_queued({}) == "0"  # still refused: it stays queued with what the board said
@@ -305,9 +301,9 @@ def test_a_fail_mark_in_the_counts_line_is_no_failed_row():
 
 # ---------- who an outbox item waits on ----------
 
-import os
+import os  # noqa: E402 - two test files joined: the second half keeps its own header
 
-import pytest
+import pytest  # noqa: E402 - two test files joined: the second half keeps its own header
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
@@ -315,8 +311,8 @@ NOW = "2026-03-10T12:00:00Z"
 
 
 def _waiting(monkeypatch, pack_file, rows, cards=()):
-    import cockpitlib.intents as intents
     import cockpitlib.sequence  # noqa: F401  loaded before the stub below, or it would keep the stub as its own all_intents
+    from cockpitlib import intents
     from cockpitlib.pack import load
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

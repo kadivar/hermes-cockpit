@@ -57,6 +57,7 @@ def _hermes_side():
     except ImportError:
         return None
     import importlib.util
+
     from .paths import PLUGIN_ROOT
 
     spec = importlib.util.spec_from_file_location(

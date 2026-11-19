@@ -91,7 +91,7 @@ class Socket:
         lines = head.decode("latin-1").split("\r\n")
         if " 101 " not in lines[0] + " ":
             raise Closed(f"the target refused the WebSocket: {lines[0]}")
-        accept = base64.b64encode(hashlib.sha1((key + GUID).encode()).digest()).decode()
+        accept = base64.b64encode(hashlib.sha1((key + GUID).encode(), usedforsecurity=False).digest()).decode()
         headers = {
             line.split(":", 1)[0].strip().lower(): line.split(":", 1)[1].strip() for line in lines[1:] if ":" in line
         }
@@ -112,7 +112,7 @@ class Socket:
             if frame is None:
                 try:
                     chunk = self.sock.recv(65536)
-                except (socket.timeout, TimeoutError):
+                except TimeoutError:
                     return None
                 if not chunk:
                     raise Closed("the target closed the connection")

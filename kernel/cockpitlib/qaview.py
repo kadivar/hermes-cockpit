@@ -7,6 +7,7 @@ import base64
 import mimetypes
 import os
 import re
+
 from .paths import qa_of
 
 MEDIA_LIMIT = 40_000_000
@@ -195,7 +196,7 @@ def _bound_pack():
         from .api import _pack
 
         return _pack()
-    except Exception:
+    except Exception:  # noqa: BLE001 - no readable pack is answered as none
         return None
 
 

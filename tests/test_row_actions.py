@@ -4,7 +4,6 @@
 cards parked at the budget ceiling are a row (they had none) and can be let run, and a row whose plugin is not
 installed any more can be dismissed."""
 
-import os
 import time
 
 import pytest

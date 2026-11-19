@@ -147,7 +147,6 @@ def test_an_intent_takes_typed_flags_and_keeps_its_own_copy_of_each_draft(env, p
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_push_intent_records_what_it_sends_and_waits_when_someone_else_wrote_part_of_it(env, pack_file, monkeypatch):
-    from cockpitlib.errors import CockpitError
     from cockpitlib.outbox import amend, create, endorse, verify
     from tests import fakegh
 
@@ -236,7 +235,7 @@ def load_intent_of(iid):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_push_leaves_from_the_main_checkout_against_its_lease(env, pack_file, monkeypatch):
     import subprocess
-    from cockpitlib.errors import CockpitError
+
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute
     from tests import fakegh
@@ -475,7 +474,6 @@ def test_a_pull_request_is_opened_once_its_siblings_are_linked_and_each_edit_is_
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_patch_apply_pushes_then_answers_each_thread_and_resumes_where_it_stopped(env, pack_file, monkeypatch):
-    from cockpitlib.errors import CockpitError
     from cockpitlib.intents import load as load_intent
     from cockpitlib.outbox import create, endorse
     from cockpitlib.paths import qa
@@ -701,7 +699,6 @@ def test_a_patch_apply_pushes_then_answers_each_thread_and_resumes_where_it_stop
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_more_threads_join_the_humans_own_pending_review_and_it_stays_pending(env, pack_file, monkeypatch):
-    from cockpitlib.errors import CockpitError
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute
     from tests import fakegh
@@ -959,11 +956,13 @@ def test_the_tracker_gets_comments_issues_and_moves_and_each_is_read_back(env, p
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_pack_may_send_tracker_writes_to_its_own_command(env, pack_file, monkeypatch, tmp_path):
     import shutil
+
     import yaml
+
+    from cockpitlib.errors import PackError
     from cockpitlib.intents import load as load_intent
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute
-    from cockpitlib.errors import PackError
 
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     name = os.path.basename(os.path.dirname(pack_file))
@@ -1088,11 +1087,10 @@ def test_a_test_results_comment_leaves_only_when_the_rows_agree_with_its_banner(
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkeypatch, jira):
-    from cockpitlib.errors import CockpitError
-    from cockpitlib.intents import load as load_intent, save
-    from cockpitlib.outbox import create, drop, endorse
     from cockpitlib import publish
-    from tests import fakegh
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
+    from cockpitlib.outbox import create, drop, endorse
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -1437,10 +1435,9 @@ def fakegh_forge(pack):
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env, pack_file, monkeypatch, jira):
-    from cockpitlib.errors import CockpitError
-    from cockpitlib.intents import load as load_intent, save
-    from cockpitlib.outbox import amend, create, endorse, hold, verify
     from cockpitlib import tracker as trackers
+    from cockpitlib.intents import save
+    from cockpitlib.outbox import amend, create, hold, verify
     from tests import fakegh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -1679,7 +1676,7 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_push_refuses_a_branch_or_remote_it_cannot_trust(env, pack_file, monkeypatch, capsys):
     import subprocess
-    from cockpitlib.errors import CockpitError
+
     from cockpitlib.gitpush import push, rebase_proof, remote_tip
     from cockpitlib.intents import check_payload
     from cockpitlib.outbox import create, endorse

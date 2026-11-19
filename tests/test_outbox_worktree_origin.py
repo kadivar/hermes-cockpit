@@ -16,8 +16,8 @@ import subprocess
 import pytest
 
 from cockpitlib.errors import CockpitError
-from cockpitlib.pack import load
 from cockpitlib.outbox import create, verify
+from cockpitlib.pack import load
 from cockpitlib.worktree import head_of
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

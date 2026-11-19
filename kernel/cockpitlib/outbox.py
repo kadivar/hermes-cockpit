@@ -20,11 +20,10 @@ from .intents import (
     save,
 )
 from .localrefs import find_local_refs
-from .refusals import record
-from .store import log
-from .timeutil import iso
-from .store import append_line, copy_file, write_text
 from .paths import outbox_of, qa_of
+from .refusals import record
+from .store import append_line, copy_file, log, write_text
+from .timeutil import iso
 
 
 def _payload_text(payload) -> str:
@@ -105,7 +104,7 @@ def implied_after(ticket: str, kind: str, payload, self_id: str = "") -> str:
 def _copy_files(payload, ticket: str, seq: str) -> None:
     """Drafts the lane names are copied beside the intent, so a later edit of the draft does not change what leaves.
     Attachments stay where they are, under the workspace."""
-    import shutil
+
     from .intents import FIELDS
     from .paths import workspace
 
@@ -369,8 +368,8 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     if kind == "pr-patch-apply" and new_comments(ticket, payload):
         waits.append(new_comments(ticket, payload))
     if kind == "pr-patch-apply":
-        from .paths import workspace
         from .patchapply import body, rows
+        from .paths import workspace
 
         path = outbox_of(ticket, f"{seq}-body.md")
         write_text(path, body(payload, rows(payload["threads_file"])))
@@ -466,6 +465,7 @@ def draft_digests(payload) -> dict:
     """The sha256 of each draft kept beside the intent, by payload field ("" for one that is not there): what whoever
     endorses it read. Attachments are not drafts: attachment_digests counts them."""
     import hashlib
+
     from .intents import FIELDS
     from .paths import workspace
 
@@ -501,6 +501,7 @@ def attachment_digests(payload) -> dict:
     is not copied beside the intent: it stays in the workspace and is read at publish, so its digest is what binds the
     file that leaves to the one that was endorsed."""
     import hashlib
+
     from .paths import workspace
 
     found = {}
@@ -904,6 +905,7 @@ def _run_verify(pack, repo, payload, folder) -> list:
     checkout of it."""
     import subprocess
     import tempfile
+
     from .gitpush import source
 
     head = subprocess.run(

@@ -16,7 +16,7 @@ boot(__file__)
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
-    except Exception:
+    except Exception:  # noqa: BLE001 - an unreadable tool call is blocked
         print(json.dumps({"action": "block", "message": "unreadable tool call", "reason": "unreadable tool call"}))
         return 2
     tool_input = payload.get("tool_input") or payload.get("args") or {}

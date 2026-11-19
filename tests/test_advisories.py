@@ -13,7 +13,7 @@ import pytest
 
 from cockpitlib.advisories import manifest, match, scan, sources
 
-NOW = datetime.datetime(2026, 10, 23, 12, 0, tzinfo=datetime.timezone.utc)
+NOW = datetime.datetime(2026, 10, 23, 12, 0, tzinfo=datetime.UTC)
 
 
 def test_each_reader_finds_its_components():
@@ -369,9 +369,10 @@ def test_a_node_post_that_cannot_be_read_is_skipped(tmp_path):
 
 
 def test_ack_of_an_unknown_advisory_changes_nothing(bare):
+    from conftest import PACK
+
     from cockpitlib.advisories import acks_path
     from cockpitlib.pack import load
-    from conftest import PACK
 
     assert scan.ack(load(PACK), "OSV-none") is None and not os.path.exists(acks_path())
     with pytest.raises(Exception, match="bad advisory id"):

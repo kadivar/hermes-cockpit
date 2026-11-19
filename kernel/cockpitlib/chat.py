@@ -11,11 +11,10 @@ import re
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from .paths import root, workspace, wt
+from .paths import qa_of, root, workspace, worktree_of, wt
 from .store import dump_json, write_text
-from .paths import qa_of, worktree_of
 
 _LOCK = threading.Lock()
 _TERMS = {}
@@ -28,7 +27,7 @@ def _agent_home() -> str:
         from .paths import pack_path
 
         home = agent_launch(load(pack_path())).get("home") or ""
-    except Exception:
+    except Exception:  # noqa: BLE001 - no readable pack means no agent home
         return ""
     if home and os.path.isdir(home):
         return home
@@ -85,7 +84,7 @@ def _providers() -> dict:
             _PROVIDERS.clear()
             _PROVIDERS[key] = load(path).get("providers") or {}
         providers = _PROVIDERS[key]
-    except Exception:
+    except Exception:  # noqa: BLE001 - a provider table that cannot be read is empty
         return {}
     return providers if isinstance(providers, dict) else {}
 
@@ -268,7 +267,7 @@ class Term:
                 os.environ.update(env or {})
                 if fork:
                     os.environ["COCKPIT_FORK_FROM"] = fork
-                os.execvp(argv[0], argv)
+                os.execvp(argv[0], argv)  # noqa: S606 - the forked child becomes the agent's own command line: an argv list, no shell
             except OSError as exc:
                 os.write(2, str(exc).encode())
             os._exit(127)
@@ -297,8 +296,7 @@ class Term:
     def read(self, offset: int):
         with self.lock:
             end = self.base + len(self.buf)
-            if offset < self.base:
-                offset = self.base
+            offset = max(offset, self.base)
             return bytes(self.buf[offset - self.base :]), end
 
     def write(self, data: bytes) -> None:
@@ -589,7 +587,7 @@ def _start_record(ticket: str, run, reset: bool) -> dict:
         "session": str(uuid.uuid4()),
         "forked_from": "" if personal or not run else run["id"],
         "source": "" if personal or not run else run["path"],
-        "created": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "created": datetime.now(UTC).replace(microsecond=0).isoformat(),
         "previous": previous,
         "personal": personal,
     }
@@ -667,7 +665,7 @@ def _lane_sessions() -> list:
         from .paths import pack_path
 
         return sessions(board_cards(load(pack_path())["board"]))
-    except Exception:
+    except Exception:  # noqa: BLE001 - no readable pack or board means no sessions
         return []
 
 

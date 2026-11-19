@@ -134,7 +134,7 @@ def test_a_file_that_cannot_be_read_stops_the_pass_with_a_health_line_and_no_rec
         prwatch.watch_id_prefixes(pack)
     assert said in str(refused.value) and "migrate.yaml" in str(refused.value)
     built = []
-    import cockpitlib.publish as publish
+    from cockpitlib import publish
 
     monkeypatch.setattr(publish, "forge_for", lambda pack: built.append(1))
     with pytest.raises(prwatch.SpecUnreadable):

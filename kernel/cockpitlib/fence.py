@@ -55,6 +55,7 @@ def _lane_accounts(pack) -> list:
 def guard_reason(command: str, pack=None) -> str:
     """Why an editor agent outside the lanes may not run this, or ''."""
     import re
+
     from .egress import _secret_read
     from .paths import volumes
 

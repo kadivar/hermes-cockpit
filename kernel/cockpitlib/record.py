@@ -172,7 +172,7 @@ def _devtools_port(user_data_dir: str):
 
 
 def _get_json(url: str, timeout: float = 3.0):
-    with urllib.request.urlopen(url, timeout=timeout) as answer:  # loopback only: built by this module
+    with urllib.request.urlopen(url, timeout=timeout) as answer:  # noqa: S310 - loopback only: built by this module
         return json.loads(answer.read().decode("utf-8"))
 
 

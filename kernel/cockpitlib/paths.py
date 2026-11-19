@@ -88,6 +88,7 @@ def records_name() -> str:
     that lists hundreds of intents asked for it thousands of times.
     """
     import yaml
+
     from .errors import NeedMigrate
 
     try:

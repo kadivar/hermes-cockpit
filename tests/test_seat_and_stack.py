@@ -13,7 +13,7 @@ BREAKDOWN = {"repos": [{"repo": "api", "slot": 3}]}
 
 @pytest.fixture
 def watch(monkeypatch, tmp_path):
-    import cockpitlib.paths as paths
+    from cockpitlib import paths
 
     monkeypatch.setattr(paths, "watch_dir", lambda: str(tmp_path))
     monkeypatch.setattr(plan_cards, "check", lambda pack, ticket, breakdown: [{"repo": "api", "slot": "3"}])
@@ -36,7 +36,7 @@ def test_a_breakdown_a_lane_files_while_the_board_is_closed_is_queued_and_made_b
     assert said["queued"] and said["cards"] == [] and "Do not make them by hand" in said["out"]
     plan_cards.decompose_or_queue({"board": "acme"}, "TASK-9", BREAKDOWN)  # asked twice: still one request
     calls, lines = [], []
-    import cockpitlib.store as store
+    from cockpitlib import store
 
     monkeypatch.setattr(store, "log", lines.append)
     assert plan_cards.decompose_queued({}) == "0"  # still closed: kept, with what the board said
@@ -90,8 +90,7 @@ class _Provider:
 def bound(monkeypatch, tmp_path):
     monkeypatch.setenv("COCKPIT_VOLUMES", str(tmp_path / "volumes"))  # a slot's lock, never this machine's own
     state = {"ticket": "TASK-9", "owner": "intake", "busy": False, "cards": [], "who": "human", "lines": []}
-    import cockpitlib.kanban as kanban
-    import cockpitlib.store as store
+    from cockpitlib import kanban, store
 
     monkeypatch.setattr(slots, "read_ticket", lambda slot: state["ticket"])
     monkeypatch.setattr(slots, "read_owner", lambda slot: state["owner"])

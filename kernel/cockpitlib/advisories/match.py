@@ -116,7 +116,7 @@ def parse_time(text):
         moment = datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00"))
     except ValueError:
         return None
-    return moment if moment.tzinfo else moment.replace(tzinfo=datetime.timezone.utc)
+    return moment if moment.tzinfo else moment.replace(tzinfo=datetime.UTC)
 
 
 def _age_days(advisory, now, *keys):
@@ -128,7 +128,7 @@ def _age_days(advisory, now, *keys):
 
 
 def _now(now):
-    return now or datetime.datetime.now(datetime.timezone.utc)
+    return now or datetime.datetime.now(datetime.UTC)
 
 
 def hits(manifest, advisory, now=None) -> list:
@@ -219,7 +219,7 @@ def severity_rank(severity) -> int:
 
 
 def sort_key(advisory):
-    seen = parse_time(advisory.get("last_seen")) or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+    seen = parse_time(advisory.get("last_seen")) or datetime.datetime.min.replace(tzinfo=datetime.UTC)
     return (not advisory.get("alert"), severity_rank(advisory.get("severity")), -seen.timestamp())
 
 

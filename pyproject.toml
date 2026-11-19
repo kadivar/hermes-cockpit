@@ -24,6 +24,13 @@ test = [
   "httpx>=0.27,<1",
   "jsonschema>=4,<5",
 ]
+# the tools scripts/check runs over the code when they are installed, and CI always: run, never shipped. Pinned here so
+# a newer release of a tool cannot change the verdict; scripts/lock --dev writes requirements-dev.lock from these
+dev = [
+  "ruff==0.17.6",
+  "mypy==2.4.1",
+  "types-PyYAML",
+]
 
 [tool.setuptools.packages.find]
 where = ["kernel", "."]
@@ -74,3 +81,41 @@ extend-exclude = ["*.md"]
 [tool.ruff.format]
 # a docstring here is a sentence that a command may print as its usage: its text is never rewritten
 docstring-code-format = false
+
+[tool.ruff.lint]
+select = [
+  "E", "F", "W",   # pycodestyle and pyflakes
+  "I",             # import order, within a block: a function-local import stays where it is
+  "B",             # bugbear
+  "UP",            # only what Python 3.11 already has
+  "S",             # bandit
+  "BLE",           # a blind except carries its reason on the line
+  "PLC", "PLE", "PLW",
+  "PLR0402", "PLR1711", "PLR1716", "PLR1730",
+]
+# complexity is not here on purpose (no C901, no PLR09xx): ruff has one limit for every function and no baseline per
+# function, so tests/test_no_function_grows_past_the_ratchet.py is the ratchet (tests/contract/complexity.json)
+ignore = [
+  "E501",     # long strings and docstrings are sentences; the formatter wraps code
+  "E731",     # a one-line adapter bound to a name is written as a lambda here
+  "B023",     # a helper defined inside a loop is called in that same turn of the loop; none outlives it
+  "B905",     # zip() stops at the shorter side on purpose; strict= would turn that into an exception
+  "PLC0415",  # function-local imports are deliberate: they keep the flat modules free of import cycles
+  "PLW0108",  # `lambda x: module.f(x)` looks the function up when called, which a test that replaces it relies on
+  "PLW2901",  # a loop variable narrowed in place (`line = line.strip()`) is the house style
+  "S105",     # it fires on variables named token (a word of a command line) and secret (where a key is kept)
+  "S603",     # running git, the forge CLI and a pack's own commands is the job; always an argv list, never a shell
+  "S607",     # those programs are found on PATH by design: the seat's PATH is part of its setup
+  "S608",     # each interpolated part is a column name or a run of `?` the code chose from the table's own columns;
+              # values always travel as parameters
+  "UP031",    # the five % formats left build a regular expression or shell text that is full of braces
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["cockpitlib", "dashboard"]
+
+[tool.ruff.lint.per-file-ignores]
+# a test asserts, runs fixture commands, writes fixture secrets and temp paths, and builds SQL for its own tables;
+# where it only needs to know that something refuses, it names no exception type
+"tests/**" = ["S", "B017"]
+"packs/*/plugins/**" = ["S101"]

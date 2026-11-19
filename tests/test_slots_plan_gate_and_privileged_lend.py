@@ -13,9 +13,9 @@ import sqlite3
 import pytest
 import yaml
 
-from cockpitlib.errors import CockpitError, Conflict
+from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.boards import put_card, raw
+from tests.boards import put_card
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
@@ -24,6 +24,7 @@ PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "p
 def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from dashboard.cockpit.api import router
 
     app = FastAPI()
@@ -342,7 +343,6 @@ def test_ci_announces_a_failure_comments_a_failing_rerun_and_rereads_a_settled_c
     env, pack_file, monkeypatch, tmp_path
 ):
     from cockpitlib import ciwatch
-    from cockpitlib.kanban import BoardWrites
 
     base = load(pack_file)
     ticket = f"{base['jira_project']}-58"

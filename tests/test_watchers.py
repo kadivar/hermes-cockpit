@@ -75,7 +75,7 @@ def test_forget_removes_only_that_watch_file(env, pack_file, monkeypatch):
     repo = pack["repos"]["repos"][0]["name"]
     other_repo = other["repos"]["repos"][0]["name"]
     assert repo != other_repo
-    from cockpitlib.paths import platform_dir, qa
+    from cockpitlib.paths import qa
 
     ticket = f"{pack['jira_project']}-880"
     other_ticket = f"{other['jira_project']}-880"
@@ -746,6 +746,7 @@ def test_a_forge_read_error_turns_ci_watch_red(env, pack_file, monkeypatch):
 
 def test_run_now_runs_a_watcher_once_at_a_time(env, monkeypatch):
     import fcntl
+
     from cockpitlib.acts import run_watcher
     from cockpitlib.paths import watch_dir
 
@@ -823,7 +824,7 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
         and first["assignee"].startswith("analyst")
         and f"FAIL {pack['name']}" in first["body"]
     )
-    assert "line 59" in first["body"] and "line 5\n" not in first["body"] and f"--run-id 7001" in first["body"]
+    assert "line 59" in first["body"] and "line 5\n" not in first["body"] and "--run-id 7001" in first["body"]
     assert ciwatch.watch(pack, now=2100)["cards"] == []  # the same attempts make no second card
     fakegh.run(full, 7001, sha, "tests", conclusion="failure", attempt=2, jobs=jobs)
     assert len(ciwatch.watch(pack, now=2200)["cards"]) == 1
@@ -898,7 +899,9 @@ def test_a_ci_card_counts_the_runs_flaky_history_and_a_dismissed_commit_stays_qu
     env, pack_file, monkeypatch, tmp_path
 ):
     import shutil
+
     import yaml
+
     from cockpitlib import ciwatch
     from cockpitlib.errors import PackError
     from cockpitlib.intents import save
@@ -965,7 +968,8 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     from cockpitlib import prwatch
     from cockpitlib.acts import treat_pr
     from cockpitlib.health import load as load_health
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
     from cockpitlib.kanban import board_cards
     from cockpitlib.ops import watch_pr
     from cockpitlib.outbox import create, endorse
@@ -1123,6 +1127,7 @@ def test_the_base_watch_reads_since_its_cursor_skips_the_packs_noise_and_cards_a
     env, pack_file, monkeypatch
 ):
     import datetime
+
     from cockpitlib.acts import _anchor_hit, _noise_only, changes_dir, scan_base, segment_glob
     from cockpitlib.kanban import BoardWrites, board_cards
     from cockpitlib.paths import platform_dir
@@ -1160,7 +1165,7 @@ def test_the_base_watch_reads_since_its_cursor_skips_the_packs_noise_and_cards_a
             self.returncode, self.stderr, self.stdout = 0, "", json.dumps(body)
 
     runner = lambda argv: Reply(merged if argv[argv.index("--repo") + 1].endswith("/" + repo) else [])  # noqa: E731
-    now = datetime.datetime(2026, 10, 22, tzinfo=datetime.timezone.utc).timestamp()
+    now = datetime.datetime(2026, 10, 22, tzinfo=datetime.UTC).timestamp()
     assert scan_base(pack, runner=runner, now=now) == "base-watch 3"
     statuses = {
         number: json.load(open(os.path.join(changes_dir(), f"{repo}-{number}.json"), encoding="utf-8"))["status"]
@@ -1230,7 +1235,9 @@ def test_the_digest_lists_review_requests_and_replies_in_the_humans_threads(env,
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_perf_sync_runs_the_pack_command_and_a_failure_turns_the_watcher_red(env, pack_file, monkeypatch, tmp_path):
     import shutil
+
     import yaml
+
     from cockpitlib.errors import PackError
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -1280,6 +1287,7 @@ def test_perf_sync_runs_the_pack_command_and_a_failure_turns_the_watcher_red(env
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_export_runs_every_pack_command_keeps_the_packs_count_and_one_failure_is_red(env, pack_file, monkeypatch):
     import yaml
+
     from tests.test_vault import seal_ephemeral
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

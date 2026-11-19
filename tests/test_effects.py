@@ -55,7 +55,7 @@ from cockpitlib.outbox import create
 from cockpitlib.pack import load
 from cockpitlib.settings import load as load_settings
 from cockpitlib.settings import save as save_settings
-from cockpitlib.slots import provider_for, write_owner, write_ticket
+from cockpitlib.slots import write_owner, write_ticket
 from dashboard.cockpit.api import router
 from tests.boards import put_card, set_body
 
@@ -383,7 +383,6 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     with pytest.raises(CockpitError, match="slot"):
         resolve_slot(pack, "many")
     write_owner(1, "human")
-    from cockpitlib.slots import write_ticket
 
     write_ticket(1, "TASK-100")
     with pytest.raises(Conflict, match="no free slot"):
@@ -474,7 +473,6 @@ def test_remaining_act_branches(env, monkeypatch):
     connection.close()
     card = place_card("acme", "TASK-400: analysis", "analyst", "ready")
     set_body("acme", card, "body")
-    from cockpitlib.slots import write_ticket
 
     write_owner(1, "lane:worker-1")
     write_ticket(1, "TASK-400")
@@ -599,8 +597,8 @@ def test_every_watcher_row_the_inbox_can_show_has_a_run_now_that_runs(bare):
     """A row is a registered job, by its name, or a record one of them writes. advisories was registered and missing
     from Run now's list, so its row's button answered 400."""
     from cockpitlib.acts import watchers
-    from cockpitlib.setup import CRON_JOBS
     from cockpitlib.paths import PLUGIN_ROOT
+    from cockpitlib.setup import CRON_JOBS
 
     known = watchers()
     for name, _schedule, script in CRON_JOBS:
@@ -612,6 +610,7 @@ def test_every_watcher_row_the_inbox_can_show_has_a_run_now_that_runs(bare):
 
 def test_a_blocked_card_says_its_ask_and_shows_the_report_it_is_about_whichever_way_the_lane_blocked():
     import sqlite3 as db
+
     from cockpitlib.kanban import ask_and_report
 
     report = "### Unit split\n\n| Unit | AC |\n|---|---|\n| — | none |\n\n" + "evidence " * 120

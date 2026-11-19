@@ -128,6 +128,7 @@ def test_a_handoff_under_by_slot_keeps_the_chain_on_the_slots_seats(env, pack_fi
 def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from dashboard.cockpit.api import router
 
     app = FastAPI()
@@ -154,7 +155,8 @@ def _status(board, card):
 def test_a_second_instruction_for_an_intent_goes_onto_the_card_that_already_carries_it(env, pack_file, monkeypatch):
     from cockpitlib import refusals
     from cockpitlib.gate import recard, return_intent
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
     from cockpitlib.kanban import BoardWrites, board_cards, open_holder, open_twin
     from cockpitlib.outbox import create
 
@@ -211,7 +213,8 @@ def test_a_second_instruction_for_an_intent_goes_onto_the_card_that_already_carr
 def test_a_returned_intent_whose_cards_ended_without_an_amend_gets_one_close_out_card(env, pack_file, monkeypatch):
     from cockpitlib import housekeeping
     from cockpitlib.gate import closeout_returned, return_intent
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
     from cockpitlib.kanban import BoardWrites, board_cards, open_holder
     from cockpitlib.outbox import create
     from cockpitlib.owners import own
@@ -292,7 +295,7 @@ def test_a_returned_intent_whose_cards_ended_without_an_amend_gets_one_close_out
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_close_out_comments_the_card_that_wrote_the_intent_when_the_pack_asks(env, pack_file, monkeypatch, tmp_path):
     from cockpitlib.gate import closeout_returned, return_intent
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
     from cockpitlib.kanban import BoardWrites, open_holder
     from cockpitlib.outbox import create
 
@@ -872,7 +875,8 @@ def test_a_briefs_table_and_fence_keep_their_lines_and_the_grid_keeps_its_labels
 def test_the_page_gets_lane_written_markdown_rendered_beside_the_text(env, pack_file, monkeypatch):
     from cockpitlib import inbox, refusals
     from cockpitlib.gate import return_intent
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
     from cockpitlib.kanban import BoardWrites, place_card
     from cockpitlib.outbox import create, hold
 
@@ -942,7 +946,8 @@ def test_the_page_gets_lane_written_markdown_rendered_beside_the_text(env, pack_
 def test_under_supersede_reviews_a_newer_lane_review_drops_the_older_unposted_one(
     env, pack_file, monkeypatch, tmp_path
 ):
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
     from cockpitlib.outbox import create
 
     pack_path = _copy_pack(
@@ -1002,7 +1007,8 @@ def test_a_plugin_starts_a_card_with_a_run_limit_and_archives_its_own_cards(env,
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    from cockpitlib.settings import load as load_settings, save as save_settings
+    from cockpitlib.settings import load as load_settings
+    from cockpitlib.settings import save as save_settings
 
     save_settings(
         pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}}

@@ -10,7 +10,6 @@ stdin: ignored. stdout: {"hooks": [...], "telemetry_schema_version": str, "pre_t
 """
 
 import json
-import sys
 
 WORD = "cockpit hook probe"
 
@@ -29,8 +28,7 @@ def _schema():
 
 def _pre_tool_call():
     """The dispatch a tool call goes through, with the plugin hooks replaced by a recorder that blocks."""
-    import hermes_cli.lifecycle as lifecycle
-    import hermes_cli.plugins as plugins
+    from hermes_cli import lifecycle, plugins
 
     seen = {}
 
@@ -71,7 +69,7 @@ def main() -> int:
     for name, ask in PARTS.items():
         try:
             found[name] = ask()
-        except Exception as exc:  # the part is reported as not answered; doctor then keeps the version unaccepted
+        except Exception as exc:  # noqa: BLE001 - the part is reported as not answered; doctor then keeps the version unaccepted
             found["errors"][name] = f"{type(exc).__name__}: {exc}"[:200]
     print(json.dumps(found))
     return 0

@@ -26,7 +26,7 @@ def test_housekeeping_completes_a_review_from_the_lane_report(env, pack_file, mo
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert pack["board"] != other["board"]
     from cockpitlib.housekeeping import run, settle_reviews
-    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.kanban import board_cards
     from cockpitlib.paths import qa
 
     ticket = "TASK-8850"
@@ -44,6 +44,7 @@ def test_housekeeping_completes_a_review_from_the_lane_report(env, pack_file, mo
     assert settle_reviews(pack) == "0"
     assert any(card["id"] == held and card["status"] == "review" for card in board_cards(pack["board"]))
     import sqlite3
+
     from cockpitlib.kanban import db_path
 
     connection = sqlite3.connect(db_path(pack["board"]))  # the test's own handle: housekeeping's can only read
@@ -63,7 +64,7 @@ def test_a_failed_housekeeping_step_fails_the_minute_run(env, pack_file, monkeyp
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert pack["name"] != other["name"]
-    import cockpitlib.housekeeping as housekeeping
+    from cockpitlib import housekeeping
     from cockpitlib.ops import watch_ci
     from cockpitlib.paths import watch_dir
 
@@ -93,7 +94,6 @@ def test_a_stale_rate_limit_lets_the_card_run_again(env, pack_file, monkeypatch)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert pack["board"] != other["board"]
-    from cockpitlib.cli import main
     from cockpitlib.housekeeping import STALE_RATE_LIMIT, stamp_rate_limit, unstrand
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.paths import watch_dir
@@ -148,6 +148,7 @@ def test_a_stale_rate_limit_lets_the_card_run_again(env, pack_file, monkeypatch)
     assert cards[stale] == "ready"
     assert cards[fresh] == "blocked"
     import sqlite3
+
     from cockpitlib.kanban import db_path
 
     unmarked = place_card(pack["board"], f"{ticket}: unmarked {pack['name']}", "worker-1", "blocked")
@@ -167,7 +168,8 @@ def test_a_stale_rate_limit_lets_the_card_run_again(env, pack_file, monkeypatch)
         json.dumps({"ghost": "nope", "late": {"at": "soon"}})
     )
     assert unstrand(pack, now=started + STALE_RATE_LIMIT) == "0"
-    from cockpitlib.housekeeping import stamp_from_transcript, stamp_rate_limit as stamp_again
+    from cockpitlib.housekeeping import stamp_from_transcript
+    from cockpitlib.housekeeping import stamp_rate_limit as stamp_again
 
     assert stamp_from_transcript(pack, os.path.join(watch_dir(), "absent.jsonl")) == ""
     assert stamp_again({"board": "no-such-board"}, "missing", ticket, now=1)["at"] == 1
@@ -232,7 +234,6 @@ def test_a_crashed_run_is_inserted_once(env, pack_file, monkeypatch, capsys):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert pack["name"] != other["name"]
-    from cockpitlib.cli import main
     from cockpitlib.paths import watch_dir
     from cockpitlib.resume import shown_resume
 
@@ -307,7 +308,6 @@ def test_a_crashed_run_keeps_its_heartbeat_note(env, pack_file, monkeypatch, cap
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert pack["name"] != other["name"]
-    from cockpitlib.cli import main
 
     folder = env["workspace"] / "transcripts"
     folder.mkdir()
@@ -399,9 +399,7 @@ def test_a_pre_model_call_inserts_the_dead_run_on_the_first_turn(env, pack_file,
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert pack["name"] != other["name"]
-    from cockpitlib.cli import main
-    from cockpitlib.paths import watch_dir
-    from cockpitlib.paths import records_name
+    from cockpitlib.paths import records_name, watch_dir
 
     folder = env["workspace"] / records_name() / "watch" / "transcripts"
     folder.mkdir(parents=True, exist_ok=True)
@@ -513,7 +511,8 @@ def test_the_router_adds_one_skill(env, pack_file):
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import extra_skills
     from cockpitlib.plan import append
-    from cockpitlib.skilllog import append as load_skill, log_path
+    from cockpitlib.skilllog import append as load_skill
+    from cockpitlib.skilllog import log_path
 
     ticket = "TASK-8920"
     assert load_skill(ticket, "worker-1", "cockpit:outbox") == "cockpit:outbox"
@@ -754,7 +753,7 @@ def test_the_analyst_writes_a_verdict_without_a_new_card(env, pack_file, monkeyp
 def test_continue_opens_a_new_card_and_leaves_closed_cards_closed(env, pack_file):
     from cockpitlib.acts import continue_ticket, halt_ticket, resume_ticket
     from cockpitlib.errors import Conflict
-    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.kanban import board_cards
 
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
@@ -802,8 +801,8 @@ def test_handoff_without_a_lane_skips_a_frozen_worker(env, pack_file, monkeypatc
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     from cockpitlib.acts import session_handoff
     from cockpitlib.kanban import board_cards
-    from cockpitlib.settings import frozen_path
     from cockpitlib.paths import watch_dir
+    from cockpitlib.settings import frozen_path
     from cockpitlib.slots import read_owner, write_owner, write_ticket
 
     ticket = f"{pack['jira_project']}-1048"
@@ -862,6 +861,7 @@ def test_halt_reclaims_the_ticket_chat(env, pack_file, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_unfinished_review_returns_to_the_tester(env, pack_file):
     import sqlite3
+
     from cockpitlib.housekeeping import return_unfinished
     from cockpitlib.kanban import db_path
     from cockpitlib.paths import qa
@@ -928,6 +928,7 @@ def test_unfinished_review_returns_to_the_tester(env, pack_file):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_card_is_created_by_hermes_with_its_body_skills_and_parent(env, pack_file, monkeypatch):
     import sqlite3
+
     from cockpitlib.kanban import db_path, place_card
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -953,6 +954,7 @@ def test_a_card_is_created_by_hermes_with_its_body_skills_and_parent(env, pack_f
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_housekeeping_sees_a_block_hermes_recorded(env, pack_file, monkeypatch):
     import sqlite3
+
     from cockpitlib.housekeeping import STALE_RATE_LIMIT, settle_reviews, stamp_rate_limit, unblock_logins, unstrand
     from cockpitlib.kanban import BoardWrites, block_reason, board_cards, db_path, place_card
 
@@ -1024,6 +1026,7 @@ def test_a_twin_is_found_by_its_kind_not_its_words(env, pack_file, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_records_land_in_the_packs_records_dir_and_are_committed_there(env, pack_file, monkeypatch):
     import subprocess
+
     from cockpitlib.ops import workspace_watch
     from cockpitlib.plan import init
 
@@ -1302,7 +1305,7 @@ def test_a_ticket_chat_forks_the_lane_run(env, pack_file, monkeypatch):
 def test_the_card_index_is_replaced_whole_so_a_reader_never_sees_half_a_file(env, monkeypatch):
     """cards.json is written to a temp file in its folder and moved over the old one: a write that fails midway leaves
     the previous index readable (the card fence reads it), and no temp file stays behind."""
-    import json
+
     from cockpitlib import kanban
     from cockpitlib.kanban import card_entry, mark_card, remember_card
 
@@ -1550,7 +1553,9 @@ def test_the_machine_is_held_awake_only_while_a_lane_card_runs(env, pack_file, m
     import shutil
     import sqlite3
     import time
+
     import yaml
+
     from cockpitlib.errors import PackError
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

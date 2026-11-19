@@ -9,7 +9,7 @@ points. It is not a node.
 
 import os
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .errors import CockpitError
 
@@ -119,7 +119,7 @@ def compile_document(document) -> dict:
             if component is None or component["kind"] != "component":
                 continue
             component["used_by"] = sorted(set(component.get("used_by") or []) | {node["id"]})
-    built = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    built = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
         "version": document.get("version") or 1,
         "repos": list(document.get("repos") or []),

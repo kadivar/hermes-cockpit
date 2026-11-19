@@ -110,8 +110,8 @@ def _key(row) -> str:
 
 
 def _expected_seats(pack, row) -> list:
-    from .lanevault import seats
     from .lanes import seats_from
+    from .lanevault import seats
 
     if row.get("owner"):
         return [row["owner"]]

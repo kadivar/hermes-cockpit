@@ -359,6 +359,6 @@ def read_db(path, timeout=None):
     connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, **({} if timeout is None else {"timeout": timeout}))
     try:
         connection.execute("PRAGMA query_only = ON")
-    except Exception:  # noqa: BLE001 - a belt over mode=ro: a build or a stand-in without it reads all the same
+    except Exception:  # noqa: BLE001, S110 - a belt over mode=ro: a build or a stand-in without it reads all the same
         pass
     return connection

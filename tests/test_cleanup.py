@@ -16,12 +16,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from cockpitlib.cleanup import DEFAULT_DAYS, gc, last_pass, run_if_due, inventory
+from cockpitlib.cleanup import DEFAULT_DAYS, gc, inventory, last_pass, run_if_due
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.kanban import db_path
 from cockpitlib.pack import PackError, load
-from cockpitlib.settings import load as load_settings, save as save_settings
+from cockpitlib.settings import load as load_settings
+from cockpitlib.settings import save as save_settings
 from cockpitlib.slots import write_owner, write_ticket
 from dashboard.cockpit.api import router
 
@@ -74,7 +75,6 @@ def _checkout(env, ticket, repo="api"):
 
 def _copy_pack(tmp_path, suffix: str) -> str:
     """The acme pack copied under a packs/ folder (a fixture pack resolves @skills there), with lines appended."""
-    import yaml
 
     copied = tmp_path / "packs" / "acme"
     if copied.exists():

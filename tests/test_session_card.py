@@ -32,6 +32,7 @@ def _copy_pack(pack_file, tmp_path, change) -> str:
 def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from dashboard.cockpit.api import router
 
     app = FastAPI()
@@ -135,6 +136,7 @@ def test_the_login_the_packs_login_command_kept_in_its_state_folder_is_the_slots
     bare, pack_file, monkeypatch, tmp_path
 ):
     import json
+
     from cockpitlib.slots import pack_state_dir, read_slot_secret
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -283,6 +285,7 @@ def test_jobs_are_newest_first_and_all_streams_the_packs_newest_jobs(env, pack_f
 
 def test_one_parser_reads_two_coding_tools_lines_in_full(bare, tmp_path, monkeypatch):
     import json
+
     from cockpitlib import chat
 
     lines = [
@@ -341,10 +344,11 @@ def test_one_parser_reads_two_coding_tools_lines_in_full(bare, tmp_path, monkeyp
 def test_the_human_may_approve_despite_ci_unless_the_pack_forbids_it_for_that_commit_only(
     env, pack_file, monkeypatch, tmp_path
 ):
-    from cockpitlib.cli import main
-    from cockpitlib.intents import load as load_intent, save
-    from cockpitlib.outbox import ci_override, ci_overridden, create
     from cockpitlib import sequence
+    from cockpitlib.cli import main
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
+    from cockpitlib.outbox import ci_overridden, ci_override, create
 
     path = _copy_pack(pack_file, tmp_path, lambda data: data.setdefault("outbox", {}).update(ci_override=False))
     monkeypatch.setenv("COCKPIT_PACK", pack_file)  # no setting: offered

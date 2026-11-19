@@ -10,7 +10,8 @@ import sqlite3
 import pytest
 import yaml
 
-from cockpitlib import kanban, pack as packmod, registry
+from cockpitlib import kanban, registry
+from cockpitlib import pack as packmod
 from cockpitlib.errors import PackError
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -161,8 +162,8 @@ def test_a_board_reads_its_kinds_once_however_many_cards_it_has(bare, monkeypatc
 
 
 def test_a_list_reads_the_record_of_a_pr_once_for_all_the_intents_that_name_it(monkeypatch):
+    from cockpitlib import outbox
     from dashboard.cockpit import api
-    import cockpitlib.outbox as outbox
 
     reads = []
     record = {"repo": "api", "number": 12, "state": "open", "merged": False, "title": "Fix", "approvals": ["lead"]}

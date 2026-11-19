@@ -16,8 +16,9 @@ import time
 
 from .chat import end_chat
 from .errors import CockpitError, Conflict
-from .gh import ForgeError, run_json
+from .gh import ForgeError
 from .halt import clear, write
+from .intents import check_ticket, ticket_folder
 from .kanban import (
     BoardWrites,
     archive_ticket_cards,
@@ -28,12 +29,10 @@ from .kanban import (
     open_twin,
     ticket_of,
 )
-from .intents import check_ticket, ticket_folder
 from .pack import batch_project, forge_org
-from .paths import PLUGIN_ROOT, inside, outbox, platform_dir, qa, segment, watch_dir, within, wt
-from .worktree import dest, list_worktrees, repo_source
+from .paths import PLUGIN_ROOT, inside, outbox, platform_dir, qa, qa_of, segment, watch_dir, within, worktree_of, wt
 from .store import append_line, dump_json, read_db, write_text
-from .paths import qa_of, worktree_of
+from .worktree import dest, list_worktrees, repo_source
 
 RUNNING = ("in_progress", "running", "claimed")
 STOP = re.compile(r"^\s*stop\b", re.I)
@@ -168,7 +167,6 @@ def _task(connection, card_id):
 
 def _logout_ticket(pack, title: str) -> None:
     """The lane logs out of every slot holding the ticket before a block or a complete. Slot 1 is the fallback."""
-    from .kanban import ticket_of
     from .vault import logout
 
     ticket = ticket_of(title or "")
@@ -427,8 +425,8 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         # worker in the dev chain ("<ticket>: tester") is accepted by the plan's flow, and its plain go makes no intent.
         standalone = kind in ("test", "test-kickoff") if kind else (": test" in title and ": tester" not in title)
         if ticket and standalone and text.strip() == "go":
-            from .testflow import plain_go
             from .kanban import block_reason
+            from .testflow import plain_go
 
             offered = "plan ready" in block_reason(connection, card_id).lower()  # the tester's "Test plan ready … go?"
             kickoff = kind == "test-kickoff" or "test kickoff" in title or offered
@@ -2049,7 +2047,7 @@ def scan_base(pack, runner=None, days=7, now=None) -> str:
     org = forge_org(pack)
     base = pack.get("base_branch") or "main"
     bots = tuple((pack.get("forge") or {}).get("bots") or ())
-    moment = datetime.datetime.fromtimestamp(time.time() if now is None else now, datetime.timezone.utc)
+    moment = datetime.datetime.fromtimestamp(time.time() if now is None else now, datetime.UTC)
     first_since = (moment - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     cursors = _read(_cursor_path())
     changes = []
@@ -2396,7 +2394,7 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
 
     if not ticket:
         raise CockpitError("ticket")
-    from .halt import halted, describe
+    from .halt import describe, halted
 
     marker = halted(ticket)
     if marker:
@@ -2700,6 +2698,7 @@ def _mark_flaky(pack, ticket: str, sha: str, repo: str, run_id: str) -> dict:
 def _diagnosis_cards(pack, ticket: str, sha: str) -> list:
     """The analyst's diagnosis cards of this commit, newest first (card ids are random: the board's creation time orders them)."""
     import sqlite3
+
     from .kanban import _index, db_path
 
     cards = [
@@ -2733,6 +2732,7 @@ def _diagnosis_of(pack, ticket: str, sha: str) -> str:
     if not (ticket and sha):
         return ""
     import sqlite3
+
     from .kanban import db_path
 
     cards = _diagnosis_cards(pack, ticket, sha)

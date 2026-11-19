@@ -102,7 +102,8 @@ def apply(pack, iid: str) -> dict:
     advance(intent, "published-manually", "human")
     save(intent)
     # what waited for the note now waits for the push that carries it: the note is done, its commit is not out yet
-    from .intents import OPEN_STATUSES as still_open, all_intents as every
+    from .intents import OPEN_STATUSES as still_open
+    from .intents import all_intents as every
 
     for other in every(intent["ticket"]):
         if (

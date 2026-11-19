@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import time
+
 from .store import dump_json
 
 EVENT = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -80,6 +81,7 @@ def notify(pack, event: str, key: str, body: str, **fields) -> dict:
     """Send this event for this key unless it already went out. A failure is kept for the Inbox and retried on the
     next call with the same key."""
     import json
+
     from .ops import _health, _health_hold
 
     path = _ledger_path()

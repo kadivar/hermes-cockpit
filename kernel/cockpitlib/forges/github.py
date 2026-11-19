@@ -12,9 +12,9 @@ import subprocess
 import tempfile
 
 from ..errors import CockpitError
+from ..store import dump_json
 from . import base
 from .base import Forge
-from ..store import dump_json
 
 HOST = "github.com"
 THREADS = (
@@ -150,7 +150,7 @@ class GitHubForge(Forge):
             path = self._pause_file()
             os.makedirs(os.path.dirname(path), exist_ok=True)
             dump_json(path, {"until": until})
-        except Exception:  # noqa: BLE001 - the pause is advice to the other processes; this call still says it
+        except Exception:  # noqa: BLE001, S110 - the pause is advice to the other processes; this call still says it
             pass
 
     retry_after = 4  # seconds before the one new try
@@ -578,7 +578,7 @@ class Wrapped(GitHubForge):
     the first operations: read as a GitHub forge over it. What it answers itself it still answers; every operation named
     since is made of its get, write and graphql, so it is asked exactly what it was asked before."""
 
-    def __init__(self, inner):  # noqa: super().__init__ reads a pack; this forge is whatever the object is
+    def __init__(self, inner):  # super().__init__ reads a pack; this forge is whatever the object is
         self._inner = inner
         self._me = ""
         self.writes = []

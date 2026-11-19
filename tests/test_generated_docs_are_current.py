@@ -148,6 +148,7 @@ def test_every_registered_doctor_check_is_on_the_doctor_page_with_its_lines_and_
 
 def test_the_doctor_page_sorts_each_check_under_its_tier_and_marks_the_pinned_security_checks(gen):
     import json
+
     from cockpitlib import doctor
 
     pinned = json.load(open(os.path.join(ROOT, "tests", "contract", "doctor-security.json"), encoding="utf-8"))[

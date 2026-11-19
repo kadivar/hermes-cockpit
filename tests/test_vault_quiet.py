@@ -3,8 +3,6 @@
 """Nobody asked, nothing prompts: the older vault readers (masking, the demo card, the seat audit, account renewal,
 lends, upload scanning) never ask for a passphrase or wait for a security key; a human act may."""
 
-import os
-
 import pytest
 
 from cockpitlib import vault
@@ -87,8 +85,8 @@ def test_a_security_key_is_left_alone_unless_a_human_asks(env, monkeypatch):
 
 
 def test_the_gate_asks_gpg_agent_at_most_every_few_seconds_and_forgets_on_unlock_and_lock(env, monkeypatch):
-    from tests.test_vault import seal_ephemeral
     from cockpitlib import vaultkey
+    from tests.test_vault import seal_ephemeral
 
     seal_ephemeral(monkeypatch, str(env["home"]))
     asked = []

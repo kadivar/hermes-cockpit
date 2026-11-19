@@ -74,6 +74,7 @@ def test_a_hermes_login_block_is_answered_once_per_block(env, pack_file):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_login_block_is_answered_once_per_block(env, pack_file):
     import time
+
     from cockpitlib.acts import _comment, _open, fail_login
     from cockpitlib.housekeeping import unblock_logins
     from cockpitlib.kanban import board_cards, place_card
@@ -223,6 +224,7 @@ def test_the_lane_logs_out_of_the_ticket_slot(env, pack_file):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_tool_result_does_not_contain_the_code(env, pack_file, monkeypatch):
     import importlib.util
+
     import yaml
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -288,6 +290,7 @@ def test_a_tool_result_does_not_contain_the_code(env, pack_file, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_automatic_two_factor_submits_without_showing_the_code(env, pack_file, monkeypatch):
     import yaml
+
     from cockpitlib.vault import current_code, fill_login, store_login
     from tests.test_vault import seal_ephemeral
 
@@ -376,6 +379,7 @@ def test_lifted_rule_and_two_factor_stay_out_of_the_tool(env, monkeypatch):
 
 def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
     import yaml
+
     from cockpitlib.acts import answer_card
     from cockpitlib.kanban import place_card
     from cockpitlib.pack import load
@@ -505,13 +509,15 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, monkeypatch):
     import time
+
     import yaml
+
     from cockpitlib.acts import _comment, _open
-    from tests.boards import set_body
     from cockpitlib.housekeeping import clear_own_session
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.paths import watch_dir
     from cockpitlib.vault import store_login
+    from tests.boards import set_body
     from tests.test_vault import seal_ephemeral
 
     seal_ephemeral(monkeypatch, str(env["home"]))
@@ -612,6 +618,7 @@ def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, mo
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_approve_lends_the_pack_label_not_another_privileged_login(env, pack_file, monkeypatch):
     import yaml
+
     from cockpitlib.lend import _labelled_login, approve
     from cockpitlib.vault import entry_records, store_login
     from tests.test_vault import seal_ephemeral
@@ -654,7 +661,9 @@ def test_approve_lends_the_pack_label_not_another_privileged_login(env, pack_fil
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_second_approval_removes_the_previous_lend(env, pack_file, monkeypatch):
     import time
+
     import yaml
+
     from cockpitlib.lend import _drop_previous_lend, approve, deny, take_back
     from cockpitlib.pack import policy
     from cockpitlib.vault import _encrypt, _entry_dir, _items, entry_records, login_metadata, sealed_to, store_login
@@ -926,7 +935,9 @@ def test_deny_leaves_the_row_blocked(env, pack_file, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_file, monkeypatch):
     import time
+
     import yaml
+
     from cockpitlib.lend import approve, take_back
     from cockpitlib.vault import login_metadata, store_login
     from tests.test_vault import seal_ephemeral
@@ -1025,6 +1036,7 @@ def test_a_new_block_takes_the_lend_back(env, pack_file):
     open(os.path.join(folder, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([lend]))
     assert return_lends(pack) == "0"
     import sqlite3
+
     from cockpitlib.kanban import db_path
 
     bare = dict(pack)
@@ -1070,6 +1082,7 @@ def test_a_new_block_takes_the_lend_back(env, pack_file):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_missing_seed_blocks_once(env, pack_file, monkeypatch):
     import yaml
+
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.slots import state_dir
     from cockpitlib.vault import fill_login, store_login
@@ -1106,6 +1119,7 @@ def test_a_missing_seed_blocks_once(env, pack_file, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_lane_is_allowed_that_step_only(env, pack_file, monkeypatch):
     import yaml
+
     from cockpitlib.lend import approve, note_block, request_line, use_step
     from cockpitlib.vault import fill_login, store_login
     from tests.test_vault import seal_ephemeral
@@ -1163,6 +1177,7 @@ def test_the_lane_is_allowed_that_step_only(env, pack_file, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_login_unblock_happens_once(env, pack_file):
     import sqlite3
+
     from cockpitlib.housekeeping import unblock_logins
     from cockpitlib.kanban import db_path
     from cockpitlib.paths import watch_dir
@@ -1208,7 +1223,9 @@ def test_login_unblock_happens_once(env, pack_file):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_vault_export_keeps_four_copies_for_both_fixtures(env, pack_file, monkeypatch):
     import shutil
+
     import yaml
+
     from cockpitlib.vault import backup_vault, current_code, login_metadata, restore_vault, store_login
     from tests.test_vault import seal_ephemeral
 
@@ -1347,7 +1364,6 @@ def test_the_vault_audit_finds_and_fixes_what_cockpit_did_not_place(env, pack_fi
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    from cockpitlib.cli import main
     from cockpitlib.housekeeping import staging_audit
     from cockpitlib.lanes import profile_dir
     from cockpitlib.lanevault import audit, items, label
@@ -1419,7 +1435,6 @@ def test_staging_accounts_are_created_placed_verified_and_renewed(env, pack_file
     pack = load(pack_file)
     own = ACCOUNTS[pack["name"]]
     from cockpitlib import accounts
-    from cockpitlib.cli import main
     from cockpitlib.lanes import profile_dir
     from cockpitlib.lanevault import items, place
     from tests.hermes_contract import seat_secret
@@ -1488,6 +1503,7 @@ def test_staging_accounts_are_created_placed_verified_and_renewed(env, pack_file
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_failed_account_command_stores_nothing_and_shows_no_secret(env, pack_file, monkeypatch, tmp_path):
     import shutil
+
     import yaml
 
     pack = load(pack_file)
@@ -1543,7 +1559,7 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
     assert "undo:" in accept_block("missing the switch. who: the human step: open it undo: close it")
     assert named_path("go with changes: path: qa/TASK-970/state read open") == "qa/TASK-970/state"
     assert named_path("go with changes: path, read 1") == ""
-    from cockpitlib.testflow import require_restatement, expected_read
+    from cockpitlib.testflow import expected_read, require_restatement
 
     assert (
         expected_read("go with changes: path: qa/TASK-970/state read open") == "open"
@@ -1604,6 +1620,7 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
     assert done["ok"] is True
     assert any(item["id"] == reached and item["status"] == "ready" for item in board_cards(pack["board"]))
     import sqlite3
+
     from cockpitlib.kanban import db_path
 
     connection = sqlite3.connect(db_path(pack["board"]))

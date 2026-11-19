@@ -11,8 +11,8 @@ import json
 import os
 
 from .errors import CockpitError
-from .store import append_line
 from .paths import qa_of
+from .store import append_line
 
 
 def log_path(ticket: str, lane: str) -> str:

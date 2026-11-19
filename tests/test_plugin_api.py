@@ -22,7 +22,9 @@ def test_a_plugin_card_records_its_repos(env, pack_file, tmp_path, monkeypatch):
     import shutil
     import sqlite3
     import subprocess
+
     import yaml
+
     from cockpitlib import api
     from cockpitlib.api import _resolve_repos
     from cockpitlib.egress import check_bound, explained
@@ -33,7 +35,8 @@ def test_a_plugin_card_records_its_repos(env, pack_file, tmp_path, monkeypatch):
     shutil.copytree(os.path.dirname(pack_file), copied)
     monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
     pack = load(str(copied / "pack.yaml"))
-    from cockpitlib.settings import load as load_settings, save as save_settings
+    from cockpitlib.settings import load as load_settings
+    from cockpitlib.settings import save as save_settings
 
     save_settings(
         pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}}
@@ -218,6 +221,7 @@ def test_a_plugin_card_reads_with_its_flow_and_one_key_makes_one_card(env, pack_
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_housekeeping_leaves_a_plugins_card_to_that_plugin_and_wakes_it(env, pack_file, monkeypatch, tmp_path):
     import sqlite3
+
     from cockpitlib import api
     from cockpitlib.housekeeping import (
         RATE_LIMITED,
@@ -507,6 +511,7 @@ def test_a_pages_link_is_pack_data_and_a_pack_without_one_offers_none(env, pack_
 
 def test_the_cockpit_api_matches_its_pinned_contract():
     import inspect
+
     from cockpitlib import api
 
     pinned = json.load(open(os.path.join(ROOT, "tests", "contract", "cockpit-api.json"), encoding="utf-8"))
@@ -527,6 +532,7 @@ def test_the_cockpit_api_matches_its_pinned_contract():
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_plugin_starts_and_follows_cards_through_cockpits_policy(env, pack_file, monkeypatch, tmp_path):
     import sqlite3
+
     from cockpitlib import api
     from cockpitlib.errors import Conflict
     from cockpitlib.kickoff import RELEASE_GO, start
@@ -642,6 +648,7 @@ def test_a_plugin_registers_its_kind_and_mode_in_process_and_bad_ones_are_refuse
     env, pack_file, monkeypatch, tmp_path
 ):
     import yaml
+
     from cockpitlib import api, registry
     from cockpitlib.errors import PackError
 
@@ -706,6 +713,7 @@ def test_a_real_ci_failure_on_a_ticket_a_plugin_runs_opens_no_intake_waiting_for
     them leaves it there: no intake card holding the intake seat for the human's go. Any other ticket is as before,
     and a plugin that stops refreshing its list gives its tickets back."""
     import time
+
     from cockpitlib import api
     from cockpitlib.acts import mark_ci
     from cockpitlib.kanban import board_cards
@@ -740,7 +748,8 @@ def test_a_plugins_prs_get_a_merge_row_when_ready_and_their_tickets_a_done_ack_a
     human gets a merge row (one per PR, every ticket it carries); after the merge each ticket gets its ticket-done row,
     which the plugin can acknowledge for a whole release at once."""
     from cockpitlib import api
-    from cockpitlib.outbox import create, load as load_intent
+    from cockpitlib.outbox import create
+    from cockpitlib.outbox import load as load_intent
     from cockpitlib.prwatch import merge_ready, record_path, watched
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -791,7 +800,8 @@ def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_beha
     (endorsed as the plugin, so its scope's auto-publish may send it), sends one back or drops one."""
     from cockpitlib import api
     from cockpitlib.errors import CockpitError
-    from cockpitlib.outbox import create, hold, load as load_intent
+    from cockpitlib.outbox import create, hold
+    from cockpitlib.outbox import load as load_intent
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -838,7 +848,8 @@ def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_beha
     assert api.decide_intent(release["id"], "confirm", by="owner")["status"] == "endorsed"
     # an answered card that cites a PR resumes on another seat of its kind
     from cockpitlib.lanefeed import card as card_view
-    from cockpitlib.settings import load as load_settings, save as save_settings
+    from cockpitlib.settings import load as load_settings
+    from cockpitlib.settings import save as save_settings
 
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
     before = card_view(pack, started["card_id"])["assignee"]

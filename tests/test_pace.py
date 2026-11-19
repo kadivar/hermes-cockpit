@@ -23,7 +23,7 @@ PACKS = (
 )
 UNREADABLE = "the coding tool skips the usage fetch with nonessential traffic off"
 SUB = "claude-subscription-directsdk-experimental"
-UTC = datetime.timezone.utc
+UTC = datetime.UTC
 HOUR = 3600.0
 
 
@@ -227,6 +227,7 @@ def test_the_direct_reader_never_refreshes_and_says_why_it_could_not_read(bare, 
 def sub_pack(request, env, monkeypatch):
     """A copy of the fixture pack with every seat on the subscription provider (a subscription-only pack)."""
     import shutil
+
     import yaml
 
     dest = env["root"] / "packs" / os.path.basename(os.path.dirname(request.param))

@@ -126,7 +126,7 @@ def test_a_ticket_key_is_the_number_of_an_issue_and_any_other_key_is_refused(
     ):
         with pytest.raises(CockpitError):  # an issue that is not there is never invented
             ask()
-    with pytest.raises(CockpitError, match=f"it has no project OTHER"):
+    with pytest.raises(CockpitError, match="it has no project OTHER"):
         made.create({"payload": {"summary": "Elsewhere", "project": "OTHER"}}, {})
 
 

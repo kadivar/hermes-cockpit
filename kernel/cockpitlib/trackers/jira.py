@@ -127,13 +127,13 @@ class JiraTracker(Tracker):
             if self.dry_run:
                 return {"dry_run": True}
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-        request = urllib.request.Request(self.url + path, data=data, method=method)
+        request = urllib.request.Request(self.url + path, data=data, method=method)  # noqa: S310 - the pack's own tracker.url
         request.add_header("Authorization", self._auth())
         request.add_header("Accept", "application/json")
         for key, value in (headers or {"Content-Type": "application/json"}).items():
             request.add_header(key, value)
         try:
-            with urllib.request.urlopen(request, timeout=60) as answer:
+            with urllib.request.urlopen(request, timeout=60) as answer:  # noqa: S310 - the pack's own tracker.url
                 text = answer.read().decode("utf-8") or "{}"
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", "replace")[-300:]

@@ -8,13 +8,11 @@ import sqlite3
 from cockpitlib.intents import all_intents
 from cockpitlib.kanban import OPEN, db_path
 from cockpitlib.lanes import seats_from
-from cockpitlib.paths import qa, watch_dir, workspace
+from cockpitlib.paths import qa, qa_of, watch_dir, workspace
 from cockpitlib.plan import sections
 from cockpitlib.settings import load as load_settings
 from cockpitlib.setup import gateway_status
 from cockpitlib.store import read_db
-from cockpitlib.paths import qa_of
-
 
 PANES = ("inbox", "outbox", "board", "live", "tickets", "qa", "platform", "usage", "settings", "chat")
 

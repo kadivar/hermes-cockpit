@@ -33,6 +33,7 @@ def _copy_pack(pack_file, tmp_path, change) -> str:
 def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from dashboard.cockpit.api import router
 
     app = FastAPI()
@@ -573,6 +574,7 @@ def test_a_refusal_row_without_a_card_is_shown_and_an_amend_settles_only_its_own
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_blocked_card_never_reads_the_human_s_answer_as_its_question(env, pack_file):
     from boards import put_card, raw
+
     from cockpitlib.kanban import block_reason
 
     pack = load(pack_file)

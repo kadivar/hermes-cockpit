@@ -10,8 +10,9 @@ import re
 import shlex
 import threading
 import time
-from .store import dump_json, read_db
+
 from .paths import worktree_of
+from .store import dump_json, read_db
 
 _BEFORE_FORGE_CLI = (
     r"\bgit\s+push\b",
@@ -233,8 +234,9 @@ def forge_hosts(pack) -> list:
     """The forge's hosts (every built-in forge's own, and the host of the forge this pack publishes to) and the pack's
     tracker host. A pack's forge.kind or forge.host adds a host and takes none out."""
     from urllib.parse import urlsplit
-    from .pack import tracker_url
+
     from . import forges
+    from .pack import tracker_url
 
     hosts = forges.default_hosts()
     try:
@@ -384,7 +386,7 @@ def pack_rules():
         from .paths import pack_path
 
         egress = load(pack_path()).get("egress") or {}
-    except Exception:
+    except Exception:  # noqa: BLE001 - a pack that cannot be read adds no rule of its own
         return [], [], [], []
     return (
         list(egress.get("terminal_deny") or []),
@@ -1309,7 +1311,7 @@ def check_bound(command: str, shell: bool = True) -> str:
 
         pack = load(pack_path())
         rules = policy(pack)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a pack that cannot be read adds no rule of its own
         rules = {"hosts": [], "commands": [], "reads": []}
     if _allowed(command, rules.get("reads")):
         # a pack's list answers for the pack's denies only: what the kernel refuses, it refuses first
@@ -1432,7 +1434,7 @@ def running_card(pack=None) -> tuple:
             from .store import log
 
             log(f"FENCE the running card comes from {source}")
-        except Exception:  # noqa: BLE001 - a log line never refuses a call
+        except Exception:  # noqa: BLE001, S110 - a log line never refuses a call
             pass
     return card, source
 
@@ -1561,7 +1563,7 @@ def _bound_pack() -> dict:
         from .paths import pack_path
 
         return load(pack_path())
-    except Exception:
+    except Exception:  # noqa: BLE001 - a pack that cannot be read is an empty one here
         return {}
 
 
@@ -1604,7 +1606,7 @@ def pack_down(name: str) -> str:
         from .paths import load_binding
 
         bound = bool(os.environ.get("COCKPIT_PACK") or load_binding().get("pack"))
-    except Exception:
+    except Exception:  # noqa: BLE001 - a binding that cannot be read counts as bound
         bound = True
     if not bound or name in PACK_DOWN_TOOLS or name.startswith("kanban_"):
         return ""
@@ -1613,7 +1615,7 @@ def pack_down(name: str) -> str:
         from .paths import pack_path
 
         load(pack_path())
-    except Exception:
+    except Exception:  # noqa: BLE001 - a pack that cannot be read refuses the tool
         return "pack unreadable: cockpit refuses this tool until `cockpit pack check` passes"
     return ""
 
@@ -1836,8 +1838,7 @@ def _shared_browser(command: str, pack) -> str:
         return ""
     closing = re.findall(r"\bclose-tab\s+(\S+)", text)
     opening = re.findall(r"\bopen-tab\s+(\S+)", text)
-    import json
-    import time
+
     from .paths import watch_dir
 
     path = os.path.join(watch_dir(), "shared-chrome.json")
@@ -1943,7 +1944,7 @@ def fence_explain(pack, card: str, path: str, lane: str = "worker-1") -> dict:
             if entry
             else f"card {card}: not a card cockpit made on this board ({board}); lane {lane}"
         )
-        if lane.split("-")[0] != "worker":
+        if lane.split("-", maxsplit=1)[0] != "worker":
             lines.append(
                 "the worker write fence applies to worker lanes only: other lanes are fenced by their own rules"
             )

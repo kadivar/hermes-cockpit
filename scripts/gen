@@ -17,7 +17,6 @@ import ast
 import inspect
 import json
 import os
-import re
 import sys
 import tempfile
 
@@ -28,7 +27,7 @@ try:
     import yaml  # noqa: F401  the kernel's modules need it; a bare interpreter hands over to the project's own
 except ModuleNotFoundError:
     if os.path.exists(_VENV) and os.path.realpath(sys.executable) != os.path.realpath(_VENV):
-        os.execv(_VENV, [_VENV, os.path.abspath(__file__), *sys.argv[1:]])
+        os.execv(_VENV, [_VENV, os.path.abspath(__file__), *sys.argv[1:]])  # noqa: S606 - this script again under the checkout's interpreter: a fixed argv, no shell
     raise
 sys.path.insert(0, os.path.join(ROOT, "kernel"))
 

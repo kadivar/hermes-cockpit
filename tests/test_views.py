@@ -45,6 +45,7 @@ def _qa(ticket: str) -> str:
 
 def test_the_records_name_is_parsed_once_per_pack_version(bare, monkeypatch, tmp_path):
     import yaml
+
     from cockpitlib import paths
 
     pack_file = _pack_copy(tmp_path, monkeypatch)
@@ -482,7 +483,7 @@ def test_an_intent_without_a_lane_loaded_no_skill_and_the_inbox_reads_the_pr_row
             "ship",
             {"repo": "api", "branch": f"work/{number}", "number": number},
         )
-    import cockpitlib.prwatch as prwatch
+    from cockpitlib import prwatch
 
     calls = []
     real = prwatch.inbox_rows
@@ -490,7 +491,8 @@ def test_an_intent_without_a_lane_loaded_no_skill_and_the_inbox_reads_the_pr_row
     rows = _client().get("/list").json()["rows"]
     assert len(rows) == 3 and len(calls) == 1
     from cockpitlib.activity import lane_label, ticket_activity
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
 
     record = load_intent(rows[0]["id"])
     record["created_by"] = ".hermes"
@@ -505,8 +507,9 @@ def test_an_intent_without_a_lane_loaded_no_skill_and_the_inbox_reads_the_pr_row
 
 
 def test_a_pr_record_from_an_earlier_pipeline_reads_with_the_shapes_the_pages_expect(env):
-    from cockpitlib.prwatch import _epoch, normal, prs_of, record_path
     import datetime
+
+    from cockpitlib.prwatch import _epoch, normal, prs_of, record_path
 
     iso = datetime.datetime.fromisoformat("2026-10-16T10:45:35+00:00").timestamp()
     assert (
@@ -558,7 +561,7 @@ def test_a_pr_record_from_an_earlier_pipeline_reads_with_the_shapes_the_pages_ex
     shown = prs_of("TASK-100")
     assert shown[0]["last_activity"] == iso and shown[0]["rereview_ready"] is False and shown[0]["my_threads"] == {}
     # the watcher's merge of a new read into that record no longer raises on the ISO text
-    import cockpitlib.prwatch as prwatch
+    from cockpitlib import prwatch
 
     class Forge:
         def pr(self, repo, number):
@@ -655,7 +658,7 @@ def test_the_platform_badges_count_the_windows_changes_per_node_and_an_area_inhe
     assert counts["editor"] == {"total": 2, "unseen": 1} and inherited["build"] == {"total": 2, "unseen": 1}
     counts, inherited = _node_counts(tree, changes, 0)
     assert counts["export"] == {"total": 1, "unseen": 1} and inherited["build"] == {"total": 3, "unseen": 2}
-    import cockpitlib.acts as acts
+    from cockpitlib import acts
 
     monkeypatch.setattr(acts, "ordered_changes", lambda fallback=None: changes)
     body = (

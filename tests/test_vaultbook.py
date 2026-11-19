@@ -196,9 +196,9 @@ def test_vaults_are_created_renamed_moved_between_and_deleted_but_the_pack_ones_
 
 
 def test_a_lane_login_is_placed_on_its_seat_moved_off_it_and_removed_with_it(book):
+    from cockpitlib.lanes import profile_dir
     from cockpitlib.lanevault import items
     from tests.hermes_contract import as_hermes_process, seat_secret
-    from cockpitlib.lanes import profile_dir
 
     as_hermes_process(pytest.MonkeyPatch())
     pack = book.pack

@@ -303,7 +303,7 @@ def test_one_kernel_captured_twice_answers_the_same_and_a_changed_record_shows_a
     moved = tool.compare(str(tmp_path / "a"), str(tmp_path / "c"), across=True)
     ticket = seeded["tickets"][0]
     assert moved["result"] == "different"
-    assert _files_that_differ(moved) == {f"views/qa/index.json", f"views/qa/ticket/{ticket}.json"}
+    assert _files_that_differ(moved) == {"views/qa/index.json", f"views/qa/ticket/{ticket}.json"}
     assert any("fail" in line and "pass" in line for line in moved["lines"])
     # the receipt: hashes and counts, and not one name out of the records
     made = tool.receipt(
@@ -334,7 +334,7 @@ def test_one_kernel_captured_twice_answers_the_same_and_a_changed_record_shows_a
         "rename",
         "colour",
     }
-    for top, dirs, files in os.walk(tmp_path / "snap"):
+    for _top, dirs, files in os.walk(tmp_path / "snap"):
         private.update(name for name in [*dirs, *files] if len(name) > 3)
     assert len(private) > 40 and [word for word in sorted(private) if word in said] == []
     assert all(

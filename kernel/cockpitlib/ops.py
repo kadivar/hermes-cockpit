@@ -9,10 +9,9 @@ import time
 
 from .intents import all_intents
 from .pack import forge_org
-from .paths import platform_dir, watch_dir
-from .worktree import add, list_worktrees, repo_source
+from .paths import platform_dir, qa_of, watch_dir
 from .store import dump_json, write_text
-from .paths import qa_of
+from .worktree import add, list_worktrees, repo_source
 
 
 def _write(path, data):
@@ -195,7 +194,7 @@ def _since(moment, start) -> bool:
     if moment is None:
         return False
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=datetime.timezone.utc)
+        moment = moment.replace(tzinfo=datetime.UTC)
     return moment.astimezone() >= start.astimezone()
 
 
@@ -208,6 +207,7 @@ def standup_draft(pack, after_send: str = "refuse"):
     waits on colleagues (standupnote). Once this window's note went out a new draft is refused, or, for the cron
     (after_send="skip"), not made."""
     import time as _time
+
     from .errors import CockpitError
     from .setup import standup_enabled
     from .standupnote import draft
@@ -346,6 +346,7 @@ def ide_argv(pack, key: str, **fields) -> list:
 def ide_launch(pack, key: str, **fields) -> str:
     """Start the IDE command detached. The command line when it started, empty when the pack names none."""
     import subprocess
+
     from .paths import workspace
 
     argv = ide_argv(pack, key, **fields)
@@ -444,6 +445,7 @@ def require_record(name, path, message) -> str:
 def with_retry(action):
     """A weekly job retries once on a timeout or a 5xx. The second result is returned as it is."""
     import subprocess
+
     from .health import should_retry, transient
 
     try:
@@ -587,6 +589,7 @@ def _pack_command(pack, argv, record_path="") -> str:
     """Run one of the pack's commands ({records} and {record} filled; a relative program is beside pack.yaml). The
     reason it failed, or empty."""
     import subprocess
+
     from .paths import records
 
     words = [str(word).replace("{records}", records()).replace("{record}", record_path) for word in argv]

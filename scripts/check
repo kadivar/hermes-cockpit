@@ -18,17 +18,30 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import xml.etree.ElementTree as ElementTree
+from xml.etree import ElementTree
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RESULT = "check-result.json"
 SCHEMA = 1
 
 # In the order they run. `coverage` is measured by the run of `tests`: asking for it asks for that run.
-IDS = ("env", "generated", "tokens", "structure", "security-surface", "tests", "coverage", "dashboard", "desktop")
+IDS = (
+    "env",
+    "generated",
+    "tokens",
+    "lint",
+    "structure",
+    "security-surface",
+    "tests",
+    "coverage",
+    "dashboard",
+    "desktop",
+)
 QUICK = IDS[: IDS.index("tests")]
 COVERAGE = ("--cov=cockpitlib", "--cov=dashboard.cockpit", "--cov-fail-under=99")
 TEST_LOCK = "requirements-test.lock"
+DEV_LOCK = "requirements-dev.lock"
+DEV_INSTALL = f"uv pip install --python .venv/bin/python --require-hashes -r {DEV_LOCK}"
 LOCKED_INSTALL = (
     f"uv venv .venv && uv pip install --python .venv/bin/python --require-hashes -r {TEST_LOCK} && "
     "uv pip install --python .venv/bin/python --no-deps -e ."
@@ -129,7 +142,7 @@ def _node(classname: str, name: str) -> tuple:
 def junit_failures(text: str) -> list:
     """Every failed or errored test of a junit report, with the line its own file names in the traceback."""
     try:
-        root = ElementTree.fromstring(text)
+        root = ElementTree.fromstring(text)  # noqa: S314 - the junit report this script's own pytest run wrote
     except ElementTree.ParseError:
         return []
     found = []
@@ -502,6 +515,53 @@ def step_tokens(options) -> list:
     return [check("tokens", "fail", f"{len(problems)} forbidden names", problems)]
 
 
+def tool(name: str) -> bool:
+    """Whether the interpreter scripts/test runs has that tool of the `dev` extra."""
+    done = subprocess.run([python(), "-m", name, "--version"], cwd=ROOT, capture_output=True, check=False)
+    return done.returncode == 0
+
+
+def without(step: str, name: str, required: bool, switch: str) -> list:
+    """The row of a step whose tool is not installed: a skip with the install line, or a failure where it is required."""
+    how = f"{name} is not installed in {python()}: {DEV_INSTALL}"
+    if required:
+        print(f"scripts/check: {how} (this run requires it: {switch}=required)", flush=True)
+        return [
+            check(step, "fail", f"{name} is not installed and {switch}=required", [failure(step, DEV_LOCK, None, how)])
+        ]
+    print(f"{how}\nskipped here; CI runs it ({switch}=required)", flush=True)
+    return [check(step, "skip", f"{name} is not installed: {DEV_INSTALL}")]
+
+
+def step_lint(options) -> list:
+    """The linter's rules and the formatter's layout, as pyproject.toml sets them. Without the tool the step is
+    skipped with the line that installs it; CI requires it."""
+    if not tool("ruff"):
+        return without("lint", "ruff", options.require_lint, "CHECK_LINT")
+    problems = []
+    code, output = run([python(), "-m", "ruff", "check", "--output-format", "concise", "."])
+    for line in output.splitlines() if code else ():
+        # `<path>:<line>:<column>: <rule> <what>`
+        match = re.match(r"^(\S[^:]*):(\d+):\d+: (\S+) (.*)$", line)
+        if match:
+            problems.append(failure(match.group(3), match.group(1), int(match.group(2)), match.group(4)))
+    if code and not problems:
+        problems.append(
+            failure("ruff check", "pyproject.toml", None, (output.strip().splitlines() or ["ruff failed"])[-1])
+        )
+    code, output = run([python(), "-m", "ruff", "format", "--check", "."])
+    layout = [line.split(": ", 1)[1].strip() for line in output.splitlines() if line.startswith("Would reformat: ")]
+    problems += [failure("format", path, None, "not in the formatter's layout: run `ruff format`") for path in layout]
+    if code and not layout:
+        problems.append(
+            failure("ruff format", "pyproject.toml", None, (output.strip().splitlines() or ["ruff failed"])[-1])
+        )
+    if problems:
+        rules, files = len(problems) - len(layout), len(layout)
+        return [check("lint", "fail", f"{rules} rule findings, {files} files not formatted", problems)]
+    return [check("lint", "pass", "no rule finding, and every file is in the formatter's layout")]
+
+
 def _pytest(argv: list, workers: str) -> tuple:
     """scripts/test with a junit report: (exit status, output, the report's text)."""
     folder = tempfile.mkdtemp(prefix="check-")
@@ -608,6 +668,7 @@ STEPS = {
     "env": step_env,
     "generated": step_generated,
     "tokens": step_tokens,
+    "lint": step_lint,
     "structure": step_structure,
     "security-surface": step_surface,
     "tests": step_tests,
@@ -623,7 +684,8 @@ def parser() -> argparse.ArgumentParser:
         epilog="CHECK_TEST_ARGS adds arguments to the suite's pytest (a file narrows the run to it): for trying this "
         "script, never for a result you report. CHECK_BASE is --base; CHECK_COVERAGE=0 is --no-coverage. "
         "COCKPIT_EXTRA_TOKENS names a local file of private names the token guard also refuses; in CI their text "
-        "comes as EXTRA_TOKENS, and CHECK_EXTRA_TOKENS=required fails the tokens step when it is empty.",
+        "comes as EXTRA_TOKENS, and CHECK_EXTRA_TOKENS=required fails the tokens step when it is empty. "
+        "lint is skipped where its tool is not installed; CHECK_LINT=required fails it instead.",
     )
     made.add_argument(
         "--only", default="", metavar="ID[,ID…]", help="run these ids only; coverage brings tests with it"
@@ -671,6 +733,7 @@ def main(argv=None) -> int:
     # taken out of the environment at once: no later step, and no test, inherits the private names
     options.extra_tokens = os.environ.pop("EXTRA_TOKENS", "")
     options.require_extra = os.environ.get("CHECK_EXTRA_TOKENS", "") == "required"
+    options.require_lint = os.environ.get("CHECK_LINT", "") == "required"
     options.surface = []
     checks, stopped = [], ""
     for name in options.selected:

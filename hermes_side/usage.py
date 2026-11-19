@@ -16,7 +16,7 @@ from agent.account_usage import fetch_account_usage
 def _read(provider):
     try:
         snapshot = fetch_account_usage(provider, read_only=True)
-    except Exception as exc:  # one provider's reader failing leaves the others
+    except Exception as exc:  # noqa: BLE001 - one provider's reader failing leaves the others
         return {"provider": provider, "windows": [], "unavailable": str(exc)[:200]}
     if snapshot is None:
         return {"provider": provider, "windows": [], "unavailable": "no usage reader"}

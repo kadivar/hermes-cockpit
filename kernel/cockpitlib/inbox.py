@@ -19,6 +19,7 @@ import json
 import os
 import re
 import time
+
 from .store import append_line, dump_json
 
 TONES = ("info", "warn", "danger", "ok")

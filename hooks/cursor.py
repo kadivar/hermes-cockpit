@@ -18,7 +18,7 @@ try:
 
     boot(__file__)
     BOOT_ERROR = ""
-except Exception as exc:  # judged in main(): a lane is refused, a person's own call goes through
+except Exception as exc:  # noqa: BLE001 - judged in main(): a lane is refused, a person's own call goes through
     BOOT_ERROR = f"{type(exc).__name__}: {exc}"
 
 # Cursor's tool names, as its preToolUse payload gives them, mapped to the Hermes names the fence knows.
@@ -75,7 +75,7 @@ def main() -> int:
     lane = os.environ.get("COCKPIT_LANE")
     try:  # read it all first: Cursor is still writing a large Write payload
         payload = json.load(sys.stdin)
-    except Exception:
+    except Exception:  # noqa: BLE001 - an unreadable payload is judged below as none
         payload = None
     if not lane:
         return _answer("allow")
@@ -85,7 +85,7 @@ def main() -> int:
         return _answer("deny", "unreadable tool call")
     try:
         return _answer(*_verdict(payload if isinstance(payload, dict) else {}))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - whatever went wrong in the fence, the call is denied
         return _answer("deny", f"cockpit's fence failed on this call ({type(exc).__name__}: {exc})")
 
 

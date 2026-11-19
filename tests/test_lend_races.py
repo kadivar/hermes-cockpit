@@ -11,7 +11,7 @@ PACK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
 
 
 def _approve(monkeypatch, tmp_path, during_place=None, answer=None):
-    import cockpitlib.paths as paths
+    from cockpitlib import paths
 
     monkeypatch.setenv("COCKPIT_WORKSPACE", str(tmp_path))  # the fixture pack, never this machine's own
     monkeypatch.setenv("COCKPIT_PACK", PACK)

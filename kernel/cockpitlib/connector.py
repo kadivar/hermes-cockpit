@@ -50,7 +50,7 @@ def record_runtime() -> None:
         import hermes_bootstrap  # noqa: F401
 
         root = os.path.dirname(os.path.abspath(sys.modules["hermes_bootstrap"].__file__))
-    except Exception:
+    except Exception:  # noqa: BLE001 - no Hermes to look in: nothing to record
         return
     try:
         path = os.path.join(_home(), RUNTIME_FILE)
@@ -62,7 +62,7 @@ def record_runtime() -> None:
             pass
         os.makedirs(os.path.dirname(path), exist_ok=True)
         dump_json(path, found)
-    except Exception:
+    except Exception:  # noqa: BLE001 - the record is advisory: a failed write is no error
         return
 
 

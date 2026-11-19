@@ -79,6 +79,7 @@ def titles(pack, tickets, refresh: bool = False, now=None) -> dict:
     """{ticket: title} from the cache; with refresh, the missing and stale ones are read from the tracker first. A
     tracker that cannot answer leaves the cache as it was."""
     import time
+
     from .paths import watch_dir
 
     moment = time.time() if now is None else now

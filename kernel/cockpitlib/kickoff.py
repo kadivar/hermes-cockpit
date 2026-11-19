@@ -12,8 +12,8 @@ intake: no plan file at all) records that on a new plan instead of waiting for a
 import os
 
 from .errors import CockpitError, Conflict
-from .store import write_text
 from .paths import qa_of
+from .store import write_text
 
 RELEASE_GO = "go: release scope (recorded by the release policy)"
 OUTSIDE_GO = "go: outside work, no intake plan (recorded by the kickoff)"
@@ -97,6 +97,7 @@ def _slot_worked(pack, ticket: str, count: int, steps, policy: str, entry: dict)
     if entry["lane_kind"] != "worker" or entry["capacity_bucket"] != "dev":
         return False
     import re
+
     from .kanban import board_cards
     from .slots import slot_of
 
@@ -148,6 +149,7 @@ def batch_key(pack, now=None) -> str:
     """The ticket a batch of dependency bumps is under: the pack's forge.bump_batch template ({project}, {week},
     {month}, {date}), else <project>-BUMPS."""
     import time
+
     from .pack import batch_project
 
     stamp = time.gmtime(time.time() if now is None else now)
@@ -225,7 +227,7 @@ def start(
     """Start one card for this mode. A refusal raises Conflict with the reason the page shows. max_runtime_seconds goes
     onto the one card a mode starts (Hermes ends its run past it); the per-repo rework cards a repo list makes carry none.
     card_repos (api.start_card's repos) are only recorded on that one card: unlike repos they never make a card per repo."""
-    from .capacity import compute, refusal_for
+    from .capacity import refusal_for
     from .halt import describe, halted
     from .kanban import card_title, open_cards, open_twin, place_card
     from .lanes import free_lane

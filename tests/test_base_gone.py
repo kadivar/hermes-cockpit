@@ -31,7 +31,7 @@ def _rows(base="work/TASK-8", push="held", pr="held"):
 
 @pytest.fixture
 def world(monkeypatch, tmp_path):
-    import cockpitlib.paths as paths
+    from cockpitlib import paths
 
     state = {"rows": _rows(), "remote": set(), "returned": [], "lines": []}
     monkeypatch.setattr(paths, "watch_dir", lambda: str(tmp_path))

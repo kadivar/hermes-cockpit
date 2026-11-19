@@ -80,7 +80,7 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
     import datetime
 
     assert scan_base(
-        pack, runner=runner, now=datetime.datetime(2026, 10, 5, tzinfo=datetime.timezone.utc).timestamp()
+        pack, runner=runner, now=datetime.datetime(2026, 10, 5, tzinfo=datetime.UTC).timestamp()
     ).startswith("base-watch")
     skipped = json.load(open(os.path.join(changes_dir(), f"{repo}-1.json"), encoding="utf-8"))
     product = json.load(open(os.path.join(changes_dir(), f"{repo}-2.json"), encoding="utf-8"))
@@ -116,6 +116,7 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
     assert bot["status"] == "skipped" and bump["status"] == "skipped"
     assert other_repo not in bot["repo"] and other_repo not in bump["repo"]
     import sqlite3
+
     from cockpitlib.kanban import db_path
 
     connection = sqlite3.connect(db_path(pack["board"]))
@@ -127,7 +128,7 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
 
     assert [card["flow"] for card in board_cards(pack["board"], pack)] == ["platform"]
     assert (
-        scan_base(pack, runner=runner, now=datetime.datetime(2026, 10, 6, tzinfo=datetime.timezone.utc).timestamp())
+        scan_base(pack, runner=runner, now=datetime.datetime(2026, 10, 6, tzinfo=datetime.UTC).timestamp())
         == "base-watch 0"
     )
     assert other_repo not in " ".join(titles)
@@ -305,8 +306,8 @@ def test_forget_removes_both_pull_request_watch_files(env, pack_file):
     repo = pack["repos"]["repos"][0]["name"]
     assert repo != other["repos"]["repos"][0]["name"]
     from cockpitlib.acts import forget_pr
-    from cockpitlib.prwatch import inbox_rows as new_comment_rows
     from cockpitlib.paths import platform_dir, qa
+    from cockpitlib.prwatch import inbox_rows as new_comment_rows
 
     ticket = "TASK-883"
     body = {"ticket": ticket, "repo": repo, "number": 4, "new": [{"id": "c", "body": pack["name"]}]}
@@ -330,8 +331,7 @@ def test_a_groomed_pull_request_leaves_the_bump_flow(env, pack_file, monkeypatch
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert pack["grooming"] != other["grooming"]
-    from cockpitlib.acts import bumps_path, record_grooming
-    from cockpitlib.acts import _write
+    from cockpitlib.acts import _write, bumps_path, record_grooming
     from cockpitlib.paths import platform_dir
 
     repo = pack["repos"]["repos"][0]["name"]
@@ -376,14 +376,13 @@ def test_a_groomed_pull_request_leaves_the_bump_flow(env, pack_file, monkeypatch
 def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    from cockpitlib.acts import audit_bumps, bumps_path, graduate_bumps
-    from cockpitlib.acts import _write
-    from cockpitlib.prwatch import record_path, watch
-    from tests import fakegh
+    from cockpitlib.acts import _write, audit_bumps, bumps_path, graduate_bumps
     from cockpitlib.errors import PackError
     from cockpitlib.kanban import board_cards
     from cockpitlib.pack import _grooming
     from cockpitlib.paths import platform_dir
+    from cockpitlib.prwatch import record_path, watch
+    from tests import fakegh
 
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     checks = list(pack["grooming"])
@@ -475,7 +474,9 @@ def test_bump_grooming_follows_the_published_intents_and_the_batch_has_the_packs
     env, pack_file, monkeypatch, tmp_path
 ):
     import shutil
+
     import yaml
+
     from cockpitlib.acts import (
         _write,
         audit_bumps,
@@ -553,7 +554,8 @@ def test_pr_links_never_reach_a_card_and_a_guarded_card_is_handed_off_and_back(e
     from cockpitlib.acts import answer_card
     from cockpitlib.housekeeping import GUARD_SECONDS, unguard
     from cockpitlib.kanban import db_path, defuse_pr_links, place_card
-    from cockpitlib.settings import load as load_settings, save as save_settings
+    from cockpitlib.settings import load as load_settings
+    from cockpitlib.settings import save as save_settings
 
     repo = pack["repos"]["repos"][0]["name"]
     url = f"https://github.com/{pack['github_org']}/{repo}/pull/41#discussion_r9"
@@ -613,6 +615,7 @@ def test_pr_links_never_reach_a_card_and_a_guarded_card_is_handed_off_and_back(e
 def test_a_second_batch_of_comments_folds_into_the_treat_card_still_at_its_plan(env, pack_file, monkeypatch):
     import sqlite3
     import subprocess
+
     from cockpitlib.acts import treat_pr
     from cockpitlib.errors import Conflict
     from cockpitlib.kanban import BoardWrites, board_cards, db_path
@@ -714,7 +717,9 @@ def test_a_second_batch_of_comments_folds_into_the_treat_card_still_at_its_plan(
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_bump_scan_reads_only_watched_repos(env, pack_file, monkeypatch, tmp_path):
     import shutil
+
     import yaml
+
     from cockpitlib.acts import scan_bumps, visible_bumps
     from cockpitlib.errors import PackError
     from cockpitlib.pack import shipped, watched
@@ -769,11 +774,9 @@ def test_the_bump_scan_reads_only_watched_repos(env, pack_file, monkeypatch, tmp
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_stack_watch_raises_one_row_per_uncovered_production_alert(env, pack_file, monkeypatch, capsys):
-    from cockpitlib.acts import bumps_path, _write
+    from cockpitlib.acts import _write, bumps_path
     from cockpitlib.advisories import sources
     from cockpitlib.advisories.scan import state
-    from cockpitlib.cli import main
-    from cockpitlib.errors import Conflict
     from cockpitlib.ops import advisories_scan
     from cockpitlib.paths import watch_dir
     from tests.advisory_feeds import feeds, stack
@@ -849,7 +852,7 @@ def test_the_stack_watch_raises_one_row_per_uncovered_production_alert(env, pack
     page = client.get("/advisories").json()
     assert page["manifest"]["components"]["package"] >= 2 and page["sources"]
     # The command line.
-    assert main(["advisories", "list"]) == 0 and f"ALERT critical" in capsys.readouterr().out
+    assert main(["advisories", "list"]) == 0 and "ALERT critical" in capsys.readouterr().out
     assert (
         main(["advisories", "ack", critical["id"], "--note", "seen"]) == 0 and "acknowledged" in capsys.readouterr().out
     )

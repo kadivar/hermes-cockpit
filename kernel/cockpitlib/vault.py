@@ -52,7 +52,7 @@ def _scope_for(privileged: bool) -> str:
         from .paths import pack_path
 
         parsed = policy(load(pack_path()))
-    except Exception:
+    except Exception:  # noqa: BLE001 - a pack that cannot be read has no vault policy
         parsed = {}
     if privileged:
         return _safe_scope(parsed.get("privileged_scope") or "human")
@@ -526,7 +526,7 @@ def totp(seed: str, moment=None) -> str:
     padded = seed.upper() + "=" * ((8 - len(seed) % 8) % 8)
     try:
         key = base64.b32decode(padded, casefold=True)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a secret that is no base32 gives no code
         return ""
     counter = int((moment if moment is not None else time.time()) // period)
     digest = hmac.new(key, struct.pack(">Q", counter), getattr(hashlib, algo)).digest()
@@ -653,7 +653,7 @@ def human_secret(origin: str, email: str, pack=None) -> str:
             from .paths import pack_path
 
             pack = load(pack_path())
-        except Exception:
+        except Exception:  # noqa: BLE001 - no readable pack means no answer
             return ""
     try:
         from .lanevault import secret_for

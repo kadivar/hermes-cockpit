@@ -88,11 +88,11 @@ def test_the_browser_stays_closed_until_the_card_says_so(env, pack_file, monkeyp
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert int(pack["shared_chrome_hours"]) != int(other["shared_chrome_hours"])
     from cockpitlib.acts import _comment, _open
-    from tests.boards import set_body
     from cockpitlib.egress import check_bound
     from cockpitlib.kanban import place_card
     from cockpitlib.paths import watch_dir
     from cockpitlib.settings import lend_chrome
+    from tests.boards import set_body
 
     port = pack["human_browser_port"]
     command = f"curl http://127.0.0.1:{port}"
@@ -124,7 +124,6 @@ def test_the_browser_stays_closed_until_the_card_says_so(env, pack_file, monkeyp
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch):
-    import subprocess
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
@@ -227,10 +226,10 @@ def test_a_lane_closes_only_a_tab_it_opened(env, pack_file, monkeypatch):
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     port = str(pack["human_browser_port"])
     assert port
-    from tests.boards import set_body
     from cockpitlib.egress import check_bound
     from cockpitlib.kanban import place_card
     from cockpitlib.paths import watch_dir
+    from tests.boards import set_body
 
     ticket = "TASK-9966"
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
@@ -255,7 +254,9 @@ def test_a_lane_closes_only_a_tab_it_opened(env, pack_file, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_only_read_only_seats_delegate_and_at_most_three_at_once(env, pack_file, monkeypatch, capsys):
     import io
+
     import yaml
+
     from cockpitlib.egress import check_delegate, delegate_tasks
     from cockpitlib.setup import _profile
     from tests.hermes_contract import block_message, call
@@ -647,6 +648,7 @@ def test_a_refusal_keeps_its_verdict_and_tells_the_lane_the_rule(env, pack_file,
     """The verdict callers compare stays `blocked`; the lane reads which rule refused it, through the shell hook and the
     plugin alike, so it takes the allowed route instead of retrying variants. A write target's $VARIABLES are expanded."""
     import subprocess
+
     from cockpitlib.egress import check_tool, explained
     from cockpitlib.paths import qa
     from tests.hermes_contract import block_message, call
@@ -686,6 +688,7 @@ def test_a_refusal_keeps_its_verdict_and_tells_the_lane_the_rule(env, pack_file,
     shell = os.path.join(ROOT, "hooks", "egress.py")
     done = subprocess.run(
         [sys.executable, shell],
+        check=False,
         input=json.dumps({"tool_name": "write_file", "tool_input": {"path": "/etc/cockpit-test", "content": "x"}}),
         capture_output=True,
         text=True,
@@ -706,7 +709,6 @@ def test_an_editor_agent_outside_the_lanes_meets_closed_slots_and_vaults(env, pa
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     from cockpitlib.accounts import manifest
-    from cockpitlib.cli import main
     from cockpitlib.paths import volumes, wt
     from cockpitlib.vault import login_metadata
 
@@ -830,6 +832,7 @@ def test_each_pack_refuses_its_own_infra_commands(env, pack_file, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_hook_still_answers_when_the_bound_pack_is_missing(env, pack_file, monkeypatch):
     import subprocess
+
     from tests.hermes_contract import block_message, call
 
     monkeypatch.setenv(
@@ -841,6 +844,7 @@ def test_the_hook_still_answers_when_the_bound_pack_is_missing(env, pack_file, m
     def run(command):
         return subprocess.run(
             [sys.executable, shell],
+            check=False,
             input=json.dumps({"tool_name": "terminal", "tool_input": {"command": command}}),
             capture_output=True,
             text=True,
@@ -900,7 +904,9 @@ def test_a_worker_writes_in_ticket_worktrees_whatever_card_runs_and_the_removed_
     egress.yaml key that once narrowed this is refused by name."""
     import shutil
     import subprocess
+
     import yaml
+
     from cockpitlib.egress import check_bound, check_tool, explained
     from cockpitlib.errors import PackError
     from cockpitlib.kanban import remember_card
@@ -987,6 +993,7 @@ def test_a_bound_pack_that_cannot_be_read_refuses_network_tools_and_leaves_local
 ):
     import shutil
     import subprocess
+
     from cockpitlib.egress import check_tool
 
     name = os.path.basename(os.path.dirname(pack_file))
@@ -1011,6 +1018,7 @@ def test_a_bound_pack_that_cannot_be_read_refuses_network_tools_and_leaves_local
     hook = os.path.join(ROOT, "hooks", "egress.py")
     done = subprocess.run(
         [sys.executable, hook],
+        check=False,
         input=json.dumps({"tool_name": "terminal", "args": {"command": "curl https://example.test/"}}),
         capture_output=True,
         text=True,
@@ -1040,6 +1048,7 @@ def test_a_bound_pack_that_cannot_be_read_refuses_network_tools_and_leaves_local
 def test_cursor_hooks_put_the_fence_in_front_of_a_cursor_agent_lane(env, pack_file, monkeypatch, tmp_path):
     # A cursor-agent seat runs Cursor's own tools; Hermes's pre_tool_call never sees them, Cursor's preToolUse does.
     import subprocess
+
     from cockpitlib.doctor import run as doctor_run
     from cockpitlib.setup import cursor_hook_command, cursor_hook_installed, cursor_hooks_path, setup
 

@@ -9,6 +9,7 @@ watcher does what it always did."""
 import json
 import os
 import time
+
 from .store import dump_json
 
 LAPSE_SECONDS = 3600

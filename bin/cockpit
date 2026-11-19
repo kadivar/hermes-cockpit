@@ -23,7 +23,7 @@ def _run_on_the_plugin_venv():
         and os.path.realpath(sys.executable) != os.path.realpath(venv)
         and not os.environ.get("COCKPIT_NO_VENV")
     ):
-        os.execv(venv, [venv, os.path.realpath(__file__), *sys.argv[1:]])
+        os.execv(venv, [venv, os.path.realpath(__file__), *sys.argv[1:]])  # noqa: S606 - this script again under the checkout's interpreter: a fixed argv, no shell
 
 
 _run_on_the_plugin_venv()
@@ -52,7 +52,7 @@ def _complete_a_bare_path():
 
 _complete_a_bare_path()
 
-from cockpitlib.cli import main
+from cockpitlib.cli import main  # noqa: E402 - the path is completed above, before the kernel can be imported
 
 if __name__ == "__main__":
     raise SystemExit(main())

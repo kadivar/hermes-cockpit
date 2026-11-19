@@ -172,6 +172,7 @@ def missing_lanes(pack) -> list:
 def lend_chrome(pack, ticket: str) -> dict:
     """The saved loan duration is the timer. The card is lent until that many hours pass."""
     import time
+
     from .paths import watch_dir
 
     hours = float(load(pack)["shared_chrome_hours"])

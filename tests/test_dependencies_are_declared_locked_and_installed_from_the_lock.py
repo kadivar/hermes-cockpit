@@ -7,7 +7,6 @@ install from the lock."""
 import ast
 import importlib.machinery
 import importlib.util
-import json
 import os
 import sys
 import tomllib
@@ -104,7 +103,7 @@ def test_what_the_code_imports_at_run_time_is_what_the_project_declares():
 @pytest.mark.structure
 def test_what_only_the_tests_import_is_in_the_test_extra():
     only_tests = set(_third_party(("tests",))) - set(_third_party(RUNTIME)) - HERMES
-    assert {"pytest", "jsonschema"} <= only_tests and only_tests <= {"pytest", "jsonschema"}, only_tests
+    assert {"pytest", "jsonschema"} <= only_tests <= {"pytest", "jsonschema"}, only_tests
     extra = {lock.required(line) for line in PROJECT["optional-dependencies"]["test"]}
     assert extra == {"pytest", "pytest-cov", "pytest-xdist", "httpx", "jsonschema"}
     # httpx is imported by fastapi's test client, not by a file of this repository

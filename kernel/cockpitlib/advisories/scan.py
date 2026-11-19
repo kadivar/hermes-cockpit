@@ -5,12 +5,10 @@ fatal), items merged by id and alias, matched against the manifest, state carrie
 
 import datetime
 
-from . import acks_path, cache_dir, manifest_path, state_path
-from . import manifest as stack
-from . import match
-from . import sources
 from ..store import read_json, write_json
 from ..timeutil import iso
+from . import acks_path, cache_dir, manifest_path, match, sources, state_path
+from . import manifest as stack
 
 TRUST_RANK = {"high": 0, "low": 1}
 
@@ -28,7 +26,7 @@ def fetch_all(manifest, cache, registry) -> tuple:
         checked = iso()
         try:
             found = source["fetch"](manifest, cache) or []
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - one source failing is its own status line; the others are still read
             status[source["name"]] = {
                 "ok": False,
                 "checked": checked,
@@ -124,7 +122,7 @@ def run(pack, fetch=None, when=None) -> dict:
             by_id.setdefault(alias, row)
     alert = config(pack).get("alert") or {}
     status, items = fetch_all(manifest, sources.Cache(cache_dir(), fetch), _registry(pack))
-    moment = when or datetime.datetime.now(datetime.timezone.utc)
+    moment = when or datetime.datetime.now(datetime.UTC)
     stamp = moment.isoformat()
     found = []
     for advisory in merge(items):

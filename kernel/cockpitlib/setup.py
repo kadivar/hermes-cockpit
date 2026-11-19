@@ -7,7 +7,7 @@ import os
 import shutil
 import subprocess
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from .errors import CockpitError
 from .lanes import profile_dir, role_provider, seats_from
@@ -157,6 +157,7 @@ def desktop_refresh(root: str = "") -> bool:
 def desktop_copy_stale(root: str = "") -> str:
     """The Desktop's copy of the UI half is older than the source: the finding, or empty."""
     import json
+
     from .paths import PLUGIN_ROOT, hermes_home
 
     base = root or PLUGIN_ROOT
@@ -406,6 +407,7 @@ def _write_seat_env(pack, lane, env_path, kind="") -> None:
     """COCKPIT_LANE, the agent's arguments, and the pack's block (seat_config env and env_files). Lines a person
     added stay. The file is 0600: env files carry secrets."""
     import shlex
+
     from .pack import agent_launch
 
     text = open(env_path, encoding="utf-8").read() if os.path.isfile(env_path) else ""
@@ -625,13 +627,13 @@ def seat_drift(pack) -> list:
     problems = []
     try:
         seats = seats_from(pack)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the failure is the problem reported
         return [f"seat render failed: {exc}"]
     for kind, names in seats.items():
         for lane in names:
             try:
                 rendered = _render_seat(pack, lane, kind)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - the failure is the problem reported
                 problems.append(f"seat render failed {lane}: {exc}")
                 continue
             folder = profile_dir(lane)
@@ -904,7 +906,7 @@ def _copy_script(source, dest, name) -> None:
     copied = os.path.join(dest, name)
     shutil.copy(src, copied)
     if os.access(src, os.X_OK):
-        os.chmod(copied, os.stat(copied).st_mode | 0o111)
+        os.chmod(copied, os.stat(copied).st_mode | 0o111)  # noqa: S103 - the copy keeps the source's executable bit
 
 
 def _crons(pack=None) -> str:
@@ -1191,11 +1193,11 @@ def _allow_hook_at(home) -> str:
         kept.append(item)
     mtime = None
     if os.path.isfile(command):
-        stamp = datetime.fromtimestamp(os.path.getmtime(command), tz=timezone.utc)
+        stamp = datetime.fromtimestamp(os.path.getmtime(command), tz=UTC)
         mtime = stamp.isoformat().replace("+00:00", "Z")
     kept.append(
         {
-            "approved_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "approved_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             "command": command,
             "event": "pre_tool_call",
             "script_mtime_at_approval": mtime,
@@ -1231,7 +1233,7 @@ def _linked_lanes(pack, in_force) -> list:
             for lane in names
             if os.path.isfile(os.path.join(profile_dir(lane), "config.yaml"))
         ]
-    except Exception:
+    except Exception:  # noqa: BLE001, S110 - lanes that cannot be listed are left out
         pass
     return list(dict.fromkeys(lanes))
 

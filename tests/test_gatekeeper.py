@@ -17,12 +17,14 @@ from tests.both_packs import PACKS, ROOT, _client, _notified, _other
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_one_gatekeeper_card_sweeps_and_holds_on_the_lanes_come_back(env, pack_file, monkeypatch):
     import sqlite3
+
+    from cockpitlib.acts import sweep_state
     from cockpitlib.gate import recard, resweep_held, sweep
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
     from cockpitlib.kanban import BoardWrites, board_cards, db_path, place_card
     from cockpitlib.outbox import create, hold
     from cockpitlib.paths import outbox
-    from cockpitlib.acts import sweep_state
     from tests import fakegh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -119,7 +121,7 @@ def test_one_gatekeeper_card_sweeps_and_holds_on_the_lanes_come_back(env, pack_f
         and asked["hold"]["waits"] == "human"
     )
     # A return whose card could not be made now gets it from the housekeeping step.
-    import cockpitlib.kanban as kanban
+    from cockpitlib import kanban
 
     real = kanban.place_card
 
@@ -151,7 +153,8 @@ def test_one_gatekeeper_card_sweeps_and_holds_on_the_lanes_come_back(env, pack_f
 def test_the_human_answers_the_digest_by_number(env, pack_file, monkeypatch, capsys):
     from cockpitlib.errors import CockpitError
     from cockpitlib.gate import digest, reply
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
     from cockpitlib.outbox import create, endorse
     from tests import fakegh
 
@@ -253,7 +256,8 @@ def test_reconcile_records_what_the_forge_already_has_and_ready_prs_are_announce
     env, pack_file, monkeypatch, capsys
 ):
     from cockpitlib.gate import announce, reconcile, ticket_ready
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
     from cockpitlib.kanban import BoardWrites, place_card
     from cockpitlib.outbox import create, endorse
     from cockpitlib.paths import qa
@@ -353,10 +357,10 @@ def test_reconcile_records_what_the_forge_already_has_and_ready_prs_are_announce
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
-    import cockpitlib.kanban as kanban
-    from cockpitlib import gate
+    from cockpitlib import gate, kanban
     from cockpitlib.errors import CockpitError
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
     from cockpitlib.outbox import create, endorse
     from cockpitlib.paths import outbox, qa, workspace
     from cockpitlib.publish import execute
@@ -420,7 +424,7 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
         )
         for run in (41, 42)
     ]
-    assert main(["publish", "--all"]) == 0 and f"published 2 of 2" in capsys.readouterr().out
+    assert main(["publish", "--all"]) == 0 and "published 2 of 2" in capsys.readouterr().out
     refused = endorse(
         create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 43})["id"],
         "low",
@@ -580,7 +584,9 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
     env, pack_file, monkeypatch, tmp_path, jira
 ):
     import shutil
+
     import yaml
+
     from cockpitlib import api
     from cockpitlib.errors import PackError
     from cockpitlib.gate import auto_publish
@@ -704,11 +710,12 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_sequence_offers_and_publishes_one_stage_at_a_time(env, pack_file, monkeypatch, jira, capsys):
-    from cockpitlib.cli import main
     from cockpitlib.ciwatch import record_path
+    from cockpitlib.cli import main
     from cockpitlib.errors import CockpitError
     from cockpitlib.gate import _auto_refusal, digest
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
     from cockpitlib.outbox import amend, create, drop, endorse, relink
     from cockpitlib.publish import execute
     from cockpitlib.sequence import waits
@@ -850,9 +857,12 @@ def test_a_sequence_offers_and_publishes_one_stage_at_a_time(env, pack_file, mon
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_bump_batch_keeps_the_packs_stage_order_and_its_barrier(env, pack_file, monkeypatch, tmp_path):
     import shutil
+
     import yaml
+
     from cockpitlib.errors import CockpitError, PackError
-    from cockpitlib.intents import load as load_intent, next_seq, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import next_seq, save
     from cockpitlib.kickoff import batch_key
     from cockpitlib.outbox import create, relink
     from cockpitlib.sequence import is_batch, said, waits
@@ -1015,7 +1025,8 @@ def test_a_hold_on_another_authors_commits_is_confirmed_by_the_human_then_publis
     addresses does not hold their own commits at all."""
     from cockpitlib.errors import CockpitError
     from cockpitlib.gate import auto_publish
-    from cockpitlib.outbox import OWNER, confirm, create, load as load_intent
+    from cockpitlib.outbox import OWNER, confirm, create
+    from cockpitlib.outbox import load as load_intent
     from tests import fakegh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -1066,7 +1077,9 @@ def test_a_lane_never_asks_to_push_a_protected_branch_and_a_rerun_the_forge_call
     """An analyst card asked to push a coordination repo's master (over a thousand local record commits) and it waited in
     the Inbox as a held push; a CI rerun of a run GitHub would no longer retry stayed endorsed, failing every pass."""
     import shutil
+
     import yaml
+
     from cockpitlib import api
     from cockpitlib.errors import CockpitError
     from cockpitlib.gate import auto_publish

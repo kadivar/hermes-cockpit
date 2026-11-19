@@ -316,7 +316,7 @@ def _blockers(pack) -> list:
 
 
 def _stamp() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    return datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S%fZ")
 
 
 def snapshots_dir() -> str:
@@ -522,7 +522,6 @@ def apply(pack) -> dict:
     folder = _snapshot(pack, spec, stamp)
     journal = Journal(folder)
     home = hermes_home()
-    legacy = spec.get("legacy") or {}
     config = _config(home)
     for name in found["profiles_remove"]:
         shutil.rmtree(os.path.join(home, "profiles", name))
@@ -701,7 +700,8 @@ def verify(pack, expected_logins=None) -> list:
     problems = doctor_run(pack)
     check(not problems, "doctor is empty", "; ".join(problems[:5]) or "empty")
     if (spec.get("exporters") or {}).get("vault"):
-        from .lanevault import items, seats as seat_lanes
+        from .lanevault import items
+        from .lanevault import seats as seat_lanes
 
         want = _count(pack, spec) if expected_logins is None else expected_logins
         have = sum(len(items(lane)) for lane in seat_lanes(pack))

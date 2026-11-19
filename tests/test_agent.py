@@ -5,6 +5,7 @@
 import os
 import shutil
 
+import pytest
 import yaml
 
 from cockpitlib.acts import kickoff_text
@@ -13,7 +14,6 @@ from cockpitlib.errors import PackError
 from cockpitlib.migrate import discover, draft
 from cockpitlib.pack import _agent, _router, agent_launch, load
 from cockpitlib.setup import profile_dir, setup
-import pytest
 
 
 def test_agent_launch_router_and_seat_env(env):

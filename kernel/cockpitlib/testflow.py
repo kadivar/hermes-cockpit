@@ -4,8 +4,9 @@
 
 import os
 import re
-from .store import read_db
+
 from .paths import qa_of
+from .store import read_db
 
 PASS = re.compile(r"✅")
 FAIL = re.compile(r"❌")
@@ -444,6 +445,7 @@ def _test_cards(pack, ticket: str, tester_only: bool = False) -> list:
     """The ticket's board cards [(id, title, assignee, created_at)]: its Test kickoff cards (`<ticket>: test`, `<ticket>: test kickoff`)
     or, with tester_only, every card of a tester lane."""
     import sqlite3
+
     from .kanban import db_path
 
     try:
@@ -471,6 +473,7 @@ def human_go_after_review(pack, ticket: str, mark: str = "") -> bool:
     """The human answered "go" after the newest block of a tester card that asked for the review of a run (or, with
     mark, the newest block that says it)."""
     import sqlite3
+
     from .kanban import db_path
 
     mark = str(mark or ((pack or {}).get("testflow") or {}).get("review_mark") or REVIEW_MARK).lower()

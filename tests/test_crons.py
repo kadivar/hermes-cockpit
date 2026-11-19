@@ -6,7 +6,6 @@ import json
 import os
 import subprocess
 
-from cockpitlib.kanban import place_card
 from cockpitlib.pack import load
 from cockpitlib.setup import _crons, retire_named, retired_job_ids
 from cockpitlib.statecommit import state_commit
@@ -99,9 +98,10 @@ def test_state_commit_is_local_and_quiet(env):
     os.makedirs(os.path.dirname(held))
     open(held, "w", encoding="utf-8").write("wait\n")
     _old(held)
-    from cockpitlib.ops import workspace_watch
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
+    from cockpitlib.ops import workspace_watch
     from dashboard.cockpit.api import router
 
     text = workspace_watch(pack)
@@ -191,7 +191,6 @@ def test_retired_cron_name_and_stale_script(env, monkeypatch):
 
     def _run(*_args, **_kwargs):
         calls.append("ran")
-        return None
 
     monkeypatch.setattr("cockpitlib.setup.subprocess.run", _run)
     _retire_crons()
@@ -203,10 +202,11 @@ def test_the_entry_points_run_on_a_bare_path(env):
     whose `python3` lacks PyYAML they re-exec on the plugin's .venv when it exists. With no arguments cockpit prints its usage (2)."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     bare = dict(os.environ, PATH="/usr/bin:/bin")
-    done = subprocess.run([os.path.join(root, "bin", "cockpit")], capture_output=True, text=True, env=bare)
+    done = subprocess.run([os.path.join(root, "bin", "cockpit")], check=False, capture_output=True, text=True, env=bare)
     assert done.returncode == 2 and "usage" in (done.stdout + done.stderr).lower(), done.stderr[-400:]
     hook = subprocess.run(
         [os.path.join(root, "hooks", "egress.py")],
+        check=False,
         input='{"tool":"terminal","tool_input":{"command":"git status"}}',
         capture_output=True,
         text=True,
@@ -224,6 +224,7 @@ def test_a_bare_path_gets_the_users_bin_folders(tmp_path):
     script = f"import os, runpy; runpy.run_path({os.path.join(root, 'bin', 'cockpit')!r}, run_name='entry'); print(os.environ['PATH'])"
     done = subprocess.run(
         [sys.executable, "-c", script],
+        check=False,
         capture_output=True,
         text=True,
         env=dict(os.environ, PATH="/usr/bin:/bin", HOME=str(tmp_path)),
@@ -239,6 +240,7 @@ def test_the_slot_cleanup_cadence_comes_from_the_pack():
     assert cron_schedule({"slots": {"gc_minutes": 10}}, "slot-gc", "1h") == "10m"
     assert cron_schedule({"slots": {}}, "slot-gc", "1h") == "1h" and cron_schedule({}, "slot-gc", "1h") == "1h"
     import pytest
+
     from cockpitlib.pack import PackError, _slots
 
     with pytest.raises(PackError, match="gc_minutes"):

@@ -271,7 +271,8 @@ def test_the_staging_login_comes_from_a_seat_store_when_the_sealed_store_cannot_
 
 def test_the_standup_note_has_its_sections_per_ticket(env, monkeypatch):
     from cockpitlib import standupnote
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import create
     from cockpitlib.prwatch import record_path

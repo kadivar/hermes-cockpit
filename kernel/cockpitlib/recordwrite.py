@@ -13,8 +13,8 @@ so the page's "checked N ago" stays honest.
 import json
 import os
 
-from .timeutil import iso, stamp
 from .store import dump_json
+from .timeutil import iso, stamp
 
 IGNORED = ("last_check",)
 

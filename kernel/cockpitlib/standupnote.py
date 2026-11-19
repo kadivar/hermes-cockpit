@@ -17,6 +17,7 @@ import glob
 import json
 import os
 import re
+
 from .paths import outbox_of, qa_of
 
 TICKET = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$")
@@ -456,7 +457,7 @@ def _statuses(pack, keys) -> dict:
 
     try:
         reader = trackers.seam(tracker.tracker_for(pack))
-    except Exception:
+    except Exception:  # noqa: BLE001 - a tracker that cannot be made gives no statuses
         return {}
     if trackers.base.STATUS not in reader.capabilities():
         return {}
@@ -472,7 +473,7 @@ def draft(pack, since: float, until: float) -> dict:
     keys = sorted(touched(acts, open_, since, until))
     try:
         named = titles(pack, keys, refresh=True) if keys else {}
-    except Exception:
+    except Exception:  # noqa: BLE001 - a failed refresh falls back to the titles already kept
         named = titles(pack, keys) if keys else {}
     statuses = _statuses(pack, keys)
     waits = waiting(open_, statuses, set(keys))

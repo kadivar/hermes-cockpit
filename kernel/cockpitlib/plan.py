@@ -5,9 +5,9 @@
 import os
 import re
 
-from .timeutil import iso
-from .store import write_text
 from .paths import qa_of
+from .store import write_text
+from .timeutil import iso
 
 CHANGES = "Changes (go)"
 

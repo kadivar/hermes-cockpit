@@ -9,10 +9,9 @@ import sys
 from .doctor import report as doctor_report
 from .errors import CockpitError, NeedMigrate
 from .pack import check_repos, load
-from .paths import pack_path, workspace
-from .setup import gateway_down, gateway_status, gateway_up, setup as do_setup
-from .paths import qa_of
-
+from .paths import pack_path, qa_of, workspace
+from .setup import gateway_down, gateway_status, gateway_up
+from .setup import setup as do_setup
 
 EXAMPLES = {
     "pack": (
@@ -299,6 +298,7 @@ def cmd_init(argv) -> int:
     --production-host REGEX (repeatable) or --no-production. The binding file is written last, once the pack loads."""
     import re
     import shlex
+
     from . import scaffold
 
     usage = EXAMPLES["init"]
@@ -487,8 +487,9 @@ def cmd_update(argv) -> int:
         return 2
     if moving:
         import sys
-        from .outbox import human_gate
+
         from . import rehome
+        from .outbox import human_gate
 
         human_gate("updates")  # which repository the code comes from is the human's to say
         done = (
@@ -507,6 +508,7 @@ def cmd_update(argv) -> int:
         return 0
     if verb in ("apply", "rollback"):
         import sys
+
         from .outbox import human_gate
 
         human_gate("updates")  # the code every seat runs is replaced: a lane reads the state and leaves the act
@@ -558,7 +560,7 @@ def cmd_setup(argv) -> int:
         print(line, file=sys.stderr)
     if errors:  # a warning is printed and never fails setup; an error does, as every doctor line did before the tiers
         return 1
-    from .mapbuild import map_yaml_path, MISSING
+    from .mapbuild import MISSING, map_yaml_path
 
     if not os.path.isfile(map_yaml_path(data)):
         print(MISSING)
@@ -1111,6 +1113,7 @@ def cmd_flow(argv) -> int:
     _own_ticket(argv[1])
     if argv[0] == "decompose":
         import yaml
+
         from .decompose import decompose_or_queue
 
         if not os.path.isfile(argv[2]):
@@ -1265,7 +1268,8 @@ def cmd_migrate(argv) -> int:
     if argv[0] == "rollback":
         if _fits(argv, 2, 2, EXAMPLES["migrate"]):
             return 2
-        from .migration import rollback as roll_back, snapshots_dir
+        from .migration import rollback as roll_back
+        from .migration import snapshots_dir
 
         if os.path.isdir(os.path.join(snapshots_dir(), argv[1])):
             print("\n".join(roll_back(_pack(), argv[1])))
@@ -1600,6 +1604,7 @@ def cmd_standup(argv) -> int:
 def cmd_resume(_argv) -> int:
     """Print progress for a respawned card. Empty or unreadable stdin prints nothing."""
     import json
+
     from .resume import progress_note
 
     raw = sys.stdin.read()
@@ -1622,7 +1627,7 @@ def cmd_resume(_argv) -> int:
             from .housekeeping import stamp_from_transcript
 
             stamp_from_transcript(_pack(), path)
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 - the stamp is a courtesy: the note is printed either way
             pass
         print(note)
         return 0

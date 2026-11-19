@@ -10,7 +10,8 @@ import os
 import re
 
 from .errors import CockpitError
-from .intents import MANUAL_TYPES, advance, claimed, settle as save  # what left has left: its record is never refused
+from .intents import MANUAL_TYPES, advance, claimed  # what left has left: its record is never refused
+from .intents import settle as save
 from .store import log
 from .timeutil import iso
 
@@ -56,6 +57,7 @@ def _text(payload) -> str:
 
 def _json_file(path):
     import json
+
     from .paths import workspace
 
     return json.load(open(os.path.join(workspace(), path), encoding="utf-8"))

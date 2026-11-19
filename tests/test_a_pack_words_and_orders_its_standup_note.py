@@ -158,7 +158,7 @@ def test_the_chat_formatted_note_is_written_to_and_sent_from_the_file_the_pack_n
     assert not os.path.exists(os.path.join(folder, "standup.slack")) and os.path.isfile(
         os.path.join(folder, "standup.md")
     )
-    import cockpitlib.notify as notify
+    from cockpitlib import notify
 
     monkeypatch.setattr(notify, "command", lambda pack, event: [])
     assert acts.standup_send(pack, "")["sent"] is False

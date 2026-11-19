@@ -79,7 +79,7 @@ def _asks_on_the_board(pack) -> list:
             from .paths import pack_path
 
             pack = load(pack_path())
-        except Exception:
+        except Exception:  # noqa: BLE001 - no readable pack means nothing to list
             return []
     from .kanban import open_card_rows
 
@@ -208,7 +208,7 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
     """Copy the privileged login into the lane vault for this card. The slot uses it for this step only."""
     if not str(lane or "").strip():
         lane = _card_lane(pack, card)
-    from .vault import _items, sealed_to, store_login
+    from .vault import _items, sealed_to
 
     if not sealed_to():
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")

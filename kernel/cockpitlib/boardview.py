@@ -9,6 +9,8 @@ import os
 import re
 import sqlite3
 import time
+from datetime import UTC
+
 from .store import read_db
 
 COLUMNS = [
@@ -56,9 +58,9 @@ def _iso(value) -> str:
     stamp = float(value)
     if stamp > 1e12:
         stamp = stamp / 1000
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    return datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(stamp, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _epoch(value) -> float:

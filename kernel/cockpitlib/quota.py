@@ -28,8 +28,8 @@ import datetime
 import json
 import os
 import re
-import sqlite3
 import time
+
 from .store import dump_json, read_db
 
 DEFAULT_HOLD = 30 * 60
@@ -120,7 +120,7 @@ def _epoch(stamp):
     except (TypeError, ValueError):
         return None
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=datetime.timezone.utc)
+        moment = moment.replace(tzinfo=datetime.UTC)
     return moment.timestamp()
 
 
@@ -376,7 +376,7 @@ def _said(pack, card: str, error: str) -> str:
         from .scrub import scrub
 
         said = scrub(said)
-    except Exception:  # noqa: BLE001 - a message is never worth failing the gate for
+    except Exception:  # noqa: BLE001, S110 - a message is never worth failing the gate for
         pass
     return said
 
@@ -761,7 +761,7 @@ def step(pack, now=None) -> str:
         answers = writes.flush()
         for card in released:
             waiting.pop(card, None)
-        for (card, provider), done in zip(parked, answers[len(released) :]):
+        for (card, _provider), done in zip(parked, answers[len(released) :]):
             if done:
                 waiting[card].pop("pending", None)
             else:  # an older Hermes without the scheduled state, or a card claimed meanwhile, does not wait

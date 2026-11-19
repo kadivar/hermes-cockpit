@@ -61,7 +61,7 @@ def _token(now: float):
         return "", "no subscription login on this machine (no access token)"
     expires = login.get("expiresAt")
     if isinstance(expires, (int, float)) and not isinstance(expires, bool) and expires / 1000.0 <= now:
-        stamp = datetime.datetime.fromtimestamp(expires / 1000.0, datetime.timezone.utc).isoformat()
+        stamp = datetime.datetime.fromtimestamp(expires / 1000.0, datetime.UTC).isoformat()
         return "", f"the subscription login token expired at {stamp}; the coding tool renews it on its next run"
     return token, ""
 
@@ -70,7 +70,7 @@ def _fetch(url: str, headers: dict, timeout: float) -> dict:
     import urllib.error
     import urllib.request
 
-    request = urllib.request.Request(url, headers=headers, method="GET")
+    request = urllib.request.Request(url, headers=headers, method="GET")  # noqa: S310 - a fixed https URL
     try:
         with urllib.request.urlopen(request, timeout=timeout) as answer:  # noqa: S310 - a fixed https URL
             return json.loads(answer.read().decode("utf-8"))

@@ -75,6 +75,7 @@ def test_with_no_selection_every_step_runs_cheapest_first():
         "env",
         "generated",
         "tokens",
+        "lint",
         "structure",
         "security-surface",
         "tests",
@@ -85,7 +86,7 @@ def test_with_no_selection_every_step_runs_cheapest_first():
 
 
 def test_quick_is_everything_before_the_suite():
-    assert check.select(quick=True) == ["env", "generated", "tokens", "structure", "security-surface"]
+    assert check.select(quick=True) == ["env", "generated", "tokens", "lint", "structure", "security-surface"]
 
 
 def test_only_runs_the_named_ids_in_running_order_and_coverage_brings_the_suite():
@@ -328,8 +329,9 @@ exit "$(cat "$(dirname "$0")/../status.txt")"
 """
 
 
-def _tree(tmp_path, tokens_exit=0, python_ok=True):
-    """The script in a tree of its own: a stand-in interpreter, token scan and scripts/test, and an installed desktop."""
+def _tree(tmp_path, tokens_exit=0, python_ok=True, tools=""):
+    """The script in a tree of its own: a stand-in interpreter, token scan and scripts/test, and an installed desktop.
+    `tools` is the shell text that answers `python -m <tool> …`; without it no tool of the dev extra is installed."""
     tree = tmp_path / "tree"
     for folder in ("scripts", ".venv/bin", "tests/reports", "desktop/node_modules"):
         (tree / folder).mkdir(parents=True)
@@ -338,6 +340,7 @@ def _tree(tmp_path, tokens_exit=0, python_ok=True):
     fake.write_text(
         "#!/usr/bin/env bash\n"
         + ('if [ "$1" = "-c" ]; then exit %d; fi\n' % (0 if python_ok else 1))
+        + ('if [ "$1" = "-m" ]; then shift\n' + (tools or "exit 1") + "\nfi\n")
         + (
             'if [ "%d" != "0" ]; then echo "ui-vendor-names.txt: Vendor in docs/guide.md"; exit 1; fi\necho "tokens ok"\n'
             % tokens_exit
@@ -472,7 +475,8 @@ def test_an_unknown_id_exits_two_and_names_the_ids(tmp_path):
     done = _check(_tree(tmp_path), "--only", "nope")
     assert (
         done.returncode == 2
-        and "env, generated, tokens, structure, security-surface, tests, coverage, dashboard, desktop" in done.stderr
+        and "env, generated, tokens, lint, structure, security-surface, tests, coverage, dashboard, desktop"
+        in done.stderr
     )
     assert "CHECK" not in done.stdout
 
@@ -496,3 +500,67 @@ def test_help_names_every_id_and_warns_about_the_worker_count(tmp_path):
     flat = " ".join(done.stdout.split())
     assert done.returncode == 0 and "security-surface, tests, coverage, dashboard, desktop" in flat
     assert "A higher number can starve everything else on a laptop" in flat and "CHECK_TEST_ARGS" in flat
+
+
+# ---------- the lint step ----------
+
+RUFF = """if [ "$1" = "ruff" ] && [ "$2" = "--version" ]; then echo "ruff 0.0.0"; exit 0; fi
+if [ "$1" = "ruff" ] && [ "$2" = "check" ]; then %s; fi
+if [ "$1" = "ruff" ] && [ "$2" = "format" ]; then %s; fi
+exit 1"""
+CLEAN = ('echo "All checks passed!"; exit 0', 'echo "3 files already formatted"; exit 0')
+
+
+def test_lint_without_its_tool_is_skipped_with_the_line_that_installs_it(tmp_path):
+    done = _check(_tree(tmp_path), "--only", "lint", "--json")
+    assert done.returncode == 0 and done.stdout.strip().splitlines()[-1] == "CHECK pass"
+    assert "-- lint: skip · ruff is not installed: uv pip install" in done.stdout
+    assert "--require-hashes -r requirements-dev.lock" in done.stdout and "CHECK_LINT=required" in done.stdout
+
+
+def test_lint_without_its_tool_fails_where_the_run_requires_it(tmp_path):
+    tree = _tree(tmp_path)
+    done = _check(tree, "--only", "lint", "--json", CHECK_LINT="required")
+    assert done.returncode == 1 and done.stdout.strip().splitlines()[-1] == "CHECK fail · lint"
+    row = json.loads((tree / "check-result.json").read_text(encoding="utf-8"))["checks"][0]
+    assert row["summary"] == "ruff is not installed and CHECK_LINT=required"
+    assert row["failures"][0]["file"] == "requirements-dev.lock"
+
+
+def test_lint_passes_when_no_rule_fires_and_every_file_is_formatted(tmp_path):
+    done = _check(_tree(tmp_path, tools=RUFF % CLEAN), "--only", "lint", CHECK_LINT="required")
+    assert done.returncode == 0
+    assert "-- lint: pass · no rule finding, and every file is in the formatter's layout" in done.stdout
+    assert "$ .venv/bin/python -m ruff check --output-format concise ." in done.stdout
+    assert "$ .venv/bin/python -m ruff format --check ." in done.stdout
+
+
+def test_a_rule_finding_and_an_unformatted_file_each_fail_lint_with_their_place(tmp_path):
+    finding = "echo 'kernel/x.py:3:8: F401 `os` imported but unused'; echo 'Found 1 error.'; exit 1"
+    layout = "echo 'Would reformat: kernel/y.py'; echo '1 file would be reformatted'; exit 1"
+    tree = _tree(tmp_path, tools=RUFF % (finding, layout))
+    done = _check(tree, "--only", "lint", "--json")
+    assert done.returncode == 1 and "-- lint: fail · 1 rule findings, 1 files not formatted" in done.stdout
+    row = json.loads((tree / "check-result.json").read_text(encoding="utf-8"))["checks"][0]
+    assert row["failures"] == [
+        {"test": "F401", "file": "kernel/x.py", "line": 3, "message": "`os` imported but unused"},
+        {
+            "test": "format",
+            "file": "kernel/y.py",
+            "line": None,
+            "message": "not in the formatter's layout: run `ruff format`",
+        },
+    ]
+
+
+def test_a_linter_that_stops_without_a_finding_still_fails_lint(tmp_path):
+    broken = "echo 'ruff failed'; echo '  Cause: unknown rule'; exit 2"
+    tree = _tree(tmp_path, tools=RUFF % (broken, broken))
+    done = _check(tree, "--only", "lint", "--json")
+    row = json.loads((tree / "check-result.json").read_text(encoding="utf-8"))["checks"][0]
+    assert done.returncode == 1 and [item["test"] for item in row["failures"]] == ["ruff check", "ruff format"]
+
+
+def test_ci_requires_the_lint_step_and_installs_its_tools_from_their_lock():
+    ci = open(os.path.join(ROOT, ".github", "workflows", "ci.yml"), encoding="utf-8").read()
+    assert "CHECK_LINT: required" in ci and "pip install --require-hashes -r requirements-dev.lock" in ci

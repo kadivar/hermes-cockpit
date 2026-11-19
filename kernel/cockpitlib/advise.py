@@ -13,9 +13,8 @@ import re
 import subprocess
 
 from .errors import CockpitError
-from .store import log
-from .store import append_line, write_text
 from .paths import qa_of
+from .store import append_line, log, write_text
 
 TIMEOUT = 900
 DEFAULT_COMMAND = ["hermes", "--profile", "{profile}", "chat", "-Q", "--query-file", "{query_file}"]

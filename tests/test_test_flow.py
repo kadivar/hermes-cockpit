@@ -84,7 +84,6 @@ def test_a_fail_has_one_recording(env, pack_file):
 
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
-    from cockpitlib.cli import main
     from cockpitlib.intents import all_intents
     from cockpitlib.kanban import open_same, place_card
     from cockpitlib.pack import load
@@ -97,7 +96,6 @@ def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     app = FastAPI()
     app.include_router(api_router)
     client = TestClient(app)
-    from cockpitlib.kanban import open_same
     from cockpitlib.slots import write_owner, write_ticket
 
     write_owner(1, "human")
@@ -146,7 +144,6 @@ def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
 
 def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card, open_test_rows, post_test_plan, run_listed
-    from cockpitlib.cli import main
     from cockpitlib.kanban import board_cards
     from cockpitlib.pack import load
     from cockpitlib.paths import qa
@@ -381,7 +378,6 @@ def test_the_gate_logs_each_run_names_new_failures_and_runs_once_per_ticket(env,
     say = FAILURE_LINES[pack["name"]]
     other = FAILURE_LINES["bravo" if pack["name"] == "acme" else "acme"]
     from cockpitlib.acts import halt_ticket
-    from cockpitlib.cli import main
     from cockpitlib.gates import _gate_folder, _outside, gates_dir, run_gates, start_background, wait
     from cockpitlib.paths import workspace, wt
 
@@ -431,6 +427,7 @@ def test_the_gate_logs_each_run_names_new_failures_and_runs_once_per_ticket(env,
     # In the background (a process that loads the pack from disk): an id at once, --wait collects it, a second start
     # is refused, and halt reclaims it.
     import shutil
+
     import yaml
 
     copied = env["root"] / "packs" / pack["name"]
@@ -601,6 +598,7 @@ def test_a_real_failure_is_a_comment_on_an_open_intake_card(env, pack_file, monk
     assert cards[0]["status"] == "ready"
     assert other["name"] not in cards[0]["title"]
     import sqlite3
+
     from cockpitlib.kanban import db_path
 
     connection = sqlite3.connect(db_path(pack["board"]))
@@ -807,6 +805,7 @@ def test_a_gate_run_covers_the_ticket_s_checkouts_and_tells_each_gate_the_ticket
     """A repo the ticket never checked out falls back to the workspace, where its tools can only fail: it is not gated.
     Each gate learns its ticket (COCKPIT_TICKET), also when the run is started for a ticket, not from its card."""
     import copy
+
     from cockpitlib.gates import run_gates
     from cockpitlib.paths import wt
 
@@ -833,7 +832,9 @@ def test_a_test_runs_where_the_pack_says_with_its_evidence_and_its_capacity_rule
     env, pack_file, monkeypatch, tmp_path, capsys
 ):
     import shutil
+
     import yaml
+
     from cockpitlib.errors import PackError
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -911,12 +912,11 @@ def test_a_test_runs_where_the_pack_says_with_its_evidence_and_its_capacity_rule
             in {flow["key"]: flow for flow in client.get("/capacity").json()["flows"]}["test"]["why"]
         )
     else:
-        assert f"stray login" not in blocked.text
+        assert "stray login" not in blocked.text
     from cockpitlib.capacity import audit_finding
 
     open(os.path.join(watch_dir(), "staging-audit.json"), "w", encoding="utf-8").write("{bad")
     assert audit_finding() == ""
-    from cockpitlib.cli import main
 
     plan = tmp_path / "plan.md"
     plan.write_text(f"row one {pack['name']}\n", encoding="utf-8")

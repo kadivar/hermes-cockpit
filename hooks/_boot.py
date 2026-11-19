@@ -23,7 +23,7 @@ def run_on_the_plugin_venv(script: str) -> None:
         and os.path.realpath(sys.executable) != os.path.realpath(venv)
         and not os.environ.get("COCKPIT_NO_VENV")
     ):
-        os.execv(venv, [venv, os.path.realpath(script), *sys.argv[1:]])
+        os.execv(venv, [venv, os.path.realpath(script), *sys.argv[1:]])  # noqa: S606 - this script again under the checkout's interpreter: a fixed argv, no shell
 
 
 def complete_a_bare_path() -> None:

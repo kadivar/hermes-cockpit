@@ -10,10 +10,9 @@ import re
 
 from .errors import CockpitError
 from .intents import OPEN_STATUSES, ORDER, PUSHES, advance, all_intents, load, save
-from .store import log, read_db
-from .timeutil import iso
-from .store import append_line, dump_json, write_text
 from .paths import outbox_of, qa_of
+from .store import append_line, dump_json, log, read_db, write_text
+from .timeutil import iso
 
 SWEEP_KIND = "sweep"
 SWEEP_BODY = """Sweep the outbox. For each pending intent below:
@@ -246,6 +245,7 @@ def _since(stamp: str) -> float:
 def _ticket_cards(pack, ticket: str) -> list:
     """(id, status, completed_at) of the ticket's cards."""
     import sqlite3
+
     from .kanban import db_path, ticket_of
 
     path = db_path(pack["board"])
@@ -823,7 +823,8 @@ def _return_rows(pack) -> None:
     from . import ownrows
     from .halt import halted
     from .inbox import row_id
-    from .kanban import OPEN_STATUSES as OPEN_CARDS, board_cards, open_holder
+    from .kanban import OPEN_STATUSES as OPEN_CARDS
+    from .kanban import board_cards, open_holder
     from .owners import owner_of
     from .paths import workspace
 

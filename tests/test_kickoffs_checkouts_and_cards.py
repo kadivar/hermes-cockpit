@@ -4,7 +4,6 @@
 session opens, a kept stack's cleanup, the treat card's words, the diagnosis on a mechanical CI rework, intake's outline after
 the go, a row covered by a failed row, a staging card and the slots, one repo's bumps. Both fixture packs."""
 
-import json
 import os
 import shutil
 
@@ -175,9 +174,10 @@ def test_the_ci_watch_reads_an_older_records_date():
 def test_publishing_an_intent_a_later_stage_already_published_answers_already_published(env, pack_file, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
-    from dashboard.cockpit.api import router
+
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
+    from dashboard.cockpit.api import router
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

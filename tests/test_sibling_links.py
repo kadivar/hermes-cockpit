@@ -36,7 +36,7 @@ def _opened(repo, number, status="published"):
 
 
 def test_the_second_pr_published_by_itself_fills_the_related_links_of_both(monkeypatch):
-    import cockpitlib.intents as intents
+    from cockpitlib import intents
 
     api, web = _opened("api", 4), _opened("web", 7)
     monkeypatch.setattr(intents, "all_intents", lambda ticket=None: [api, web])
@@ -57,7 +57,7 @@ def test_the_second_pr_published_by_itself_fills_the_related_links_of_both(monke
 
 
 def test_the_first_pr_alone_keeps_its_placeholder_and_other_publishes_fill_nothing(monkeypatch):
-    import cockpitlib.intents as intents
+    from cockpitlib import intents
 
     web = _opened("web", 7)
     monkeypatch.setattr(intents, "all_intents", lambda ticket=None: [web, _opened("api", 4, status="endorsed")])

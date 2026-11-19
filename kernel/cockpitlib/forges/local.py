@@ -721,7 +721,7 @@ class LocalForge(Forge):
         """Now, to the microsecond: two comments written one after the other are told apart by their time."""
         import datetime
 
-        return datetime.datetime.now(datetime.timezone.utc).isoformat()
+        return datetime.datetime.now(datetime.UTC).isoformat()
 
     @staticmethod
     def _at(moment: str):

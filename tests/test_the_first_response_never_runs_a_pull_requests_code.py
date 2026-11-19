@@ -149,7 +149,8 @@ def test_ci_is_the_one_command_on_every_cell_and_uploads_its_result():
     steps = _steps("ci.yml", "test")
     runs = [step["run"] for step in steps if "run" in step]
     assert runs[-1] == "scripts/check --json" and [run for run in runs[:-1] if "ffmpeg" not in run] == [
-        "pip install --require-hashes -r requirements-test.lock && pip install --no-deps -e ."
+        "pip install --require-hashes -r requirements-test.lock && pip install --no-deps -e .",
+        "pip install --require-hashes -r requirements-dev.lock",
     ]
     check = [step for step in steps if step.get("run") == "scripts/check --json"][0]
     assert check["env"]["CHECK_COVERAGE"] == "${{ matrix.coverage && '1' || '0' }}" and "if" not in check

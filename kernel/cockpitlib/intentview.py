@@ -67,13 +67,13 @@ def push_shape(row: dict, pack=None) -> tuple:
         base = payload.get("base") if ref_ok(str(payload.get("base") or "")) else "origin/" + repo_branch(pack, repo)
         try:
             merge_base = git(folder, "merge-base", base, sha).strip()
-        except Exception:
+        except Exception:  # noqa: BLE001 - no merge base: the base itself is compared
             merge_base = base
         rng = f"{merge_base}..{sha}"
         commits = git(folder, "log", "--no-decorate", "--format=%h %s", rng).strip().splitlines()
         files = git(folder, "diff", "--name-only", rng).split()
         stat = git(folder, "diff", "--shortstat", rng).strip()
-    except Exception:
+    except Exception:  # noqa: BLE001 - the stat line is optional
         return commits, files, stat
     return commits, files, stat
 
@@ -220,9 +220,9 @@ def enrich(row: dict, pack=None) -> dict:
     """The list row with its files' text (what leaves is shown whole: a Test Run comment is easily 50 kB and a cut body
     neither parses nor tells the truth; the other files keep the short read and say when they are cut), the markdown
     and tracker-document renderings, the receipt log lines, the Brief and which file is the outgoing one."""
+    from .boardview import brief_html
     from .paths import receipt_log as published_log
     from .render import adf, markdown
-    from .boardview import brief_html
 
     out = dict(row)
     payload = out.get("payload") or {}

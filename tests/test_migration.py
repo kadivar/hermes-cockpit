@@ -52,14 +52,15 @@ def test_rollback_restores_the_board_and_keeps_hermes_records(env, pack_file):
 def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_file, monkeypatch, tmp_path, capsys):
     import shutil
     import sqlite3
+
     import yaml
+
     from cockpitlib.errors import PackError
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = _other(pack)
     from cockpitlib import migration
-    from cockpitlib.cli import main
     from cockpitlib.intents import load as load_intent
     from cockpitlib.kanban import board_cards, db_path
     from cockpitlib.lanevault import items
@@ -278,6 +279,7 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
 def test_migration_moves_tracked_records_with_git_and_stops_on_a_failed_exporter(env, pack_file, monkeypatch, tmp_path):
     import shutil
     import subprocess
+
     import yaml
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

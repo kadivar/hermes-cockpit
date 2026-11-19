@@ -33,7 +33,8 @@ def _remote(pack) -> str:
 def _test_kickoff(pack, ticket: str, chrome: bool) -> str:
     from cockpitlib.kickoff import start
     from cockpitlib.plan import init
-    from cockpitlib.settings import load as load_settings, save as save_settings
+    from cockpitlib.settings import load as load_settings
+    from cockpitlib.settings import save as save_settings
 
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 3}})
     init(ticket, "plan", "go")
@@ -535,6 +536,7 @@ def _comment(pack, card: str, text: str) -> None:
 
 def _set_status(pack, card: str, status: str) -> None:
     import sqlite3
+
     from cockpitlib.kanban import db_path
 
     connection = sqlite3.connect(db_path(pack["board"]))

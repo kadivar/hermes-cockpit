@@ -15,8 +15,8 @@ import re
 import urllib.request
 import xml.etree.ElementTree as ET
 
-from .match import canonical
 from ..store import write_text
+from .match import canonical
 
 AGENT = "cockpit-advisories/1 (stack watch; read-only)"
 TIMEOUT = 20
@@ -50,8 +50,8 @@ def http(url, data=None, timeout=TIMEOUT) -> str:
         "Accept": "*/*",
         **({"Content-Type": "application/json"} if data is not None else {}),
     }
-    request = urllib.request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
-    with urllib.request.urlopen(request, timeout=timeout) as answer:
+    request = urllib.request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")  # noqa: S310 - a source's own address or a link from its feed: the scheme is not narrowed here
+    with urllib.request.urlopen(request, timeout=timeout) as answer:  # noqa: S310 - a source's own address or a link from its feed: the scheme is not narrowed here
         return answer.read().decode("utf-8", "replace")
 
 
@@ -192,13 +192,13 @@ def fix_time(text, fallback=None):
         hour, minute = int(clock.group(1)), int(clock.group(2))
     if clock and not clock.group(2).isdigit():
         hour = int(clock.group(1)) % 12 + (12 if clock.group(2).lower() == "pm" else 0)
-    return datetime.datetime(date.year, date.month, date.day, hour, minute, tzinfo=datetime.timezone.utc).isoformat()
+    return datetime.datetime(date.year, date.month, date.day, hour, minute, tzinfo=datetime.UTC).isoformat()
 
 
 def feed_entries(text) -> list:
     """Atom entries or RSS items as {title, link, updated, content}; namespaces ignored."""
     try:
-        root = ET.fromstring(text.strip().encode("utf-8"))
+        root = ET.fromstring(text.strip().encode("utf-8"))  # noqa: S314 - ElementTree fetches no external entity; a hardened parser would be a new runtime dependency
     except ET.ParseError:
         return []
     found = []
@@ -457,7 +457,8 @@ def php_archive_items(page, year) -> list:
             url if url.startswith("http") else "https://www.php.net" + url,
             text,
             when.group(1) if when else "",
-            "php.net:" + (anchor.group(1) if anchor else hashlib.sha1(title.encode()).hexdigest()[:10]),
+            "php.net:"
+            + (anchor.group(1) if anchor else hashlib.sha1(title.encode(), usedforsecurity=False).hexdigest()[:10]),
         )
         if made:
             found.append(made)
@@ -547,7 +548,7 @@ def node_fetch(manifest, cache) -> list:
             slug = re.sub(r"\W+", "-", entry["link"].rsplit("/", 1)[-1])
             try:
                 page = cache.get(f"post-{slug}.html", entry["link"], reuse=True)
-            except Exception:  # one unreadable post does not fail the source
+            except Exception:  # noqa: BLE001, S112 - one unreadable post does not fail the source
                 continue
             entry["content"] = squeeze(strip_html(re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", page, flags=re.S)))
         made = node_item(entry)
@@ -584,7 +585,7 @@ def nginx_items(page) -> list:
             ranges = [{"introduced": "0", "fixed": min(safe, key=version_key) if safe else None}]
         found.append(
             item(
-                cves[0] if cves else "nginx:" + hashlib.sha1(title.encode()).hexdigest()[:10],
+                cves[0] if cves else "nginx:" + hashlib.sha1(title.encode(), usedforsecurity=False).hexdigest()[:10],
                 "nginx",
                 title=title,
                 severity=severity,
@@ -630,7 +631,7 @@ def hn_items(data, name) -> list:
 
 
 def hn_fetch(manifest, cache) -> list:
-    since = int((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=7)).timestamp())
+    since = int((datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=7)).timestamp())
     return [
         made
         for name in names_in(manifest)

@@ -22,7 +22,6 @@ from .setup import (
 )
 from .store import read_db
 
-
 # The Hermes minor versions whose hook, board, delegation, and config shapes this plugin was checked against
 # (recorded under tests/contract). A newer Hermes may change them, so doctor asks for a check before trusting it:
 # a newer minor is accepted, with a note, only when a live probe of its hooks answers the recorded shapes (hookprobe).
@@ -128,6 +127,7 @@ def _skill_problems(name, home, skills) -> list:
 def _env_file_problems(pack) -> list:
     """A seat env file holds secrets: it exists, only its owner reads it, and it is outside every git tree."""
     import subprocess
+
     from .pack import seat_env_files
 
     problems = []
@@ -237,7 +237,7 @@ def _same_provider(configured: str, used: str) -> bool:
         found = (
             run_helper("plugins", {"ops": [{"op": "canonical", "names": [configured, used]}]}).get("results") or [{}]
         )[0]
-    except Exception:
+    except Exception:  # noqa: BLE001 - a probe that cannot run answers no
         return False
     return (
         isinstance(found, dict)
@@ -280,7 +280,7 @@ def provider_problems(pack) -> list:
         found = (run_helper("plugins", {"ops": [{"op": "installed", "requirements": wanted}]}).get("results") or [{}])[
             0
         ]
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - the failure is itself the finding
         return [*problems, f"provider dependencies not checked: {exc}"]
     if not isinstance(found, dict) or "error" in found:
         return [*problems, f"provider dependencies not checked: {found}"]
@@ -366,6 +366,7 @@ def egress_key_problems(pack) -> list:
     """One line for each key of egress.yaml that no kernel code reads, with the known key it most resembles: a misspelt
     list is a rule that does not apply, silently."""
     import difflib
+
     from .packkeys import EGRESS, entries, segments
 
     egress = pack.get("egress")
@@ -383,7 +384,7 @@ def egress_key_problems(pack) -> list:
     return found
 
 
-E, W, I = "error", "warning", "info"
+E, W, I = "error", "warning", "info"  # noqa: E741 - the three tiers by their initials
 
 
 def _c(severity: str, fix: str, security: bool = False, born: bool = False) -> dict:

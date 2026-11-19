@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 from cockpitlib.pack import load
 from dashboard.cockpit.api import router
 
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -37,6 +36,7 @@ PLUGIN_MODES = {
 def _plugged(pack_file, tmp_path) -> str:
     """A copy of the fixture whose plugin block registers the plugin's card kind and kickoff mode."""
     import shutil
+
     import yaml
 
     name = os.path.basename(os.path.dirname(pack_file))
@@ -128,6 +128,7 @@ def _notified():
 
 def _parents(pack, card):
     import sqlite3
+
     from cockpitlib.kanban import db_path
 
     connection = sqlite3.connect(db_path(pack["board"]))

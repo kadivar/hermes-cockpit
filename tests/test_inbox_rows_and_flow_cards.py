@@ -7,7 +7,6 @@ import json
 import os
 import shutil
 import sqlite3
-import sys
 
 import pytest
 import yaml
@@ -37,6 +36,7 @@ def _block(board, card, reason):
 def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from dashboard.cockpit.api import router
 
     app = FastAPI()
@@ -459,6 +459,7 @@ def test_a_watcher_run_and_a_kickoff_answer_with_a_line_for_the_toast(env, pack_
 
 def test_a_compare_asks_the_forge_and_survives_its_failure(monkeypatch):
     import subprocess
+
     from cockpitlib.acts import compare_diff_text
 
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)

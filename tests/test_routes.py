@@ -7,7 +7,6 @@ import os
 import subprocess
 
 import pytest
-import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -196,7 +195,11 @@ def test_commands_write_their_records(env, capsys, monkeypatch):
     for name in COMMANDS:
         assert name in capsys.readouterr().out or True
     listed = subprocess.run(
-        [os.path.join(ROOT, "bin", "cockpit")], capture_output=True, text=True, env={**os.environ, "COCKPIT_PACK": pack}
+        [os.path.join(ROOT, "bin", "cockpit")],
+        check=False,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "COCKPIT_PACK": pack},
     )
     for name in COMMANDS:
         assert name in listed.stderr + listed.stdout
@@ -330,6 +333,7 @@ def test_error_branches_and_command_usage(env, monkeypatch):
 
 def test_card_detail_reads_the_board_card(env):
     import sqlite3
+
     from cockpitlib.kanban import db_path
 
     path = db_path("acme")
@@ -425,12 +429,12 @@ def test_map_rejects_duplicate_ids_and_a_missing_file(env, tmp_path, monkeypatch
     from cockpitlib.mapbuild import (
         MISSING,
         MapError,
+        _matches,
         compile_document,
         glob_re,
         map_check,
         map_nodes_text,
         summary,
-        _matches,
     )
     from cockpitlib.ops import map_build
     from cockpitlib.pack import load
@@ -527,6 +531,7 @@ def test_map_rejects_duplicate_ids_and_a_missing_file(env, tmp_path, monkeypatch
 
 def test_chat_is_a_terminal_in_the_workspace(env):
     import time
+
     from cockpitlib.chat import chat_cwd
     from cockpitlib.pack import agent_launch, load
 
@@ -551,6 +556,7 @@ def test_chat_is_a_terminal_in_the_workspace(env):
 
 def test_chat_reattaches_and_worktree_checks_out_again(env, monkeypatch):
     import time
+
     from cockpitlib.chat import _argv, _clip, end_chat, open_chat, read_chat, resize_chat, write_chat
     from cockpitlib.errors import CockpitError
     from cockpitlib.worktree import add
@@ -626,6 +632,7 @@ def test_none_provider_adds_a_worktree_and_leaves_the_repo_checkout(env, capsys)
 def test_egress_gates_and_usage_follow_the_pack(env, capsys, monkeypatch):
     import sqlite3
     import time
+
     from cockpitlib.doctor import run as doctor_run
     from cockpitlib.egress import check, check_bound
     from cockpitlib.pack import load
@@ -701,6 +708,7 @@ def test_a_board_card_is_a_ticket_and_empty_bumps_are_not_rows(env):
     assert detail["card_list"][0]["status"] == "blocked"
     assert client.get("/bumps").json()["repos"] == {}
     import sqlite3
+
     from cockpitlib.kanban import board_cards, db_path
 
     assert board_cards("missing-board") == []
@@ -758,7 +766,7 @@ def test_watchers_do_not_exit_without_a_record(env):
         "export.sh",
     ):
         result = subprocess.run(
-            ["sh", os.path.join(ROOT, "cron", script)], capture_output=True, text=True, env=env_path
+            ["sh", os.path.join(ROOT, "cron", script)], check=False, capture_output=True, text=True, env=env_path
         )
         assert result.returncode == 0, result.stderr
     qa = os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "platform", "bumps.json")

@@ -41,7 +41,7 @@ def _test_kinds(pack) -> tuple:
         from .registry import kickoff_modes
 
         kind = str((kickoff_modes(pack).get("test") or {}).get("title_kind") or "test")
-    except Exception:
+    except Exception:  # noqa: BLE001 - a pack that cannot be read keeps the default kind
         kind = "test"
     return tuple(dict.fromkeys(TEST_KINDS + (kind,)))
 
@@ -126,7 +126,7 @@ def current(pack) -> dict:
 
     try:
         _board, card = current_card()
-    except Exception:
+    except Exception:  # noqa: BLE001 - no card that can be read is an empty answer
         return {}
     card = card or _lane_card(pack)
     return facts(pack, card) if card else {}
@@ -157,6 +157,7 @@ def external_refusal(pack, what: str = "Chrome MCP") -> str:
 def loan_refusal(pack, ticket: str) -> str:
     """The loan record the kickoff wrote (watch/shared-chrome.json) must name this ticket and still run."""
     import json
+
     from .paths import watch_dir
 
     path = os.path.join(watch_dir(), "shared-chrome.json")

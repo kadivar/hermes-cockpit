@@ -8,16 +8,14 @@ it, every checkout is clean and its commits are on a remote. Branches stay, as t
 
 import json
 import os
-import shutil
 import subprocess
 import time
 
 from .errors import CockpitError
 from .kanban import OPEN, board_cards
-from .paths import watch_dir, wt
-from .worktree import list_worktrees, repo_source
+from .paths import watch_dir, worktree_of, wt
 from .store import dump_json
-from .paths import worktree_of
+from .worktree import list_worktrees, repo_source
 
 DEFAULT_DAYS = 14
 DAYS_RANGE = (1, 365)

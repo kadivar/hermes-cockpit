@@ -35,7 +35,7 @@ def _world(monkeypatch, path, owned=None):
         def flush(self):
             done.extend(self.ops)
 
-    import cockpitlib.store as store
+    from cockpitlib import store
 
     monkeypatch.setattr(housekeeping, "_db", lambda pack: sqlite3.connect(path) if path else None)
     monkeypatch.setattr(housekeeping, "BoardWrites", Writes)

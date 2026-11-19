@@ -16,6 +16,7 @@ def test_a_card_shows_the_checkout_it_works_in_and_a_ticket_its_checkouts(env, t
     """The Inbox card's Diff and Open IDE need the checkout a card works in; the Tickets page needs each checkout's branch,
     unpushed commits and changed files."""
     import subprocess
+
     from cockpitlib.paths import wt
     from cockpitlib.worktree import card_checkout, worktree_status
 
@@ -79,7 +80,7 @@ def test_a_human_can_push_and_a_lane_cannot(env, pack_file, monkeypatch):
         subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
     origin = f"https://git.{pack['name']}.test/{name}.git"
     source = env["root"] / "repos" / name
-    subprocess.run(["git", "-C", str(source), "remote", "remove", "origin"], capture_output=True)
+    subprocess.run(["git", "-C", str(source), "remote", "remove", "origin"], check=False, capture_output=True)
     subprocess.run(["git", "-C", str(source), "remote", "add", "origin", origin], check=True, capture_output=True)
     from cockpitlib.acts import session_handoff, session_open
     from cockpitlib.worktree import _checkout
@@ -87,7 +88,10 @@ def test_a_human_can_push_and_a_lane_cannot(env, pack_file, monkeypatch):
     def pushurl(path):
         for args in (["--worktree", "--get"], ["--get"]):
             done = subprocess.run(
-                ["git", "-C", path, "config", *args, "remote.origin.pushurl"], capture_output=True, text=True
+                ["git", "-C", path, "config", *args, "remote.origin.pushurl"],
+                check=False,
+                capture_output=True,
+                text=True,
             )
             if done.returncode == 0:
                 return done.stdout.strip()
@@ -95,7 +99,7 @@ def test_a_human_can_push_and_a_lane_cannot(env, pack_file, monkeypatch):
 
     def push_target(path):
         done = subprocess.run(
-            ["git", "-C", path, "remote", "get-url", "--push", "origin"], capture_output=True, text=True
+            ["git", "-C", path, "remote", "get-url", "--push", "origin"], check=False, capture_output=True, text=True
         )
         return (done.stdout or "").strip()
 
@@ -143,7 +147,7 @@ def test_a_pull_request_card_puts_the_checkout_back_in_lane_mode(env, pack_file,
         subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
     origin = f"https://git.{pack['name']}.test/{name}.git"
     source = env["root"] / "repos" / name
-    subprocess.run(["git", "-C", str(source), "remote", "remove", "origin"], capture_output=True)
+    subprocess.run(["git", "-C", str(source), "remote", "remove", "origin"], check=False, capture_output=True)
     subprocess.run(["git", "-C", str(source), "remote", "add", "origin", origin], check=True, capture_output=True)
     from cockpitlib.acts import session_open, treat_pr
     from cockpitlib.worktree import _checkout
@@ -154,7 +158,7 @@ def test_a_pull_request_card_puts_the_checkout_back_in_lane_mode(env, pack_file,
 
     def push_target(path):
         done = subprocess.run(
-            ["git", "-C", path, "remote", "get-url", "--push", "origin"], capture_output=True, text=True
+            ["git", "-C", path, "remote", "get-url", "--push", "origin"], check=False, capture_output=True, text=True
         )
         return (done.stdout or "").strip()
 
@@ -163,7 +167,10 @@ def test_a_pull_request_card_puts_the_checkout_back_in_lane_mode(env, pack_file,
     assert opened["card_id"]
     assert push_target(folder) == "DISABLED"
     mode = subprocess.run(
-        ["git", "-C", folder, "config", "--worktree", "--get", "cockpit.push"], capture_output=True, text=True
+        ["git", "-C", folder, "config", "--worktree", "--get", "cockpit.push"],
+        check=False,
+        capture_output=True,
+        text=True,
     )
     assert mode.stdout.strip() == "disabled"
     assert other["name"] not in push_target(folder)
@@ -407,8 +414,8 @@ def test_worktree_add_checks_the_ticket_branch_out_beside_the_repo(env, pack_fil
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_open_ide_finds_the_ticket_of_any_pane_and_says_when_it_has_no_worktree(env, pack_file, monkeypatch):
-    from cockpitlib.outbox import create
     from cockpitlib import worktree
+    from cockpitlib.outbox import create
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)

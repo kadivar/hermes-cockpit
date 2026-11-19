@@ -122,6 +122,7 @@ def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_inbox_reads_an_older_or_broken_board_without_failing(env, pack_file, monkeypatch):
     import sqlite3
+
     from cockpitlib.kanban import db_path, open_card_rows
     from tests.boards import init_db
 
@@ -239,7 +240,6 @@ def test_the_live_page_streams_cards_jobs_and_lane_logs(env, pack_file, monkeypa
         and f"<strong>{pack['name']}</strong>" in shown["body_html"]
     )
     assert shown["comments"][0]["html"] == f"<p>progress on <code>{pack['name']}</code></p>"
-    import sqlite3
 
     connection = sqlite3.connect(db_path(pack["board"]))
     for moment in (1793500000, 1793500060, 1793500120):
@@ -335,8 +335,8 @@ def test_a_ticket_shows_its_tracker_title_brief_plan_trail_and_activity(env, pac
     assert any(row["src"] == "board" and row["kind"] == "created" for row in shown["activity"])
     plain = client.get(f"/ticket?ticket={pack['jira_project']}-63").json()
     assert plain["brief"] is None and plain["plan_parts"] == [] and plain["activity"] == []
+
     from cockpitlib.tracker import CommandTracker
-    import sys
 
     script = os.path.join(os.environ["COCKPIT_ROOT"], "title.py")
     open(script, "w", encoding="utf-8").write(
@@ -400,7 +400,7 @@ def test_activity_reads_every_recorded_step_and_survives_a_broken_board(env, pac
     assert all(
         item["ts"] > "2026-10-23T02:30:00Z" for item in ticket_activity(pack, ticket, since="2026-10-23T02:30:00Z")
     )
-    import cockpitlib.activity as activity
+    from cockpitlib import activity
 
     real = activity.sqlite3.connect
     monkeypatch.setattr(activity.sqlite3, "connect", lambda *a, **k: _Broken(real(*a, **k)))

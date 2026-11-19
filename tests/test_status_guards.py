@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 
 from cockpitlib.errors import CockpitError
 from cockpitlib.inbox import pending_presses, put_row, queue_act
-from cockpitlib.intents import load as load_intent, save
+from cockpitlib.intents import load as load_intent
+from cockpitlib.intents import save
 from cockpitlib.outbox import create, drop, hold
 from cockpitlib.pack import load
 

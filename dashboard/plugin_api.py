@@ -12,4 +12,4 @@ _KERNEL = os.path.join(_ROOT, "kernel")
 if _KERNEL not in sys.path:
     sys.path.insert(0, _KERNEL)
 
-from dashboard.cockpit.api import router  # noqa: E402
+from dashboard.cockpit.api import router  # noqa: E402, F401 the name Hermes mounts; the path above comes first

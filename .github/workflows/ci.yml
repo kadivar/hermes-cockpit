@@ -42,6 +42,9 @@ jobs:
         run: brew install ffmpeg
       # the locked versions, every file checked against its recorded hash; then the plugin itself, resolving nothing
       - run: pip install --require-hashes -r requirements-test.lock && pip install --no-deps -e .
+      # the tools that read the code (the linter, the formatter, the type checker), each file checked the same way:
+      # they are run here and never shipped, so they have a lock of their own
+      - run: pip install --require-hashes -r requirements-dev.lock
       # everything else is the one command a contributor runs: the Desktop's packages, the generated files, the token
       # scan, the structural tests, the suite, the pages and the bundle, cheapest first
       - run: scripts/check --json
@@ -49,6 +52,8 @@ jobs:
           # the coverage gate is counted on one cell; the others run the suite without it
           CHECK_COVERAGE: ${{ matrix.coverage && '1' || '0' }}
           CHECK_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+          # a contributor without the dev extra gets a skip and the line that installs it; here the step must run
+          CHECK_LINT: required
           # the names of the places this tool was first used in are a secret, never a file of the repository: the
           # token step writes them to a file of this run and hands it to the guard. A push to the default branch fails
           # without the secret; a pull request from a fork has no secrets and runs with the committed lists alone

@@ -52,7 +52,7 @@ def test_a_dumped_record_is_byte_for_byte_what_json_dump_wrote(tmp_path, dumps):
 def test_a_text_is_written_as_given_in_the_encoding_named_or_the_one_open_would_use(tmp_path):
     path = str(tmp_path / "made" / "note.md")
     store.write_text(path, "no newline é")
-    assert _bytes(path) == "no newline é".encode("utf-8")
+    assert _bytes(path) == "no newline é".encode()
     store.write_text(path, "plain\n", encoding=None)
     with open(path) as handle:
         assert handle.read() == "plain\n"

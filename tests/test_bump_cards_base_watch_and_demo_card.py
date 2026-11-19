@@ -35,6 +35,7 @@ def _copy_pack(pack_file, tmp_path, change, repos_change=None) -> str:
 def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from dashboard.cockpit.api import router
 
     app = FastAPI()

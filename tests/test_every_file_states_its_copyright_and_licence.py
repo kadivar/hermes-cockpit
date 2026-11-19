@@ -86,7 +86,9 @@ def test_the_glob_reading_is_the_specifications():
 
 
 def test_no_source_file_lacks_its_header():
-    found = subprocess.run([os.path.join(ROOT, "scripts", "headers"), "--check"], capture_output=True, text=True)
+    found = subprocess.run(
+        [os.path.join(ROOT, "scripts", "headers"), "--check"], check=False, capture_output=True, text=True
+    )
     assert found.returncode == 0 and found.stdout.strip() == "headers ok", found.stdout[-2000:]
 
 
@@ -250,7 +252,7 @@ def test_a_header_changes_nothing_a_python_file_means():
 
 
 def test_the_command_refuses_what_it_does_not_know():
-    found = subprocess.run([os.path.join(ROOT, "scripts", "headers")], capture_output=True, text=True)
+    found = subprocess.run([os.path.join(ROOT, "scripts", "headers")], check=False, capture_output=True, text=True)
     assert found.returncode == 2 and "usage: scripts/headers --check|--write" in found.stderr
 
 
@@ -260,13 +262,19 @@ def test_write_heads_a_new_file_keeps_its_mode_and_a_second_run_writes_nothing(t
     os.chmod(tmp_path / "probe-tool", 0o755)
     script = os.path.join(ROOT, "scripts", "headers")
     assert (
-        subprocess.run([script, "--check", str(tmp_path / "probe-tool")], capture_output=True, text=True).returncode
+        subprocess.run(
+            [script, "--check", str(tmp_path / "probe-tool")], check=False, capture_output=True, text=True
+        ).returncode
         == 1
     )
-    first = subprocess.run([script, "--write", str(tmp_path / "probe-tool")], capture_output=True, text=True)
+    first = subprocess.run(
+        [script, "--write", str(tmp_path / "probe-tool")], check=False, capture_output=True, text=True
+    )
     assert first.returncode == 0 and f"headed {name}" in first.stdout
     text = (tmp_path / "probe-tool").read_text(encoding="utf-8")
     assert text == f"#!/bin/sh\n# SPDX-FileCopyrightText: {HOLDER}\n# SPDX-License-Identifier: {SPDX}\nexit 0\n"
     assert os.access(tmp_path / "probe-tool", os.X_OK)
-    again = subprocess.run([script, "--write", str(tmp_path / "probe-tool")], capture_output=True, text=True)
+    again = subprocess.run(
+        [script, "--write", str(tmp_path / "probe-tool")], check=False, capture_output=True, text=True
+    )
     assert "wrote 0 file(s)" in again.stdout and (tmp_path / "probe-tool").read_text(encoding="utf-8") == text

@@ -87,6 +87,7 @@ def test_the_kernels_own_template_names_a_batch_the_note_never_knew(pack_file, t
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_batch_tickets_acts_are_collected_under_bumps_and_it_is_no_open_work(bare, pack_file, monkeypatch):
     import json
+
     from cockpitlib.paths import qa
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

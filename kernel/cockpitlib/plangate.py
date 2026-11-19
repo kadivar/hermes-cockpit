@@ -5,6 +5,7 @@ checkpoint's first answer) means the worker blocks for "plan ok" after C0, and i
 
 import re
 import sqlite3
+
 from .store import read_db
 
 GATE_LINE = re.compile(r"^\s*Plan gate:\s*(auto|human)\s*$", re.M | re.I)
@@ -55,8 +56,9 @@ def _plan_asked_at(pack, connection, card: str) -> float:
     """When the card stopped at its plan: the earliest of its first C0 advisor call and its first block that names the plan,
     else 0. The earliest, because an in-tool advisor's line may be recorded after the human already answered the plan."""
     found = _card(pack, card)
-    from .advise import calls
     from datetime import datetime
+
+    from .advise import calls
 
     times = []
     for row in calls((found or {}).get("ticket") or ""):

@@ -66,10 +66,10 @@ def main() -> int:
     except (OSError, ValueError):
         issues = {}
     key = str(payload.get("issue") or intent.get("ticket") or intent.get("key") or "")
-    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    now = datetime.datetime.now(datetime.UTC).isoformat()
     url = f"file://{os.path.realpath(path)}#{key}"
     if action == "create":
-        project = str(payload.get("project") or (key.split("-")[0] if key else "TASK"))
+        project = str(payload.get("project") or (key.split("-", maxsplit=1)[0] if key else "TASK"))
         key = f"{project}-{1 + max([int(name.rsplit('-', 1)[1]) for name in issues if name.startswith(project + '-') and name.rsplit('-', 1)[1].isdigit()] or [0])}"
         issues[key] = {
             "summary": str(payload.get("summary") or ""),

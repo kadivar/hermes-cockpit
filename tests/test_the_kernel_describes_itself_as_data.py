@@ -60,7 +60,7 @@ def test_the_version_is_the_manifests(capsys):
 
 
 def test_a_manifest_that_cannot_be_read_gives_an_empty_version(tmp_path, monkeypatch):
-    import cockpitlib.paths as paths
+    from cockpitlib import paths
 
     monkeypatch.setattr(paths, "PLUGIN_ROOT", str(tmp_path))
     assert describe.describe()["version"] == ""  # no manifest

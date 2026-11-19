@@ -11,9 +11,8 @@ import time
 
 from .errors import CockpitError
 from .fence import outside
-from .paths import volumes
+from .paths import qa_of, volumes, worktree_of
 from .store import append_line, dump_json, write_text
-from .paths import qa_of, worktree_of
 
 
 def state_dir(slot: int) -> str:
@@ -322,6 +321,7 @@ def warm_slot(slot: int, ticket: str, owner: str, pack=None) -> str:
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return "warming"
     import sys
+
     from .paths import PLUGIN_ROOT
 
     with open(os.path.join(folder, "bringup.log"), "a", encoding="utf-8") as log:
@@ -443,7 +443,7 @@ def _acquire(slot: int, wait: float = 0.0) -> bool:
             if holder is None:
                 continue
             if time.time() >= deadline:
-                raise CockpitError(f"slot {slot} lock is held")
+                raise CockpitError(f"slot {slot} lock is held")  # noqa: B904 - the caller reads the message; the chain is left as it was
             time.sleep(0.05)
             continue
         return True
@@ -582,8 +582,8 @@ def release(slot: int, pack, provider) -> str:
         return f"slot {slot} is free"
     if lock_busy(slot):
         raise CockpitError(f"slot {slot}: a bring-up holds it; release it when that ends")
-    from .kanban import board_cards
     from .browsercard import RUNNING
+    from .kanban import board_cards
 
     board = str((pack or {}).get("board") or "")
     running = [
@@ -898,7 +898,7 @@ def hand_over_release_slots(pack, count: int, ticket: str) -> list:
                 if release_claim_of(slot) != holder or read_ticket(slot) != holder:
                     continue
                 provider.free(slot)
-        except Exception:  # a failing or refused down must never fail the card's start; gc retries the slot
+        except Exception:  # noqa: BLE001, S112 - a failing or refused down must never fail the card's start; gc retries the slot
             continue
         return [slot]
     return []

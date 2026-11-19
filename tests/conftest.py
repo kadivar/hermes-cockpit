@@ -189,7 +189,7 @@ def jira(monkeypatch):
     found = Jira()
     url, stop = serve(found)
     found.url = url
-    import cockpitlib.tracker as tracker
+    from cockpitlib import tracker
 
     real = tracker._config
     monkeypatch.setattr(tracker, "_config", lambda pack: {**real(pack), "url": url})

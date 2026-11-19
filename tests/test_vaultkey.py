@@ -39,7 +39,7 @@ def locked_book(env, monkeypatch):
 
     assert init_vault().startswith("vault sealed")
     yield VaultBook(pack=load(os.environ["COCKPIT_PACK"]))
-    subprocess.run(["gpgconf", "--kill", "gpg-agent"], capture_output=True)
+    subprocess.run(["gpgconf", "--kill", "gpg-agent"], check=False, capture_output=True)
 
 
 def test_a_passphrase_key_stays_shut_until_the_human_unlocks_it_and_shuts_again_on_lock(

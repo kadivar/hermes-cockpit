@@ -325,6 +325,7 @@ def plan_windows(pack, now=None, fresh=False) -> dict:
     plan (cockpitlib.planwindows); Hermes's reader stays first, so a provider it answers for is read as before.
     `fresh` skips the five-minute cache (the Usage page's Recalculate)."""
     import json
+
     from .errors import CockpitError
     from .paths import watch_dir
 
@@ -519,6 +520,7 @@ def transcript_rows() -> list:
     import datetime
     import glob
     import json
+
     from .chat import _pattern, ticket_of_transcript
 
     pattern = _pattern("*")
@@ -684,13 +686,14 @@ def _origin(row: dict) -> str:
 def _iso(epoch: float) -> str:
     import datetime
 
-    return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if epoch else ""
+    return datetime.datetime.fromtimestamp(epoch, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if epoch else ""
 
 
 def report(pack, period: str = "week", by: str = "who", scope: str = "hermes", now=None) -> dict:
     """What the Usage page shows: the period totals, the groups of the period by lane / ticket / day / model, the
     recent sessions, the split (everything here went through the stack: outside use is not read)."""
     import datetime
+
     from .errors import CockpitError
 
     if period not in PERIODS:

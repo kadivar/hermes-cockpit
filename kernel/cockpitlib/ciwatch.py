@@ -16,10 +16,10 @@ import re
 import time
 
 from .errors import CockpitError
-from .intents import all_intents, save
+from .intents import all_intents
+from .paths import qa_of
 from .recordwrite import Checks, with_checked, write_record
 from .timeutil import iso, stamp
-from .paths import qa_of
 
 FAILED = ("failure", "timed_out", "startup_failure")
 PASSED = ("success", "skipped", "neutral")

@@ -46,7 +46,7 @@ def fetch_account_usage(provider, *, base_url=None, api_key=None, read_only=Fals
     return AccountUsageSnapshot(
         provider=provider,
         source="fake",
-        fetched_at=datetime.datetime.now(datetime.timezone.utc),
+        fetched_at=datetime.datetime.now(datetime.UTC),
         windows=windows,
         unavailable_reason=entry.get("unavailable"),
     )

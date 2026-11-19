@@ -165,7 +165,7 @@ def tree_digest(folder: str, limit: int = 0, times: bool = False, skip=()) -> st
         else:
             content = sha256_file(path)
         when = f"\0{seen.st_mtime_ns}" if times and not os.path.islink(path) else ""
-        digest.update(f"{os.path.relpath(path, folder)}\0{content}{when}\n".encode("utf-8"))
+        digest.update(f"{os.path.relpath(path, folder)}\0{content}{when}\n".encode())
     return digest.hexdigest()
 
 
@@ -187,7 +187,7 @@ def empty_folder(path: str, what: str) -> str:
 
 
 def iso(epoch: float) -> str:
-    return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.datetime.fromtimestamp(epoch, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def epoch_of(text: str) -> float:
@@ -306,7 +306,7 @@ def stand_ins(box: dict, python: str) -> None:
         path = os.path.join(box["bin"], name)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(f'#!/bin/sh\nREPLAY_STANDIN={name} exec "{python}" "{os.path.join(SUPPORT, script)}" "$@"\n')
-        os.chmod(path, 0o755)
+        os.chmod(path, 0o755)  # noqa: S103 - a stand-in program has to be executable
 
     put("gh", "standin_gh.py")
     for name in REFUSED:
@@ -525,7 +525,7 @@ def snapshot(
         pack_copy = os.path.join("packs", os.path.basename(pack_dir), os.path.basename(pack))
     add(copy_tree(pack_dir, os.path.dirname(os.path.join(out, pack_copy)), limit))
     copy_home_bits(home, box_home, limit)
-    moment = epoch_of(clock) if clock else float(int(datetime.datetime.now(datetime.timezone.utc).timestamp()))
+    moment = epoch_of(clock) if clock else float(int(datetime.datetime.now(datetime.UTC).timestamp()))
     with tempfile.TemporaryDirectory(prefix="replay-") as scratch:
         box = _box(scratch, ws, box_home, os.path.join(out, pack_copy))
         told = run_driver(
@@ -861,7 +861,7 @@ def pack_tests(command: str, kernel: str) -> dict:
     """The adopter's own pack tests against the candidate kernel: the exit status and the counts its last lines name."""
     if not command:
         return {"result": "not run"}
-    done = subprocess.run(
+    done = subprocess.run(  # noqa: S602 - the pack's own gate command is a shell line, as the kernel runs it
         command,
         shell=True,
         capture_output=True,
@@ -899,7 +899,7 @@ def receipt(
     found = {
         "tool": "replay",
         "version": VERSION,
-        "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
+        "date": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d"),
         "baseline": kernel(one),
         "candidate": kernel(other),
         "pack_digest": one["pack_digest"],

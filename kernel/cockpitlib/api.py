@@ -143,7 +143,8 @@ def archive(card: str, reason: str, plugin: str, pack=None) -> dict:
 
 def board_cards(ticket: str = "", pack=None) -> list:
     """The board's cards, or one ticket's: id, title, status, assignee, ticket, flow, kind, skills, body."""
-    from .kanban import _index, board_cards as cards
+    from .kanban import _index
+    from .kanban import board_cards as cards
 
     data = _pack(pack)
     kinds = _index().get(str(data["board"])) or {}
@@ -263,7 +264,8 @@ def outbox_create(
 
 def halted(ticket: str) -> str:
     """'' when the ticket takes new cards; otherwise why it does not, in cockpit's words ("TASK-123 is halted ...")."""
-    from .halt import describe, halted as record
+    from .halt import describe
+    from .halt import halted as record
 
     found = record(ticket or "")
     return describe(ticket, found) if found else ""
@@ -350,6 +352,7 @@ def hand_over_card(card: str, pack=None) -> str:
     not restart a card whose recent comments carry a PR link unless another seat takes it over, so an answered
     analyst card that cites PRs resumes this way."""
     import re as _re
+
     from .kanban import BoardWrites, open_cards
     from .lanefeed import card as card_view
     from .lanes import lanes_of
@@ -422,7 +425,7 @@ def _protected_target(row, pack=None) -> bool:
     payload = row.get("payload") or {}
     try:
         pack = _pack(pack)
-    except Exception:
+    except Exception:  # noqa: BLE001 - a pack that cannot be read leaves the answer with the human
         return True  # unknown means it stays with the human
     repo = payload.get("repo") or ""
     if row.get("type") in PUSHES:

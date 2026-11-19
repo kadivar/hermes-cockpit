@@ -9,11 +9,11 @@ lane's summary, the files it wrote under qa/<ticket>/ as references, the first r
 (watch/answers.json), so the row survives a restart and holds no seat; the Board's card is unchanged.
 """
 
-import json
 import os
 import re
 import sqlite3
 import time
+from datetime import UTC
 
 from .errors import CockpitError
 from .paths import qa_of, watch_dir, workspace
@@ -276,9 +276,9 @@ def _iso(value) -> str:
     stamp = _epoch(value)
     if not stamp:
         return ""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    return datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.fromtimestamp(stamp, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _row(pack, card: str) -> dict:

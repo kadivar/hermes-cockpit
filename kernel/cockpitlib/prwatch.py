@@ -11,15 +11,15 @@ gets its ticket-done row.
 """
 
 import json
-import re
 import os
+import re
 import time
 
 from .errors import CockpitError
 from .intents import OPEN_STATUSES, all_intents
+from .paths import qa_of
 from .recordwrite import Checks, write_record
 from .timeutil import iso
-from .paths import qa_of
 
 QUIET_SECONDS = 2 * 3600
 STALE_HOURS = 72
@@ -478,7 +478,7 @@ def _since_review(forge, repo: str, record: dict, previous: dict) -> dict:
         compared = seam(forge).compare(repo, reviewed, head)
         found["commits"] = int(compared.get("total_commits") or 1)
         found["files"] = len(compared.get("files") or [])
-    except Exception:  # a history rewritten since the review compares to nothing: still one push to look at
+    except Exception:  # noqa: BLE001, S110 - a history rewritten since the review compares to nothing: still one push to look at
         pass
     return found
 

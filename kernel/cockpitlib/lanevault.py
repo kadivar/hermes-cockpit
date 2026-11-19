@@ -186,6 +186,7 @@ def _expected(pack) -> dict:
 
 def _lent_cards() -> set:
     import json
+
     from .paths import watch_dir
 
     path = os.path.join(watch_dir(), "admin-lends.json")

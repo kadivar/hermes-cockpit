@@ -154,7 +154,7 @@ class GitHubIssuesTracker(Tracker):
         floor = base.moment(since)
         # the forge is asked from the whole second before: a moment it rounds is never one it leaves out
         asked = (
-            datetime.datetime.fromtimestamp(int(floor), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            datetime.datetime.fromtimestamp(int(floor), datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
             if floor is not None
             else None
         )

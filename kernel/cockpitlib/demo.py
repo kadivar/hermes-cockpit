@@ -70,7 +70,7 @@ class Demo:
                 "--tracker",
                 "command",
                 "--project",
-                TICKET.split("-")[0],
+                TICKET.split("-", maxsplit=1)[0],
             ],
             quiet=True,
         )

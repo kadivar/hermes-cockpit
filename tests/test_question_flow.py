@@ -13,7 +13,7 @@ import time
 import pytest
 import yaml
 
-from cockpitlib.errors import CockpitError, Conflict
+from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
 from tests.boards import raw
 
@@ -24,6 +24,7 @@ PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "p
 def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from dashboard.cockpit.api import router
 
     app = FastAPI()
@@ -229,7 +230,8 @@ def test_a_reopen_moves_the_pending_ticket_done_to_reopened_and_a_later_merge_ma
     pack = load(path)
     from cockpitlib import prwatch
     from cockpitlib.acts import continue_ticket
-    from cockpitlib.intents import all_intents, load as load_intent
+    from cockpitlib.intents import all_intents
+    from cockpitlib.intents import load as load_intent
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import ack, create, drop
     from cockpitlib.paths import qa
@@ -477,7 +479,7 @@ def test_answer_rows_read_the_pack_s_question_modes_and_tolerate_an_older_board(
     from cockpitlib import answers
     from cockpitlib.kanban import place_card
     from cockpitlib.paths import qa
-    from tests.boards import init_db, insert_card
+    from tests.boards import insert_card
 
     ticket = f"{pack['jira_project']}-7108"
     # a done card of another kind is no answer; a card cockpit did not make (no index entry) is none either
@@ -683,7 +685,7 @@ def test_a_tracker_comment_new_or_edited_while_the_done_row_waits_is_a_note_unti
         and ticket not in trackerwatch._state()["tickets"]
         and len(trackerwatch.rows()) == 1
     )
-    second_done = create(pack, other, "ticket-done", card, "test run finished", {"numbers": ["4"]})
+    create(pack, other, "ticket-done", card, "test run finished", {"numbers": ["4"]})
     jira.issue(other)
     assert trackerwatch.watch(pack, now=3100.0)["read"] == [other]
     continue_ticket(pack, other, "again")

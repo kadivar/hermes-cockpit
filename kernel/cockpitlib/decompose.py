@@ -7,8 +7,8 @@ and the plan and makes the cards through the board."""
 import os
 
 from .errors import CockpitError
-from .store import dump_json
 from .paths import qa_of
+from .store import dump_json
 
 DEFAULT_CHAIN = (
     "work",

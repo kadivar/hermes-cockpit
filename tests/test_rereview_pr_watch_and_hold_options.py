@@ -170,8 +170,8 @@ def test_an_outdated_thread_is_no_open_question_when_the_pack_asks(env, pack_fil
     )
     me = pack["forge"]["human_login"]
     fakegh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
-    from cockpitlib.outbox import create
     from cockpitlib.intents import save
+    from cockpitlib.outbox import create
 
     opened = create(
         pack, ticket, "open-pr", "c", "o", {"repo": repo, "branch": f"work/{ticket}", "title": "mine", "body": "b"}
@@ -333,7 +333,7 @@ def test_a_bump_batch_pushes_only_to_the_prefix_the_pack_names(env, pack_file, m
     from cockpitlib.kickoff import batch_key
 
     intent = {"ticket": batch_key(pack), "payload": {"publish_as": "work/mine"}}
-    assert _bump_push_problems(pack, intent) == [f"a bump pushes only to a `dependabot/` branch, not to work/mine"]
+    assert _bump_push_problems(pack, intent) == ["a bump pushes only to a `dependabot/` branch, not to work/mine"]
     assert _bump_push_problems(pack, {**intent, "payload": {"branch": "dependabot/npm/x"}}) == []
     assert _bump_push_problems(pack, {"ticket": "OTHER-1", "payload": {"branch": "work/x"}}) == []
     assert _bump_push_problems(load(pack_file), intent) == []  # off by default
@@ -704,6 +704,7 @@ def test_the_accounts_manifest_can_ask_its_command_to_verify_each_account(env, p
 def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from dashboard.cockpit.api import router
 
     app = FastAPI()

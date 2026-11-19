@@ -13,9 +13,9 @@ from .gate import auto_publish, base_gone, closeout_returned, recard, resweep_he
 from .kanban import BoardWrites, block_reason, db_path, ticket_of
 from .lend import take_back
 from .ops import _health, _health_hold
+from .paths import qa_of
 from .slots import claim, data_ready, free_slots, warm_slot
 from .store import dump_json, read_db, write_text
-from .paths import qa_of
 
 
 def _db(pack):
@@ -657,6 +657,7 @@ def unguard(pack, now=None) -> str:
     a card guarded for two minutes goes to another seat of its kind and straight back. A kind with one seat cannot be
     handed off; its card stays and the human sees it."""
     import time
+
     from .lanes import seats_from
 
     moment = int(time.time() if now is None else now)
@@ -917,7 +918,7 @@ def unblock_published(pack) -> str:
     once, with a comment naming what left. While a named intent has not left, the card waits."""
     from .gate import publish_wait
     from .paths import watch_dir
-    from .store import read_json, write_json
+    from .store import write_json
 
     connection = _db(pack)
     if connection is None:
@@ -1022,8 +1023,8 @@ def warm_waiting(pack) -> str:
 def slot_assign(pack) -> str:
     """A ready worker or tester card whose ticket has no slot of its own (every slot taken, or its slot is the human's
     session) gets one comment saying it waits for a slot. warm-waiting gives it a slot when one frees."""
-    from .slots import read_owner, read_ticket, slot_of
     from .paths import watch_dir
+    from .slots import read_owner, read_ticket, slot_of
 
     slots = (pack.get("seats") or {}).get("slots") or 0
     path = os.path.join(watch_dir(), "slot-assign.json")
@@ -1150,7 +1151,7 @@ def run(pack) -> str:
     for name, step in STEPS:
         try:
             lines.append(f"{name}: {step(pack)}")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - one step failing is that step's line; the sweep goes on
             if _locked(exc):
                 lines.append(f"{name}: {LOCKED}")
                 continue

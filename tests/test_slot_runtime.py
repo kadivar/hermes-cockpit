@@ -188,7 +188,7 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     from cockpitlib.acts import archive_ticket, halt_ticket, resume_ticket
     from cockpitlib.intents import path_of
-    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.kanban import board_cards
     from cockpitlib.outbox import create
     from cockpitlib.paths import qa
     from cockpitlib.slots import read_owner, read_ticket, write_owner, write_ticket
@@ -243,6 +243,7 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
     assert os.path.isfile(os.path.join(checkout, "README"))
     assert any(item["id"] == card and item["status"] == "done" for item in board_cards(pack["board"]))
     import sqlite3
+
     from cockpitlib.intents import load as load_held
     from cockpitlib.kanban import db_path
 
@@ -453,6 +454,7 @@ def test_stop_clears_a_bad_runtime_record(env, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_garbage_collection_stops_an_idle_slot_runtime(env, pack_file):
     import signal
+
     from cockpitlib.slots import claim, provider_for, read_owner, start_slot_runtime, state_dir, write_owner
 
     pack = load(pack_file)
@@ -529,6 +531,7 @@ def test_the_next_up_applies_the_pack_store_rules(env, pack_file, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_reset_restores_the_provider_baseline(env, pack_file, monkeypatch):
     import signal
+
     from cockpitlib.acts import cleanup_settings, session_open
     from cockpitlib.paths import qa
     from cockpitlib.slots import NoneProvider, start_slot_runtime, state_dir, write_ticket
@@ -988,7 +991,7 @@ def test_up_reset_and_down_share_the_slot_lock(env, pack_file, monkeypatch):
     import threading
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = load(pack_file)
+    load(pack_file)
     from cockpitlib.slots import NoneProvider, lock_busy, read_owner, state_dir
 
     provider = NoneProvider()
@@ -1158,6 +1161,7 @@ def test_helpers_start_in_dependency_order_and_a_failed_dependency_stops_its_dep
     env, pack_file, monkeypatch, capsys
 ):
     import time
+
     from cockpitlib import api, helpers
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -1269,7 +1273,9 @@ def test_helpers_start_in_dependency_order_and_a_failed_dependency_stops_its_dep
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_helpers_file_that_cannot_run_is_refused_at_load(env, pack_file, tmp_path):
     import shutil
+
     import yaml
+
     from cockpitlib.errors import PackError
 
     name = os.path.basename(os.path.dirname(pack_file))
@@ -1332,6 +1338,7 @@ def test_a_helpers_file_that_cannot_run_is_refused_at_load(env, pack_file, tmp_p
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_helper_command_that_misbehaves_reads_as_failed_not_as_a_crash(env, pack_file, monkeypatch, tmp_path, capsys):
     import time
+
     from cockpitlib import helpers
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

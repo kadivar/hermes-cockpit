@@ -7,7 +7,6 @@ import io
 import json
 import os
 import sqlite3
-import subprocess
 import sys
 import time
 
@@ -15,7 +14,6 @@ import pytest
 
 from cockpitlib.errors import CockpitError, Conflict, NeedMigrate
 from cockpitlib.pack import load
-
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -541,6 +539,7 @@ def test_the_chat_runs_the_command_the_environment_names(monkeypatch):
 def test_the_chat_child_says_why_its_command_did_not_start_and_exits_127(monkeypatch, tmp_path, capfd):
     """The forked side of a terminal: in its folder, with the fork's name, and an exec that fails is told on its stderr."""
     import pty
+
     from cockpitlib import chat
 
     class Exited(Exception):
@@ -756,6 +755,7 @@ def test_a_loan_falls_back_to_its_own_hours_when_the_setting_is_missing(bare, mo
 def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
     from dashboard.cockpit.api import router
 
     app = FastAPI()
@@ -1197,11 +1197,12 @@ def test_a_card_that_waited_for_a_push_carries_on_once_when_it_is_out(bare, monk
 
 def test_a_moment_in_a_text_is_read_and_compared_in_utc():
     import datetime
+
     from cockpitlib import ops
 
     assert ops._stamp("nothing dated here") is None
     found = ops._stamp("merged at 2026-11-01T10:00:00Z by a human")
-    assert found == datetime.datetime(2026, 11, 1, 10, 0, tzinfo=datetime.timezone.utc)
+    assert found == datetime.datetime(2026, 11, 1, 10, 0, tzinfo=datetime.UTC)
     assert ops._since(None, found) is False
     assert ops._since(datetime.datetime(2026, 11, 1, 10, 0), found) is True  # a moment without a zone is UTC
     assert ops._since(datetime.datetime(2026, 11, 1, 9, 59), found) is False
@@ -1292,6 +1293,7 @@ def test_reap_counts_a_process_that_is_gone_without_being_its_child(monkeypatch)
 
 def test_stop_pid_gives_up_quietly_when_the_process_ends_between_the_signals(monkeypatch):
     import signal
+
     from cockpitlib import slots
 
     sent = []
@@ -1367,6 +1369,7 @@ def test_a_dead_holders_lock_is_cleared_and_taken(bare, monkeypatch):
 
 def test_a_release_claim_that_changed_under_the_lock_frees_nothing(bare, monkeypatch):
     import contextlib
+
     from cockpitlib import slots
 
     freed = []
@@ -1787,6 +1790,7 @@ def test_only_readable_intent_files_are_converted(bare, tmp_path):
 
 def test_rolling_back_puts_the_snapshots_board_in_place_without_the_newer_write_log(bare):
     import shutil
+
     from cockpitlib import migration
     from cockpitlib.kanban import db_path, place_card
 

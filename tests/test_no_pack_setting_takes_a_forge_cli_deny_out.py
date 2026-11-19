@@ -46,6 +46,7 @@ def test_a_forge_cli_write_is_refused_and_a_read_is_not_whichever_forge_the_pack
 ):
     import os
     import shutil
+
     import yaml
 
     folder = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))

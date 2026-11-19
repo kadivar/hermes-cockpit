@@ -69,7 +69,7 @@ def test_second_setup_fills_a_missing_seat_and_a_changed_schedule(env, pack_file
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.lanes import profile_dir
-    from cockpitlib.setup import CRON_JOBS, cron_plan, cron_schedule, job_schedule, setup, _register_crons
+    from cockpitlib.setup import CRON_JOBS, _register_crons, cron_plan, cron_schedule, job_schedule, setup
 
     setup(pack)
     soul = os.path.join(profile_dir("worker-1"), "SOUL.md")
@@ -178,7 +178,7 @@ def test_one_setup_registers_the_cron_table_and_doctor_sees_it(env, pack_file, m
     seat_jobs = json.load(open(os.path.join(seat, "cron", "jobs.json"), encoding="utf-8"))["jobs"]
     assert [job["name"] for job in seat_jobs] == ["morning-digest"]
     assert jobs["morning-digest"]["no_agent"] is False and jobs["ci-watch"]["no_agent"] is True
-    runner = subprocess.run([os.path.join(seat, "scripts", "run"), "help"], capture_output=True, text=True)
+    runner = subprocess.run([os.path.join(seat, "scripts", "run"), "help"], check=False, capture_output=True, text=True)
     assert runner.returncode == 0, runner.stderr
 
     ids = {name: job["id"] for name, job in jobs.items()}
@@ -212,6 +212,7 @@ def test_one_setup_registers_the_cron_table_and_doctor_sees_it(env, pack_file, m
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_every_seat_loads_the_plugin_and_doctor_names_one_that_does_not(env, pack_file, monkeypatch):
     import shutil
+
     import yaml
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -299,7 +300,9 @@ EXTRAS = {
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_extra_plugins_and_seat_skills_land_where_the_pack_puts_them(env, pack_file, monkeypatch, tmp_path):
     import shutil
+
     import yaml
+
     from cockpitlib.doctor import run as doctor_run
     from cockpitlib.errors import PackError
     from cockpitlib.lanes import profile_dir, seats_from
@@ -399,7 +402,9 @@ def test_extra_plugins_and_seat_skills_land_where_the_pack_puts_them(env, pack_f
 def test_a_provider_moved_off_a_kind_leaves_its_seats(env, pack_file, monkeypatch, tmp_path):
     # Two provider plugins can claim one id; a stale link left on a seat would keep claiming it after the pack moved on.
     import shutil
+
     import yaml
+
     from cockpitlib.lanes import profile_dir, seats_from
     from cockpitlib.setup import plugin_present, setup
 
@@ -432,13 +437,14 @@ def test_a_provider_moved_off_a_kind_leaves_its_seats(env, pack_file, monkeypatc
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_pack_skill_and_a_cockpit_skill_of_one_name_both_resolve(env, pack_file, monkeypatch, tmp_path):
     import shutil
+
     from cockpitlib.acts import kickoff_text
     from cockpitlib.errors import PackError
     from cockpitlib.lanes import profile_dir
-    from cockpitlib.skilllog import append, missing
     from cockpitlib.pack import find_skill, plugin_root
     from cockpitlib.paths import qa
     from cockpitlib.setup import setup
+    from cockpitlib.skilllog import append, missing
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -560,6 +566,7 @@ SEAT_RENDER = {
 def test_seats_get_the_packs_mcp_servers_and_env_and_no_secret_value(env, pack_file, monkeypatch, tmp_path):
     import shutil
     import subprocess
+
     import yaml
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -646,7 +653,9 @@ PLUGIN_BLOCKS = {
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_another_plugins_block_is_checked_by_that_plugin(env, pack_file, monkeypatch, tmp_path):
     import shutil
+
     import yaml
+
     from cockpitlib.doctor import run as doctor_run
     from cockpitlib.errors import PackError
     from cockpitlib.pack import plugin_block
@@ -680,7 +689,7 @@ def test_another_plugins_block_is_checked_by_that_plugin(env, pack_file, monkeyp
 def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    from cockpitlib.lanes import profile_dir, seats_from
+    from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import setup
 
     setup(pack)
@@ -723,10 +732,9 @@ def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file
         names.update(str(host) for host in each["refused"]["hosts"])
         names.update(str(store["name"]) for store in each["stores"])
     names.discard("master")
-    import re
-
     # Cockpit's own soul text names no adopter. A pack's soul additions may; they are its own words.
     import glob
+    import re
 
     for path in glob.glob(os.path.join(ROOT, "souls", "*.md")):
         text = open(path, encoding="utf-8").read()
@@ -736,7 +744,9 @@ def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_seat_carries_the_packs_settings_under_the_ones_cockpit_owns(env, pack_file, monkeypatch, tmp_path):
     import shutil
+
     import yaml
+
     from cockpitlib.errors import PackError
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import seat_drift, setup
@@ -802,7 +812,7 @@ def test_a_seat_carries_the_packs_settings_under_the_ones_cockpit_owns(env, pack
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_seat_soul_carries_the_packs_text_and_a_rerender_brings_it_back(env, pack_file, monkeypatch, tmp_path):
     import shutil
-    from cockpitlib.cli import main
+
     from cockpitlib.errors import CockpitError
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import ROOT_SOUL_BEGIN, seat_drift, setup
@@ -863,6 +873,7 @@ def test_a_seat_soul_carries_the_packs_text_and_a_rerender_brings_it_back(env, p
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_seat_memory_starts_from_the_packs_seed_and_keeps_what_the_lane_wrote(env, pack_file, monkeypatch, tmp_path):
     import shutil
+
     from cockpitlib.lanes import profile_dir
     from cockpitlib.setup import KERNEL_SEED, setup
 
@@ -1027,7 +1038,8 @@ def test_a_seat_raised_in_the_settings_is_set_up_the_same_as_one_the_pack_declar
     say so — the config promised something the seat could not reach.
     """
     from cockpitlib.lanes import profile_dir, seats_from
-    from cockpitlib.settings import ensure_seat_profiles, load as settings_load, save
+    from cockpitlib.settings import ensure_seat_profiles, save
+    from cockpitlib.settings import load as settings_load
     from cockpitlib.setup import setup
 
     plugged = _plugged(pack_file, tmp_path)
@@ -1055,7 +1067,9 @@ def test_a_seat_raised_in_the_settings_is_set_up_the_same_as_one_the_pack_declar
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_an_hh_mm_time_gives_the_cron_its_minute_and_a_bad_time_is_refused(env, pack_file, tmp_path):
     import shutil
+
     import yaml
+
     from cockpitlib.errors import PackError
     from cockpitlib.setup import cron_schedule
     from cockpitlib.window import clock
@@ -1087,7 +1101,9 @@ def test_named_prompts_fill_souls_and_kickoff_text_and_a_missing_one_turns_docto
     env, pack_file, monkeypatch, tmp_path
 ):
     import shutil
+
     import yaml
+
     from cockpitlib.errors import PackError
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -1136,6 +1152,7 @@ def test_named_prompts_fill_souls_and_kickoff_text_and_a_missing_one_turns_docto
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_two_seats_of_every_role_render_every_seat(env, pack_file, monkeypatch, tmp_path):
     import shutil
+
     import yaml
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -1164,7 +1181,9 @@ def test_two_seats_of_every_role_render_every_seat(env, pack_file, monkeypatch, 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_advisories_block_and_its_schedule_come_from_the_pack(env, pack_file, tmp_path):
     import shutil
+
     import yaml
+
     from cockpitlib.errors import PackError
     from cockpitlib.setup import cron_schedule
 
@@ -1201,7 +1220,9 @@ def test_the_advisories_block_and_its_schedule_come_from_the_pack(env, pack_file
 def test_the_daily_standup_note_is_on_by_default_and_the_pack_can_turn_it_off(env, pack_file, monkeypatch, tmp_path):
     """standup_enabled: false — no cron job (one a setup made before is removed), no draft, no Inbox row."""
     import shutil
+
     import yaml
+
     from cockpitlib.errors import CockpitError, PackError
     from cockpitlib.ops import standup_draft
     from cockpitlib.setup import CRON_JOBS, cron_plan, cron_schedule, standup_enabled
@@ -1241,7 +1262,9 @@ def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_depen
     # it two in a row; one session elsewhere is a fallback or a /model switch, and a delegated child may run elsewhere.
     import sqlite3
     import time
+
     import yaml
+
     from cockpitlib import doctor
     from cockpitlib.lanes import profile_dir, seats_from
     from cockpitlib.setup import setup
@@ -1420,6 +1443,7 @@ def test_the_plugins_helper_says_which_requirements_hermes_has(monkeypatch, caps
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_pack_that_still_names_more_worker_branch_prefixes_is_refused(pack_file, tmp_path):
     import shutil
+
     from cockpitlib.errors import PackError
 
     key = "worker_branch_prefixes"
@@ -1446,6 +1470,7 @@ def test_a_card_model_names_its_effort_whatever_provider_runs_the_lane(env, monk
     """`model@reasoning_effort=high` on a card (a supervisor card model) runs at that effort on any provider: a
     pack that moves its seats from one provider to another keeps its plan cards at high effort."""
     import sqlite3
+
     from cockpitlib.kanban import db_path, place_card
 
     pack = load(PACKS[0])

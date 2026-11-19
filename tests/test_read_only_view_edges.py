@@ -266,7 +266,7 @@ def test_a_file_that_cannot_be_read_says_so_in_its_place(tmp_path):
 
 
 def test_the_plan_one_liner_is_its_change_line_else_the_first_line_of_its_brief(monkeypatch):
-    import cockpitlib.plan as plan
+    from cockpitlib import plan
 
     monkeypatch.setattr(
         plan,
@@ -369,7 +369,7 @@ def test_the_brief_lists_what_was_checked_and_what_a_push_touches():
 
 
 def test_the_brief_of_a_finished_ticket_tells_what_shipped_and_its_trail(monkeypatch):
-    import cockpitlib.plan as plan
+    from cockpitlib import plan
 
     monkeypatch.setattr(
         plan, "show", lambda _ticket: "**Change in one line:** Trim the export\n## Brief\nwords\n## Verify\nrun\n"
@@ -385,7 +385,7 @@ def test_the_brief_of_a_finished_ticket_tells_what_shipped_and_its_trail(monkeyp
 
 
 def test_an_enriched_intent_renders_a_tracker_document_and_keeps_its_receipt_lines(tmp_path, monkeypatch):
-    import cockpitlib.paths as paths
+    from cockpitlib import paths
 
     body = tmp_path / "001-body.json"
     body.write_text(
@@ -452,7 +452,7 @@ def test_evidence_files_are_listed_by_kind_without_the_hidden_ones(tmp_path, mon
 
 
 def test_a_ticket_folder_is_found_however_its_case_was_written(tmp_path, monkeypatch):
-    import cockpitlib.paths as paths
+    from cockpitlib import paths
 
     (tmp_path / "acme-7").mkdir()
     monkeypatch.setattr(paths, "qa", lambda: str(tmp_path))
@@ -488,7 +488,7 @@ def test_a_results_table_without_a_scenario_column_still_gives_its_rows_dates_an
 
 
 def test_the_qa_index_skips_underscore_folders_and_loose_files(tmp_path, monkeypatch):
-    import cockpitlib.paths as paths
+    from cockpitlib import paths
 
     (tmp_path / "_archive" / "test_run_001").mkdir(parents=True)
     (tmp_path / "README.md").write_text("notes\n", encoding="utf-8")
@@ -521,8 +521,7 @@ def test_a_media_file_past_the_limit_is_not_inlined(tmp_path, monkeypatch):
 
 
 def test_the_jobs_list_survives_a_board_without_events_and_an_intent_with_no_readable_time(tmp_path, monkeypatch):
-    import cockpitlib.intents as intents
-    import cockpitlib.kanban as kanban
+    from cockpitlib import intents, kanban
 
     board = tmp_path / "kanban.db"
     connection = sqlite3.connect(str(board))
@@ -594,7 +593,7 @@ def _board(path, tables):
 
 
 def test_the_plan_clock_ignores_an_advisor_time_it_cannot_read_and_a_board_without_events(tmp_path, monkeypatch):
-    import cockpitlib.advise as advise
+    from cockpitlib import advise
 
     monkeypatch.setattr(plangate, "_card", lambda _pack, _card: {"ticket": "ACME-1"})
     monkeypatch.setattr(
@@ -612,8 +611,7 @@ def test_the_plan_clock_ignores_an_advisor_time_it_cannot_read_and_a_board_witho
 
 
 def test_a_go_counts_only_after_the_plan_was_asked_and_a_board_without_comments_never_says_ok(tmp_path, monkeypatch):
-    import cockpitlib.advise as advise
-    import cockpitlib.kanban as kanban
+    from cockpitlib import advise, kanban
 
     monkeypatch.setattr(plangate, "_card", lambda _pack, _card: {"ticket": "ACME-1"})
     monkeypatch.setattr(
@@ -642,9 +640,7 @@ def test_a_go_counts_only_after_the_plan_was_asked_and_a_board_without_comments_
 
 @pytest.fixture
 def note(tmp_path, monkeypatch):
-    import cockpitlib.outbox as outbox
-    import cockpitlib.paths as paths
-    import cockpitlib.worktree as worktree
+    from cockpitlib import outbox, paths, worktree
 
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     repo = tmp_path / "wt" / "api"
@@ -737,8 +733,7 @@ class _FakePlan:
 
 @pytest.fixture
 def fake_plan(monkeypatch):
-    import cockpitlib.settings as settings
-    from cockpitlib import pace
+    from cockpitlib import pace, settings
 
     class Source(_FakePlan):
         pass
@@ -806,8 +801,7 @@ def test_pace_answers_with_the_error_when_the_plan_read_fails_or_reads_nothing(f
 
 
 def test_a_pack_whose_quota_limit_cannot_be_read_gets_the_blank_answer_with_why(monkeypatch):
-    import cockpitlib.settings as settings
-    from cockpitlib import pace
+    from cockpitlib import pace, settings
 
     def broken(_pack):
         raise CockpitError("budget is not a mapping")
@@ -832,9 +826,7 @@ def test_days_that_are_not_numbers_are_refused_by_name():
 
 
 def test_the_max_plan_source_skips_a_window_without_a_reset_and_dates_a_stale_read(tmp_path, monkeypatch):
-    import cockpitlib.paths as paths
-    import cockpitlib.usage as usage
-    from cockpitlib import pace
+    from cockpitlib import pace, paths, usage
 
     now = 1767225600.0
     read = {
@@ -873,8 +865,7 @@ def test_the_max_plan_source_skips_a_window_without_a_reset_and_dates_a_stale_re
 
 
 def test_card_runs_are_counted_from_the_board_and_a_board_that_cannot_be_read_counts_none(tmp_path, monkeypatch):
-    import cockpitlib.kanban as kanban
-    from cockpitlib import pace
+    from cockpitlib import kanban, pace
 
     board = tmp_path / "kanban.db"
     monkeypatch.setattr(kanban, "db_path", lambda _slug: str(board))
@@ -922,6 +913,7 @@ def _connected(fake, dry_run=False):
 
 def test_a_rest_answer_that_is_not_json_reads_as_empty(monkeypatch):
     import urllib.request
+
     from cockpitlib.tracker import JiraTracker
 
     monkeypatch.setenv("T_EMAIL", "human@example.test")
@@ -1137,10 +1129,7 @@ def test_only_readable_fresh_lists_say_who_owns_a_ticket_or_a_pr(owner_files):
 
 @pytest.fixture
 def asking_card(tmp_path, monkeypatch):
-    import cockpitlib.acts as acts
-    import cockpitlib.kanban as kanban
-    import cockpitlib.skilllog as skilllog
-    from cockpitlib import asks
+    from cockpitlib import acts, asks, kanban, skilllog
 
     board = tmp_path / "kanban.db"
     _board(board, []).close()

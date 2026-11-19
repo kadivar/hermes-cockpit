@@ -70,7 +70,7 @@ def freeze(clock: Clock) -> None:
 
         @classmethod
         def utcnow(cls):
-            return cls.fromtimestamp(clock.now, datetime.timezone.utc).replace(tzinfo=None)
+            return cls.fromtimestamp(clock.now, datetime.UTC).replace(tzinfo=None)
 
         @classmethod
         def today(cls):
@@ -86,7 +86,7 @@ def libraries() -> None:
     for name in ("yaml", "jsonschema", "pydantic", "fastapi", "httpx"):
         try:
             importlib.import_module(name)
-        except Exception:  # noqa: BLE001 - a kernel that does not use one does not need it
+        except Exception:  # noqa: BLE001, S112 - a kernel that does not use one does not need it
             continue
 
 
@@ -210,7 +210,7 @@ class Capture:
             return {"bytes": len(value), "sha256": hashlib.sha256(value).hexdigest()}
         if value is None or isinstance(value, (bool, int, float)):
             return value
-        if hasattr(value, "pattern") and isinstance(getattr(value, "pattern"), str):
+        if hasattr(value, "pattern") and isinstance(value.pattern, str):
             return {"pattern": self.scrub(value.pattern)}
         return self.scrub(repr(value))
 

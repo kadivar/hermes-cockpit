@@ -90,6 +90,7 @@ def test_slot_warm_holds_the_lock_and_stores_must_be_present(bare):
 
 def test_gate_refuses_a_second_run_and_hides_known_failures(env, monkeypatch):
     import subprocess
+
     from cockpitlib import gates as gate_mod
     from cockpitlib.gates import gates_dir, run_gates
 
@@ -119,10 +120,10 @@ def test_gate_refuses_a_second_run_and_hides_known_failures(env, monkeypatch):
 
 
 def test_privileged_lend_and_authenticator_seed(env, monkeypatch):
-    from tests.test_vault import seal_ephemeral
     from cockpitlib.ops import vault_put
     from cockpitlib.pack import load
     from cockpitlib.vault import _items, login_metadata
+    from tests.test_vault import seal_ephemeral
 
     with pytest.raises(CockpitError, match="not sealed"):
         approve("card-1", "tester-1")
@@ -216,7 +217,7 @@ def test_pack_policy_plan_once_and_write_fence(env, monkeypatch):
 
     with pytest.raises(CockpitError, match="not ready"):
         session_open(pack_stores, 1, "TASK-100")
-    import cockpitlib.lanes as lanes
+    from cockpitlib import lanes
 
     real_seats = lanes.seats_from
     monkeypatch.setattr(lanes, "seats_from", lambda _pack: (_ for _ in ()).throw(RuntimeError("no seats")))
@@ -240,9 +241,10 @@ def test_pack_policy_plan_once_and_write_fence(env, monkeypatch):
     assert check_bound(f"echo ok > {scratch}/note.txt") == ""
     assert check_bound("echo allowed stays") == ""
     assert check_bound("curl https://secret.example") == "blocked"
-    from dashboard.cockpit.api import router
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
+
+    from dashboard.cockpit.api import router
 
     app = FastAPI()
     app.include_router(router)
@@ -252,6 +254,7 @@ def test_pack_policy_plan_once_and_write_fence(env, monkeypatch):
 
 def test_housekeeping_runs_every_step_and_bumps_do_not_double_start(env):
     import sqlite3
+
     from cockpitlib.acts import _noise_only, audit_bumps, release_bumps, take_bumps
     from cockpitlib.housekeeping import run
     from cockpitlib.kanban import db_path
@@ -281,7 +284,7 @@ def test_housekeeping_runs_every_step_and_bumps_do_not_double_start(env):
     assert "warm-waiting: 1" in detail
     assert _noise_only(["docs/readme.md"])
     assert not _noise_only(["src/app.ts"])
-    from cockpitlib.acts import bumps_path, _write
+    from cockpitlib.acts import _write, bumps_path
 
     _write(bumps_path(), {"repos": {"api": [{"number": 4, "sha": "abc"}]}, "started": {}, "dismissed": {}})
     take_bumps(pack, "api", "card-a", [4])

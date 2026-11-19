@@ -11,7 +11,7 @@ from cockpitlib.advisories import sources
 
 
 def stamp(days=0) -> str:
-    return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).isoformat()
+    return (datetime.datetime.now(datetime.UTC) - datetime.timedelta(days=days)).isoformat()
 
 
 def stack(root, pack) -> dict:
@@ -133,7 +133,7 @@ def feeds(pack, fail=()):
         if url == sources.NODE_FEED:
             return (
                 f"<rss><channel><item><title>Node.js 22 security release ({name})</title><link>https://nodejs.org/en/blog/{name}</link>"
-                f"<pubDate>{datetime.datetime.now(datetime.timezone.utc).strftime('%a, %d %b %Y %H:%M:%S +0000')}</pubDate></item></channel></rss>"
+                f"<pubDate>{datetime.datetime.now(datetime.UTC).strftime('%a, %d %b %Y %H:%M:%S +0000')}</pubDate></item></channel></rss>"
             )
         if url == f"https://nodejs.org/en/blog/{name}":
             return "<html><script>x</script><p>Node.js v22.9.1 releases are now available. Severity high. CVE-2026-2222</p></html>"

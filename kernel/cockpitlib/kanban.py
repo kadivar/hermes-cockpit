@@ -51,7 +51,7 @@ def card_flow(title: str) -> str:
 
 
 # Cockpit's own card kinds (registry.CARD_KINDS): the kernel's wording and each kind's flow.
-from .registry import CARD_KINDS
+from .registry import CARD_KINDS  # noqa: E402 - kept beside the tables it fills
 
 TITLES = {kind: entry["title"] for kind, entry in CARD_KINDS.items()}
 KIND_FLOWS = {kind: entry["flow"] for kind, entry in CARD_KINDS.items()}

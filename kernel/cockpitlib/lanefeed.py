@@ -17,6 +17,7 @@ import os
 import re
 import sqlite3
 import time
+
 from .store import read_db
 
 TAIL_BYTES = 64 * 1024

@@ -22,7 +22,6 @@ def test_a_lane_cannot_hold_or_drop(env, pack_file, monkeypatch, capsys):
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     repo = pack["repos"]["repos"][0]["name"]
     assert repo != other["repos"]["repos"][0]["name"]
-    from cockpitlib.cli import main
     from cockpitlib.intents import load as load_intent
     from cockpitlib.outbox import create
 
@@ -142,7 +141,8 @@ def test_an_intent_counts_only_the_skills_its_own_lane_loaded(env, pack_file, mo
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     repo = pack["repos"]["repos"][0]["name"]
-    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute
@@ -298,7 +298,6 @@ def test_an_intent_counts_only_the_skills_its_own_lane_loaded(env, pack_file, mo
 
     # The command line names the lane that ran it.
     monkeypatch.setenv("COCKPIT_LANE", "reviewer")
-    from cockpitlib.cli import main
     import contextlib
 
     printed = io.StringIO()
@@ -780,8 +779,8 @@ def test_stage_two_submits_or_discards_a_pending_review(env, pack_file, monkeypa
     from cockpitlib.intents import load as load_intent
     from cockpitlib.intents import save
     from cockpitlib.outbox import create, endorse
-    from cockpitlib.publish import discard_pending, execute, forge_for
     from cockpitlib.paths import workspace
+    from cockpitlib.publish import discard_pending, execute, forge_for
     from tests import fakegh
 
     full = f"{pack['github_org']}/{repo}"
@@ -918,13 +917,12 @@ def test_a_sha_mismatch_does_not_publish(env, pack_file, monkeypatch):
     name = pack["repos"]["repos"][0]["name"]
     assert name != other["repos"]["repos"][0]["name"]
     from cockpitlib.ops import worktree_add
-    from cockpitlib.outbox import create, endorse
-    from cockpitlib.outbox import amend
+    from cockpitlib.outbox import amend, create, endorse
     from cockpitlib.publish import execute
     from cockpitlib.worktree import head_of
     from tests import fakegh
 
-    source = env["root"] / "repos" / name
+    env["root"] / "repos" / name
     worktree_add(pack, "TASK-1004", name)
     checkout = env["root"] / "wt" / "TASK-1004" / name
     branch = subprocess.check_output(["git", "-C", str(checkout), "branch", "--show-current"], text=True).strip()
@@ -962,10 +960,10 @@ def test_publish_refuses_a_finding_that_cites_an_unread_line(env, pack_file, mon
     repo = pack["repos"]["repos"][0]["name"]
     assert repo != other["repos"]["repos"][0]["name"]
     from cockpitlib.egress import check_tool
+    from cockpitlib.intents import load as load_intent
     from cockpitlib.outbox import amend, create, endorse, lines_read, note_read
     from cockpitlib.paths import qa
     from cockpitlib.publish import execute
-    from cockpitlib.intents import load as load_intent
     from tests import fakegh
 
     ticket = "TASK-884"
@@ -1066,7 +1064,8 @@ def test_treat_keeps_the_checkout_and_amends_existing_intents(env, pack_file, mo
     name = pack["repos"]["repos"][0]["name"]
     assert name != other["repos"]["repos"][0]["name"]
     from cockpitlib.acts import treat_pr
-    from cockpitlib.intents import all_intents, load as load_intent
+    from cockpitlib.intents import all_intents
+    from cockpitlib.intents import load as load_intent
     from cockpitlib.outbox import create, endorse
 
     source = env["root"] / "repos" / name

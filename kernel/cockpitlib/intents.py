@@ -9,9 +9,8 @@ import os
 import re
 
 from .errors import CockpitError, Conflict, UsageError
-from .paths import outbox
+from .paths import outbox, outbox_of
 from .store import claim, locked, log, read_json, refuse_claimed, unclaim, write_bytes, write_json
-from .paths import outbox_of
 
 TYPES = [
     "push-branch",

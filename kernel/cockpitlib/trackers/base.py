@@ -129,7 +129,7 @@ def moment(value):
     except ValueError:
         return None
     if found.tzinfo is None:
-        found = found.replace(tzinfo=datetime.timezone.utc)
+        found = found.replace(tzinfo=datetime.UTC)
     return found.timestamp()
 
 
@@ -199,7 +199,7 @@ class Tracker:
         for key in keys:
             try:
                 found[key] = self.status(key)
-            except Exception:  # noqa: BLE001 - a ticket that cannot be read is one without a status, whatever went wrong
+            except Exception:  # noqa: BLE001, S112 - a ticket that cannot be read is one without a status, whatever went wrong
                 continue
         return found
 

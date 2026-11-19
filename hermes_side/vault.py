@@ -168,7 +168,7 @@ def main() -> int:
     for op in request.get("ops") or []:
         try:
             results.append(OPS[op["op"]](op))
-        except Exception as exc:  # Hermes's VaultError and the like: the op answers, the batch goes on
+        except Exception as exc:  # noqa: BLE001 - Hermes's VaultError and the like: the op answers, the batch goes on
             results.append({"error": str(exc)})
     print(json.dumps({"results": results}))
     return 0

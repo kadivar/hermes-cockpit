@@ -13,7 +13,6 @@ import subprocess
 import pytest
 
 from cockpitlib import cli, doctor, hermesrt, hookprobe
-from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
 
 
@@ -155,7 +154,7 @@ def test_a_newer_minor_whose_probe_cannot_run_fails_exactly_as_before(newer, mon
 def test_a_newer_minor_fails_when_the_recorded_contract_is_not_there_to_compare_with(
     newer, monkeypatch, tmp_path, text
 ):
-    import cockpitlib.paths as paths
+    from cockpitlib import paths
 
     monkeypatch.setattr(paths, "PLUGIN_ROOT", str(tmp_path))  # an install that does not ship tests/contract
     if text is not None:
@@ -269,7 +268,7 @@ def test_the_helper_puts_hermess_own_dispatch_back_and_reports_a_part_it_could_n
     spec = importlib.util.spec_from_file_location("hookprobe_helper", os.path.join(ROOT, "hermes_side", "hookprobe.py"))
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
-    import hermes_cli.lifecycle as lifecycle
+    from hermes_cli import lifecycle
 
     real = lifecycle.invoke_hook
     found = helper._pre_tool_call()

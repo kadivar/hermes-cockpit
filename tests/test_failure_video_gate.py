@@ -76,7 +76,7 @@ def test_a_fail_row_needs_a_playable_video_before_the_run_card_closes(env, pack_
     assert f'cockpit record start --session "tester-1-{ticket}"' in refused and "cockpit record stop" in refused
     assert os.path.basename(run) in refused and "video: not possible" in refused
     # the human's go on the review is refused too, and the Inbox offers Send back
-    review = f"Run 001 ready for your review: 1 pass, 2 fail"
+    review = "Run 001 ready for your review: 1 pass, 2 fail"
     assert run_not_ready(pack, ticket, review, card=card) == ["3·video", "5·video"]
     assert run_not_ready(pack, ticket, review) == []  # without the card: no kind to tell, as before
     _block(pack, card, review)

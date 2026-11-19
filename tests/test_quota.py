@@ -169,7 +169,7 @@ def test_a_stale_window_past_its_reset_no_longer_gates_and_a_partial_read_keeps_
     import datetime
 
     start = 4_000_000_000.0
-    soon = datetime.datetime.fromtimestamp(start + 3600, datetime.timezone.utc).isoformat()  # within the next day
+    soon = datetime.datetime.fromtimestamp(start + 3600, datetime.UTC).isoformat()  # within the next day
     _usage(
         {
             worked: {
