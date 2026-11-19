@@ -596,8 +596,29 @@ def _announce(pack, intent, url: str) -> None:
     save(intent)
 
 
+def _reread(intent) -> bool:
+    """The row says what its file says now. True when the file had changed since the row was read: only a row that was
+    read from its file is compared (one built in memory has nothing to differ from)."""
+    from .intents import load
+    seen = getattr(intent, "seen", None)
+    if seen is None:
+        return False
+    try:
+        now = load(intent["id"])
+    except FileNotFoundError:
+        return False   # gone: the publisher refuses it in its own words
+    if now.seen == seen:
+        return False
+    intent.clear()
+    intent.update(now)
+    intent.seen = now.seen
+    return True
+
+
 def publish_all(rows, forge, confirms=None, pack=None) -> list:
-    """Send ready intents in order, each confirmed by its own id echoed back. Stop at the first refusal."""
+    """Send ready intents in order, each confirmed by its own id echoed back. Stop at the first refusal. Each row is
+    read again just before its turn: publishing one row may publish another of the batch first (the move a later move
+    needs), and that one is then not sent a second time; its receipt is the one it was published with."""
     done = []
     echoed = confirms or {}
     by_id = {row["id"]: row for row in rows}
@@ -605,11 +626,12 @@ def publish_all(rows, forge, confirms=None, pack=None) -> list:
     for intent in rows:
         if echoed.get(intent["id"]) != intent["id"]:
             raise CockpitError("confirm must echo the id")
+        left = _reread(intent) and str(intent.get("status")).startswith("published") and (intent.get("receipt") or {}).get("ok")
         try:
-            receipt = execute(intent, forge, by_id=by_id, pack=pack)
+            receipt = intent["receipt"] if left else execute(intent, forge, by_id=by_id, pack=pack)
         except CockpitError as exc:
             receipt = {"ok": False, "error": str(exc), "id": intent["id"]}
-        if receipt.get("ok"):
+        if receipt.get("ok") and not left:
             save(intent)
         done.append(receipt)
         if not receipt.get("ok"):
