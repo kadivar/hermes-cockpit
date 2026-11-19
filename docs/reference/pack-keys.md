@@ -327,8 +327,8 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 |---|---|---|---|---|---|
 | `tracker` | map | security |  | The tracker cockpit writes to and how it signs in. | `{"kind": "connector"}` |
 | `tracker.kind` | str | one of `connector`, `rest`, `jira`, `command`; security | `"connector"`; `"command"` when `tracker.command` is set (also when empty or 0) | How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name for it) or the pack's command. | `jira` |
-| `tracker.url` | url | older spelling: `jira_url`; security | the value of `jira_url` | The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack gives it here or as jira_url. | `https://tracker.example.test` |
-| `tracker.project` | str | older spelling: `jira_project` | the value of `jira_project` | The tracker project key new tickets and the bump batch's ticket are made under; a pack gives it here or as jira_project. | `TASK` |
+| `tracker.url` | url | older spelling: `jira_url`; security | the value of `jira_url` (also when empty or 0) | The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack gives it here or as jira_url. | `https://tracker.example.test` |
+| `tracker.project` | str | older spelling: `jira_project` | the value of `jira_project` (also when empty or 0) | The tracker project key new tickets and the bump batch's ticket are made under; a pack gives it here or as jira_project. | `TASK` |
 | `tracker.auth_env` | list | security |  | The two environment names that hold the email and the API token of a REST tracker. | `["TRACKER_EMAIL", "TRACKER_AUTH"]` |
 | `tracker.issue_type` | str |  | `"Task"` (also when empty or 0) | The issue type of a ticket an intent creates without naming one. | `Task` |
 | `tracker.command` | argv | security |  | The pack's own tracker command ({pack} filled in), which receives each intent. | `["{pack}/bin/tracker"]` |

@@ -287,7 +287,7 @@ def spelling_conflicts(pack) -> list:
 def forge_org(pack):
     """The forge organisation the pack's repos live under, whichever spelling the pack gave it in."""
     pack = pack or {}
-    if "github_org" in pack:
+    if pack.get("github_org"):   # an older key written with no value is an absent key
         return pack["github_org"]
     return (pack.get("forge") or {}).get("org") or ""
 
@@ -295,7 +295,7 @@ def forge_org(pack):
 def tracker_url(pack):
     """The tracker's base URL as the pack wrote it, whichever spelling the pack gave it in."""
     pack = pack or {}
-    if "jira_url" in pack:
+    if pack.get("jira_url"):
         return pack["jira_url"]
     return (pack.get("tracker") or {}).get("url") or ""
 
@@ -303,7 +303,7 @@ def tracker_url(pack):
 def tracker_project(pack):
     """The tracker project key, whichever spelling the pack gave it in."""
     pack = pack or {}
-    if "jira_project" in pack:
+    if pack.get("jira_project"):
         return pack["jira_project"]
     return (pack.get("tracker") or {}).get("project") or ""
 

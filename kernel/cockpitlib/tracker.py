@@ -23,8 +23,9 @@ from .pack import tracker_project, tracker_url
 
 def _config(pack) -> dict:
     tracker = dict((pack or {}).get("tracker") or {})
-    tracker.setdefault("url", tracker_url(pack) or "")
-    tracker.setdefault("project", tracker_project(pack) or "")
+    for field, other in (("url", tracker_url), ("project", tracker_project)):
+        if not tracker.get(field):   # a key written with no value is an absent key, never the text "None"
+            tracker[field] = other(pack) or ""
     tracker["url"] = str(tracker["url"]).rstrip("/")
     return tracker
 

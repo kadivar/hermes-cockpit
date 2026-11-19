@@ -1511,7 +1511,10 @@
         },
         "project": {
           "description": "The tracker project key new tickets and the bump batch's ticket are made under; a pack gives it here or as jira_project.",
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "summary_max": {
           "description": "The longest summary a created ticket may have.",
@@ -1520,7 +1523,10 @@
         },
         "url": {
           "description": "The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack gives it here or as jira_url.",
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
