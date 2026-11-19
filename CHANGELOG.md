@@ -24,6 +24,8 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 - **Hashed lock files** (`requirements.lock`, `requirements-test.lock`, written by `scripts/lock`): CI, a release and
   the self-update install from them, every file checked against its recorded hash. `jsonschema` and `httpx` moved to
   the `test` extra: no run-time code imports them.
+- **Updates can require a signed tag** (opt-in): with signers named in a tracked `UPDATE-SIGNERS` file or in
+  `COCKPIT_UPDATE_SIGNERS`, only a tag one of them signed is offered and applied. Without them nothing changes.
 - **An update pre-flight.** The incoming commit is run against the live pack before the checkout moves, and an update
   that would change a setting's value without declaring it is refused.
 - **`scripts/replay`** proves that a new kernel reads an installation's real records exactly as the running one does.

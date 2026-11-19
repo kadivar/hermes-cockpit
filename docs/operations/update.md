@@ -44,6 +44,35 @@ reported on the update's result (`pip failed: …`) and the update stands.
 commit and its head: one that origin does not have, or one behind the checkout, is refused with the reason. It passes the
 same pre-flight, and afterwards the page and the Inbox row count what is still ahead.
 
+## Requiring a signed tag
+
+By default an update is the head of the branch the checkout follows, and what vouches for it is the one remote it came
+from. An installation can ask for more: **name signers, and from then on an update is a tag one of them signed, and
+nothing else.** It is off until you turn it on, in one of two ways:
+
+- a tracked file `UPDATE-SIGNERS` at the root of the **installed** tree, in the format of ssh's allowed signers (one
+  `<principal> <key type> <public key>` per line). It is read from the installed commit, never from the tree an update
+  would bring: a candidate cannot vouch for itself. A release that changes the file must itself be signed by a signer
+  the installed file names, and the new file counts from the next update on;
+- the environment variable `COCKPIT_UPDATE_SIGNERS`, naming such a file, or a GPG keyring folder (a `GNUPGHOME` that
+  holds the public keys you accept). It wins over the tracked file. A name that leads nowhere refuses every check and
+  update, so a typing error is not an open door. Set it where the update runs: your shell for `cockpit update`, and the
+  gateway's environment for the hourly check and the Settings page.
+
+With signers named:
+
+- `cockpit update check` fetches the branch and the tags and offers the furthest tag ahead that verifies
+  (`git verify-tag` against those signers). The record names the tag and counts the commits beyond it that no signed
+  tag covers (`unsigned_ahead`); those are not an update and raise no Inbox row.
+- `cockpit update apply` moves to that tag; `--to <tag>` moves to the tag named, which must verify too. A commit hash
+  is not accepted for `--to` in this mode.
+- An unsigned head, a plain tag, a tag signed with a key that is not listed, and a signature of the other kind (PGP
+  with ssh signers, ssh with a keyring) are refused, each with the reason. The checkout stays where it was.
+
+The pre-flight below still runs on the tag's commit. `rollback` is not affected: it only goes back to commits this
+installation already ran. To sign a release tag with an ssh key:
+`git -c gpg.format=ssh -c user.signingkey=~/.ssh/release.pub tag -s v1.2.3 -m v1.2.3`.
+
 ## The pre-flight
 
 A pack that fails to load stops every lane, so an update is checked against the live pack before the checkout moves.

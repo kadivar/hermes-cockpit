@@ -114,6 +114,14 @@ the lanes behaving.
 commit, runs **that commit's own** `pack check` against the live pack, compares the effective settings, and refuses the
 update when either fails. No flag skips it. See [operations/update.md](operations/update.md).
 
+**What an update trusts.** By default, one thing: the remote the checkout follows. Whoever can push to that branch, or
+answer for that address, decides what the next update is; the pre-flight checks that the code loads your pack, not who
+wrote it. An installation can add a second thing, a signature: with signers named (a tracked `UPDATE-SIGNERS` file in the
+installed tree, or `COCKPIT_UPDATE_SIGNERS`), an update is only ever a tag one of those signers signed, verified before
+the checkout moves, and the signers are read from the installed tree, never from the incoming one. It is opt-in; see
+[operations/update.md](operations/update.md#requiring-a-signed-tag). Dependencies are installed from a hashed lock file
+when the tree carries one.
+
 `hermes plugins update` and a manual `git pull` in the plugin folder **bypass** that pre-flight. So does anything else
 that moves the checkout. Use `cockpit update apply`.
 

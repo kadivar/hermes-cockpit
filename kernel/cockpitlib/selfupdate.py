@@ -24,6 +24,8 @@ CHECK_EVERY = 3600
 PREFLIGHT_TIMEOUT = 120
 FLOOR_FILE = "UPDATE-FLOOR"            # tracked, at the root: its first line is the commit a rollback never goes below
 CHANGES_FILE = "UPDATE-CHANGES.json"   # in a release's tree: {"effective_changes": [key, ...]}, the pack values it changes on purpose
+SIGNERS_FILE = "UPDATE-SIGNERS"        # tracked, at the root of the INSTALLED tree: ssh allowed signers; then only a signed tag is an update
+SIGNERS_ENV = "COCKPIT_UPDATE_SIGNERS"  # or this: a file of ssh allowed signers, or a GPG keyring folder
 LOCK_FILE = "requirements.lock"       # tracked, at the root: the run-time dependencies, each file with its hash (scripts/lock)
 PYCACHE_ROOTS = ("kernel/cockpitlib", "kernel/cockpitlib/advisories", "dashboard/cockpit", "hooks", "hermes_side")
 
@@ -34,9 +36,10 @@ def _root(root: str = "") -> str:
     return root or os.environ.get("COCKPIT_PLUGIN_ROOT") or PLUGIN_ROOT
 
 
-def _git(root: str, *args, timeout: int = 120) -> subprocess.CompletedProcess:
+def _git(root: str, *args, timeout: int = 120, env=None) -> subprocess.CompletedProcess:
     try:
-        return subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, timeout=timeout, check=False, stdin=subprocess.DEVNULL)
+        return subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, timeout=timeout, check=False, stdin=subprocess.DEVNULL,
+                              env=env)
     except subprocess.TimeoutExpired as exc:
         raise CockpitError(f"git {args[0]} timed out") from exc
 
@@ -75,6 +78,7 @@ def _write_check(data: dict) -> None:
 
 
 KEPT = ("previous", "rolled_back_from")
+SIGNED = ("tag", "unsigned_ahead", "signers")   # in the record only when signers are named: the tag offered, what is ahead of it
 
 
 def _kept(root: str, head: str) -> dict:
@@ -113,6 +117,72 @@ def remote_branch(root: str) -> str:
     return "master"
 
 
+def _signers(root: str):
+    """Who may sign an update, or None when nobody is named (then an update is the branch's head, as it always was).
+    {kind: ssh | gpg, path, source}. The environment names a file of ssh allowed signers or a GPG keyring folder; else
+    the installed commit's own SIGNERS_FILE counts, read from that commit and never from the tree an update would bring:
+    a candidate cannot vouch for itself. A name that leads nowhere refuses, so a typing error is not an open door."""
+    named = os.environ.get(SIGNERS_ENV, "").strip()
+    if named:
+        if os.path.isdir(named):
+            return {"kind": "gpg", "path": named, "source": f"{SIGNERS_ENV}={named}"}
+        if os.path.isfile(named):
+            return {"kind": "ssh", "path": named, "source": f"{SIGNERS_ENV}={named}"}
+        raise CockpitError(f"{SIGNERS_ENV} names {named}, which is neither a file of allowed signers nor a keyring folder: no update is "
+                           "offered or applied until it is one")
+    if not _out(root, "ls-tree", "--name-only", "HEAD", "--", SIGNERS_FILE):
+        return None
+    path = os.path.join(_out(root, "rev-parse", "--absolute-git-dir"), "cockpit-update-signers")   # beside git's own files, no working file
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(_out(root, "show", f"HEAD:{SIGNERS_FILE}") + "\n")
+    return {"kind": "ssh", "path": path, "source": f"{SIGNERS_FILE} of the installed commit"}
+
+
+def _verify_tag(root: str, tag: str, signers: dict) -> str:
+    """Empty when that tag is signed by one of the signers; else why it is not. Only the signers' own kind of signature
+    is looked at: with ssh signers a PGP signature verifies against nothing, and the other way round."""
+    ref = f"refs/tags/{tag}"
+    if _git(root, "cat-file", "-t", ref).stdout.strip() != "tag":
+        return "it is not a signed tag (a plain tag, or no tag at all, carries no signature)"
+    if signers["kind"] == "ssh":
+        done = _git(root, "-c", f"gpg.ssh.allowedSignersFile={signers['path']}", "-c", "gpg.program=false", "-c", "gpg.openpgp.program=false",
+                    "verify-tag", ref)
+    else:
+        done = _git(root, "-c", f"gpg.ssh.allowedSignersFile={os.devnull}", "verify-tag", ref, env={**os.environ, "GNUPGHOME": signers["path"]})
+    return "" if done.returncode == 0 else f"its signature is not one of an allowed signer ({_last_line(done)})"
+
+
+def _tags_ahead(root: str, branch: str, local: str) -> list:
+    """Every tag on origin's branch that is ahead of the checkout, the furthest first: [(name, commit, commits ahead)]."""
+    listed = _out(root, "for-each-ref", "--merged", f"origin/{branch}", "--contains", local,
+                  "--format=%(refname:strip=2)%09%(objectname)%09%(*objectname)", "refs/tags")
+    rows = []
+    for line in listed.splitlines():
+        name, target, peeled = (line.split("\t") + ["", ""])[:3]
+        commit = peeled or target
+        if commit != local:
+            rows.append((int(_out(root, "rev-list", "--count", f"{local}..{commit}") or 0), name, commit))
+    return [(name, commit, ahead) for ahead, name, commit in sorted(rows, reverse=True)]
+
+
+def _offer(root: str, branch: str, local: str, signers: dict) -> dict:
+    """{tag, commit, behind, refused}: the furthest tag ahead that one of the signers signed, and why each tag beyond it
+    was passed over. With none, the offer is the installed commit itself: nothing."""
+    refused = []
+    for name, commit, ahead in _tags_ahead(root, branch, local):
+        why = _verify_tag(root, name, signers)
+        if not why:
+            return {"tag": name, "commit": commit, "behind": ahead, "refused": refused}
+        refused.append(f"{name}: {why}")
+    return {"tag": "", "commit": local, "behind": 0, "refused": refused}
+
+
+def _fetch_tags(root: str) -> None:
+    """origin's tags, for the signed mode. A tag that would replace a local one is left alone by git, and that is fine:
+    whatever tag is here must verify."""
+    _git(root, "fetch", "-q", "origin", "refs/tags/*:refs/tags/*")
+
+
 def status(root: str = "") -> dict:
     """What is installed and what the last check saw: {installed: {sha, short, subject, date, branch}, dirty, remote:
     {sha, short, behind, checked_at, error}, desktop_stale}."""
@@ -124,7 +194,7 @@ def status(root: str = "") -> dict:
     date = _out(root, "log", "-1", "--format=%cI")
     dirty = bool(_out(root, "status", "--porcelain", "--untracked-files=no"))
     check = _read_check()
-    remote = {key: check.get(key) for key in ("sha", "short", "behind", "checked_at", "error", "branch", *KEPT) if key in check}
+    remote = {key: check.get(key) for key in ("sha", "short", "behind", "checked_at", "error", "branch", *KEPT, *SIGNED) if key in check}
     if check.get("local") and check.get("local") != sha:
         remote["behind"] = None   # the checkout moved since the check: the count no longer means anything
     from .setup import desktop_copy_stale
@@ -148,8 +218,18 @@ def check(root: str = "", now=None) -> dict:
     remote = _out(root, "rev-parse", f"origin/{branch}")
     behind = int(_out(root, "rev-list", "--count", f"HEAD..origin/{branch}") or 0)
     record.update(sha=remote, short=remote[:7], behind=behind, error="")
+    signers = _signers(root)
+    if signers:   # only a tag one of them signed is an update: the head itself, unsigned, is not offered
+        _fetch_tags(root)
+        record.update(_signed_fields(_offer(root, branch, local, signers), behind, signers))
     _write_check(record)
     return status(root)
+
+
+def _signed_fields(offer: dict, head_ahead: int, signers: dict) -> dict:
+    """What the record says in the signed mode: the offered tag's commit and distance, and how much lies beyond it."""
+    return {"sha": offer["commit"], "short": offer["commit"][:7], "behind": offer["behind"], "tag": offer["tag"],
+            "unsigned_ahead": max(0, head_ahead - offer["behind"]), "signers": signers["source"]}
 
 
 def check_if_due(root: str = "", now=None) -> str:
@@ -399,6 +479,22 @@ def apply(root: str = "", restart: bool = True, now=None, to: str = "") -> dict:
     if fetched.returncode != 0:
         raise CockpitError((fetched.stderr or fetched.stdout or "fetch failed").strip()[-200:])
     target = _out(root, "rev-parse", f"origin/{branch}")
+    signers = _signers(root)
+    offer = None
+    if signers:
+        _fetch_tags(root)
+        offer = _offer(root, branch, before, signers)
+        if to:
+            why = _verify_tag(root, to, signers)
+            if why:
+                raise CockpitError(f"--to {to}: update refused, {why}. With signers named ({signers['source']}) an update goes to a signed tag")
+            to = f"refs/tags/{to}"
+        else:
+            ahead = int(_out(root, "rev-list", "--count", f"{before}..{target}") or 0)
+            if ahead and not offer["tag"]:
+                raise CockpitError(f"update refused: origin/{branch} is {ahead} commit(s) ahead and none of them carries a tag signed by an "
+                                   f"allowed signer ({signers['source']})" + "".join(f"; {line}" for line in offer["refused"][:3]))
+            to = f"refs/tags/{offer['tag']}" if offer["tag"] else ""   # nothing ahead: the head is where the checkout is already
     if to:
         newest, target = target, _commit(root, to)
         if not _is_ancestor(root, target, newest):
@@ -410,7 +506,14 @@ def apply(root: str = "", restart: bool = True, now=None, to: str = "") -> dict:
     pulled = _git(root, "merge", "--ff-only", target)
     if pulled.returncode != 0:
         raise CockpitError("not a fast-forward: " + (pulled.stderr or pulled.stdout or "").strip()[-200:])
-    return _finish(root, before, branch, restart, now, checked)
+    result = _finish(root, before, branch, restart, now, checked)
+    if signers:   # the record counts what is still offered (a signed tag beyond a named one), not the unsigned head
+        after = _out(root, "rev-parse", "HEAD")
+        head_ahead = int(_out(root, "rev-list", "--count", f"{after}..origin/{branch}") or 0)
+        left = int(_out(root, "rev-list", "--count", f"{after}..{offer['commit']}") or 0)
+        still = {**offer, "behind": left} if left else {"tag": "", "commit": after, "behind": 0}
+        _write_check({**_read_check(), **_signed_fields(still, head_ahead, signers)})
+    return result
 
 
 def _finish(root: str, before: str, branch: str, restart: bool, now, checked: dict, back: bool = False) -> dict:
