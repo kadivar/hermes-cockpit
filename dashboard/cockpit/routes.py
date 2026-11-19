@@ -8,7 +8,7 @@ from fastapi import HTTPException, Request
 
 from cockpitlib.errors import CockpitError, NeedMigrate
 from cockpitlib.paths import chat_dir, outbox, pack_path, platform_dir, qa, watch_dir
-from cockpitlib.store import dump_json, write_bytes, write_text
+from cockpitlib.store import dump_json, read_db, write_bytes, write_text
 
 
 def _pack():
@@ -293,7 +293,7 @@ def _card_detail(pack, card_id):
     path = db_path(pack["board"])
     if not os.path.isfile(path):
         return empty
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     connection.row_factory = sqlite3.Row
     try:
         if "id" not in _table_columns(connection, "tasks"):
@@ -1804,7 +1804,7 @@ def mount(router):
         logs = os.path.join(os.path.dirname(path), "logs")
         cards = {}
         if os.path.isfile(path):
-            connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            connection = read_db(path)
             try:
                 rows = connection.execute("select id, title, status, assignee from tasks").fetchall()
             except sqlite3.Error:

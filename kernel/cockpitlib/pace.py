@@ -24,6 +24,7 @@ import datetime
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from .store import read_db
 
 BAND = 3.0
 HOUR = 3600.0
@@ -260,7 +261,7 @@ def _card_runs(pack, since: float) -> dict:
     if not path or not os.path.isfile(path):
         return {"runs": 0, "wasted": 0}
     try:
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        connection = read_db(path)
         try:
             tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
             if "task_runs" not in tables:

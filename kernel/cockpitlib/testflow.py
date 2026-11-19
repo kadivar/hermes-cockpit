@@ -1,6 +1,7 @@
 """When a test run is finished enough to leave the machine."""
 import os
 import re
+from .store import read_db
 
 PASS = re.compile(r"✅")
 FAIL = re.compile(r"❌")
@@ -350,7 +351,7 @@ def _test_cards(pack, ticket: str, tester_only: bool = False) -> list:
     import sqlite3
     from .kanban import db_path
     try:
-        connection = sqlite3.connect(f"file:{db_path(pack['board'])}?mode=ro", uri=True)
+        connection = read_db(db_path(pack['board']))
         rows = connection.execute("select id, title, assignee, created_at from tasks where title like ?", (f"{ticket}:%",)).fetchall()
         connection.close()
     except sqlite3.Error:
@@ -372,7 +373,7 @@ def human_go_after_review(pack, ticket: str, mark: str = "") -> bool:
     if not ids:
         return False
     try:
-        connection = sqlite3.connect(f"file:{db_path(pack['board'])}?mode=ro", uri=True)
+        connection = read_db(db_path(pack['board']))
         marks = ",".join("?" * len(ids))
         blocks = [at for at, payload in connection.execute(
             f"select created_at, payload from task_events where task_id in ({marks}) and kind like '%block%' and kind not like '%unblock%' order by created_at", ids)

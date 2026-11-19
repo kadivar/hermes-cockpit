@@ -20,7 +20,7 @@ from .intents import check_ticket, ticket_folder
 from .pack import batch_project, forge_org
 from .paths import PLUGIN_ROOT, inside, outbox, platform_dir, qa, segment, watch_dir, within, wt
 from .worktree import dest, list_worktrees, repo_source
-from .store import append_line, dump_json, write_text
+from .store import append_line, dump_json, read_db, write_text
 
 RUNNING = ("in_progress", "running", "claimed")
 STOP = re.compile(r"^\s*stop\b", re.I)
@@ -52,7 +52,7 @@ class _Board:
     """The board while an act runs: reads on a read-only connection, writes queued for Hermes until commit."""
 
     def __init__(self, slug, path):
-        self.reader = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        self.reader = read_db(path)
         self.reader.row_factory = sqlite3.Row
         self.writes = BoardWrites(slug)
 
@@ -2347,7 +2347,7 @@ def _diagnosis_cards(pack, ticket: str, sha: str) -> list:
     if len(cards) < 2:
         return cards
     try:
-        connection = sqlite3.connect(f"file:{db_path(pack['board'])}?mode=ro", uri=True)
+        connection = read_db(db_path(pack['board']))
         marks = ",".join("?" * len(cards))
         made = dict(connection.execute(f"select id, created_at from tasks where id in ({marks})", cards).fetchall())
         connection.close()
@@ -2372,7 +2372,7 @@ def _diagnosis_of(pack, ticket: str, sha: str) -> str:
     if not cards:
         return ""
     try:
-        connection = sqlite3.connect(f"file:{db_path(pack['board'])}?mode=ro", uri=True)
+        connection = read_db(db_path(pack['board']))
         marks = ",".join("?" * len(cards))
         row = connection.execute(f"select task_id, body from task_comments where task_id in ({marks}) and author like 'analyst%' order by created_at desc limit 1", cards).fetchone()
         connection.close()

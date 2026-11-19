@@ -2,6 +2,7 @@
 checkpoint's first answer) means the worker blocks for "plan ok" after C0, and its pushes wait until the human said it."""
 import re
 import sqlite3
+from .store import read_db
 
 GATE_LINE = re.compile(r"^\s*Plan gate:\s*(auto|human)\s*$", re.M | re.I)
 PLAN_OK = re.compile(r"^human:\s*(?:plan ok|go)\b", re.I)   # the Inbox's answer to a blocked card is "go" (or "go with changes: ...")
@@ -69,7 +70,7 @@ def said_ok(pack, card: str) -> bool:
     (any author but `human`) never counts, nor a "go" that answered an earlier, unrelated question."""
     from .kanban import db_path
     try:
-        connection = sqlite3.connect(f"file:{db_path(pack['board'])}?mode=ro", uri=True)
+        connection = read_db(db_path(pack['board']))
     except sqlite3.Error:
         return False
     try:

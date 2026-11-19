@@ -14,6 +14,7 @@ import os
 import re
 import sqlite3
 import time
+from .store import read_db
 
 TAIL_BYTES = 64 * 1024
 LIVE_SECONDS = 30
@@ -27,7 +28,7 @@ def _connect(pack):
     path = db_path((pack or {}).get("board") or "")
     if not os.path.isfile(path):
         return None
-    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    return read_db(path)
 
 
 def logs_dir(pack) -> str:
@@ -202,7 +203,7 @@ def lane_messages(card: dict, since: str = "", indexes=None) -> list:
     if not card_id or not path:
         return []
     try:
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        connection = read_db(path)
         try:
             index = (indexes or {}).get(path)
             if index is None:
@@ -248,7 +249,7 @@ def source_messages(source: dict, cards: list, tickets: list, since: str = "") -
         return []
     ticket_of_card = {item["id"]: item.get("ticket") or "" for item in cards}
     try:
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        connection = read_db(path)
         try:
             index = LaneIndex(connection, since)
             found = []

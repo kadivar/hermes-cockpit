@@ -17,6 +17,7 @@ from collections import deque
 from .kanban import OPEN, db_path, ticket_of
 from .lanefeed import _entries, _messages, _owner, _profile_db
 from .lanetranscripts import job_rows
+from .store import read_db
 
 POLL_SECONDS = 2.0
 BOARD_SECONDS = 3.0
@@ -87,7 +88,7 @@ def _connect(pack):
     if not os.path.isfile(path):
         return None
     try:
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+        connection = read_db(path, timeout=2)
     except sqlite3.Error:
         return None
     connection.row_factory = sqlite3.Row
@@ -311,7 +312,7 @@ class Feed:
         if not path:
             return []
         try:
-            connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+            connection = read_db(path, timeout=2)
             try:
                 sessions = self._sessions(connection, card)
                 rows = _messages(connection, sessions, since) if sessions else []

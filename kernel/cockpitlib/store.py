@@ -335,3 +335,16 @@ def refuse_claimed(ticket: str, name: str) -> None:
     if _claim_counts(row) and row.get("owner") != _owner():
         raise Conflict(f"{name} is being published right now (pid {row.get('pid')}, {row.get('command') or '?'}): "
                        "nothing was changed, try again once it is out")
+
+
+def read_db(path, timeout=None):
+    """A connection to one of Hermes's databases (a board's kanban.db, a seat's state.db) that can only read: opened
+    read-only, waiting out a writer for `timeout` seconds (sqlite's own five when none is given), and told not to
+    write where sqlite knows how. Cockpit never writes these files; a board write goes through Hermes's own functions."""
+    import sqlite3
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, **({} if timeout is None else {"timeout": timeout}))
+    try:
+        connection.execute("PRAGMA query_only = ON")
+    except Exception:   # noqa: BLE001 - a belt over mode=ro: a build or a stand-in without it reads all the same
+        pass
+    return connection

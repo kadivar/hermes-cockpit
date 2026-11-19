@@ -38,8 +38,9 @@ def test_housekeeping_completes_a_review_from_the_lane_report(env, pack_file, mo
     open(os.path.join(folder, "review.md"), "w", encoding="utf-8").write(" \n")
     assert settle_reviews(pack) == "0"
     assert any(card["id"] == held and card["status"] == "review" for card in board_cards(pack["board"]))
-    from cockpitlib.housekeeping import _db
-    connection = _db(pack)
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(pack["board"]))   # the test's own handle: housekeeping's can only read
     if "result" not in {row[1] for row in connection.execute("pragma table_info(tasks)")}:
         connection.execute("alter table tasks add column result text")
     connection.execute("update tasks set result = ? where id = ?", (f"report {pack['name']}", held))

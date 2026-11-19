@@ -27,7 +27,7 @@ import os
 import re
 import sqlite3
 import time
-from .store import dump_json
+from .store import dump_json, read_db
 
 DEFAULT_HOLD = 30 * 60
 CAP = 7 * 86400
@@ -548,7 +548,7 @@ def step(pack, now=None) -> str:
     state = _load(HOLDS_FILE)
     lanes = lane_providers(pack)
     path = db_path((pack or {}).get("board") or "")
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True) if os.path.isfile(path) else None
+    connection = read_db(path) if os.path.isfile(path) else None
     try:
         if connection is not None:
             _walls(pack, connection, state, lanes, moment)

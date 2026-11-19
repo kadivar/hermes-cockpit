@@ -7,6 +7,7 @@ from .lanes import seats_from
 from .pack import extra_plugins_for, plugin_root, seat_skills_for
 from .paths import hermes_home
 from .setup import CRON_JOBS, calls_tools, cron_home, cron_plan, gateway_status, plugin_enabled, plugin_present, profile_dir, registered_jobs
+from .store import read_db
 
 
 # The Hermes minor versions whose hook, board, delegation, and config shapes this plugin was checked against
@@ -133,7 +134,7 @@ def last_providers(home, count: int = 2) -> list:
     if not os.path.isfile(path):
         return []
     try:
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        connection = read_db(path)
         try:
             columns = {row[1] for row in connection.execute("pragma table_info(sessions)")}
             if not {"billing_provider", "started_at"} <= columns:

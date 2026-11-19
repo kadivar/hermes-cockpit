@@ -14,7 +14,7 @@ import time
 
 from .errors import CockpitError
 from .paths import qa, watch_dir, workspace
-from .store import read_json, write_json
+from .store import read_db, read_json, write_json
 
 KERNEL_FOLDERS = ("human", "skills", "advisor", "pr")   # written by cockpit around a card, never by the lane
 SLACK = 120          # seconds either side of the card's run: a file written just before the claim or at the complete call
@@ -47,7 +47,7 @@ def _done_cards(pack, kinds) -> list:
     wanted = {card for card, entry in entries.items() if isinstance(entry, dict) and entry.get("kind") in kinds}
     if not wanted:
         return []
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     connection.row_factory = sqlite3.Row
     found = []
     try:

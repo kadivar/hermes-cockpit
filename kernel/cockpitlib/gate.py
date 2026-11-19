@@ -7,7 +7,7 @@ import re
 
 from .errors import CockpitError
 from .intents import OPEN_STATUSES, ORDER, PUSHES, advance, all_intents, load, save
-from .store import log
+from .store import log, read_db
 from .timeutil import iso
 from .store import append_line, dump_json, write_text
 
@@ -200,7 +200,7 @@ def _ticket_cards(pack, ticket: str) -> list:
     path = db_path(pack["board"])
     if not os.path.isfile(path):
         return []
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     try:
         rows = connection.execute("select id, title, status, completed_at from tasks").fetchall()
     except sqlite3.Error:

@@ -11,14 +11,14 @@ from .kanban import BoardWrites, block_reason, db_path, ticket_of
 from .lend import take_back
 from .ops import _health, _health_hold
 from .slots import claim, data_ready, free_slots, warm_slot
-from .store import dump_json, write_text
+from .store import dump_json, read_db, write_text
 
 
 def _db(pack):
     path = db_path((pack or {}).get("board") or "")
     if not os.path.isfile(path):
         return None
-    return sqlite3.connect(path)
+    return read_db(path)   # read-only like every other reader: card writes go through BoardWrites
 
 
 def _report(connection, columns, card_id, title: str) -> str:

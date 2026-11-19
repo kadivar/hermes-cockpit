@@ -9,6 +9,7 @@ from cockpitlib.paths import qa, watch_dir, workspace
 from cockpitlib.plan import sections
 from cockpitlib.settings import load as load_settings
 from cockpitlib.setup import gateway_status
+from cockpitlib.store import read_db
 
 
 PANES = ("inbox", "outbox", "board", "live", "tickets", "qa", "platform", "usage", "settings", "chat")
@@ -133,7 +134,7 @@ def _cards(slug) -> list:
     path = db_path(slug)
     if not os.path.isfile(path):
         return []
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     try:
         rows = connection.execute("select id, title, assignee, status from tasks").fetchall()
     except sqlite3.Error:

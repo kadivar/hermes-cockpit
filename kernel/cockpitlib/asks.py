@@ -6,6 +6,7 @@ import subprocess
 import threading
 
 from .errors import CockpitError
+from .store import read_db
 
 _RUNNING = set()   # cards whose approval command runs now: a second Approve is refused, never run twice
 _LOCK = threading.Lock()
@@ -43,7 +44,7 @@ def approve(pack, card_id: str, timeout: int = 600) -> dict:
         raise CockpitError(f"no card {card_id}")
     if card.get("status") not in ("blocked", "triage"):
         raise CockpitError(f"card {card_id} is {card.get('status')}: not waiting for an approval")
-    connection = sqlite3.connect(f"file:{db_path(pack['board'])}?mode=ro", uri=True)
+    connection = read_db(db_path(pack['board']))
     try:
         question = block_reason(connection, card_id)
     finally:
