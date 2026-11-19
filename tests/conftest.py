@@ -58,6 +58,12 @@ def no_machine_binding(monkeypatch, tmp_path_factory):
         monkeypatch.delenv(name, raising=False)
 
 
+def _held_keys(home: str) -> bool:
+    """A GPG home something was kept in: gpg makes these the first time it is used there, and only then is there an
+    agent to stop. The env fixture's own home stays empty in most tests, and stopping nothing cost a process each."""
+    return any(os.path.exists(os.path.join(home, name)) for name in ("pubring.kbx", "private-keys-v1.d", "trustdb.gpg"))
+
+
 @pytest.fixture(autouse=True)
 def plain_git(monkeypatch, tmp_path_factory):
     """Every test's git, the env fixture's or not, uses GIT_CONFIG above over the machine's global config. A test that
@@ -67,7 +73,7 @@ def plain_git(monkeypatch, tmp_path_factory):
     yield
     home = os.environ.get("GNUPGHOME", "")
     base = str(tmp_path_factory.getbasetemp())
-    if home and home != before and os.path.realpath(home).startswith(os.path.realpath(base)):
+    if home and home != before and os.path.realpath(home).startswith(os.path.realpath(base)) and _held_keys(home):
         _stop_agent(home)
 
 

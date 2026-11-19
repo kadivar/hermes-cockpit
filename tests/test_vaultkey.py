@@ -23,11 +23,11 @@ def locked_book(env, monkeypatch):
     os.makedirs(gnupg, mode=0o700)
     monkeypatch.setenv("GNUPGHOME", gnupg)
     open(os.path.join(gnupg, "gpg-agent.conf"), "w", encoding="utf-8").write("pinentry-program /bin/false\n")
-    script = os.path.join(gnupg, "gen")
-    open(script, "w", encoding="utf-8").write(
-        "Key-Type: RSA\nKey-Length: 2048\nSubkey-Type: RSA\nSubkey-Length: 2048\nName-Real: Locked\n"
-        f"Name-Email: locked@example.test\nExpire-Date: 0\nPassphrase: {PASSPHRASE}\n%commit\n")
-    subprocess.run(["gpg", "--batch", "--pinentry-mode", "loopback", "--gen-key", script], check=True, capture_output=True)
+    from tests.test_vault import keyring
+    keyring(gnupg,
+            "Key-Type: RSA\nKey-Length: 2048\nSubkey-Type: RSA\nSubkey-Length: 2048\nName-Real: Locked\n"
+            f"Name-Email: locked@example.test\nExpire-Date: 0\nPassphrase: {PASSPHRASE}\n%commit\n",
+            "--pinentry-mode", "loopback")
     from cockpitlib.vault import init_vault
     assert init_vault().startswith("vault sealed")
     yield VaultBook(pack=load(os.environ["COCKPIT_PACK"]))

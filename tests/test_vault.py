@@ -11,17 +11,44 @@ from cockpitlib.pack import load
 from cockpitlib.vault import choose_fingerprint, init_vault, login_metadata, sealed_to
 
 
+_KEYRINGS = {}   # script text -> a GPG home holding the key it makes, generated once in this process
+
+
+def keyring(gnupg: str, script_text: str, *options) -> None:
+    """The key script_text describes, in the GPG home gnupg. Generating an RSA key takes seconds, so each distinct
+    script runs once a worker, in a home of its own, and a test gets a copy of that keyring (never its sockets)."""
+    import atexit
+    import shutil
+    import tempfile
+    made = _KEYRINGS.get(script_text)
+    if made is None:
+        made = tempfile.mkdtemp(prefix="k", dir=os.environ.get("PYTEST_DEBUG_TEMPROOT") or None)   # short: an agent socket lives in it
+        os.chmod(made, 0o700)
+        script = os.path.join(made, "gen")
+        open(script, "w", encoding="utf-8").write(script_text)
+        subprocess.run(["gpg", "--homedir", made, "--batch", *options, "--gen-key", script], check=True, capture_output=True)
+        subprocess.run(["gpgconf", "--homedir", made, "--kill", "gpg-agent"], capture_output=True, check=False)
+        os.remove(script)
+        atexit.register(shutil.rmtree, made, True)
+        _KEYRINGS[script_text] = made
+    for name in os.listdir(made):
+        source, target = os.path.join(made, name), os.path.join(gnupg, name)
+        if name.startswith("S.") or name.endswith(".lock") or os.path.exists(target):
+            continue
+        if os.path.isdir(source):
+            shutil.copytree(source, target)
+        else:
+            shutil.copy2(source, target)
+
+
 def seal_ephemeral(monkeypatch, home) -> str:
     gnupg = os.path.join(home, "gnupg")
     os.makedirs(gnupg, mode=0o700, exist_ok=True)
     monkeypatch.setenv("GNUPGHOME", gnupg)
-    script = os.path.join(gnupg, "gen")
-    open(script, "w", encoding="utf-8").write(
-        "%no-protection\nKey-Type: RSA\nKey-Length: 2048\nCreation-Date: 20200101T000000\nSubkey-Type: RSA\n"
-        "Subkey-Length: 2048\nName-Real: Cockpit Test\nName-Email: cockpit@example.test\n"
-        "Expire-Date: 0\n%commit\n"
-    )
-    subprocess.run(["gpg", "--batch", "--gen-key", script], check=True, capture_output=True)
+    keyring(gnupg,
+            "%no-protection\nKey-Type: RSA\nKey-Length: 2048\nCreation-Date: 20200101T000000\nSubkey-Type: RSA\n"
+            "Subkey-Length: 2048\nName-Real: Cockpit Test\nName-Email: cockpit@example.test\n"
+            "Expire-Date: 0\n%commit\n")
     message = init_vault()
     assert message.startswith("vault sealed")
     return sealed_to()
