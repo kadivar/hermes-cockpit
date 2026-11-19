@@ -190,7 +190,7 @@ def test_a_fail_mark_in_the_counts_line_is_no_failed_row():
     assert rows_failed("All good ✅") is False and rows_failed("") is False
 
 
-# ---------- who an outbox item waits on (PR #69 review, Serveflow's records: 27 wrong Review cards) ----------
+# ---------- who an outbox item waits on ----------
 
 import os
 

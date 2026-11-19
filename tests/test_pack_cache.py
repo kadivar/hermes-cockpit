@@ -1,5 +1,5 @@
 """A pack whose files have not changed is loaded once per process; anything it was loaded from changing loads it again
-(PR #69 review: 0.45 s of a 0.54 s view was the pack being parsed again). And a board's kinds are read once per read."""
+(parsing it again is most of a view's time). And a board's kinds are read once per read."""
 import os
 import shutil
 import sqlite3

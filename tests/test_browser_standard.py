@@ -407,7 +407,7 @@ def test_a_video_that_does_not_play_is_refused(tmp_path):
     assert record.playable(str(tmp_path / "missing.mp4")) == "empty file"
 
 
-# ---------- review fixes: what makes a card external, the loan, the session, leftovers ----------
+# ---------- edges: what makes a card external, the loan, the session, leftovers ----------
 
 def _comment(pack, card: str, text: str) -> None:
     from cockpitlib.kanban import BoardWrites

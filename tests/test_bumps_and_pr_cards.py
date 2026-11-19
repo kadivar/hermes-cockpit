@@ -227,7 +227,7 @@ def test_a_second_bump_accept_does_not_open_another_card(env, pack_file, monkeyp
     assert second.status_code == 409
     assert body["card_id"] in second.text
     titles = [item["title"] for item in board_cards(pack["board"])]
-    assert f"TASK-8921: bumps on {repo}" in titles   # one repo's bumps card names its repo (batch 4)
+    assert f"TASK-8921: bumps on {repo}" in titles   # one repo's bumps card names its repo
     assert not any(title.startswith("TASK-8922: bumps") for title in titles)
     assert other_repo not in " ".join(titles)
 

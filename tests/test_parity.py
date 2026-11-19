@@ -1,4 +1,4 @@
-"""The Inbox and the flows as the human relied on them before cockpit: the rows that ask the human, what each answer does,
+"""The Inbox and the flows as the human relies on them: the rows that ask the human, what each answer does,
 and the cards a flow makes. Both fixture packs."""
 import json
 import os

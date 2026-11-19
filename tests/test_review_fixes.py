@@ -355,12 +355,12 @@ def test_a_tester_is_sent_back_for_every_gap_its_run_still_has(bare, pack_file, 
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_refusal_row_shows_as_pp_showed_it_and_an_amend_settles_only_its_own_intent(bare, pack_file, monkeypatch):
+def test_a_refusal_row_without_a_card_is_shown_and_an_amend_settles_only_its_own_intent(bare, pack_file, monkeypatch):
     from cockpitlib import refusals
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-907"
-    refusals.record(ticket, "jira-comment", "", "human", "the human's own act")   # no card: shown, as the old pipeline did
+    refusals.record(ticket, "jira-comment", "", "human", "the human's own act")   # no card: shown all the same
     assert [row["type"] for row in refusals.unresolved(pack)] == ["jira-comment"]
     refusals.record(ticket, "pr-comment", "", "reviewer-1", "the body names no thread", intent=f"{ticket}/003-pr-comment")
     stamp = refusals.find(f"{ticket}|pr-comment||{ticket}/003-pr-comment")["at"]

@@ -225,7 +225,7 @@ def board_cards(slug: str, pack=None) -> list:
     found = []
     kinds = _index().get(slug) or {}
     from .registry import card_kinds
-    known = card_kinds(pack)   # once for the board, not once per card (a board of 2,441 cards read the pack's kinds 2,441 times)
+    known = card_kinds(pack)   # once for the board, not once per card
     for row in rows:
         title = row["title"] or ""
         ticket = ticket_of(title)
