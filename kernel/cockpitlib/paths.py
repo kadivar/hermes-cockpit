@@ -15,15 +15,24 @@ def binding_file() -> str:
     return os.path.join(hermes_home(), "cockpit.yaml")
 
 
+_BINDING = {}   # path -> ((mtime_ns, size), what the file said): the file is read again only when it changed
+
+
 def load_binding():
+    """The binding file as a dict. Every path of the records goes through it, thousands of times while one Outbox list
+    is built, so an unchanged file is parsed once; a caller gets its own copy."""
     path = binding_file()
-    if not os.path.isfile(path):
+    try:
+        seen = os.stat(path)
+    except OSError:
         return {}
-    import yaml
-    data = yaml.safe_load(open(path)) or {}
-    if not isinstance(data, dict):
-        return {}
-    return data
+    stamp = (seen.st_mtime_ns, seen.st_size)
+    kept = _BINDING.get(path)
+    if kept is None or kept[0] != stamp:
+        import yaml
+        data = yaml.safe_load(open(path)) or {}
+        kept = _BINDING[path] = (stamp, data if isinstance(data, dict) else {})
+    return dict(kept[1])
 
 
 def workspace() -> str:

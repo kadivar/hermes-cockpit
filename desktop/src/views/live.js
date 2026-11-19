@@ -3,6 +3,14 @@ import { useQuery, CTX, h, sub, mono, stroke, btn, seg, selectBox, ago, thead, t
 import { RichMd } from '../lib/markdown.js'
 import { ChatButton } from './chat.js'
 
+// the time of day of a stamp, on this machine's clock: the backend stamps in UTC (…Z), and cutting the digits out of
+// the string showed UTC, an hour or more off the wall clock. A stamp that names no zone is shown as it is written.
+const clockOf = (ts, digits = 8) => {
+  const text = String(ts || ''); const d = new Date(text)
+  if (Number.isNaN(d.getTime()) || !/(Z|[+-]\d\d:?\d\d)$/i.test(text)) return text.slice(11, 11 + digits)
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':').slice(0, digits)
+}
+
 // ---------- live view: lane run logs (Hermes side) + coding tool transcripts (what the worker prompts and gets back) ----------
 const LIVE_COLS = '1rem 5.5rem 1fr 4rem'
 const ENTRY_COLOR = { prompt: 'var(--ui-accent)', text: 'var(--ui-text-primary, inherit)', tool_use: 'var(--ui-text-secondary)', tool_result: 'var(--ui-text-tertiary)', thinking: 'var(--ui-text-quaternary)', result: 'var(--ui-success, #2a9d5c)', system: 'var(--ui-text-quaternary)' }
@@ -20,7 +28,7 @@ function TranscriptEntry({ e, showThinking }) {
     const body = e.kind === 'tool_use' ? (open ? e.input : e.summary) : (long && !open ? (e.text || '').slice(0, e.kind === 'tool_result' ? 240 : 700) + (e.text && e.text.length > 240 ? ' [more]' : '') : e.text)
     const meta = e.kind === 'result' ? h('div', { className: 'text-[0.6875rem]', style: sub }, `${e.turns || '?'} turns${e.cost != null ? ' · $' + Number(e.cost).toFixed(3) : ''}${e.duration ? ' · ' + Math.round(e.duration / 1000) + 's' : ''}`) : null
     return h('div', { className: 'grid gap-2 py-1 border-b', style: { gridTemplateColumns: '7.5rem 1fr', borderColor: 'rgba(127,127,127,.12)', opacity: e.side ? .85 : 1 } },
-      h('div', { className: 'text-[0.6875rem] truncate', style: { color: ENTRY_COLOR[e.kind] || sub.color, paddingLeft: e.side ? '.75rem' : 0 }, title: (e.agent ? 'subagent ' + e.agent + ' · ' : '') + (e.ts || '') }, (e.side ? '↳ ' : '') + head, e.ts ? h('div', { style: { color: 'var(--ui-text-quaternary)' } }, (e.ticket ? e.ticket + ' · ' : '') + e.ts.slice(11, 19)) : null),
+      h('div', { className: 'text-[0.6875rem] truncate', style: { color: ENTRY_COLOR[e.kind] || sub.color, paddingLeft: e.side ? '.75rem' : 0 }, title: (e.agent ? 'subagent ' + e.agent + ' · ' : '') + (e.ts || '') }, (e.side ? '↳ ' : '') + head, e.ts ? h('div', { style: { color: 'var(--ui-text-quaternary)' } }, (e.ticket ? e.ticket + ' · ' : '') + clockOf(e.ts)) : null),
       rendered && (!long || open || e.kind !== 'prompt') ? h('div', { className: 'min-w-0' }, h(RichMd, { className: 'rounded px-2', style: { background: e.kind === 'prompt' ? 'rgba(56,139,253,.08)' : 'transparent', borderLeft: e.kind === 'prompt' ? '2px solid var(--ui-accent)' : 'none' }, html: e.html }), meta)
       : h('div', { className: 'min-w-0' }, h('pre', { className: 'whitespace-pre-wrap text-xs cursor-pointer rounded px-2', style: { ...mono, color: ENTRY_COLOR[e.kind] || 'inherit', margin: 0, background: e.kind === 'tool_result' ? 'rgba(127,127,127,.06)' : 'transparent' }, onClick: () => setOpen(!open), title: long ? 'click to expand / collapse' : '' }, body), meta))
 }
@@ -105,7 +113,7 @@ function JobStream({ ticket }) {
     h('div', { ref: (el) => { boxRef.current = el }, className: 'flex-1 overflow-auto rounded border px-2', style: { borderColor: stroke, minHeight: 0 }, onScroll: (e) => { const el = e.target; if (el.scrollHeight - el.scrollTop - el.clientHeight > 40 && follow) setFollow(false) } },
       ...shown.map((e, i) => e.src !== 'board' ? h(TranscriptEntry, { key: i, e, showThinking: false })
         : h('div', { key: i, className: 'grid gap-2 py-1 border-b', style: { gridTemplateColumns: '7.5rem 1fr', borderColor: 'rgba(127,127,127,.12)' } },
-            h('div', { className: 'text-[0.6875rem]', style: { color: kindColor(e) }, title: e.card }, `▣ ${e.who || 'board'}`, h('div', { style: { color: 'var(--ui-text-quaternary)' } }, (e.ticket ? e.ticket + ' · ' : '') + e.ts.slice(11, 19))),
+            h('div', { className: 'text-[0.6875rem]', style: { color: kindColor(e) }, title: e.card }, `▣ ${e.who || 'board'}`, h('div', { style: { color: 'var(--ui-text-quaternary)' } }, (e.ticket ? e.ticket + ' · ' : '') + clockOf(e.ts))),
             h('div', { className: 'min-w-0 text-xs' }, h('span', { style: { color: kindColor(e) } }, e.kind.replace(/_/g, ' ')), h('span', { style: sub }, ` · ${e.title}`), e.html ? h(RichMd, { className: 'rounded px-2', html: e.html }) : null))),
       !shown.length ? h('div', { className: 'p-3 text-xs', style: sub }, 'nothing yet for this job') : null))
 }
@@ -148,4 +156,4 @@ function LaneDetail({ sel }) {
     mode === 'transcript' ? h(Transcript, { path: sel.transcript }) : mode === 'raw' ? h(LaneLog, { path: sel.path }) : h(LaneStream, { card: sel.card }))
 }
 
-export { Live, perLane, Transcript, TranscriptEntry, LaneStream, LaneLog, JobStream, LaneDetail, LIVE_COLS, ENTRY_COLOR }
+export { clockOf, Live, perLane, Transcript, TranscriptEntry, LaneStream, LaneLog, JobStream, LaneDetail, LIVE_COLS, ENTRY_COLOR }

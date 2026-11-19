@@ -6,7 +6,7 @@ import time
 
 from .intents import all_intents
 from .paths import platform_dir, watch_dir
-from .worktree import add, list_worktrees
+from .worktree import add, list_worktrees, repo_source
 
 
 def _write(path, data):
@@ -183,7 +183,11 @@ def standup_draft(pack, after_send: str = "refuse"):
     hour, days, minute = pack_standup(pack)
     start = window_start(hour=hour, working=days, minute=minute)
     day = start.date().isoformat()
-    if _standup_sent().get("day") == day:
+    sent = _standup_sent()
+    # A note sent on the day its window opened (an afternoon send, hours into the window) is not the next morning's
+    # standup: the morning's draft covers the whole window and is made. Read as "already sent", the morning after
+    # had no note at all (sent 2026-11-17 14:29 for the window opened at 11:00, nothing drafted on the 18th).
+    if sent.get("day") == day and str(sent.get("sent_on") or _time.strftime("%Y-%m-%d")) == _time.strftime("%Y-%m-%d"):
         if after_send == "skip":
             _health("standup", f"sent for {day}")
             return f"standup for {day} already sent"
@@ -229,7 +233,12 @@ def worktree_add(pack, ticket, repo="", branch_from=""):
                 setup = item
                 source = item.get("path") or ""
                 if source and not os.path.isabs(source):
-                    source = os.path.join(root, source)
+                    beside = os.path.join(root, source)
+                    # a pack kept inside the records folder (<workspace>/hermes/pack) is not beside the repos: the
+                    # folder above it is the records folder, and add answered "no repo at <workspace>/hermes/<repo>"
+                    # (2026-11-17, a reviewer got its checkout only by setting COCKPIT_ROOT). Every other reader takes
+                    # a relative repo path from the root (repo_source), so that is where it is looked for next.
+                    source = beside if os.path.exists(os.path.join(beside, ".git")) else repo_source(pack, name)
         if source:
             made.append(add(ticket, name, pack.get("branch_prefix") or "work", source, branch_from=branch_from,
                             base=setup.get("base") or pack.get("base_branch") or "", setup=setup))

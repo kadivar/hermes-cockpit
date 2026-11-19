@@ -79,8 +79,63 @@ def _in_order(rows: list) -> list:
     return ordered
 
 
-def decompose(pack, ticket: str, breakdown) -> dict:
-    """Make each repo's chain of cards. A card already made for the same ticket, repo and kind is kept, not doubled."""
+def _queue_path() -> str:
+    from .paths import watch_dir
+    return os.path.join(watch_dir(), "decompose-queue.json")
+
+
+def decompose_or_queue(pack, ticket: str, breakdown) -> dict:
+    """decompose(), from the command line. Hermes closes the board to a command a lane runs itself ("delegate_task child
+    contexts cannot mutate Kanban tasks"), so intake's own `flow decompose` was refused every time and intake made the
+    cards by hand with its board tool: seats and stack of its own choosing, worker-3 and "Slot: 3" for a ticket whose
+    kickoff had bound stack 1, and the worker could then start no stack at all (SA-13019, 2026-11-18; SA-13516 before).
+    The breakdown is checked now, kept, and the housekeeping makes the cards on its next pass (decompose_queued)."""
+    rows = check(pack, ticket, breakdown)
+    try:
+        return decompose(pack, ticket, breakdown)
+    except CockpitError as exc:
+        if not os.environ.get("COCKPIT_LANE") or "helper failed" not in str(exc):
+            raise
+    from .browsercard import _lane_card
+    from .store import read_json, write_json
+    waiting = [row for row in (read_json(_queue_path()) or []) if isinstance(row, dict) and row.get("ticket") != ticket]
+    waiting.append({"ticket": ticket, "breakdown": breakdown, "parent": _lane_card(pack), "lane": os.environ.get("COCKPIT_LANE") or ""})
+    write_json(_queue_path(), waiting)
+    return {"ok": True, "queued": True, "ticket": ticket, "cards": [],
+            "out": f"the breakdown of {ticket} ({len(rows)} repo(s)) is queued: the board is closed to a lane's own command, the "
+                   "housekeeping makes the cards within a minute, on the seats of the stack the ticket holds. Do not make them "
+                   "by hand; finish your card."}
+
+
+def decompose_queued(pack) -> str:
+    """The housekeeping step: make the cards of the breakdowns lanes filed while the board was closed to them. One that
+    fails again stays queued with what was said."""
+    from .store import log, read_json, write_json
+    waiting = [row for row in (read_json(_queue_path()) or []) if isinstance(row, dict)]
+    if not waiting:
+        return "0"
+    left, made = [], 0
+    for row in waiting:
+        try:
+            done = decompose(pack, row["ticket"], row["breakdown"], parent_card=row.get("parent") or "")
+            log(f"DECOMPOSE-QUEUED {row['ticket']} → {' '.join(card['card'] for card in done['cards'])}")
+            made += 1
+        except (CockpitError, KeyError) as exc:
+            left.append({**row, "error": str(exc)[-200:]})
+    write_json(_queue_path(), left)
+    return str(made)
+
+
+def _stack_of(pack, ticket: str, asked: str) -> str:
+    """The stack a card is told: the one the ticket holds when it holds one (the kickoff binds it), else what the row asked."""
+    from .slots import slot_of
+    own = slot_of(ticket, int(((pack or {}).get("seats") or {}).get("slots") or 0))
+    return str(own) if own else asked
+
+
+def decompose(pack, ticket: str, breakdown, parent_card=None) -> dict:
+    """Make each repo's chain of cards. A card already made for the same ticket, repo and kind is kept, not doubled.
+    `parent_card`: the card the chain hangs from when this does not run inside it (the housekeeping's queued breakdown)."""
     from .halt import refuse
     from .kanban import card_skills, card_title, open_cards, place_card
     from .lanes import free_lane
@@ -88,7 +143,8 @@ def decompose(pack, ticket: str, breakdown) -> dict:
     from .skilllog import current_card
     refuse(ticket)
     rows = check(pack, ticket, breakdown)
-    _board, parent_card = current_card()
+    if parent_card is None:
+        _board, parent_card = current_card()
     template = body_template(pack)
     made = []
     last = {}
@@ -100,7 +156,7 @@ def decompose(pack, ticket: str, breakdown) -> dict:
             title = card_title(kind, ticket, pack=pack, repo=row["repo"])
             if row["repo"] not in title:
                 title = f"{title} ({row['repo']})"
-            body = template.format(ticket=ticket, role=role, repo=row["repo"], plan=plan_path(ticket), slot=row["slot"],
+            body = template.format(ticket=ticket, role=role, repo=row["repo"], plan=plan_path(ticket), slot=_stack_of(pack, ticket, row["slot"]),
                                    prs=", ".join(row["prs"]) or "none yet", plan_gate=row["plan_gate"], note=row["note"])
             card = place_card(pack["board"], title, lane, "ready", body=body, parents=[parent] if parent else (),
                               skills=card_skills(pack, kind, repos=[row["repo"]]), kind=kind, ticket=ticket, pack=pack,

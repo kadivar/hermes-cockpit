@@ -316,16 +316,17 @@ _OPEN_INTENT = {"pending", "endorsed", "held", "returned", "posted"}
 _CLOSED_CARD = {"done", "archived", "cancelled"}
 
 
-def _qa_summary(ticket):
-    """The ticket's records folder and how many test runs it holds (the QA page's own reading of both)."""
+def _qa_summary(ticket, pack=None):
+    """The ticket's records folder and how many test runs it holds (the QA page's own reading of both). A list of
+    tickets passes the pack it already loaded: read again per ticket, the pack was most of a Tickets page."""
     from cockpitlib.qaview import _runs_of, qa_dir
     folder = qa_dir(ticket)
     if not folder:
         return {"dir": None, "runs": 0}
-    return {"dir": folder, "runs": len(_runs_of(folder))}
+    return {"dir": folder, "runs": len(_runs_of(folder, pack))}
 
 
-def _ticket_row(ticket, intents, cards):
+def _ticket_row(ticket, intents, cards, pack=None):
     from cockpitlib.worktree import worktree_status
     counts = {}
     for card in cards:
@@ -361,7 +362,7 @@ def _ticket_row(ticket, intents, cards):
         "phase": phase,
         "flow": flows[0] if flows else "",
         "flows": flows,
-        "qa": _qa_summary(ticket),
+        "qa": _qa_summary(ticket, pack),
         "started": started,
         "last_card": {key: last.get(key) for key in ("id", "title", "status", "flow", "assignee")} if last else None,
     }
@@ -385,8 +386,12 @@ def _ticket_index(pack, only: str = ""):
     keys = sorted(set(grouped_intents) | set(grouped_cards))
     from cockpitlib.tracker import titles
     named = titles(pack, keys)
-    rows = {key: {**_ticket_row(key, grouped_intents.get(key) or [], grouped_cards.get(key) or []), "summary": named[key],
-                  "last_active": _last_active(grouped_intents.get(key) or [], grouped_cards.get(key) or [])} for key in keys}
+    # each row asks git about the ticket's checkouts: the tickets are read side by side, and come back in their order
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        built = list(pool.map(lambda key: _ticket_row(key, grouped_intents.get(key) or [], grouped_cards.get(key) or [], pack), keys))
+    rows = {key: {**row, "summary": named[key],
+                  "last_active": _last_active(grouped_intents.get(key) or [], grouped_cards.get(key) or [])} for key, row in zip(keys, built)}
     # newest activity first, like the QA evidence table (a ticket's cards and its outbox items)
     return dict(sorted(rows.items(), key=lambda item: (item[1]["last_active"], item[0]), reverse=True))
 
@@ -467,6 +472,20 @@ def mount(router):
         except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
         return {"ok": True, "id": row["id"], "status": row["status"]}
+
+    @router.post("/apply-note")
+    def apply_note(body: dict):
+        """The human applies the patch of an infrastructure note: committed on the ticket's checkout as theirs, its push
+        filed for the gate (cockpitlib.infranote)."""
+        pack = _guard()
+        if body.get("confirm") != body.get("id"):
+            raise HTTPException(400, "confirm must echo the id")
+        from cockpitlib.infranote import apply
+        try:
+            done = apply(pack, body.get("id") or "")
+        except (CockpitError, FileNotFoundError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, **done, "out": f"{done['commit'][:9]} committed ({len(done['files'])} file(s)); its push is {done['push']}"}
 
     @router.post("/return")
     def return_intent(body: dict):

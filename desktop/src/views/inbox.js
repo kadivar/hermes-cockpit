@@ -402,7 +402,7 @@ function Inbox({ rows, refresh, openAll }) {
   // thing a second time, and the human who only wanted to lend the login had two rows for one decision
   const privileged = (q.data && q.data.privileged) || []
   const lendAsked = new Set(privileged.map((p) => p.card).filter(Boolean))
-  for (const c of cards.filter((x) => (x.status === 'blocked' || x.status === 'triage') && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id, icon: '❓', ticket: c.ticket || '', what: `${c.assignee}${c.status === 'triage' ? ' (asked twice)' : ''} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, ' ').slice(0, 140)}`, action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer', ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
+  for (const c of cards.filter((x) => (x.status === 'blocked' || x.status === 'triage') && !x.waits_publish && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id, icon: '❓', ticket: c.ticket || '', what: `${c.assignee}${c.status === 'triage' ? ' (asked twice)' : ''} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, ' ').slice(0, 140)}`, action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer', ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
   // a finished question card: the answer and its files, until you use them (reopen, rework, kick off) or dismiss the row
   for (const a of (q.data && q.data.answers) || []) items.push({ key: 'ans' + a.card, icon: '💡', ticket: a.ticket || '', what: `${a.lane || a.mode || 'the analyst'} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(', ') || a.title || '').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'use answer', ts: a.completed || null, color: 'var(--ui-accent)', answer: a })
   // a Jira comment added or edited while a ticket's done row waits: read and dismiss
@@ -413,13 +413,25 @@ function Inbox({ rows, refresh, openAll }) {
     // (a hold of yours, a question among them, or a posted review): then it is your row, or its question would only show in In flight
     const stepOneNeedsYou = (r.status === 'held' && !(r.hold && r.hold.waits === 'lane')) || r.status === 'posted'
     if (r.chain && r.chain.followed_by && !stepOneNeedsYou) continue
+    // both steps endorsed: the second one's Publish sends both, so step 1 is no row of its own. It stays a row when the
+    // second one is not offered itself (a later stage, a head that moved): then step 1 is what can leave.
+    const second = r.chain && r.chain.pair ? rows.find((x) => x.id === r.chain.pair) : null
+    if (second && second.status === 'endorsed' && !second.waits && !second.stale_head && !stepOneNeedsYou) continue
     const stepReady = !(r.chain && r.chain.role === 'content') || r.chain.step1_status === 'endorsed' || String(r.chain.step1_status).startsWith('published')
     const reasons = []
     if (r.type === 'ticket-done' && r.status === 'pending') reasons.push({ icon: '🏁', text: 'PR merged, nothing open — confirm done or reopen', action: 'confirm done', ts: r.created_at, color: 'var(--ui-accent)' })
     if (r.stale_head) reasons.push({ icon: '↻', text: `PR head moved after this review was written (${r.stale_head.reviewed} → ${r.stale_head.now}): publish would mis-anchor — re-review at the new head`, action: 're-review', ts: r.endorsed ? r.endorsed.time : r.created_at, color: 'var(--ui-warning, #c98a00)' })
+    else if (r.type === 'infra-note') {
+      // a note with a patch is yours to apply whatever the gate said of it; a note without one is read in its pane.
+      // Once applied (or dropped) it has left: it stayed a row with "apply it" after its patch was committed and pushed
+      if (OPEN.has(r.status) && r.payload && r.payload.repo && r.payload.branch && r.payload.patch_file) reasons.push({ icon: '🩹', text: `${r.created_by || 'a lane'} left a patch it may not write itself (${r.payload.patch_file.split('/').pop()}) — apply it as your commit`, action: 'apply patch', ts: r.created_at, color: 'var(--ui-accent)' })
+    }
     else if (r.status === 'endorsed' && r.type !== 'ticket-done' && stepReady && !r.waits) reasons.push({ icon: '✓', text: `endorsed by ${endorserOf(r)}${r.endorsed && r.endorsed.notes ? ': ' + r.endorsed.notes.slice(0, 90) : ''}`, action: 'publish', ts: r.endorsed ? r.endorsed.time : r.created_at, color: 'var(--ui-success, #2a9d5c)' })
     if (r.status === 'posted') reasons.push({ icon: '◔', text: `pending review on the forge (${r.review && r.review.proposed_event ? r.review.proposed_event : 'verdict'}) — look at the PR page, then publish or discard`, action: 'publish review', ts: r.review && r.review.posted_at, color: 'var(--ui-warning, #c98a00)' })
-    if (r.status === 'held' && !(r.hold && r.hold.waits === 'lane')) reasons.push({ icon: '⏸', text: r.hold && r.hold.ask ? `the gatekeeper asks: ${r.hold.ask.slice(0, 160)}` : `held by the gatekeeper: ${(r.hold && r.hold.reason || '').slice(0, 120)}`, action: r.hold && r.hold.ask ? 'decide' : 'resolve hold', ts: r.hold && r.hold.time, color: 'var(--ui-warning, #c98a00)' })
+    // a hold that only asks for your confirmation, on a stage whose stage before is not out yet, is not yours yet either:
+    // it arrives in its turn, as an endorsed later stage does (a question is yours whenever it is asked)
+    const heldInTurn = !(r.waits && !(r.hold && r.hold.ask))
+    if (r.status === 'held' && !(r.hold && r.hold.waits === 'lane') && heldInTurn) reasons.push({ icon: '⏸', text: r.hold && r.hold.ask ? `the gatekeeper asks: ${r.hold.ask.slice(0, 160)}` : `held by the gatekeeper: ${(r.hold && r.hold.reason || '').slice(0, 120)}`, action: r.hold && r.hold.ask ? 'decide' : 'resolve hold', ts: r.hold && r.hold.time, color: 'var(--ui-warning, #c98a00)' })
     // a pending intent is the gatekeeper's work, not yours: it sits under "In flight" and arrives here once endorsed or held
     // PR comments and CI belong to the PR, not to each intent: report them once per PR / sha
     if (r.ci && r.ci.state === 'failed' && !r.ci.handled && !r.ci.analysing && !seenCi.has(r.ticket + r.ci.sha)) { seenCi.add(r.ticket + r.ci.sha); reasons.push({ icon: '✗', text: `CI failed on ${r.ci.branch} @ ${r.ci.sha}: ${r.ci.summary} — no analyst card could be created; dismiss or diagnose by hand`, action: 'diagnose', ts: r.ci.last_check, color: 'var(--ui-danger, #d33)' }) }
@@ -438,7 +450,7 @@ function Inbox({ rows, refresh, openAll }) {
   const running = cards.filter((c) => ['in_progress', 'running', 'claimed', 'review'].includes(c.status))
   // PRs you review that are still open and not approved by you stay in the Inbox as a standing item with a re-review door
   const seenRr = new Set(); const openCards = new Set(cards.map((c) => c.id))   // needs-you lists only cards still open
-  for (const r of rows) for (const p of (r.prs || [])) {
+  for (const r of rows) for (const p of (r.halted ? [] : r.prs || [])) {   // a halted ticket's review is not in progress: its standing row goes with the halt
     if (p.role !== 'reviewer' || p.merged || p.state !== 'open' || p.my_review_state === 'APPROVED' || seenRr.has(r.ticket + p.number)) continue
     if (p.rereview && openCards.has(p.rereview.card)) { seenRr.add(r.ticket + p.number); continue }   // re-review running: its result comes back as a review intent
     if (rows.some((x) => x.ticket === r.ticket && x.type === 'pr-review-submit' && OPEN.has(x.status) && x.payload && String(x.payload.number) === String(p.number))) { seenRr.add(r.ticket + p.number); continue }   // a review of yours for this PR is waiting at the gate: that row is the action

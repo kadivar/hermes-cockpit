@@ -84,13 +84,33 @@ def run_card_for_plan(pack, ticket: str) -> str:
     return ""
 
 
+RUNNING = ("running", "claimed", "in_progress")
+
+
+def _lane_card(pack) -> str:
+    """The one card the board says this lane is running, or "". Hermes takes HERMES_KANBAN_TASK out of the environment
+    of every process a worker starts, so a command the lane runs in its shell (`cockpit record start`) is not told its
+    card: a tester on a test kickoff was refused "runs only on a test kickoff card" and its Fail rows had no video
+    (SA-13488, 2026-11-18). The board is not the lane's to write, and a seat runs one card at a time; two running
+    cards of one lane name none."""
+    lane = os.environ.get("COCKPIT_LANE") or ""
+    slug = str((pack or {}).get("board") or "")
+    if not lane or not slug:
+        return ""
+    from .kanban import board_cards
+    mine = [row["id"] for row in board_cards(slug) if row.get("assignee") == lane and row.get("status") in RUNNING]
+    return mine[0] if len(mine) == 1 else ""
+
+
 def current(pack) -> dict:
-    """facts() of the card this process runs, or {} outside a card."""
+    """facts() of the card this process runs, or {} outside a card: the one Hermes names in the environment, else
+    the one the board says this lane is running."""
     from .skilllog import current_card
     try:
         _board, card = current_card()
     except Exception:
         return {}
+    card = card or _lane_card(pack)
     return facts(pack, card) if card else {}
 
 

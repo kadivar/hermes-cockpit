@@ -6,7 +6,7 @@ import sqlite3
 import time
 
 from .errors import CockpitError
-from .gate import auto_publish, closeout_returned, recard, resweep_held, sweep, ticket_ready
+from .gate import auto_publish, base_gone, closeout_returned, recard, resweep_held, sweep, ticket_ready
 from .kanban import BoardWrites, block_reason, db_path, ticket_of
 from .lend import take_back
 from .ops import _health, _health_hold
@@ -437,6 +437,62 @@ def stamp_from_transcript(pack, path: str, now=None) -> str:
     return ""
 
 
+DEAD_WORKER_GRACE = 600   # seconds past its claim before a running card with no worker is handed back
+
+
+def _alive(pid) -> bool:
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, ValueError, TypeError, OverflowError):
+        return False
+    return True
+
+
+def reclaim_dead(pack, now=None) -> str:
+    """A card the board calls running whose worker is gone goes back to be started again.
+
+    A gateway restart or an interrupted session ends the worker; the card keeps `running`, its claim expires and
+    nothing starts it again, and the cards behind it wait for a card nobody works on (2026-11-18: SA-13019's worker
+    and SA-13505's tester stood still for seventeen hours, their chains with them). Handed back are cards whose claim
+    ran out more than ten minutes ago, with no heartbeat since, and whose worker process is not there. A card a plugin
+    owns is its plugin's."""
+    import time
+    moment = float(time.time() if now is None else now)
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    owned = _owned_cards(pack)
+    found = []
+    try:
+        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+        if not {"id", "status", "claim_expires", "worker_pid"} <= columns:
+            return "0"
+        beat = "last_heartbeat_at" if "last_heartbeat_at" in columns else "null"
+        for card, expires, pid, heartbeat in connection.execute(f"select id, claim_expires, worker_pid, {beat} from tasks where status = 'running'"):
+            try:
+                expired, last = float(expires or 0), float(heartbeat or 0)
+            except (TypeError, ValueError):
+                continue
+            if not expired or moment - expired < DEAD_WORKER_GRACE or moment - last < DEAD_WORKER_GRACE:
+                continue
+            if (pid and _alive(pid)) or _hand_over(owned, str(card)):
+                continue
+            found.append(str(card))
+    except sqlite3.Error:
+        return "0"
+    finally:
+        connection.close()
+    if not found:
+        return "0"
+    writes = BoardWrites(pack["board"])
+    for card in found:
+        writes.reclaim(card, "cockpit: the worker is gone (a restart or an interruption) and the claim ran out; started again")
+    writes.flush()
+    from .store import log
+    log(f"RECLAIM-DEAD {' '.join(found)}")
+    return str(len(found))
+
+
 def unstrand(pack, now=None) -> str:
     """A card parked on a stale rate-limit stamp becomes ready again. A fresh stamp stays."""
     import time
@@ -735,6 +791,83 @@ def unblock_logins(pack) -> str:
     return str(sent)
 
 
+def retry_sweeps(pack) -> str:
+    """A gatekeeper sweep that blocked is run again once: its work is mechanical (check, endorse, hold, send back), and
+    what it needs of the human it asks through an intent's hold, never through its own card. A block there is a command
+    that failed or a context that changed, and the next run usually passes. A second block of the same card stays
+    blocked and is the human's row, so a real fault is still seen."""
+    from .gate import SWEEP_KIND
+    from .kanban import _index
+    from .paths import watch_dir
+    from .store import read_json, write_json
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    kinds = _index().get(pack["board"]) or {}
+    path = os.path.join(watch_dir(), "sweep-retried.json")
+    seen = set(read_json(path) or [])
+    writes = BoardWrites(pack["board"])
+    sent = 0
+    try:
+        for (card_id,) in connection.execute("select id from tasks where status = 'blocked'").fetchall():
+            entry = kinds.get(str(card_id)) if isinstance(kinds.get(str(card_id)), dict) else {}
+            if entry.get("kind") != SWEEP_KIND or str(card_id) in seen:
+                continue
+            writes.comment(str(card_id), "cockpit", "Run again: check the outbox as it is now. An intent already held or sent "
+                           "back is done; what is still pending is yours. A command that fails twice is the human's: block again and say which.")
+            writes.unblock(str(card_id))
+            seen.add(str(card_id))
+            sent += 1
+    except sqlite3.Error as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        connection.close()
+    writes.flush()
+    if sent:
+        write_json(path, sorted(seen))
+    return str(sent)
+
+
+def published_seen() -> set:
+    """The blocks unblock_published has answered (card and block key): each is answered once."""
+    from .paths import watch_dir
+    from .store import read_json
+    return set(read_json(os.path.join(watch_dir(), "publish-unblocked.json")) or [])
+
+
+def unblock_published(pack) -> str:
+    """A card blocked until the human publishes an intent carries on when that intent is out: each block is answered
+    once, with a comment naming what left. While a named intent has not left, the card waits."""
+    from .gate import publish_wait
+    from .paths import watch_dir
+    from .store import read_json, write_json
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    path = os.path.join(watch_dir(), "publish-unblocked.json")
+    seen = published_seen()
+    writes = BoardWrites(pack["board"])
+    sent = 0
+    try:
+        for (card_id,) in connection.execute("select id from tasks where status = 'blocked'").fetchall():
+            wait = publish_wait(block_reason(connection, str(card_id)), str(card_id))
+            key = _block_key(connection, str(card_id))
+            if wait["open"] or not wait["out"] or key in seen:
+                continue
+            writes.comment(str(card_id), "cockpit", f"Published: {', '.join(wait['out'])}. Carry on with what waited for it.")
+            writes.unblock(str(card_id))
+            seen.add(key)
+            sent += 1
+    except sqlite3.Error as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        connection.close()
+    writes.flush()
+    if sent:
+        write_json(path, sorted(seen))
+    return str(sent)
+
+
 def _has_slot(ticket: str, count: int) -> bool:
     from .slots import read_ticket
     if not ticket:
@@ -863,18 +996,24 @@ STEPS = (
     ("unfinished-runs", return_unfinished),
     ("own-session", clear_own_session),
     ("unstrand", unstrand),
+    ("reclaim-dead", reclaim_dead),
     # provider quotas: last good plan readings, provider-limit holds, ready cards wait at the ceiling (cockpitlib.quota)
     ("quota", lambda pack: __import__("cockpitlib.quota", fromlist=["step"]).step(pack)),
     ("unguard", unguard),
     ("awake", awake),
     ("return-lends", return_lends),
     ("unblock-logins", unblock_logins),
+    ("unblock-published", unblock_published),
+    ("retry-sweeps", retry_sweeps),
+    ("rework-queued", lambda pack: __import__("cockpitlib.acts", fromlist=["rework_queued"]).rework_queued(pack)),
+    ("decompose-queued", lambda pack: __import__("cockpitlib.decompose", fromlist=["decompose_queued"]).decompose_queued(pack)),
     ("warm-waiting", warm_waiting),
     ("slot-assign", slot_assign),
     ("staging-audit", staging_audit),
     ("auto-publish", auto_publish),
     ("sweep", sweep),
     ("resweep-held", resweep_held),
+    ("base-gone", base_gone),
     ("recard", recard),
     ("closeout-returned", closeout_returned),
     ("ticket-ready", ticket_ready),

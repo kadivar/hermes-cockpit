@@ -74,7 +74,7 @@ def remote_branch(root: str) -> str:
     done = _git(root, "ls-remote", "--symref", "origin", "HEAD")
     for line in (done.stdout or "").splitlines() if done.returncode == 0 else []:
         if line.startswith("ref: refs/heads/"):
-            return line.split()[0][len("ref: refs/heads/"):]
+            return line.split()[1][len("refs/heads/"):]   # "ref: refs/heads/<branch>\tHEAD"
     return "master"
 
 

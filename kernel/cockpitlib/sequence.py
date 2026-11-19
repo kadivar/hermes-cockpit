@@ -2,7 +2,7 @@
 import re
 
 from .errors import CockpitError
-from .intents import OPEN_STATUSES, PUBLISHED, all_intents, load, waiting_on, waits_cycle
+from .intents import OPEN_STATUSES, PUBLISHED, PUSHES, all_intents, load, waiting_on, waits_cycle
 
 CI_PASSED = ("success", "none")   # every run passed, or no CI picks the commit up
 
@@ -100,12 +100,33 @@ def _barrier(intent, pack) -> dict:
             "status": f"{len(left)} stage(s) of the {repo} batch up to {sequence['barrier']} not out yet, first {first['id']} ({first['status']})"}
 
 
+def _own_push(intent) -> dict:
+    """A pull request waits for the push of its own branch while that push is still to go out, however the two were
+    linked. Its branch is not on the forge before: the forge answers "Validation Failed (HTTP 422)" and nothing more.
+    A PR paired with its push (--after) is sent with it and does not wait here. Seen on SA-13525 (2026-11-19): the PR
+    waited for an infrastructure note; applying the note filed the push, the note was done, and the PR was offered
+    while the push was still with the gatekeeper."""
+    payload = intent.get("payload") or {}
+    if intent.get("type") != "open-pr" or payload.get("after"):
+        return {}
+    head = str(payload.get("head") or payload.get("publish_as") or payload.get("branch") or "")
+    if not head or not payload.get("repo"):
+        return {}
+    for row in sorted(all_intents(intent.get("ticket")), key=lambda row: row["id"]):
+        other = row.get("payload") or {}
+        if row.get("type") not in PUSHES or row.get("status") not in OPEN_STATUSES or other.get("repo") != payload["repo"]:
+            continue
+        if str(other.get("publish_as") or other.get("branch") or "") == head:
+            return {"id": row["id"], "type": row["type"], "status": row["status"]}
+    return {}
+
+
 def waits(intent, pack=None):
     """{id, type, status} of what this open intent waits for before it is offered — the stage before it, the batch
     barrier, then CI for an approval — or None when it may go."""
     if intent.get("status") not in OPEN_STATUSES:
         return None
-    return waiting_on(intent) or _barrier(intent, pack) or _ci(intent, pack) or None
+    return waiting_on(intent) or _own_push(intent) or _barrier(intent, pack) or _ci(intent, pack) or None
 
 
 def said(intent, wait) -> str:

@@ -69,7 +69,8 @@ SCHEMAS = {
     "jira-comment": ((), ("issue", "body", "body_file", "comment_id", "comment_from", "probe_title", "attach", "run"), ("body", "body_file")),
     "jira-create": (("summary",), ("project", "issue_type", "body", "body_file", "labels", "component", "sprint", "assignee", "transition"), ()),
     "jira-transition": (("to",), ("issue", "issue_from", "assignee", "after"), ()),
-    "infra-note": ((), ("repo", "body", "body_file"), ()),
+    # with repo, branch and patch_file the note is a change the human applies (cockpitlib.infranote)
+    "infra-note": ((), ("repo", "body", "body_file", "branch", "patch_file", "number"), ()),
     "ci-rerun": (("repo", "run_id"), ("workflow", "sha"), ()),
     "ticket-done": ((), ("repo", "number", "merged_at", "url", "numbers"), ()),
 }

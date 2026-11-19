@@ -37,7 +37,7 @@ class Forge:
             path = handle.name
             args = [*args, "--input", path]
         try:
-            done = self.runner(["gh", "api", *args], capture_output=True, text=True, check=False)
+            done = self._paced(["gh", "api", *args])
         except OSError as exc:
             raise CockpitError(f"gh: {exc}") from exc
         finally:
@@ -51,6 +51,62 @@ class Forge:
         except ValueError:
             return text
 
+    def _paced(self, argv):
+        """Run gh. GitHub's secondary rate limit refuses a burst with a 403 that names scraping or the secondary limit,
+        with the hourly quota untouched, and asks for a pause of a minute or more. One new try after a few seconds
+        settles a short burst. A second refusal starts a pause every cockpit process keeps (the watches, the lanes'
+        commands, a publish): until it is over a call fails at once and says when to try again, instead of asking
+        GitHub again and keeping the limit alive. The Desktop gives a request thirty seconds, so a publish answers
+        well inside that (2026-11-17: three waits of 31 s in all read as "Timed out connecting to Hermes backend")."""
+        until = self._pause_until()
+        if until > self.clock():
+            raise CockpitError(self._pause_said(until))
+        done = self.runner(argv, capture_output=True, text=True, check=False)
+        if not self._refused(done):
+            return done
+        self.pause(self.retry_after)
+        done = self.runner(argv, capture_output=True, text=True, check=False)
+        if not self._refused(done):
+            return done
+        until = self.clock() + self.pause_seconds
+        self._set_pause(until)
+        raise CockpitError(self._pause_said(until))
+
+    @staticmethod
+    def _refused(done) -> bool:
+        said = f"{done.stderr or ''}{done.stdout or ''}".lower()
+        return done.returncode != 0 and "403" in said and ("secondary rate limit" in said or "scraping github" in said)
+
+    @staticmethod
+    def _pause_said(until: float) -> str:
+        import time
+        return ("GitHub is refusing requests for a moment (its secondary rate limit, not the hourly quota): "
+                f"try again after {time.strftime('%H:%M:%S', time.localtime(until))}")
+
+    @staticmethod
+    def _pause_file() -> str:
+        from .paths import watch_dir
+        return os.path.join(watch_dir(), "forge-pause.json")
+
+    def _pause_until(self) -> float:
+        try:
+            return float(json.load(open(self._pause_file(), encoding="utf-8")).get("until") or 0)
+        except Exception:   # noqa: BLE001 - no file, no workspace bound, or a damaged file: no pause is known
+            return 0.0
+
+    def _set_pause(self, until: float) -> None:
+        try:
+            path = self._pause_file()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            json.dump({"until": until}, open(path, "w", encoding="utf-8"))
+        except Exception:   # noqa: BLE001 - the pause is advice to the other processes; this call still says it
+            pass
+
+    retry_after = 4       # seconds before the one new try
+    pause_seconds = 90    # how long every process leaves GitHub alone after a second refusal
+    pause = staticmethod(__import__("time").sleep)
+    clock = staticmethod(__import__("time").time)
+
     def repo(self, name: str) -> str:
         return name if "/" in name else f"{self.org}/{name}"
 
@@ -62,7 +118,7 @@ class Forge:
         a watcher can ask every pass; `gh` exits 1 on it, so the status line decides."""
         args = ["-i", path, *(["-H", f"If-None-Match: {etag}"] if etag else [])]
         try:
-            done = self.runner(["gh", "api", *args], capture_output=True, text=True, check=False)
+            done = self._paced(["gh", "api", *args])
         except OSError as exc:
             raise CockpitError(f"gh: {exc}") from exc
         head, _, text = (done.stdout or "").replace("\r\n", "\n").partition("\n\n")

@@ -26,6 +26,9 @@ pythonpath = ["kernel", "."]
 
 [tool.coverage.run]
 branch = false
+# the recorder, the browser socket and the command line run in child processes; pytest-cov 7 no longer measures those by
+# itself, and without this the total reads 97% on a machine with the current tools
+patch = ["subprocess"]
 source = ["cockpitlib", "dashboard.cockpit"]
 
 [tool.coverage.report]

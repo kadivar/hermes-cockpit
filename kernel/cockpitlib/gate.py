@@ -236,6 +236,40 @@ def _retry_probe(pack, intent) -> bool:
     return True
 
 
+def publish_wait(reason: str, card: str, intents=None) -> dict:
+    """A card blocked until the human publishes: it is the rework card of a returned push, its reason speaks of
+    publishing, and the pushes filed before that one for the same repo of the ticket share its worktree and go out
+    first. {open: those that have not left yet, nearest first; out: those that are published}; both empty when the block
+    is about something else. The human's act is the Publish row of the push that is next, so the card is no row of its
+    own, and it is unblocked when every earlier push is out (housekeeping.unblock_published)."""
+    found = {"open": [], "out": []}
+    if not card or "publish" not in str(reason or "").lower():
+        return found
+    from .intents import PUBLISHED
+    rows = all_intents() if intents is None else intents
+    mine = [row for row in rows if row.get("type") == "push-branch" and row.get("status") == "returned"
+            and (row.get("returned") or {}).get("card") == card]
+    for push in mine:
+        repo = (push.get("payload") or {}).get("repo")
+        earlier = [row for row in rows if row.get("type") == "push-branch" and row.get("ticket") == push.get("ticket")
+                   and (row.get("payload") or {}).get("repo") == repo and row["id"] < push["id"] and row.get("status") != "dropped"]
+        for row in sorted(earlier, key=lambda row: row["id"], reverse=True):
+            found["out" if row.get("status") in PUBLISHED else "open"].append(row["id"])
+    return found
+
+
+FOREIGN_HOLD = "the pushed range has commits by "   # outbox._probe's words for a push with another author's commits
+
+
+def _foreign_declared(pack, intent) -> bool:
+    """The hold is the foreign-commit one, asks nothing, and every author it named is in the pack's forge.human_emails now."""
+    hold = intent.get("hold") or {}
+    foreign = (intent.get("payload") or {}).get("foreign") or []
+    mine = set((((pack or {}).get("forge") or {}).get("human_emails")) or [])
+    return bool(intent.get("type") == "push-branch" and hold.get("waits") == "human" and not hold.get("ask")
+                and str(hold.get("reason") or "").startswith(FOREIGN_HOLD) and foreign and set(foreign) <= mine)
+
+
 def resweep_held(pack) -> str:
     """A hold that waits on the lanes goes back to pending once a card of its ticket completes after it; with no card
     left to deliver it becomes the human's. A hold over a probe error has its git read again (_retry_probe)."""
@@ -246,6 +280,17 @@ def resweep_held(pack) -> str:
         if intent.get("status") == "held" and (intent.get("payload") or {}).get("probe_error"):
             if _retry_probe(pack, intent):
                 moved.append(intent["id"])
+            continue
+        if intent.get("status") == "held" and _foreign_declared(pack, intent):
+            # held only for commits by someone the pack has since named as the human's own (forge.human_emails): the
+            # hold asks nothing any more, so the intent is the gatekeeper's again instead of a row the human confirms
+            intent.setdefault("history", []).append({"time": iso(), "event": "hold re-checked: the pack names those authors as the human's",
+                                                     "previous_hold": hold})
+            intent.pop("hold", None)
+            intent["payload"]["foreign"] = []
+            advance(intent, "pending", "resweep")
+            save(intent)
+            moved.append(intent["id"])
             continue
         if intent.get("status") != "held" or hold.get("waits") != "lane":
             continue
@@ -277,6 +322,19 @@ RETURN_BODY = """The intent {id} ({type}) was sent back with this instruction:
 Rework it on the same checkout and branch, keeping what is already done. Then update the same intent, not a new one:
 `cockpit outbox amend {id} --summary "<what changed>"` with the changed flags or drafts. Complete this card with what
 you changed and the intent id; the gatekeeper checks the amended intent in its sweep.
+"""
+
+
+CODE_BODY = """The intent {id} ({type}, written by {writer}) was sent back with an instruction that needs a code change:
+
+{instruction}
+{evidence}
+You did not write {id} and you do not amend it. Make the change on the ticket's own checkout and branch, keeping what is
+already there, and file your push (`cockpit outbox new <ticket> push-branch …`; in a batch it waits for the stage before
+it, as the batch's order says). A file the guard keeps closed to every lane (a CI workflow, a Dockerfile) is not written:
+leave it as a patch under the ticket's records and file `cockpit outbox new <ticket> infra-note --repo <repo>
+--branch <branch> --patch-file <path> --summary "<the commit's title>"`; the human applies it. Complete this card with
+what you did and the intent ids; {writer} then redoes {id} on the new head.
 """
 
 
@@ -363,12 +421,16 @@ def return_intent(pack, iid: str, instruction: str, assignee: str = "", evidence
     if intent["status"] not in ("pending", "endorsed", "held", "returned"):
         raise CockpitError(f"{iid} is {intent['status']}; only an open intent is sent back")
     lane = assignee or intent.get("created_by") or ""
-    if not lane or lane == "human":
+    # "worker": the instruction asks for a code change the lane that wrote the intent cannot make (a reviewer does not
+    # write in a checkout). A free worker takes the card; when it ends, the close-out hands the intent back to its writer.
+    to_worker = assignee == "worker"
+    if not lane or lane == "human" or to_worker:
         from .kanban import open_cards
         from .lanes import free_lane
         lane = free_lane("worker", pack, open_cards(pack["board"]), ticket=intent.get("ticket") or "")
     shown = "".join(f"\nEvidence: {path}\n" for path in evidence or [])
-    body = RETURN_BODY.format(id=iid, type=intent["type"], instruction=instruction, evidence=shown)
+    body = (CODE_BODY if to_worker else RETURN_BODY).format(id=iid, type=intent["type"], instruction=instruction, evidence=shown,
+                                                            writer=intent.get("created_by") or "its lane")
     seq = iid.split("/", 1)[1][:3]
     path = _outbox_file(os.path.join(intent["ticket"], f"{seq}-return.md"))
     with open(path, "w", encoding="utf-8") as handle:
@@ -389,6 +451,63 @@ def return_intent(pack, iid: str, instruction: str, assignee: str = "", evidence
         note_card(pack, intent["card_id"], "cockpit", f"{iid} was sent back to {lane}"
                   + (f" (card {card})" if card else "") + f": {instruction[:600]}")
     return intent
+
+
+BASE_GONE = ("{base} is no longer on the remote: the PR this one was stacked on has landed (or its branch was removed), so a pull "
+             "request into it cannot be opened. Rebase {branch} onto origin/{own} so that only this ticket's commits remain "
+             "(a commit of the landed PR is dropped: {own} has it), then amend the push with the new commit and the pull request "
+             "with base {own}, taking any line about the stack out of its body. Say in the amend whether the change against "
+             "{own} is the same files and lines as before: if it is, no new test or review is needed.")
+
+
+def _base_gone_seen() -> str:
+    from .paths import watch_dir
+    return os.path.join(watch_dir(), "base-gone.json")
+
+
+def base_gone(pack) -> str:
+    """The housekeeping step for a stacked pull request whose base is gone. A PR may be opened into another PR's branch
+    (the human's choice, to get a fix that is not on the repo's branch yet). When that PR lands and its branch is
+    removed, the open one can no longer be opened and its branch carries commits the repo's branch now has in another
+    form: nobody saw it before the human's Publish failed (SA-13500 on #4703, 2026-11-18). Its push, else the pull
+    request itself, goes back to its writer with the rebase to do; once per intent and base.
+
+    A base that an open push of the pack is still to send is not gone: it is not there yet."""
+    from .gitpush import checkout, publish_name, remote_tip, repo_branch
+    from .store import read_json, write_json
+    rows = all_intents()
+    coming = {(str((row.get("payload") or {}).get("repo")), publish_name(pack, (row.get("payload") or {}).get("repo") or "",
+                                                                         str((row.get("payload") or {}).get("publish_as") or (row.get("payload") or {}).get("branch") or "")))
+              for row in rows if row.get("type") in PUSHES and row.get("status") in OPEN_STATUSES and (row.get("payload") or {}).get("repo")}
+    seen = set(read_json(_base_gone_seen()) or [])
+    sent = 0
+    for intent in rows:
+        payload = intent.get("payload") or {}
+        repo, base = str(payload.get("repo") or ""), str(payload.get("base") or "")
+        if intent.get("type") != "open-pr" or intent.get("status") not in ("pending", "held", "endorsed") or not repo or not base:
+            continue
+        own = repo_branch(pack, repo)
+        mark = f"{intent['id']}|{base}"
+        if base == own or mark in seen or (repo, base) in coming:
+            continue
+        try:
+            if remote_tip(checkout(pack, intent["ticket"], repo), base):
+                continue
+            first = load(payload["after"]) if payload.get("after") else None
+            target = first if first and first.get("status") in ("pending", "held", "endorsed") else intent
+            if first and first.get("status") == "returned":
+                continue   # its push is already back with a lane: looked at again when that is over
+            return_intent(pack, target["id"], BASE_GONE.format(base=base, own=own, branch=payload.get("head") or payload.get("branch") or "the branch"),
+                          chain=False, actor="cockpit")
+        except (CockpitError, FileNotFoundError, OSError) as exc:
+            log(f"BASE-GONE? {intent['id']} :: {str(exc)[-200:]}")
+            continue
+        seen.add(mark)
+        sent += 1
+        log(f"BASE-GONE {intent['id']} base {base} → {target['id']} returned")
+    if sent:
+        write_json(_base_gone_seen(), sorted(seen))
+    return str(sent)
 
 
 def recard(pack) -> str:

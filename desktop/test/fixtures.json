@@ -81,6 +81,7 @@
      "missing": [],
      "ok": true
     },
+    "stale_days": 0,
     "stale_head": null,
     "waits": null,
     "order": 0
@@ -120,6 +121,7 @@
      "missing": [],
      "ok": true
     },
+    "stale_days": 0,
     "stale_head": null,
     "waits": null,
     "order": 0,

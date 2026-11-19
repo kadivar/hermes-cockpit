@@ -9,6 +9,7 @@
     "endorsed",
     "evidence",
     "files",
+    "halted",
     "history",
     "hold",
     "human",
@@ -23,6 +24,7 @@
     "review",
     "risk",
     "skills",
+    "stale_days",
     "stale_head",
     "status",
     "summary",
@@ -32,6 +34,7 @@
     "waits"
   ],
   "optional": [
-    "chain"
+    "chain",
+    "halted"
   ]
 }

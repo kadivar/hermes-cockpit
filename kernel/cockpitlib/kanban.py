@@ -190,7 +190,11 @@ def open_twin(slug: str, kind: str, ticket: str = "", key: str = "", title: str 
             continue
         if statuses.get(card) in OPEN_STATUSES:
             return card
-    return open_same(slug, title) if title else ""
+    # The title is the way to a card made before the index only. A card the index knows under another key is another
+    # card with the same words: a ticket's two PRs each get "<ticket>: review the PR", and the second one's Treat
+    # comments was refused as "already open" for the first (SA-13500, survey-api#4704 after survey-editor#3230).
+    same = open_same(slug, title) if title else ""
+    return "" if same and isinstance((_index().get(slug) or {}).get(same), dict) else same
 
 
 def open_holder(slug: str, intent: str) -> str:
@@ -228,6 +232,8 @@ def board_cards(slug: str, pack=None) -> list:
         connection.close()
     found = []
     kinds = _index().get(slug) or {}
+    from .registry import card_kinds
+    known = card_kinds(pack)   # once for the board, not once per card (a board of 2,441 cards read the pack's kinds 2,441 times)
     for row in rows:
         title = row["title"] or ""
         ticket = ticket_of(title)
@@ -245,7 +251,7 @@ def board_cards(slug: str, pack=None) -> list:
             "ended_by": entry.get("ended_by") or "",
             "assignee": row["assignee"] if "assignee" in columns else "",
             "ticket": ticket,
-            "flow": _flow_of(kind, title, pack),
+            "flow": _flow_of(kind, title, pack, known),
             "created_at": row["created_at"] if "created_at" in columns else "",
             "body": row["body"] if "body" in columns else "",
             "skills": skills_of(row["skills"]) if "skills" in columns else [],
@@ -253,13 +259,16 @@ def board_cards(slug: str, pack=None) -> list:
     return found
 
 
-def _flow_of(kind, title, pack=None) -> str:
+def _flow_of(kind, title, pack=None, known=None) -> str:
     """The flow of the kind cockpit recorded for the card: its own, a plugin's (registered in this process or in the
-    pack's plugin block), or the plugin kind's own name. A card made before the index is read by its title."""
+    pack's plugin block), or the plugin kind's own name. A card made before the index is read by its title. A caller
+    with many cards passes the kinds it read once."""
     if not kind:
         return card_flow(title)
-    from .registry import card_kinds
-    return (card_kinds(pack).get(kind) or {}).get("flow") or kind
+    if known is None:
+        from .registry import card_kinds
+        known = card_kinds(pack)
+    return (known.get(kind) or {}).get("flow") or kind
 
 
 def skills_of(raw) -> list:
@@ -345,8 +354,9 @@ def open_card_rows(slug: str, pack=None) -> list:
     path = db_path(slug)
     if not os.path.isfile(path):
         return []
-    from .registry import owned_kinds
-    owners = owned_kinds(pack)
+    from .registry import card_kinds
+    known = card_kinds(pack)   # once for the list, as in board_cards
+    owners = {name: entry["owner"] for name, entry in known.items() if entry.get("owner")}
     kinds = _index().get(slug) or {}
     connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     connection.row_factory = sqlite3.Row
@@ -363,7 +373,7 @@ def open_card_rows(slug: str, pack=None) -> list:
             title = row["title"] or ""
             card = {"id": row["id"], "title": title, "status": row["status"],
                     "assignee": row["assignee"] if "assignee" in columns else "",
-                    "ticket": entry.get("ticket") or ticket_of(title), "kind": kind, "flow": _flow_of(kind or None, title, pack),
+                    "ticket": entry.get("ticket") or ticket_of(title), "kind": kind, "flow": _flow_of(kind or None, title, pack, known),
                     "owner": owners.get(kind, ""), "created_at": row["created_at"] if "created_at" in columns else None,
                     "block_reason": "", "blocked_at": None}
             if row["status"] in ("blocked", "triage"):
@@ -381,6 +391,19 @@ def open_card_rows(slug: str, pack=None) -> list:
                 card["ask"], card["ask_html"] = ask, markdown(ask)
                 card["report"], card["report_html"] = report, markdown(report) if report else ""
                 card["parked"] = row["status"] == "triage"   # Hermes's loop guard parked it: it still waits on the human
+                # blocked until the human publishes an intent that has not left yet: that intent's Publish row is the
+                # act, and the card is unblocked when it is out, so the Inbox makes no second row of the card
+                from .gate import publish_wait
+                card["waits_publish"] = ""
+                if row["status"] == "blocked":
+                    wait = publish_wait(card["block_reason"], row["id"])
+                    card["waits_publish"] = (wait["open"] or [""])[0]
+                    if not wait["open"] and wait["out"]:
+                        # everything it waited for is out: the housekeeping's next pass unblocks it (once per block),
+                        # so it is no row for that minute either
+                        from .housekeeping import _block_key, published_seen
+                        if _block_key(connection, row["id"]) not in published_seen():
+                            card["waits_publish"] = wait["out"][0]
                 from .asks import row as ask_row
                 card["pack_ask"] = ask_row(pack, card["question"])   # one of the pack's own approvals (pack.yaml asks)
                 # A tester asking for the review of a run that is not finished: the Inbox offers Send back, not go.

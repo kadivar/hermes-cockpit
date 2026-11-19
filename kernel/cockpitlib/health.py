@@ -107,6 +107,8 @@ def reason(record) -> str:
     text = (record.get("output") or "").lower()
     if "timeout" in text or "timed out" in text:
         return "the run timed out"
+    if "secondary rate limit" in text or "scraping github" in text:
+        return "GitHub refused a burst of requests (its secondary rate limit): the next pass tries again"
     if "401" in text or "403" in text or "token" in text:
         return "the forge rejected the token"
     if any(code in text for code in ("429", "502", "503", "504")):

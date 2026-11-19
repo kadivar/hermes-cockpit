@@ -193,22 +193,22 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
     _drop_previous_lend(card)
     from .lanevault import place
     from .scrub import rebuild
+    number = int(slot or 1)
+    step = _step_for(card, pack)
+
+    def record(item: str) -> None:
+        rows = [row for row in _read("admin-lends.json") if row.get("card") != card]
+        rows.append({"card": card, "lane": lane, "email": source.get("email") or "", "at": int(time.time()), "slot": number,
+                     "item": item, "step": step})
+        _write("admin-lends.json", rows)
+    # The record first, then the copy: the housekeeping's take_back runs every minute in another process and removes
+    # a lent copy it finds no record for. Placed before its record, the copy was removed in between ("no lend
+    # record", SA-13430, 2026-11-18) and the lane was told a login was lent that its store did not hold.
+    record("")
     item = place(lane, source.get("origin") or "", source.get("email") or "", source.get("secret") or "",
                  source.get("otp") or "", kind="lent", card=card)
     rebuild()
-    number = int(slot or 1)
-    step = _step_for(card, pack)
-    rows = [row for row in _read("admin-lends.json") if row.get("card") != card]
-    rows.append({
-        "card": card,
-        "lane": lane,
-        "email": source.get("email") or "",
-        "at": int(time.time()),
-        "slot": number,
-        "item": item,
-        "step": step,
-    })
-    _write("admin-lends.json", rows)
+    record(item)
     _log(f"LEND {card} → {lane}")
     _write("blocks.json", [row for row in _read("blocks.json") if row.get("card") != card])
     if pack and card:   # the card that asked resumes: it is told what was lent and for which step, as its soul describes
@@ -218,6 +218,10 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
                                     f"It shows in browser_vault (action list); it is taken back when the card blocks again or ends, or after {LEND_MINUTES} minutes.")
         except (CockpitError, Conflict):
             pass
+        # The lend counts from after that answer. The answer is a comment on a card that is still blocked until the
+        # board starts it again, and take_back reads a comment newer than the lend on a blocked card as "the card
+        # blocked again": the approval itself took the login back within the minute (the same three cards that day).
+        record(item)
     return "lent"
 
 

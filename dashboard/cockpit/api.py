@@ -79,7 +79,7 @@ def _pr_number(item, pr: dict):
     return pr.get("number")
 
 
-def _with_new_comments(item, inbox=None):
+def _with_new_comments(item, inbox=None, seen=None):
     """The list row carries the PR as the watch knows it now (state, merged, approvals: the Inbox's merge and comment
     rows read these), and the new comments the inbox rows hold for it. The PR state an intent carried when it was
     written is the fallback, without its old comment count: a comment is new only while the watch says so. A list
@@ -93,8 +93,17 @@ def _with_new_comments(item, inbox=None):
     from cockpitlib.outbox import _pr_state
     from cockpitlib.prwatch import inbox_rows, normal
     ticket = str(item.get("ticket") or "")
-    current = _pr_state(ticket, repo, number)
-    pr = {key: value for key, value in normal(current).items() if key in _PR_FIELDS} if current else stored
+    # a ticket's intents name the same PR again and again: a list keeps what it read of one in `seen`, since reading
+    # and rendering the record for each intent was most of what a list of long-settled intents still cost
+    key = (ticket, repo, str(number))
+    if seen is not None and key in seen:
+        known = seen[key]
+    else:
+        current = _pr_state(ticket, repo, number)
+        known = {name: value for name, value in normal(current).items() if name in _PR_FIELDS} if current else None
+        if seen is not None:
+            seen[key] = known
+    pr = dict(known) if known is not None else stored
     pr["repo"] = repo
     pr["number"] = number
     pr["new"] = []
@@ -138,6 +147,8 @@ def _with_chain(rows) -> list:
         child = follower.get(row.get("id"))
         if child and child.get("status") not in _CHAIN_SHOWN:
             chain["followed_by"] = child.get("id") or ""
+        elif child and child.get("status") == "endorsed":
+            chain["pair"] = child.get("id") or ""   # endorsed too: its Publish sends both, so the Inbox makes one row of the pair
         parent_id = (row.get("payload") or {}).get("after") or ""
         if parent_id:
             chain["role"] = "content"
@@ -161,12 +172,12 @@ def _files(payload) -> dict:
     return found
 
 
-def _skills(pack, item) -> dict:
+def _skills(pack, item, cards=None) -> dict:
     """What the intent's type requires of the lane that wrote it, and whether it loaded it."""
     from cockpitlib.skilllog import loaded, missing
     required = ((pack.get("skills") or {}).get("intent") or {}).get(item.get("type")) or []
     names = [" or ".join(entry) if isinstance(entry, list) else entry for entry in required]
-    gaps = missing(pack, item)
+    gaps = missing(pack, item, cards)
     return {"required": names, "loaded": loaded(item.get("ticket") or "", item.get("created_by") or ""), "missing": gaps, "ok": not gaps}
 
 
@@ -178,8 +189,29 @@ def _rendered(record, keys) -> dict:
     return found
 
 
-def _stale_head(item) -> dict:
-    """A review whose PR head moved after it was written: publishing would mis-anchor its lines."""
+def _awaiting_push(items) -> dict:
+    """(ticket, repo, sha) of the ticket's own pushes -> the PR head the watch may still show for it: any head ("") while
+    the push has not gone out, and the head the push replaced (its lease) once it is published, until the watch reads
+    the PR again."""
+    from cockpitlib.intents import OPEN_STATUSES, PUBLISHED
+    found = {}
+    for item in items:
+        payload = item.get("payload") or {}
+        if item.get("type") != "push-branch" or not payload.get("sha"):
+            continue
+        key = (item.get("ticket"), payload.get("repo"), payload["sha"])
+        if item.get("status") in OPEN_STATUSES:
+            found[key] = ""
+        elif item.get("status") in PUBLISHED and payload.get("remote_sha"):
+            found.setdefault(key, str(payload["remote_sha"]))
+    return found
+
+
+def _stale_head(item, awaiting=None) -> dict:
+    """A review whose PR head moved after it was written: publishing would mis-anchor its lines. A review of a commit
+    that one of the ticket's own pushes sends is not that: the head has not moved, it has not got there yet (a bump
+    batch reviews the rebased commit before its push stage is out), or the push is out and the watch's record still
+    shows the head it replaced. Any other head is a move."""
     from cockpitlib.outbox import _pr_state
     payload = item.get("payload") or {}
     if item.get("type") != "pr-review-submit" or item.get("status") not in ("pending", "endorsed", "held", "returned"):
@@ -187,6 +219,9 @@ def _stale_head(item) -> dict:
     head = _pr_state(item.get("ticket"), payload.get("repo"), payload.get("number")).get("head_sha") or ""
     sha = payload.get("sha") or ""
     if not head or not sha or head.startswith(sha) or sha.startswith(head):
+        return None
+    before = (awaiting or {}).get((item.get("ticket"), payload.get("repo"), sha))
+    if before is not None and (before == "" or head.startswith(before) or before.startswith(head)):
         return None
     return {"reviewed": sha[:9], "now": head[:9]}
 
@@ -203,7 +238,29 @@ def _rows(pack) -> list:
     counts = {}
     numbered = numbers()
     inbox = inbox_rows()
-    for item in all_intents():
+    items = all_intents()
+    awaiting = _awaiting_push(items)
+    # the board is read once for the whole list: read per intent it was most of a list that took ten seconds and timed
+    # the Desktop out ("Timed out connecting to Hermes backend after 30000ms", 2026-11-17, 447 intents)
+    from cockpitlib.boardview import stale_days
+    from cockpitlib.kanban import board_cards
+    cards = {card["id"]: card for card in board_cards(str(pack["board"]))}
+    stopped = {}   # ticket -> the human halted it: its standing rows (a review in progress) leave the Inbox with it
+
+    def halted_ticket(ticket: str) -> bool:
+        if ticket not in stopped:
+            from cockpitlib.halt import halted
+            stopped[ticket] = halted(ticket) is not None if ticket else False
+        return stopped[ticket]
+
+    by_ticket = {}   # a ticket's PRs are read and rendered once, not once per intent of the ticket
+    pr_records = {}   # and so is the record of the PR an intent names (_with_new_comments)
+
+    def prs(ticket: str) -> list:
+        if ticket not in by_ticket:
+            by_ticket[ticket] = prs_of(ticket)
+        return by_ticket[ticket]
+    for item in items:
         status = item.get("status") or "pending"
         counts[status] = counts.get(status, 0) + 1
         payload = item.get("payload") or {}
@@ -222,8 +279,9 @@ def _rows(pack) -> list:
             "digest_no": numbered.get(item.get("id")) or 0,
             "endorsed": item.get("endorsement"),
             "ci": state_for(item.get("ticket") or "", payload.get("repo") or "", payload.get("sha") or "", pack) or item.get("ci"),
-            "pr": _with_new_comments(item, inbox),
-            "prs": prs_of(item.get("ticket") or ""),
+            "pr": _with_new_comments(item, inbox, pr_records),
+            "prs": prs(item.get("ticket") or ""),
+            "halted": halted_ticket(item.get("ticket") or ""),
             "card_id": item.get("card_id") or "",
             "hold": item.get("hold"),
             "hold_html": _rendered(item.get("hold"), ("ask", "reason", "rework")),
@@ -236,9 +294,10 @@ def _rows(pack) -> list:
             "history": item.get("history") or [],
             "evidence": item.get("evidence") or [],
             "files": _files(payload),
-            "skills": _skills(pack, item),
-            "stale_head": _stale_head(item),
+            "skills": _skills(pack, item, cards),
+            "stale_head": _stale_head(item, awaiting),
             "waits": waits(item, pack),
+            "stale_days": stale_days(item),
         })
     rows = _with_chain(rows)
     for row in rows:
@@ -300,7 +359,15 @@ def publish(body: dict):
             receipt = submit_review(row, forge_for(pack, dry), event=body.get("event"), body=body.get("summary") if "summary" in body else None,
                                     explicit=bool(body.get("event")), pack=pack, dry_run=dry)
         else:
-            receipt = execute(row, forge_for(pack, dry), dry_run=dry, pack=pack)
+            # `approve`: the human pressed Publish on this one review and its confirmation named the proposed APPROVE,
+            # as naming its number does in a digest reply. Without it an APPROVE a lane proposed is refused, and the
+            # Desktop had no way to send one at all ("APPROVE must be named by the human", every bump approval).
+            forge = forge_for(pack, dry)
+            receipt = execute(row, forge, dry_run=dry, pack=pack, explicit_approve=bool(body.get("approve")))
+            if not dry and receipt.get("ok"):
+                from cockpitlib.publish import link_siblings
+                save(row)   # first, so the fill reads this PR as out
+                link_siblings(forge, row, receipt)   # the ticket's PRs name each other once the second one is open
     except CockpitError as exc:
         raise HTTPException(400, str(exc)) from exc
     if not dry:

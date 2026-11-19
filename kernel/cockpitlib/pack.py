@@ -1,6 +1,9 @@
 """Load a pack. Skill directories are absolute. The shipped fixture may use @anchors."""
+import copy
 import os
 import re
+import stat
+import threading
 
 import yaml
 
@@ -82,11 +85,105 @@ def plugin_root() -> str:
     return PLUGIN_ROOT
 
 
+_TRAIL = threading.local()   # .seen: {(path, how)} while a load runs in this thread, so the load knows what it read
+_LOADED = {}                 # pack path -> (stamp, trail, the loaded pack)
+TREE_LIMIT = 2000            # a pack folder with more entries than this is not stamped: its pack is loaded every time
+
+
+def _note(path, how) -> None:
+    seen = getattr(_TRAIL, "seen", None)
+    if seen is not None:
+        seen.add((os.fspath(path), how))
+
+
+def consulted(path) -> None:
+    """A file a check outside this module reads while a pack loads (accounts, helpers): the loaded pack depends on it."""
+    _note(path, "file")
+
+
+def _isfile(path) -> bool:
+    _note(path, "file")
+    return os.path.isfile(path)
+
+
+def _isdir(path) -> bool:
+    _note(path, "dir")
+    return os.path.isdir(path)
+
+
+def _listdir(path) -> list:
+    _note(path, "list")
+    return os.listdir(path)
+
+
+def _open(path, *args, **kwargs):
+    _note(path, "file")
+    return open(path, *args, **kwargs)
+
+
+def _state(path, how):
+    try:
+        seen = os.stat(path)
+    except OSError:
+        return None
+    if how == "dir":
+        return stat.S_ISDIR(seen.st_mode)   # asked only whether it is a folder: what it holds may change freely
+    return (seen.st_mtime_ns, seen.st_size, seen.st_ino)
+
+
+def _tree(folder):
+    """Every file under the pack's folder with its stamp, or None when the folder is too large to stamp. Another
+    plugin's validator is handed this folder and reads what it likes there, so all of it counts."""
+    found = []
+    for base, dirs, files in os.walk(folder):
+        dirs[:] = sorted(name for name in dirs if name not in (".git", "__pycache__", "node_modules"))
+        for name in sorted(files):
+            path = os.path.join(base, name)
+            found.append((path, _state(path, "file")))
+        if len(found) > TREE_LIMIT:
+            return None
+    return tuple(found)
+
+
+def _stamp(path: str, trail):
+    """What a loaded pack depends on: every file of its folder, every path the load asked about outside it, the
+    settings that place the workspace and the home, and the kinds other plugins registered in this process."""
+    tree = _tree(os.path.dirname(path))
+    if tree is None:
+        return None
+    from . import registry
+    from .paths import binding_file
+    places = tuple(sorted((key, value) for key, value in os.environ.items() if key.startswith("COCKPIT_") or key == "HOME"))
+    return (tree, tuple((item, how, _state(item, how)) for item, how in sorted(trail)), _state(binding_file(), "file"), places,
+            len(registry._kinds), len(registry._modes))
+
+
 def load(path: str) -> dict:
+    """The pack at that path, checked. A pack whose files have not changed since the last load in this process is not
+    read again (fourteen YAML files and every check, on each of the many loads one page view makes): the caller gets
+    its own copy of the kept one. A load that fails is never kept."""
     path = os.path.realpath(path)
-    if not os.path.isfile(path):
+    kept = _LOADED.get(path)
+    if kept is not None and kept[0] == _stamp(path, kept[1]):
+        return copy.deepcopy(kept[2])
+    outer = getattr(_TRAIL, "seen", None)
+    _TRAIL.seen = set()
+    try:
+        data = _load(path)
+    finally:
+        trail, _TRAIL.seen = _TRAIL.seen, outer
+    stamp = _stamp(path, trail)
+    if stamp is not None:
+        _LOADED[path] = (stamp, trail, copy.deepcopy(data))
+    else:
+        _LOADED.pop(path, None)
+    return data
+
+
+def _load(path: str) -> dict:
+    if not _isfile(path):
         raise PackError(f"missing pack {path}")
-    raw = yaml.safe_load(open(path, encoding="utf-8"))
+    raw = yaml.safe_load(_open(path, encoding="utf-8"))
     if not isinstance(raw, dict):
         raise PackError("pack.yaml must be a mapping")
     if "worker_branch_prefixes" in raw:
@@ -299,9 +396,9 @@ def seat_env(data, kind: str) -> dict:
         values.update({key: str(value) for key, value in (block.get("env") or {}).items()})
         files += block.get("env_files") or []
     for path in files:
-        if not os.path.isfile(path):
+        if not _isfile(path):
             continue
-        for line in open(path, encoding="utf-8"):
+        for line in _open(path, encoding="utf-8"):
             text = line.strip()
             if text and not text.startswith("#") and "=" in text:
                 key, value = text.split("=", 1)
@@ -354,7 +451,7 @@ def _seat_skills(data, raw, label) -> list:
         if not isinstance(name, str) or not PLUGIN_NAME.match(name) or name in [skill["name"] for skill in skills]:
             raise PackError(f"{label}: {name} is not a new skill name")
         path = _pack_folder(data, item["path"], f"{label} {name}")
-        if not os.path.isfile(os.path.join(path, "SKILL.md")):
+        if not _isfile(os.path.join(path, "SKILL.md")):
             raise PackError(f"{label} {name}: {path} has no SKILL.md")
         skills.append({"name": name, "path": path})
     return skills
@@ -382,7 +479,7 @@ def _extra_plugins(data) -> None:
             raise PackError(f"extra_plugins: {name} is not a new plugin name")
         path = _pack_folder(data, item["path"], f"extra_plugins {name}")
         manifest = os.path.join(path, "plugin.yaml")
-        if not os.path.isfile(manifest):
+        if not _isfile(manifest):
             raise PackError(f"extra_plugins {name}: {path} has no plugin.yaml")
         where = item["where"]
         if where == "seats":
@@ -391,7 +488,7 @@ def _extra_plugins(data) -> None:
             where = ["root"]
         if not isinstance(where, list) or not where or any(kind not in ["root", *seats] for kind in where):
             raise PackError(f"extra_plugins {name}: where is root, seats, or a list of seat kinds")
-        meta = yaml.safe_load(open(manifest, encoding="utf-8"))
+        meta = yaml.safe_load(_open(manifest, encoding="utf-8"))
         provider = isinstance(meta, dict) and str(meta.get("kind") or "").strip() == "model-provider"
         data["extra_plugins"].append({"name": name, "path": path, "where": list(where), "provider": provider})
 
@@ -414,7 +511,7 @@ def _pack_folder(data, value, label) -> str:
     if not isinstance(value, str) or not value.strip():
         raise PackError(f"{label} must be a path")
     path = value if os.path.isabs(value) else os.path.join(data["_dir"], value)
-    if not os.path.isdir(path):
+    if not _isdir(path):
         raise PackError(f"{label}: missing {path}")
     return os.path.realpath(path)
 
@@ -424,7 +521,7 @@ def _pack_file(data, value, label) -> str:
     if not isinstance(value, str) or not value.strip():
         raise PackError(f"{label} must be a path")
     path = value if os.path.isabs(value) else os.path.join(data["_dir"], value)
-    if not os.path.isfile(path):
+    if not _isfile(path):
         raise PackError(f"{label}: missing {path}")
     return os.path.realpath(path)
 
@@ -752,7 +849,7 @@ def _skills(data) -> list:
             if (not os.path.isabs(item)) or (".." in item.split(os.sep)):
                 raise PackError(f"skills_dir {item}: must be absolute")
             path = os.path.realpath(item)
-        if not os.path.isdir(path):
+        if not _isdir(path):
             raise PackError(f"skills_dir {path}: missing directory")
         found.append(path)
     return found
@@ -864,11 +961,11 @@ def _companions(data) -> None:
     folder = data["_dir"]
     for name in ("repos.yaml", "skills.yaml", "egress.yaml"):
         path = os.path.join(folder, name)
-        if not os.path.isfile(path):
+        if not _isfile(path):
             raise PackError(f"missing {name}")
-    data["repos"] = yaml.safe_load(open(os.path.join(folder, "repos.yaml"), encoding="utf-8")) or {}
-    data["skills"] = yaml.safe_load(open(os.path.join(folder, "skills.yaml"), encoding="utf-8")) or {}
-    egress = yaml.safe_load(open(os.path.join(folder, "egress.yaml"), encoding="utf-8"))
+    data["repos"] = yaml.safe_load(_open(os.path.join(folder, "repos.yaml"), encoding="utf-8")) or {}
+    data["skills"] = yaml.safe_load(_open(os.path.join(folder, "skills.yaml"), encoding="utf-8")) or {}
+    egress = yaml.safe_load(_open(os.path.join(folder, "egress.yaml"), encoding="utf-8"))
     data["egress"] = {} if egress is None else egress
     _egress(data["egress"])
     _agent(data)
@@ -980,7 +1077,7 @@ def agent_launch(pack) -> dict:
             router_path = os.path.realpath(router)
         else:
             beside = os.path.join(pack.get("_dir") or ".", router)
-            if os.path.isfile(beside):
+            if _isfile(beside):
                 router_path = os.path.realpath(beside)
             else:
                 router_path = os.path.realpath(os.path.join(home or pack.get("_dir") or ".", router))
@@ -1302,7 +1399,7 @@ def plugin_dir(data, name: str) -> str:
         if plugin["name"] == name:
             return plugin["path"]
     for folder in (os.path.join(hermes_home(), "plugins", name), os.path.join(os.path.dirname(plugin_root()), name)):
-        if os.path.isfile(os.path.join(folder, "plugin.yaml")):
+        if _isfile(os.path.join(folder, "plugin.yaml")):
             return os.path.realpath(folder)
     return ""
 
@@ -1329,7 +1426,7 @@ def _plugin_blocks(data) -> None:
         own = {key: block.pop(key) for key in COCKPIT_PLUGIN_KEYS if key in block}
         folder = plugin_dir(data, name)
         validator = os.path.join(folder, VALIDATOR) if folder else ""
-        if not validator or not os.path.isfile(validator):
+        if not validator or not _isfile(validator):
             data["_plugins_unchecked"].append(name)
             raw[name] = {**block, **own}
             continue
@@ -1378,10 +1475,10 @@ def _cards(data) -> None:
             raise PackError(f"skills.yaml cards.decompose is the chain per repo, starting with work ({', '.join(ROLE_OF)})")
     if cards.get("body") is not None:
         path = cards["body"] if os.path.isabs(str(cards["body"])) else os.path.join(data["_dir"], str(cards["body"]))
-        if not os.path.isfile(path):
+        if not _isfile(path):
             raise PackError(f"skills.yaml cards.body: no file {path}")
         try:
-            open(path, encoding="utf-8").read().format(ticket="T-1", role="worker", repo="r", plan="p", slot="1", prs="", plan_gate="auto", note="")
+            _open(path, encoding="utf-8").read().format(ticket="T-1", role="worker", repo="r", plan="p", slot="1", prs="", plan_gate="auto", note="")
         except (KeyError, IndexError, ValueError) as exc:
             raise PackError(f"skills.yaml cards.body: {exc} (fields: ticket, role, repo, plan, slot, prs, plan_gate, note)") from exc
         cards["body"] = path
@@ -1437,7 +1534,7 @@ def _skill_names(data) -> list:
         if not isinstance(block, dict):
             # Name the file read and how it began, so a file that changed under the loader can be traced.
             path = os.path.join(data["_dir"], "skills.yaml")
-            head = open(path, encoding="utf-8").read(80) if os.path.isfile(path) else "(missing)"
+            head = _open(path, encoding="utf-8").read(80) if _isfile(path) else "(missing)"
             raise PackError(f"skills.yaml {group} must be a mapping (read {path}: {head!r})")
         for values in block.values():
             if not isinstance(values, list):
@@ -1457,10 +1554,10 @@ def find_skill(data, name: str):
     """cockpit:<name> is one of cockpit's own; a bare name is the pack's, never shadowed by a bundled one."""
     if name.startswith(NAMESPACE):
         bundled = os.path.join(plugin_root(), "skills", name[len(NAMESPACE):], "SKILL.md")
-        return bundled if os.path.isfile(bundled) else None
+        return bundled if _isfile(bundled) else None
     for folder in data["skills_dir"]:
         path = os.path.join(folder, name, "SKILL.md")
-        if os.path.isfile(path):
+        if _isfile(path):
             return path
     return None
 
@@ -1470,7 +1567,7 @@ def check_repos(data, root: str) -> None:
         path = repo.get("path") or ""
         if not os.path.isabs(path):
             path = os.path.join(root, path)
-        if not os.path.isdir(path):
+        if not _isdir(path):
             raise PackError(f"repo {repo.get('name')}: missing {path}")
 
 
@@ -1478,11 +1575,11 @@ def _listed_providers(home: str) -> set:
     """Providers named by an optional list or by config.yaml: Hermes's own, which every home can run."""
     found = set()
     path = os.path.join(home, "known-providers")
-    if os.path.isfile(path):
-        found.update(line.strip() for line in open(path, encoding="utf-8") if line.strip() and not line.startswith("#"))
+    if _isfile(path):
+        found.update(line.strip() for line in _open(path, encoding="utf-8") if line.strip() and not line.startswith("#"))
     config = os.path.join(home, "config.yaml")
-    if os.path.isfile(config):
-        text = open(config, encoding="utf-8").read()
+    if _isfile(config):
+        text = _open(config, encoding="utf-8").read()
         match = re.search(r"(?m)^model:\n(?:  .*\n)*?  provider:\s*['\"]?([^\s'\"]+)", text)
         if match:
             found.add(match.group(1))
@@ -1492,9 +1589,9 @@ def _listed_providers(home: str) -> set:
 def _plugin_providers(home: str) -> set:
     """Model-provider plugins installed in this home. Hermes loads them for this home only."""
     plugin_dir = os.path.join(home, "plugins", "model-providers")
-    if not os.path.isdir(plugin_dir):
+    if not _isdir(plugin_dir):
         return set()
-    return {name for name in os.listdir(plugin_dir) if os.path.isdir(os.path.join(plugin_dir, name))}
+    return {name for name in _listdir(plugin_dir) if _isdir(os.path.join(plugin_dir, name))}
 
 
 def check_known_providers(data, home: str) -> None:

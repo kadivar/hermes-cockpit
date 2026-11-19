@@ -41,6 +41,7 @@ const entry = [
   `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, PrivilegedPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
   `export { DiffView } from ${JSON.stringify(src('lib/diff.js'))}`,
   `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
+  `export { clockOf } from ${JSON.stringify(src('views/live.js'))}`,
   `export { DemoSection, SessionCard } from ${JSON.stringify(src('views/demo.js'))}`,
   `export { Usage, PacePanel } from ${JSON.stringify(src('views/usage.js'))}`,
   `export { Settings } from ${JSON.stringify(src('views/settings.js'))}`,
@@ -79,7 +80,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane } = mod
+const { clockOf, OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -185,6 +186,19 @@ test('inbox: blocked card → answer (warning), open cards that are not blocked 
   const r = only(inbox([], { cards: [card({ ticket: 'TASK-701' }), card({ id: 'c-2', ticket: 'TASK-702', status: 'in_progress' })] }))
   assert.deepEqual([r.ticket, r.action, r.color], ['TASK-701', 'answer', WARN])
   assert.match(r.what, /intake asks: Follow the page background\?/)
+})
+test('inbox: an endorsed push and the pull request that follows it are one row, the pull request\'s; the push is a row when the pull request is not offered', () => {
+  const push = intent({ id: 'TASK-801/001-push-branch', ticket: 'TASK-801', type: 'push-branch', status: 'endorsed', endorsed: endorsed(), chain: { pair: 'TASK-801/002-open-pr' } })
+  const pr = intent({ id: 'TASK-801/002-open-pr', ticket: 'TASK-801', type: 'open-pr', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'repo-api', after: push.id }, chain: { role: 'content', step1_status: 'endorsed' } })
+  assert.equal(only(inbox([push, pr])).type, 'open-pr')
+  const waiting = { ...pr, waits: { id: 'TASK-801/000-pr-edit', type: 'pr-edit', status: 'endorsed' } }
+  assert.equal(only(inbox([push, waiting])).type, 'push-branch')
+  const held = { ...push, status: 'held', hold: { waits: 'human', reason: 'check it', time: ago(5) } }
+  assert.ok(inbox([held, pr]).rows.some((x) => x.type === 'push-branch'), 'a push that needs you is still your row')
+})
+test('inbox: a card blocked until you publish an intent is no row of its own: the Publish row of that intent is the act', () => {
+  none(inbox([], { cards: [card({ ticket: 'TASK-703', waits_publish: 'TASK-703/002-push-branch' })] }))
+  assert.equal(only(inbox([], { cards: [card({ ticket: 'TASK-703', waits_publish: '' })] })).action, 'answer')
 })
 test('inbox: a review asked for a Test run that is not finished is no row while the housekeeping sends it back; parked, or still there after 2 min → "send back"', () => {
   const now = Math.floor(Date.now() / 1000)
@@ -385,6 +399,11 @@ test('inbox: held, waits human → resolve hold (warning)', () => {
   assert.deepEqual([r.action, r.color], ['resolve hold', WARN])
   assert.match(r.what, /needs a product call/)
 })
+test('inbox: a confirm-only hold on a later stage waits its turn; a question is offered whenever it is asked', () => {
+  const waits = { id: 'TASK-208/001-pr-edit', type: 'pr-edit', status: 'endorsed' }
+  none(inbox([intent({ ticket: 'TASK-208', status: 'held', waits, hold: { waits: 'human', reason: 'the pushed range has commits by a bot', time: ago(30) } })]))
+  assert.equal(only(inbox([intent({ ticket: 'TASK-208', status: 'held', waits, hold: { waits: 'human', ask: 'Which base?', reason: 'a product call', time: ago(30) } })])).action, 'decide')
+})
 test('inbox: held with a question → decide, and the row shows the question', () => {
   const r = only(inbox([intent({ ticket: 'TASK-207', status: 'held', hold: { waits: 'human', ask: 'Fix the group schedule mail now, or a follow-up?', rework: 'set after to 007', reason: 'Q3 is a product call', time: ago(30) } })]))
   assert.deepEqual([r.action, r.color], ['decide', WARN])
@@ -475,6 +494,11 @@ test('inbox: reviewer PR quiet > 120 min after a reply or a commit → re-review
 test('inbox: reviewer PR hidden while its re-review card is open, back once the card is gone', () => {
   const pr = revPr({ re_requested: true, rereview: { card: 'c-77' } })
   none(inbox([revRow(pr)], { cards: [card({ id: 'c-77', ticket: 'TASK-900', status: 'running', assignee: 'reviewer' })] }))
+  assert.equal(only(inbox([revRow(pr)])).action, 're-review')
+})
+test('inbox: a halted ticket has no standing review row; the same PR on a ticket that is not halted has one', () => {
+  const pr = revPr({ re_requested: true })
+  none(inbox([{ ...revRow(pr), halted: true }]))
   assert.equal(only(inbox([revRow(pr)])).action, 're-review')
 })
 test('inbox: reviewer PR hidden while a review intent for that PR is open; other PR numbers or a published intent do not hide it', () => {
@@ -826,12 +850,21 @@ test('advisories: the pane acknowledges with a note or makes an analyst card; an
   assert.equal(buttons(acked, 'Acknowledge').length, 0)
   assert.match(acked, /not reachable here/)
 })
+test('live: a stamp is shown on this machine\'s clock; one that names no zone is shown as written', () => {
+  const at = new Date('2026-11-17T13:30:31Z'); const local = [at.getHours(), at.getMinutes(), at.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')
+  assert.equal(clockOf('2026-11-17T13:30:31Z'), local)
+  assert.equal(clockOf('2026-11-17T13:30:31Z', 5), local.slice(0, 5))
+  assert.equal(clockOf('2026-11-17 13:30:31'), '13:30:31')
+  assert.equal(clockOf(''), '')
+})
 test('advisories: the Platform tab lists every advisory with the sources\' health; its seg counts the open alerts', () => {
   const data = { time: ago(3), advisories: [advisory(), advisory({ id: 'CVE-2026-2', alert: false, acknowledged: { time: ago(1), note: 'ok' } })],
     sources: { osv: { ok: true, checked: '2026-10-23T09:30:00+00:00' }, kev: { ok: false, error: 'timeout' } }, manifest: { components: { package: 12, runtime: 2 } } }
   const tab = render(createElement(AdvisoriesTab, { data, onDone() {} }))
   assert.equal(all(parse(tab), (n) => n.attrs && n.attrs['data-advisory']).length, 2)
-  assert.match(tab, /osv ok 09:30 · kev failed: timeout/)
+  // the time of day is this machine's, not the stamp's UTC digits
+  const checkedAt = new Date('2026-10-23T09:30:00+00:00'); const local = [checkedAt.getHours(), checkedAt.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':')
+  assert.ok(tab.includes(`osv ok ${local} · kev failed: timeout`), tab.slice(0, 400))
   assert.match(tab, /12 package · 2 runtime/)
   setFx({ advisories: data })
   const page = render(createElement(OutboxPage, { initialView: 'platform' }))
@@ -1374,6 +1407,13 @@ test('kick off: a mode a plugin registered is a tab with its own text; cockpit\'
   assert.equal((f.match(/>intake</g) || []).length, 0, 'cockpit\'s own mode is not listed twice')
 })
 
+test('outbox: a pending intent nothing has touched for days says it is stale and has no Board card; a fresh one does not', () => {
+  const old = detail(full({ status: 'pending', endorsed: null, stale_days: 9 }))
+  assert.ok(old.includes('Stale') && old.includes('pending for 9 days') && old.includes('no card on the Board'), 'the stale line')
+  const fresh = detail(full({ status: 'pending', endorsed: null, stale_days: 0 }))
+  assert.ok(!fresh.includes('no card on the Board'), 'a fresh pending intent has no such line')
+})
+
 test('outbox: the rows the page renders carry exactly the fields /list supplies (tests/contract/outbox-list-fields.json)', () => {
   const contract = JSON.parse(readFileSync(path.join(here, '..', '..', 'tests', 'contract', 'outbox-list-fields.json'), 'utf8'))
   const known = new Set(contract.row_fields)
@@ -1395,6 +1435,21 @@ test('outbox: a hold that waits on you and asks nothing offers Confirm beside Se
   assert.equal(buttons(lane, 'Confirm').length, 0, 'a hold that waits on the lane is not yours to confirm')
 })
 
+test('outbox: an infrastructure note with a patch offers Apply patch and no Publish; a note without one offers neither', () => {
+  const patched = detail(full({ type: 'infra-note', status: 'pending', payload: { repo: 'lab-app', branch: 'bump/x', patch_file: 'records/qa/TASK-500/node.patch' } }))
+  assert.equal(buttons(patched, 'Apply patch').length, 1, patched)
+  assert.equal(buttons(patched, /Publish/).length, 0)
+  const plain = detail(full({ type: 'infra-note', status: 'pending', payload: { repo: 'lab-app' } }))
+  assert.equal(buttons(plain, 'Apply patch').length, 0)
+  assert.equal(buttons(plain, /Publish/).length, 0)
+})
+test('inbox: a note with a patch is a row to apply, pending or endorsed; a note without one is no row', () => {
+  const payload = { repo: 'lab-app', branch: 'bump/x', patch_file: 'records/qa/TASK-501/node.patch' }
+  assert.equal(only(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'pending', payload })])).action, 'apply patch')
+  assert.equal(only(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'endorsed', endorsed: endorsed(), payload })])).action, 'apply patch')
+  for (const status of ['published-manually', 'dropped', 'published']) none(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status, payload })]))   // applied or dropped: it has left
+  none(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'lab-app' } })]))
+})
 test('board: a live ticket\'s done group stays in view whatever its age, and says what it waits for', () => {
   const old = new Date(Date.now() - 9 * 86400e3).toISOString()
   const cards = [{ id: 'a', ticket: 'TASK-201', completed: old }, { id: 'b', ticket: 'TASK-204', completed: old }]

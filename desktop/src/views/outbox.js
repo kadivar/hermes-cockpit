@@ -85,7 +85,7 @@ function PrBox({ pr, ticket, repo, refresh }) {
   const [busy, setBusy] = useState(false)
   const treat = async () => {
     setBusy(true)
-    try { const res = await post('/pr-treat', { ticket, repo, number: pr.number }); host.notify({ kind: 'success', message: res.out }); refresh() }
+    try { const res = await post('/pr-treat', { ticket, repo, number: pr.number }); host.notify({ kind: 'success', title: `${ticket} ${repo}#${pr.number}`, message: `comments sent to a worker (card ${res.card_id})` }); refresh() }
     catch (e) { host.notifyError(e, 'treat failed') } finally { setBusy(false) }
   }
   const color = pr.new_count ? 'var(--ui-warning, #c98a00)' : stroke
@@ -195,7 +195,7 @@ function Detail({ id }) {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['cockpit', 'intent', id], queryFn: () => CTX.rest('/intent?id=' + encodeURIComponent(id)), refetchInterval: POLL_MS, retry: 1 })
   const [tab, setTab] = useState('intent')
-  const [ask, setAsk] = useState(null)
+  const [ask, setAsk] = useState(null); const [toWorker, setToWorker] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [files, setFiles] = useState([])
@@ -212,7 +212,7 @@ function Detail({ id }) {
   }
   const copy = async () => { await CTX.os.writeClipboard(publishLine(r)); host.notify({ kind: 'info', message: 'Copied for your shell: ' + publishLine(r) }) }
   const kv = (k, v) => v ? h('div', { className: 'flex gap-2 text-xs' }, h('div', { className: 'w-20 shrink-0', style: sub }, k), h('div', { className: 'min-w-0 break-words', style: mono }, v)) : null
-  const canAct = OPEN.has(r.status) && r.type !== 'ticket-done'; const hasRepo = Boolean(p.repo); const isDone = r.type === 'ticket-done'
+  const canAct = OPEN.has(r.status) && r.type !== 'ticket-done'; const note = r.type === 'infra-note' && Boolean(r.payload) && Boolean(r.payload.repo && r.payload.branch && r.payload.patch_file); const proposesApprove = r.type === 'pr-review-submit' && r.status !== 'posted' && Boolean(r.payload) && r.payload.event === 'APPROVE'; const confirmable = canAct && r.status === 'held' && Boolean(r.hold) && r.hold.waits === 'human' && !r.hold.ask; const hasRepo = Boolean(p.repo); const isDone = r.type === 'ticket-done'
   return h('div', { className: 'flex h-full flex-col gap-3 overflow-auto p-3' },
     h('div', { className: 'flex items-baseline gap-2' },
       h('div', { className: 'font-medium text-sm' }, r.digest_no ? `#${r.digest_no} · ` : '', r.ticket, ' · ', r.type, rebaseBadge(r)),
@@ -227,6 +227,8 @@ function Detail({ id }) {
     r.waits ? h('div', { className: 'rounded border px-2 py-1 text-xs', style: { borderColor: 'var(--ui-warning, #c98a00)' }, 'data-waits': r.waits.id },
       h('span', { className: 'font-medium' }, 'A stage of a sequence: '),
       r.waits.id === 'CI' ? `offered once CI at its commit is green (CI ${r.waits.status}).` : `offered once ${r.waits.id} (${r.waits.type}) is out; it is ${r.waits.status}.`) : null,
+    r.stale_days ? h('div', { className: 'rounded border px-2 py-1.5 text-xs', style: { borderColor: 'var(--ui-warning, #c98a00)' } },
+      h('span', { className: 'font-medium', style: { color: 'var(--ui-warning, #c98a00)' } }, 'Stale'), ` pending for ${r.stale_days} days and nothing has touched it. It has no card on the Board: drop it if nobody will act on it.`) : null,
     r.stale_head ? h('div', { className: 'flex flex-wrap items-center gap-2 rounded border px-2 py-1.5 text-xs', style: { borderColor: 'var(--ui-warning, #c98a00)' } },
       h('span', null, h('span', { className: 'font-medium', style: { color: 'var(--ui-warning, #c98a00)' } }, 'PR head moved'), ` after this review was written: reviewed ${r.stale_head.reviewed}, now ${r.stale_head.now}. cockpit publish refuses it because line comments would mis-anchor.`),
       h('button', { type: 'button', disabled: busy, onClick: () => { haptic('tap'); setBusy(true); post('/pr-rereview', { ticket: r.ticket, repo: p.repo, number: p.number, supersede: r.id }).then((res) => { host.notify({ kind: 'success', title: `${r.ticket} re-review at ${r.stale_head.now}`, message: res.out }); refresh() }).catch((e) => host.notifyError(e, 're-review failed')).finally(() => setBusy(false)) }, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-accent)', color: '#fff' }, title: 'the reviewer lane re-verifies this review\'s findings at the new head and writes a fresh review intent; this one is dropped as superseded' }, busy ? 'working' : '↻ Re-review at the new head'),
@@ -246,7 +248,16 @@ function Detail({ id }) {
       r.type === 'pr-review-submit' && r.status === 'posted' ? h('button', { type: 'button', disabled: busy, onClick: () => { haptic('tap'); setAsk(ask === 'submit' ? null : 'submit') }, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' }, title: 'stage 2: submit the pending review with the verdict and a summary you confirm' }, '✓ Publish review') : null,
       r.type === 'pr-review-submit' && r.status === 'posted' && r.review ? h('a', { href: r.review.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(r.review.url) }, className: 'text-xs', style: { color: 'var(--ui-accent)' } }, 'check it on the forge') : null,
       r.type === 'pr-review-submit' && r.status === 'posted' ? btn('Discard pending review', () => setAsk(ask === 'discard' ? null : 'discard'), { danger: true, title: 'delete the pending review on the forge; the intent goes back to endorsed (send it back with notes, or post again)' }) : null,
-      canAct && r.status !== 'posted' ? h('button', { type: 'button', disabled: r.status !== 'endorsed' || busy || Boolean(r.stale_head) || Boolean(r.waits) || (r.chain && r.chain.role === 'content' && !(r.chain.step1_status === 'endorsed' || String(r.chain.step1_status).startsWith('published'))), onClick: () => { haptic('tap'); setAsk('publish') },
+      // a hold that asks nothing is yours to confirm: that is the pane's first button, where Publish is once it is confirmed
+      // (a greyed Publish beside a small Confirm read as "nothing to do here")
+      confirmable ? h('button', { type: 'button', disabled: busy, 'data-step': 'confirm', onClick: () => act('/confirm', { id: r.id }, 'Confirmed ' + r.id + ' — publish it when you are ready'),
+        className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' },
+        title: `You checked it: ${r.hold.reason || 'what the gatekeeper held it for'}. Endorse it as yours; Publish is the next step.` }, 'Confirm') : null,
+      // an infrastructure note with a patch: applying it is yours (it becomes your commit and a push for the gate)
+      canAct && note ? h('button', { type: 'button', disabled: busy, 'data-step': 'apply-note', onClick: () => { haptic('tap'); setAsk(ask === 'apply' ? null : 'apply') },
+        className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' },
+        title: 'commit this patch on the ticket\'s checkout as yours and file its push' }, 'Apply patch') : null,
+      canAct && r.status !== 'posted' && !confirmable && r.type !== 'infra-note' ? h('button', { type: 'button', disabled: r.status !== 'endorsed' || busy || Boolean(r.stale_head) || Boolean(r.waits) || (r.chain && r.chain.role === 'content' && !(r.chain.step1_status === 'endorsed' || String(r.chain.step1_status).startsWith('published'))), onClick: () => { haptic('tap'); setAsk('publish') },
         className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40',
         style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' },
         title: r.waits ? 'A later stage: it is offered once the stage before it is out' : r.status === 'endorsed' ? 'Publish this intent now (cockpit publish --id <intent>). You confirm on the next step.' : 'Needs the gatekeeper\'s endorsement first (Inbox → Gate tools → Sweep now)' }, r.chain && r.chain.role === 'content' ? (r.chain.step1_rebase === false ? `✓ Publish both (${r.chain.step1_type}, then ${r.type})` : '✓ Publish both (rebase, then change)') : r.type === 'pr-review-submit' ? '✓ Post as pending review' : '✓ Publish') : null,
@@ -261,8 +272,6 @@ function Detail({ id }) {
       canAct && r.status !== 'returned' ? btn('Send back', () => { setAsk('return'); if (r.hold && r.hold.rework) setReason((r.hold.ask ? `Decision: \n\n` : '') + r.hold.rework) }, { accent: true, title: 'tell the lane what to change; it reworks on the same branch and amends this intent' }) : null,
       // a hold that waits on you and asks nothing (commits by another author, say): you check it, then confirm it as yours;
       // Publish is then your next step, and nothing publishes it for you
-      canAct && r.status === 'held' && r.hold && r.hold.waits === 'human' && !r.hold.ask
-        ? btn('Confirm', () => act('/confirm', { id: r.id }, 'Confirmed ' + r.id + ' — publish it when you are ready'), { accent: true, title: `You checked it: ${r.hold.reason || 'what the gatekeeper held it for'}. Endorse it as yours; Publish is the next step.` }) : null,
       canAct && r.status !== 'held' ? btn('Hold', () => setAsk('hold')) : null,
       canAct ? btn('Drop', () => setAsk('drop'), { danger: true }) : null) : null,
     h(CiOverride, { r, onDone: refresh }),
@@ -270,24 +279,34 @@ function Detail({ id }) {
     ask === 'discard' ? h('div', { className: 'flex items-center gap-2 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-danger, #d33)' } },
       h('span', null, 'Delete the pending review on the forge? The findings stay in the intent; you can send it back with notes and post again.'),
       h('button', { type: 'button', disabled: busy, onClick: () => act('/review-discard', { id: r.id, confirm: r.id }, 'pending review discarded'), className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-danger, #d33)', color: '#fff' } }, busy ? 'working' : 'Discard'), btn('Cancel', () => setAsk(null))) : null,
+    ask === 'apply' ? h('div', { className: 'flex flex-col gap-2 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-success, #2a9d5c)' } },
+      h('div', { className: 'font-medium' }, `Apply ${r.payload.patch_file} in ${r.payload.repo} on ${r.payload.branch}?`),
+      h('div', { style: sub }, `It is committed there as your commit, and its push is filed for the gatekeeper and your Publish. ${r.created_by || 'The lane'} wrote the patch and could not write these files itself. Read the patch first: this is the approval of that one diff.`),
+      h('div', { className: 'flex items-center gap-1.5' },
+        h('button', { type: 'button', disabled: busy, onClick: () => { haptic('tap'); act('/apply-note', { id: r.id, confirm: r.id }, 'Applied ' + r.id + ' — its push comes to the Inbox') }, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, busy ? 'working' : 'Apply now'),
+        btn('Open the patch', () => openIde({ id: r.id, file: r.payload.patch_file }), { title: r.payload.patch_file }),
+        btn('Cancel', () => setAsk(null)))) : null,
     ask === 'publish' ? h('div', { className: 'flex flex-col gap-2 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-success, #2a9d5c)' } },
-      h('div', { className: 'font-medium' }, r.chain && r.chain.role === 'content' ? (r.chain.step1_rebase === false ? `Publish the pair: 1 · ${r.chain.step1_type} (${r.chain.step1}) then 2 · ${r.type} ${r.target}?` : `Publish the pair: 1 · rebase only (${r.chain.step1}) then 2 · ${r.target}?`) : r.type === 'pr-review-submit' ? `Post the review on ${r.target} as PENDING? Only you can see it there; nobody is notified until you publish it (stage 2).` : `Publish ${r.type} → ${r.target}?`),
+      h('div', { className: 'font-medium' }, r.chain && r.chain.role === 'content' ? (r.chain.step1_rebase === false ? `Publish the pair: 1 · ${r.chain.step1_type} (${r.chain.step1}) then 2 · ${r.type} ${r.target}?` : `Publish the pair: 1 · rebase only (${r.chain.step1}) then 2 · ${r.target}?`) : r.type === 'pr-review-submit' ? (proposesApprove ? `Post the review on ${r.target} as PENDING, with the verdict the lane proposed: APPROVE? Approving is yours alone: you confirm the verdict when you publish it (stage 2). Only you can see it until then.` : `Post the review on ${r.target} as PENDING? Only you can see it there; nobody is notified until you publish it (stage 2).`) : `Publish ${r.type} → ${r.target}?`),
       h('div', { style: sub }, `Runs as you: ${publishLine(r)}. Endorsed by ${endorserOf(r)} ${r.endorsed ? ago(r.endorsed.time) + ' ago, risk ' + r.endorsed.risk : ''}. cockpit publish re-checks the sha against the worktree before anything leaves.`),
       r.pr && r.pr.new_count ? h('div', { style: { color: 'var(--ui-warning, #c98a00)' } }, `Note: ${r.pr.new_count} PR comment(s) arrived after the pipeline's pass — treat them first if they change this.`) : null,
       h('div', { className: 'flex items-center gap-1.5' },
-        h('button', { type: 'button', disabled: busy, onClick: () => { haptic('tap'); act('/publish', { id: r.id, confirm: r.id }, 'Published ' + r.id) }, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, busy ? 'working' : 'Publish now'),
+        h('button', { type: 'button', disabled: busy, onClick: () => { haptic('tap'); act('/publish', proposesApprove ? { id: r.id, confirm: r.id, approve: true } : { id: r.id, confirm: r.id }, 'Published ' + r.id) }, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, busy ? 'working' : 'Publish now'),
         btn('Dry run', async () => { setBusy(true); try { const res = await post('/publish', { id: r.id, dry_run: true }); host.notify({ kind: 'info', message: res.out, title: 'Dry run' }) } catch (e) { host.notifyError(e, 'dry run failed') } finally { setBusy(false) } }, { title: 'cockpit publish --dry-run: shows what would happen, nothing leaves' }),
         btn('Cancel', () => setAsk(null)))) : null,
-    ask && ask !== 'publish' ? h('div', { className: 'flex items-center gap-2 rounded border p-2 text-xs', style: { borderColor: stroke } },
+    ask && ask !== 'publish' && ask !== 'apply' ? h('div', { className: 'flex items-center gap-2 rounded border p-2 text-xs', style: { borderColor: stroke } },
       h('span', null, ask === 'hold' ? 'Hold — why?' : ask === 'return' ? `Send back to ${r.created_by || 'the lane'} — what should change?` : 'Drop this intent (the lane keeps its work; nothing is deleted). Note:'),
       ask === 'return'
         ? h('div', { className: 'flex min-w-0 flex-1 flex-col gap-1' }, h(ClearableTextarea, { value: reason, onChange: (e) => setReason(e.target.value), autoFocus: true, rows: 3, placeholder: 'e.g. make the comment more concise: two sentences, no restating the diff', onPaste: onPasteImages(r.ticket, setFiles),
-            className: 'min-w-0 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke }, onKeyDown: (e) => { if (e.key === 'Escape') setAsk(null); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && reason.trim()) act('/return', { id: r.id, instruction: reason, evidence: files.map((f) => f.path) }) } }), h(Attach, { ticket: r.ticket, files, setFiles }))
+            className: 'min-w-0 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke }, onKeyDown: (e) => { if (e.key === 'Escape') setAsk(null); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && reason.trim()) act('/return', { id: r.id, instruction: reason, evidence: files.map((f) => f.path), ...(toWorker ? { assignee: 'worker' } : {}) }) } }), h(Attach, { ticket: r.ticket, files, setFiles }),
+            // a lane that does not write code (a reviewer, the gatekeeper) cannot make a code change: a worker takes the card
+            h('label', { className: 'flex items-center gap-1.5', style: sub, title: 'a free worker makes the change on the ticket\'s checkout and files its push; the lane that wrote this intent then redoes it' },
+              h('input', { type: 'checkbox', checked: toWorker, onChange: (e) => setToWorker(e.target.checked) }), 'it needs a code change: send it to a worker'))
         : h('input', { value: reason, onChange: (e) => setReason(e.target.value), autoFocus: true, placeholder: ask === 'hold' ? 'reason (required)' : 'optional note',
             className: 'min-w-0 flex-1 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke }, onKeyDown: (e) => { if (e.key === 'Escape') setAsk(null) } }),
       btn(busy ? 'working' : (ask === 'hold' ? 'Hold' : ask === 'return' ? 'Send back (⌘↵)' : 'Drop'), () => {
         if (busy) return
-        if (ask === 'return') { if (!reason.trim()) return; act('/return', { id: r.id, instruction: reason, evidence: files.map((f) => f.path) }); return }
+        if (ask === 'return') { if (!reason.trim()) return; act('/return', { id: r.id, instruction: reason, evidence: files.map((f) => f.path), ...(toWorker ? { assignee: 'worker' } : {}) }); return }
         if (ask === 'hold' && !reason.trim()) return
         act(ask === 'hold' ? '/hold' : '/drop', ask === 'hold' ? { id: r.id, reason } : { id: r.id, note: reason }) }, { danger: ask === 'drop', accent: ask === 'return' }),
       btn('Cancel', () => setAsk(null))) : null,

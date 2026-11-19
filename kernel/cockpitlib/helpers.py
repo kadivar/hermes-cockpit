@@ -87,6 +87,8 @@ def check(data) -> None:
     if not isinstance(name, str) or os.path.isabs(name) or ".." in name.split("/"):
         raise PackError("helpers is a file beside pack.yaml")
     path = os.path.join(data["_dir"], name)
+    from .pack import consulted
+    consulted(path)
     if not os.path.isfile(path):
         raise PackError(f"helpers: missing {name}")
     import yaml

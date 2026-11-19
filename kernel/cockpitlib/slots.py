@@ -539,6 +539,42 @@ def slot_down(slot: int):
         return None
 
 
+def down_said(slot: int, held) -> str:
+    """What `slot down` answers. It stops the stack and keeps the binding (a ticket keeps its slot while it has cards),
+    and a down that arrives during a bring-up only waits for it: both answered a bare "down", which read as released
+    while `status` showed the slot as before (SA-13019, 2026-11-18)."""
+    ticket, owner = read_ticket(slot), read_owner(slot)
+    if held == "down held":
+        return f"down held: a bring-up holds slot {slot}; it goes down when that ends"
+    if ticket and owner not in ("free", ""):
+        return f"down: slot {slot} is stopped and still bound to {ticket} ({owner}); `cockpit slot release {slot}` gives it back"
+    return "down"
+
+
+def release(slot: int, pack, provider) -> str:
+    """The human gives a slot back: stopped, no owner, no ticket, no claim (what the idle cleanup does). The cleanup
+    never frees a ticket that has an open card, so a reservation gone wrong (a kickoff's claim nobody uses) had no way
+    out. Not a lane's to do, not during a bring-up, and not from under a card that is running on it."""
+    if caller() != "human":
+        raise CockpitError("slot release is the human's")
+    ticket, owner = read_ticket(slot), read_owner(slot)
+    if owner in ("free", "") and not ticket:
+        return f"slot {slot} is free"
+    if lock_busy(slot):
+        raise CockpitError(f"slot {slot}: a bring-up holds it; release it when that ends")
+    from .kanban import board_cards
+    from .browsercard import RUNNING
+    board = str((pack or {}).get("board") or "")
+    running = [card["id"] for card in (board_cards(board) if board else []) if card.get("ticket") == ticket and card.get("status") in RUNNING]
+    if ticket and running:
+        raise CockpitError(f"slot {slot}: {ticket} has a card running ({', '.join(running)}); stop it first")
+    with _held(slot):
+        provider.free(slot)
+    from .store import log
+    log(f"SLOT-RELEASE {slot} was {ticket or '-'} ({owner})")
+    return f"released slot {slot} (was {ticket or 'unbound'}, {owner})"
+
+
 def slot_reset(slot: int, pack=None):
     with _held(slot, _lock_wait(pack)):
         restore_baseline(slot)

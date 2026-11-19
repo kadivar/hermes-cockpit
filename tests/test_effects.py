@@ -357,6 +357,12 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     with pytest.raises(CockpitError, match="was already sent"):
         standup_draft(pack)
     assert standup_draft(pack, after_send="skip").endswith("already sent")
+    # sent on an earlier day than today, for the window still open: the morning after gets its draft
+    import cockpitlib.ops as ops_module
+    mark = json.load(open(os.path.join(platform_dir(), "standup-sent.json"), encoding="utf-8"))
+    json.dump({**mark, "sent_on": "2000-01-01"}, open(os.path.join(platform_dir(), "standup-sent.json"), "w", encoding="utf-8"))
+    assert ops_module.standup_draft(pack, after_send="skip").startswith("standup draft:")
+    json.dump(mark, open(os.path.join(platform_dir(), "standup-sent.json"), "w", encoding="utf-8"))
     assert kickoff_text(pack, "TASK-100", "intake", "").startswith("TASK-100")
     with pytest.raises(CockpitError, match="watcher"):
         run_watcher("nope")

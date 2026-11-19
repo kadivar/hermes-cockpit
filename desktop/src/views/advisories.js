@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { clockOf } from './live.js'
 import { host, CTX, h, sub, mono, stroke, ClearableTextarea, btn, ago, post, detailHead } from '../lib/sdk.js'
 
 // the stack advisory watch (cockpit advisories scan, on the pack's schedule): one advisory = what a source says about a
@@ -15,7 +16,7 @@ const alertable = (a) => Boolean(a && a.alert && !a.acknowledged)
 // the Inbox row's sentence: severity, exploited, the title, the production hits, the fix
 const advisoryWhat = (a) => { const fx = fixText(a); return `${a.severity || 'unknown'} ${a.exploited ? 'exploited ' : ''}advisory: ${a.title || a.id} — hits ${hitNames({ ...a, hits: prodHits(a) }, 3) || 'none in production'}${fx ? ' · ' + fx : ''}` }
 // the sources' health in one line: "osv ok 12:30 · kev failed: timeout"
-const sourcesHealth = (sources) => Object.entries(sources || {}).map(([n, s]) => (s && s.ok ? `${n} ok ${s.checked ? String(s.checked).slice(11, 16) : ''}`.trim() : `${n} failed: ${(s && s.error) || 'no answer'}`)).join(' · ')
+const sourcesHealth = (sources) => Object.entries(sources || {}).map(([n, s]) => (s && s.ok ? `${n} ok ${s.checked ? clockOf(s.checked, 5) : ''}`.trim() : `${n} failed: ${(s && s.error) || 'no answer'}`)).join(' · ')
 
 // an open bump PR that already bumps a package the advisory hits: the fix is in flight
 const bumpPill = (p) => h('button', { key: `${p.repo}#${p.number}`, type: 'button', title: `${p.repo}#${p.number} · ${p.title || ''}${p.covers && p.covers.length ? ' · ' + p.covers.join(', ') : ''}`, onClick: (e) => { e.stopPropagation(); if (p.url) CTX.os.openExternal(p.url) },
