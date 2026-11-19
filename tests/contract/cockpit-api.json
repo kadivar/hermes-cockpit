@@ -1,5 +1,6 @@
 {
   "api_version": 1,
+  "api_min_supported": 1,
   "functions": {
     "ack_tickets": "(tickets) -> list",
     "answer": "(card: str, text: str, pack=None) -> dict",

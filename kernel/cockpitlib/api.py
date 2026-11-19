@@ -1,5 +1,7 @@
 """The functions another plugin may call. Their signatures are pinned (tests/contract/cockpit-api.json); a change
-raises API_VERSION, so a plugin can check the version it was built for before it calls anything.
+raises API_VERSION, so a plugin can check the version it was built for before it calls anything. A version this
+kernel still serves stays at or above API_MIN_SUPPORTED: a plugin built for an older API keeps working on a newer
+kernel until that floor passes it.
 
 Everything here goes through cockpit's own policy: start_card runs the same checks the Kick off page runs, card
 writes go through Hermes's board functions, and outbox writes through the outbox.
@@ -8,6 +10,7 @@ from . import halt  # noqa: F401  halt.write(ticket, note) and halt.clear(ticket
 from .errors import CockpitError
 
 API_VERSION = 1
+API_MIN_SUPPORTED = 1   # the oldest API version a plugin may have been built for
 
 
 def _pack(pack=None) -> dict:
@@ -351,6 +354,12 @@ def decide_intent(iid: str, decision: str, note: str = "", by: str = "plugin", p
 
 
 def require(version: int) -> None:
-    """A plugin built for this API version calls this first; a different version refuses."""
-    if version != API_VERSION:
-        raise CockpitError(f"cockpit API {API_VERSION}, not {version}")
+    """A plugin calls this first with the API version it was built for: any version from API_MIN_SUPPORTED to
+    API_VERSION is served; a newer one, or one this kernel no longer carries, refuses and says which side to update."""
+    if not isinstance(version, (int, float)):
+        raise CockpitError(f"cockpit API {API_VERSION}, not {version!r}: the version a plugin was built for is a number")
+    if version > API_VERSION:
+        raise CockpitError(f"cockpit API {API_VERSION}, not {version}: the plugin was built for a newer cockpit (update cockpit)")
+    if version < API_MIN_SUPPORTED:
+        raise CockpitError(f"cockpit API {API_VERSION}, not {version}: this cockpit serves {API_MIN_SUPPORTED} and later "
+                           "(update the plugin)")

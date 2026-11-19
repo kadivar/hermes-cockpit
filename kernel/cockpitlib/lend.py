@@ -7,6 +7,7 @@ from .errors import CockpitError, Conflict
 from .paths import watch_dir
 
 MARK = "PRIVILEGED LOGIN NEEDED"
+TWO_FACTOR_MARK = "2FA:"   # how a lane starts the reason of a block on a 2FA step with no stored authenticator key (souls/_common.md)
 LEND_MINUTES = 30
 
 

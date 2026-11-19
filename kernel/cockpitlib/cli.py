@@ -12,8 +12,9 @@ from .setup import gateway_down, gateway_status, gateway_up, setup as do_setup
 
 EXAMPLES = {
     "pack": "cockpit pack check | cockpit pack effective [--json] [--sources] | cockpit pack explain forge.bump_batch [--json]",
+    "describe": "cockpit describe --json",
     "setup": "cockpit setup",
-    "update": "cockpit update check | cockpit update apply [--no-restart]",
+    "update": "cockpit update check | cockpit update apply [--to <commit>] [--no-restart] | cockpit update rollback [--to <commit>] [--no-restart]",
     "apply": "cockpit apply",
     "doctor": "cockpit doctor",
     "up": "cockpit up",
@@ -64,7 +65,8 @@ FLAGS = {
     "vault": {"--key", "--fix", "--lane", "--force"},
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
-    "update": {"--no-restart"},
+    "update": {"--no-restart", "--to"},
+    "describe": {"--json"},
     "slot": {"--json"},
     "live": {"--lane", "--minutes", "--no-tools", "--once", "--json"},
     "board": {"--status", "--lane", "--all", "--watch", "--json"},
@@ -85,6 +87,10 @@ ZERO_ARGS = {
 }
 
 
+# Older names for two verbs, still accepted.
+VERB_ALIASES = {"watch-rc": "watch-base", "state-commit": "workspace-watch"}
+
+
 def parse_command(argv) -> str:
     """The command name only. Examples are parsed and not run."""
     if not argv or argv[0] not in COMMANDS:
@@ -103,7 +109,7 @@ def _unknown_flag(name, argv) -> str:
 
 
 def _print_help() -> None:
-    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|live|board|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace|record>")
+    print("cockpit <pack|describe|setup|update|apply|doctor|outbox|publish|plan|migrate|slot|live|board|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace|record>")
     print("A wrong argument prints the reason, the usage, and an example, and does not run. This help is the longer explanation.")
     for example in EXAMPLES.values():
         print(f"  {example}")
@@ -123,10 +129,7 @@ def main(argv=None) -> int:
         _print_help()
         return 0
     try:
-        if argv[0] == "watch-rc":
-            argv[0] = "watch-base"
-        if argv[0] == "state-commit":
-            argv[0] = "workspace-watch"
+        argv[0] = VERB_ALIASES.get(argv[0], argv[0])
         handler = COMMANDS.get(argv[0])
         if handler is None:
             _header("unknown command " + argv[0], "cockpit doctor")
@@ -193,21 +196,46 @@ def cmd_pack(argv) -> int:
     return 0
 
 
+def cmd_describe(argv) -> int:
+    """cockpit describe --json: this kernel's verbs, intent types, kickoff modes, card kinds and marks, as data. It reads
+    no workspace and no pack."""
+    if [word for word in argv if word != "--json"]:
+        _header("stray argument", EXAMPLES["describe"])
+        return 2
+    from .describe import describe
+    print(json.dumps(describe(), indent=2))
+    return 0
+
+
 def cmd_update(argv) -> int:
-    """cockpit update check | status | apply [--no-restart]: the plugin against its own repository."""
-    from .selfupdate import apply, check, status
-    words = [word for word in argv if not word.startswith("--")]
+    """cockpit update check | status | apply [--to <commit>] [--no-restart] | rollback [--to <commit>] [--no-restart]: the
+    plugin against its own repository."""
+    from .selfupdate import apply, check, rollback, status
+    words, to, index = [], None, 0
+    while index < len(argv):
+        if argv[index] == "--to":
+            if to is not None or index + 1 >= len(argv) or not argv[index + 1].strip():
+                _header("missing argument", EXAMPLES["update"])
+                return 2
+            to = argv[index + 1]
+            index += 2
+            continue
+        if not argv[index].startswith("--"):
+            words.append(argv[index])
+        index += 1
     verb = words[0] if words else "status"
-    if verb not in ("check", "status", "apply") or len(words) > 1:
+    if verb not in ("check", "status", "apply", "rollback") or len(words) > 1 or (to is not None and verb not in ("apply", "rollback")):
         _header("invalid value", EXAMPLES["update"])
         return 2
-    if verb == "apply":
+    if verb in ("apply", "rollback"):
         import sys
-        done = apply(restart="--no-restart" not in argv)
+        done = (apply if verb == "apply" else rollback)(restart="--no-restart" not in argv, to=to or "")
         print(json.dumps(done, indent=2))
+        for note in (done.get("preflight") or {}).get("notes") or []:
+            print(f"# {note}", file=sys.stderr)
         line = (done.get("next") or {}).get("line") or ""
         if line:   # what is left to the human, one line for this shell, on stderr so the JSON above stays whole
-            print(f"# after the update, run:\n{line}", file=sys.stderr)
+            print(f"# after the {'update' if verb == 'apply' else 'rollback'}, run:\n{line}", file=sys.stderr)
         return 0
     print(json.dumps(check() if verb == "check" else status(), indent=2))
     return 0
@@ -257,12 +285,13 @@ def cmd_apply(argv) -> int:
 
 
 def cmd_doctor(_argv) -> int:
-    problems = doctor_run(_pack())
-    if problems:
-        print("\n".join(problems))
-        return 1
-    print("doctor: OK")
-    return 0
+    from .doctor import notes
+    data = _pack()
+    problems = doctor_run(data)
+    print("\n".join(problems) if problems else "doctor: OK")
+    for note in notes(data):   # what doctor accepted on a live check, or why one did not pass: printed, never the verdict
+        print(f"note: {note}")
+    return 1 if problems else 0
 
 
 def cmd_up(_argv) -> int:
@@ -1690,6 +1719,7 @@ def cmd_fence_check(argv) -> int:
 COMMANDS = {
     "fence-check": cmd_fence_check,
     "pack": cmd_pack,
+    "describe": cmd_describe,
     "setup": cmd_setup,
     "update": cmd_update,
     "apply": cmd_apply,
