@@ -13,6 +13,7 @@ from .setup import gateway_down, gateway_status, gateway_up, setup as do_setup
 EXAMPLES = {
     "pack": "cockpit pack check | cockpit pack effective [--json] [--sources] | cockpit pack explain forge.bump_batch [--json]",
     "describe": "cockpit describe --json",
+    "demo": "cockpit demo gate [--yes] [--keep]",
     "init": "cockpit init --no-production | cockpit init ~/work/shop --production-host 'app\\.example\\.test' --write",
     "setup": "cockpit setup",
     "update": "cockpit update check | cockpit update apply [--to <commit>] [--no-restart] | cockpit update rollback [--to <commit>] [--no-restart]",
@@ -68,6 +69,7 @@ FLAGS = {
     "setup": {"--rerender", "--seat"},
     "update": {"--no-restart", "--to"},
     "describe": {"--json"},
+    "demo": {"--yes", "--keep"},
     "doctor": {"--strict", "--json", "--online"},
     "init": {"--write", "--yes", "--json", "--pack", "--slots", "--production-host", "--no-production", "--tracker", "--accept-gates",
              "--no-starter", "--no-bind", "--rebind", "--staging-origin", "--tracker-url", "--project"},
@@ -113,7 +115,7 @@ def _unknown_flag(name, argv) -> str:
 
 
 def _print_help() -> None:
-    print("cockpit <init|pack|describe|setup|update|apply|doctor|outbox|publish|plan|migrate|slot|live|board|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace|record>")
+    print("cockpit <init|demo|pack|describe|setup|update|apply|doctor|outbox|publish|plan|migrate|slot|live|board|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace|record>")
     print("A wrong argument prints the reason, the usage, and an example, and does not run. This help is the longer explanation.")
     for example in EXAMPLES.values():
         print(f"  {example}")
@@ -310,6 +312,18 @@ def cmd_describe(argv) -> int:
     from .describe import describe
     print(json.dumps(describe(), indent=2))
     return 0
+
+
+def cmd_demo(argv) -> int:
+    """cockpit demo gate [--yes] [--keep]: the outbox gate shown working in a sandbox under the temp folder, with no Hermes,
+    no forge account and no tracker. It needs no bound workspace and touches none. --yes does not wait for Enter before
+    the publish; --keep leaves the sandbox to look at."""
+    words = [word for word in argv if not word.startswith("-")]
+    if words != ["gate"]:
+        _header("missing argument" if not words else "stray argument", EXAMPLES["demo"])
+        return 2
+    from .demo import gate
+    return gate(keep="--keep" in argv, yes="--yes" in argv)
 
 
 def cmd_update(argv) -> int:
@@ -1858,6 +1872,7 @@ COMMANDS = {
     "init": cmd_init,
     "pack": cmd_pack,
     "describe": cmd_describe,
+    "demo": cmd_demo,
     "setup": cmd_setup,
     "update": cmd_update,
     "apply": cmd_apply,

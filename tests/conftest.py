@@ -9,16 +9,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACK = os.path.join(ROOT, "packs", "acme", "pack.yaml")
 
 
-# Every repo a test makes starts on main, the fixtures' base branch, and its commits and tags are not signed, whatever
-# this machine's git says (a global commit.gpgsign/tag.gpgsign would need the owner's key in every test's git).
-GIT_CONFIG = (("init.defaultBranch", "main"), ("commit.gpgsign", "false"), ("tag.gpgsign", "false"))
+from cockpitlib import sandbox  # noqa: E402 - the workspace every fixture below stands on; `cockpit demo` builds the same
+
+GIT_CONFIG = sandbox.GIT_CONFIG
 
 
 def _plain_git(monkeypatch) -> None:
-    monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(GIT_CONFIG)))
-    for index, (key, value) in enumerate(GIT_CONFIG):
-        monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", key)
-        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", value)
+    sandbox.plain_git(monkeypatch.setenv)
 
 
 # gpg-agent listens on a socket inside its GPG home, and a socket path holds about a hundred characters. macOS hands out a
@@ -103,67 +100,20 @@ def repos_template(tmp_path_factory):
     fetched from, as a forge would be, so pushes and their read-backs are real git. A test gets its own copy
     (_copy_repos): making them anew took some thirty git calls and over a second of every test."""
     root = tmp_path_factory.mktemp("repos-template")
-    git = {**os.environ, "GIT_AUTHOR_NAME": "Dev", "GIT_AUTHOR_EMAIL": "dev@example.test", "GIT_COMMITTER_NAME": "Dev",
-           "GIT_COMMITTER_EMAIL": "dev@example.test", "GIT_CONFIG_COUNT": str(len(GIT_CONFIG))}
-    for index, (key, value) in enumerate(GIT_CONFIG):
-        git[f"GIT_CONFIG_KEY_{index}"] = key
-        git[f"GIT_CONFIG_VALUE_{index}"] = value
-
-    def run(*argv):
-        subprocess.run(["git", *argv], check=True, capture_output=True, env=git)
-
-    for name in REPOS:
-        repo = root / "repos" / name
-        repo.mkdir(parents=True)
-        run("init", str(repo))
-        (repo / "README").write_text("hello\n", encoding="utf-8")
-        run("-C", str(repo), "add", "README")
-        run("-C", str(repo), "commit", "-m", "init")
-        remote = root / "remotes" / f"{name}.git"
-        run("init", "--bare", "-q", str(remote))
-        run("-C", str(repo), "remote", "add", "origin", str(remote))
-        run("-C", str(repo), "push", "-q", "origin", "main")
-        run("-C", str(repo), "fetch", "-q", "origin")
-        run("-C", str(repo), "config", "user.email", "dev@example.test")
-        run("-C", str(repo), "config", "user.name", "Dev")
+    sandbox.repos(str(root), REPOS)
     return root
 
 
 def _copy_repos(template: str, root: str) -> None:
     """A test's own repos and origins under root, copied from the template; each origin is the copy's, not the template's."""
-    shutil.copytree(template, root, symlinks=True)
-    for name in REPOS:
-        for told in (os.path.join(root, "repos", name, ".git", "config"), os.path.join(root, "repos", name, ".git", "FETCH_HEAD")):
-            if os.path.isfile(told):
-                text = open(told, encoding="utf-8").read()
-                open(told, "w", encoding="utf-8").write(text.replace(template, root))
+    sandbox.copy_repos(template, root, REPOS)
 
 
 def _workspace(tmp_path, monkeypatch) -> dict:
     """A test's workspace, Hermes home, pack and PATH, named in its shell: all of the env fixture but the repos."""
-    _plain_git(monkeypatch)
-    workspace = tmp_path / "ws"
-    root = tmp_path / "root"
-    home = tmp_path / "hermes"
-    workspace.mkdir()
-    (workspace / "homes" / "acme").mkdir(parents=True)
-    (workspace / "homes" / "bravo").mkdir(parents=True)
-    home.mkdir()
-    (home / "known-providers").write_text("fixture-a\nfixture-b\n", encoding="utf-8")
-    monkeypatch.setenv("COCKPIT_WORKSPACE", str(workspace))
-    monkeypatch.setenv("COCKPIT_ROOT", str(root))
-    monkeypatch.setenv("COCKPIT_HERMES_HOME", str(home))
-    monkeypatch.setenv("COCKPIT_PACK", PACK)
-    monkeypatch.setenv("COCKPIT_WT", str(root / "wt"))
-    monkeypatch.setenv("COCKPIT_CURSOR_HOOKS", str(tmp_path / "cursor" / "hooks.json"))
-    monkeypatch.setenv("COCKPIT_VOLUMES", str(root / "volumes"))
-    monkeypatch.setenv("COCKPIT_HUMAN", "1")
-    gnupg = home / "gnupg-none"; gnupg.mkdir(mode=0o700)   # the tests never read the machine's keyring: an unsealed vault is the start state
-    monkeypatch.setenv("GNUPGHOME", str(gnupg))
-    monkeypatch.setenv("COCKPIT_CHAT_ARGV", "/bin/echo cockpit-chat")
-    monkeypatch.setenv("PATH", os.path.join(ROOT, "tests", "bin") + os.pathsep + os.environ.get("PATH", ""))
-    monkeypatch.delenv("COCKPIT_LANE", raising=False)
-    return {"workspace": workspace, "root": root, "home": home}
+    made = sandbox.shell(str(tmp_path), monkeypatch.setenv, lambda name: monkeypatch.delenv(name, raising=False), PACK,
+                         homes=("acme", "bravo"), path=os.path.join(ROOT, "tests", "bin"))
+    return {name: tmp_path / os.path.basename(value) for name, value in made.items()}
 
 
 @pytest.fixture

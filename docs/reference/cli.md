@@ -10,6 +10,7 @@ Every `cockpit` command. A wrong argument prints the reason, the usage and an ex
 | [`init`](#init) | `cockpit init --no-production \| cockpit init ~/work/shop --production-host 'app\.example\.test' --write` |
 | [`pack`](#pack) | `cockpit pack check \| cockpit pack effective [--json] [--sources] \| cockpit pack explain forge.bump_batch [--json]` |
 | [`describe`](#describe) | `cockpit describe --json` |
+| [`demo`](#demo) | `cockpit demo gate [--yes] [--keep]` |
 | [`setup`](#setup) | `cockpit setup` |
 | [`update`](#update) | `cockpit update check \| cockpit update apply [--to <commit>] [--no-restart] \| cockpit update rollback [--to <commit>] [--no-restart]` |
 | [`apply`](#apply) | `cockpit apply` |
@@ -96,6 +97,18 @@ cockpit describe --json
 ```
 
 Options: `--json`.
+
+## demo
+
+cockpit demo gate [--yes] [--keep]: the outbox gate shown working in a sandbox under the temp folder, with no Hermes, no forge account and no tracker. It needs no bound workspace and touches none. --yes does not wait for Enter before the publish; --keep leaves the sandbox to look at.
+
+Example:
+
+```
+cockpit demo gate [--yes] [--keep]
+```
+
+Options: `--keep`, `--yes`.
 
 ## setup
 

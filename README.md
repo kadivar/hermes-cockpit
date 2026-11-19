@@ -58,6 +58,9 @@ Enable **cockpit** in Hermes (`plugins.enabled`; in the Desktop: Capabilities â†
 
 ## Quickstart
 
+To see it work in a minute, before you connect anything: `cockpit demo gate` plays one ticket through the gate in a
+sandbox, with no Hermes, no account and no tracker ([docs/demo.md](docs/demo.md)).
+
 From your workspace folder (the one that holds, or sits beside, your repositories):
 
 ```sh
