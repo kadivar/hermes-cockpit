@@ -436,7 +436,7 @@ def test_a_breakdown_row_can_come_after_another_and_waits_for_its_last_card(env,
     from cockpitlib.decompose import check, decompose
     from cockpitlib.kanban import place_card
     from cockpitlib.plan import init
-    from tests.test_regression import _parents
+    from tests.both_packs import _parents
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     repos = [repo["name"] for repo in pack["repos"]["repos"]][:2]
@@ -683,7 +683,7 @@ def test_a_demo_start_runs_the_packs_command_for_the_one_app_it_names(env, pack_
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_reply_whose_draft_changed_after_it_went_is_sent_again(env, pack_file, monkeypatch):
     from cockpitlib import publish
-    from tests.test_regression import _LyingForge, _thread_nodes
+    from tests.both_packs import _LyingForge, _thread_nodes
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
