@@ -130,14 +130,11 @@ def test_the_updater_covers_python_the_desktop_and_the_actions_weekly_and_groupe
     assert os.path.isfile(os.path.join(ROOT, "desktop", "package-lock.json"))
 
 
-def test_the_code_owner_is_one_placeholder_the_owner_sets_at_publication():
+def test_every_change_has_one_code_owner_and_the_issue_links_lead_to_this_repository():
     lines = open(os.path.join(ROOT, ".github", "CODEOWNERS"), encoding="utf-8").read().splitlines()
-    assert [line for line in lines if line and not line.startswith("#")] == ["* @OWNER"]
-    assert "OWNER is set by the owner when the repository gets its public home" in lines[0]
-    assert (
-        "OWNER/REPO is set by the owner when the repository gets its public home"
-        in open(os.path.join(ROOT, ".github", "ISSUE_TEMPLATE", "config.yml"), encoding="utf-8").read()
-    )
+    assert [line for line in lines if line and not line.startswith("#")] == ["* @kadivar"]
+    config = open(os.path.join(ROOT, ".github", "ISSUE_TEMPLATE", "config.yml"), encoding="utf-8").read()
+    assert config.count("https://github.com/kadivar/hermes-cockpit/") == 2 and "OWNER" not in config
 
 
 def test_a_releases_notes_are_the_changelogs_section_for_its_version(tmp_path, capsys):

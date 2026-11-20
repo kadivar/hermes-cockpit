@@ -1,9 +1,6 @@
 # How a contribution is licensed
 
-> **This text is a template.** It has not been reviewed by a lawyer. The project owner must have it reviewed, and
-> must fill in the Maintainer's legal name, before relying on it. Until then it states the intent only.
-
-**The Maintainer** is the copyright holder who publishes this project, named in `NOTICE`. **You** are the person who
+**The Maintainer** is Mohammadreza Kadivar, the copyright holder who publishes this project (named in `NOTICE`). **You** are the person who
 opens a pull request.
 
 The project is published under the GNU Affero General Public License, version 3 or any later version

@@ -1,9 +1,5 @@
 # Licensing
 
-> **For the owner, before publication.** This page states the intent and contains no commercial terms: those are
-> agreed in writing, case by case. Have it read by a lawyer together with `CONTRIBUTION-TERMS.md`, and fill in the contact address
-> marked below.
-
 ## Open source
 
 Cockpit is open source under the GNU Affero General Public License, version 3 or (at your option) any later version
@@ -32,7 +28,7 @@ agreed with you.
 ## How to ask
 
 - On GitHub, contact the author: [@kadivar](https://github.com/kadivar).
-- By email: **[TODO(owner): the licensing contact address goes here before publication]**.
+- By email: <me.kadivar@gmail.com>.
 
 ## Contributions
 

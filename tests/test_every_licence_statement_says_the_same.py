@@ -119,15 +119,13 @@ def test_the_commercial_page_offers_both_licences_and_states_no_terms():
         and "[LICENSE](LICENSE)" in page
         and "[CONTRIBUTION-TERMS.md](CONTRIBUTION-TERMS.md)" in page
     )
-    assert "github.com/" in page and "TODO(owner)" in page
+    assert "github.com/" in page and "TODO(owner)" not in page and "@" in page
     assert not re.search(r"[$€£]|\b(fee|price|pricing)\b", page, re.I)
 
 
 def test_the_contribution_terms_agree_with_the_commercial_page():
     cla = " ".join(_read("CONTRIBUTION-TERMS.md").split())
-    assert cla.startswith(
-        "# How a contribution is licensed > **This text is a template.** It has not been reviewed by a lawyer."
-    )
+    assert cla.startswith("# How a contribution is licensed **The Maintainer** is ") and "template" not in cla
     assert "You retain all right, title and interest in your contribution." in cla
     assert "under AGPL-3.0-or-later and under any other terms the Maintainer chooses" in cla
     assert "It is **not merged**." in cla and "under the BSD Zero Clause License (0BSD" in cla

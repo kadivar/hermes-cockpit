@@ -20,9 +20,6 @@ once, in a *pack*. It is for a developer who wants agents to do ticket work and 
  egress hook: a push, a code-host write or a production host that does not go through the outbox is refused
 ```
 
-<!-- TODO(owner): add a screenshot of the Desktop Inbox as docs/assets/inbox.png and show it here. -->
-*Screenshot: to be added under `docs/assets/`.*
-
 ## Status and licence
 
 Version 0.1, before 1.0, with one maintainer. Before 1.0 a pack key may change; the changelog lists each
