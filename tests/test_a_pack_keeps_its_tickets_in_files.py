@@ -22,7 +22,8 @@ def _local_pack(tmp_path, pack_file, **local) -> str:
     folder = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
     shutil.copytree(os.path.dirname(pack_file), folder)
     raw = yaml.safe_load((folder / "pack.yaml").read_text(encoding="utf-8"))
-    raw["tracker"] = {"kind": "local", **({"local": local} if local else {})}
+    named = {key: raw["tracker"][key] for key in ("url", "project")}
+    raw["tracker"] = {**named, "kind": "local", **({"local": local} if local else {})}
     (folder / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return str(folder / "pack.yaml")
 
@@ -36,7 +37,7 @@ def test_tracker_intents_are_published_to_the_local_tracker_and_read_back(env, p
     monkeypatch.setenv("COCKPIT_PACK", file)
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     pack = load(file)
-    project = pack["jira_project"]
+    project = pack["tracker"]["project"]
     made = tracker.tracker_for(pack)
     assert type(made) is LocalTracker and made.root() == os.path.join(
         str(env["workspace"]), pack["records_dir"], "tracker"
@@ -134,7 +135,7 @@ def test_the_comment_watch_reads_the_local_tracker_and_skips_the_packs_own_comme
     pack = load(file)
     made = tracker.tracker_for(pack)
     assert made.root() == str(tmp_path / "tickets")
-    ticket = f"{pack['jira_project']}-7301"
+    ticket = f"{pack['tracker']['project']}-7301"
     made.seed(ticket, "A finished ticket")
     made.add_comment(ticket, "Before the watch.", "ann")
     card = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready")

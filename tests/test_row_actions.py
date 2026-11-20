@@ -46,7 +46,7 @@ def test_end_hold_now_ends_a_provider_hold_and_its_cards_start_again(env, pack_f
     pack = _setup(monkeypatch, pack_file)
     judged, worked = _providers(pack)
     now = time.time()
-    walled = place_card(pack["board"], f"{pack['jira_project']}-71: worker", "worker-1", "ready")
+    walled = place_card(pack["board"], f"{pack['tracker']['project']}-71: worker", "worker-1", "ready")
     _run(pack, walled, "worker-1", "rate_limited", int(now) - 30, error="pid 1 exited rate-limited (quota wall)")
     _worker_log(
         pack,
@@ -68,7 +68,7 @@ def test_end_hold_now_ends_a_provider_hold_and_its_cards_start_again(env, pack_f
     with pytest.raises(CockpitError, match=r"provider \? is not held"):
         quota.clear_hold("")
     # a wall after that holds it again, as any wall does
-    again = place_card(pack["board"], f"{pack['jira_project']}-72: worker", "worker-1", "ready")
+    again = place_card(pack["board"], f"{pack['tracker']['project']}-72: worker", "worker-1", "ready")
     _run(
         pack, again, "worker-1", "rate_limited", int(time.time()) + 120, error="pid 2 exited rate-limited (quota wall)"
     )

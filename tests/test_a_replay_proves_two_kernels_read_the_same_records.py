@@ -75,7 +75,7 @@ def _seed(pack) -> dict:
         connection.close()
         return card
 
-    project = pack.get("jira_project") or "TASK"
+    project = (pack.get("tracker") or {}).get("project") or "TASK"
     one, two = f"{project}-100", f"{project}-101"
     repo = pack["repos"]["repos"][0]["name"]
     slug = pack["board"]
@@ -96,12 +96,14 @@ def _seed(pack) -> dict:
     endorsed = create(pack, two, "push-branch", "c", "ship the second", {"repo": repo, "branch": "main"})
     endorse(endorsed["id"], "low", "fine **as is**", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
     folder = os.path.join(qa(), one)
-    run = os.path.join(folder, "test_run_001")
-    os.makedirs(os.path.join(run, "evidences"), exist_ok=True)
-    open(os.path.join(run, "test-results.md"), "w", encoding="utf-8").write(RESULTS)
-    open(os.path.join(run, "evidences", "one.png"), "wb").write(b"\x89PNG\r\n\x1a\n")
-    open(os.path.join(run, "evidences", "long.webm"), "wb").write(b"\0" * (3 << 20))  # over the test's sparse limit
-    open(os.path.join(folder, "test-scenarios.md"), "w", encoding="utf-8").write(
+    from cockpitlib import test_flow
+
+    run, kept = test_flow.next_run_dir(pack, folder), test_flow.evidence_dir(pack)  # by the pack's own names
+    os.makedirs(os.path.join(run, kept), exist_ok=True)
+    open(os.path.join(run, "test-results.md"), "w", encoding="utf-8").write(RESULTS.replace("evidences/", kept + "/"))
+    open(os.path.join(run, kept, "one.png"), "wb").write(b"\x89PNG\r\n\x1a\n")
+    open(os.path.join(run, kept, "long.webm"), "wb").write(b"\0" * (3 << 20))  # over the test's sparse limit
+    open(os.path.join(folder, test_flow.plan_file(pack)), "w", encoding="utf-8").write(
         "# Plan\n\n## Brief\n\nthe box\n\n1. box\n"
     )
     record = {
@@ -112,7 +114,7 @@ def _seed(pack) -> dict:
         "role": "author",
         "author": "human",
         "title": "the fix",
-        "url": f"https://example.test/{pack['github_org']}/{repo}/pull/7",
+        "url": f"https://example.test/{pack['forge']['org']}/{repo}/pull/7",
         "head": "work/fix",
         "head_sha": "a" * 40,
         "base": "main",
@@ -327,7 +329,7 @@ def test_one_kernel_captured_twice_answers_the_same_and_a_changed_record_shows_a
         *seeded["tickets"],
         seeded["repo"],
         pack["name"],
-        pack["github_org"],
+        pack["forge"]["org"],
         str(tmp_path),
         str(env["workspace"]),
         ROOT,

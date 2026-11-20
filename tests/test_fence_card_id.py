@@ -30,7 +30,7 @@ def _unit(env, monkeypatch, number, kind="worker"):
     monkeypatch.setenv("COCKPIT_PACK", LINKED)
     pack = load(LINKED)
     name = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-{number}"
+    ticket = f"{pack['tracker']['project']}-{number}"
     made = worktree_add(pack, ticket, name)[0]
     card = place_card(
         pack["board"], f"{ticket}: work", "worker-1", "ready", ticket=ticket, pack=pack, repos=[name], kind=kind

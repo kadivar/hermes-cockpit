@@ -41,7 +41,7 @@ def test_a_hermes_login_block_is_answered_once_per_block(env, pack_file):
         connection.commit()
         connection.close()
 
-    card = place_card(board, f"{pack['jira_project']}-330: test", "tester-1")
+    card = place_card(board, f"{pack['tracker']['project']}-330: test", "tester-1")
     block(card, reason)
     assert unblock_logins(pack) == "1" and status(card) == "ready"
     put(card, "blocked")
@@ -54,14 +54,14 @@ def test_a_hermes_login_block_is_answered_once_per_block(env, pack_file):
     assert block_reason(reader, card).endswith("2FA: no authenticator key stored")
     reader.close()
 
-    other = place_card(board, f"{pack['jira_project']}-332: test", "tester-1")
+    other = place_card(board, f"{pack['tracker']['project']}-332: test", "tester-1")
     block(other, f"waiting for {pack['name']}")
     put(other, "ready")
     block(other, reason)
     assert status(other) == "blocked"
     assert unblock_logins(pack) == "1" and status(other) == "ready"
 
-    earlier = place_card(board, f"{pack['jira_project']}-331: test", "tester-1")
+    earlier = place_card(board, f"{pack['tracker']['project']}-331: test", "tester-1")
     block(earlier, reason)
     path = os.path.join(watch_dir(), "login-unblocked.json")
     kept = json.load(open(path, encoding="utf-8"))
@@ -134,9 +134,9 @@ def test_a_refused_complete_keeps_the_lane_login(env, pack_file):
     from cockpitlib.paths import qa
     from cockpitlib.slots import state_dir, write_ticket
 
-    ticket = f"{pack['jira_project']}-1042"
+    ticket = f"{pack['tracker']['project']}-1042"
     write_ticket(1, ticket)
-    write_ticket(2, f"{other['jira_project']}-1")
+    write_ticket(2, f"{other['tracker']['project']}-1")
     for slot, body in ((1, f"stay {pack['name']}"), (2, f"other {other['name']}")):
         folder = state_dir(slot)
         os.makedirs(folder, exist_ok=True)
@@ -547,7 +547,7 @@ def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, mo
         connection.commit()
         connection.close()
 
-    project = pack["jira_project"]
+    project = pack["tracker"]["project"]
     quiet = place_card(pack["board"], f"{project}-441: test", "tester-1", "blocked")
     assert clear_own_session(pack) == "0"
     assert status_of(quiet) == "blocked"
@@ -647,7 +647,7 @@ def test_approve_lends_the_pack_label_not_another_privileged_login(env, pack_fil
     from cockpitlib.kanban import place_card
     from cockpitlib.lend import _card_lane
 
-    card_id = place_card(pack["board"], f"{pack['jira_project']}-1047: test", "tester-1", "blocked")
+    card_id = place_card(pack["board"], f"{pack['tracker']['project']}-1047: test", "tester-1", "blocked")
     assert _card_lane(None, card_id) == ""
     assert _card_lane(pack, "missing") == ""
     assert _card_lane(pack, card_id) == "tester-1"
@@ -790,7 +790,7 @@ def test_a_lane_writes_the_demo_record_without_a_secret(env, pack_file, monkeypa
     from cockpitlib.paths import qa
     from cockpitlib.slots import read_slot_secret
 
-    ticket = f"{pack['jira_project']}-1034"
+    ticket = f"{pack['tracker']['project']}-1034"
     secret = f"secret-{pack['privileged']['label']}"
     account = f"qa@{pack['name']}.test"
     link = pack["logins"]["shared"][0]["origin"]
@@ -885,7 +885,7 @@ def test_a_demo_login_copies_the_vault_secret_onto_the_slot(env, pack_file, monk
     secret = f"secret-{pack['name']}"
     store_login(origin, user, secret)
     store_login(other_origin, user, f"secret-{other['name']}")
-    ticket = f"{pack['jira_project']}-1014"
+    ticket = f"{pack['tracker']['project']}-1014"
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     demo = os.path.join(folder, "demo.json")
@@ -1415,7 +1415,7 @@ def test_the_vault_audit_finds_and_fixes_what_cockpit_did_not_place(env, pack_fi
 
     refused = _client().post("/staging-credentials", json={"email": "new@x.test", "password": "pw-123456"})
     assert refused.status_code == 400 and "name the lane that owns this login" in refused.text
-    card = place_card(pack["board"], f"{pack['jira_project']}-95: test", "tester-1", "blocked")
+    card = place_card(pack["board"], f"{pack['tracker']['project']}-95: test", "tester-1", "blocked")
     stored = _client().post("/staging-credentials", json={"id": card, "email": "new@x.test", "password": "pw-123456"})
     assert stored.status_code == 200 and "new@x.test" in [item["identifier"] for item in items("tester-1")]
 
@@ -1659,12 +1659,12 @@ def test_a_rejected_login_blocks_once_in_the_pack_environment(env, pack_file, mo
     assert text.startswith("CREDENTIALS NEEDED · " + pack["privileged"]["environment"])
     assert other["privileged"]["environment"] not in text
     assert "secret" not in text
-    card = place_card(pack["board"], f"{pack['jira_project']}-1011: test", "tester-1", "ready")
+    card = place_card(pack["board"], f"{pack['tracker']['project']}-1011: test", "tester-1", "ready")
     time.sleep(0.01)
     from cockpitlib.slots import state_dir, write_ticket
 
-    write_ticket(1, f"{pack['jira_project']}-1011")
-    write_ticket(2, f"{other['jira_project']}-9")
+    write_ticket(1, f"{pack['tracker']['project']}-1011")
+    write_ticket(2, f"{other['tracker']['project']}-9")
     kept_email = f"keep@{other['name']}.test"
     for slot, account in ((1, email), (2, kept_email)):
         folder = state_dir(slot)
@@ -1680,7 +1680,7 @@ def test_a_rejected_login_blocks_once_in_the_pack_environment(env, pack_file, mo
     assert pack["name"] not in kept
     assert reject_login(pack, card, email)["blocked"] is False
     assert os.path.isfile(os.path.join(state_dir(2), "login.json"))
-    again = place_card(pack["board"], f"{pack['jira_project']}-1012: test", "tester-1", "ready")
+    again = place_card(pack["board"], f"{pack['tracker']['project']}-1012: test", "tester-1", "ready")
     posted = _client().post("/login-rejected", json={"card": again, "email": email})
     assert posted.status_code == 200
     assert posted.json()["blocked"] is True

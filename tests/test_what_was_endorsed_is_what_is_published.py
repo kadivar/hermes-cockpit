@@ -35,7 +35,7 @@ def _comment(pack, monkeypatch, text="the reviewed words"):
         return "https://forge.example.test/pull/1#comment", "sent"
 
     monkeypatch.setitem(publish.FORGE, "pr-comment", publisher)
-    ticket = f"{pack['jira_project']}-3901"
+    ticket = f"{pack['tracker']['project']}-3901"
     repo = pack["repos"]["repos"][0]["name"]
     row = create(
         pack, ticket, "pr-comment", "c1", "a note", {"repo": repo, "number": 1, "body_file": _draft("draft.md", text)}
@@ -160,7 +160,7 @@ def test_an_intent_with_no_draft_has_no_digests_and_publishes(env, pack_file, mo
     )
     row = create(
         pack,
-        f"{pack['jira_project']}-3902",
+        f"{pack['tracker']['project']}-3902",
         "pr-comment",
         "c1",
         "a note",

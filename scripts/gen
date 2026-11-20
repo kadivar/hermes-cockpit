@@ -95,8 +95,6 @@ def _notes_cell(entry) -> str:
         notes.append("one of " + ", ".join(_code(item) for item in entry["enum"]))
     if "min" in entry or "max" in entry:
         notes.append(" to ".join(str(entry[side]) if side in entry else ("…") for side in ("min", "max")))
-    if entry.get("aliases"):
-        notes.append("older spelling: " + ", ".join(f"`{name}`" for name in entry["aliases"]))
     if entry.get("security"):
         notes.append("security")
     return "; ".join(notes)
@@ -124,7 +122,7 @@ def pack_keys_md() -> str:
         _header("kernel/cockpitlib/pack_keys.py"),
         "# Pack keys\n",
         "Every key a pack may set, by file and by block. `*` stands for a name the pack chooses and `[]` for each item of a "
-        "list. *Notes* says when a key is required, the values or range it takes, an older spelling that is still accepted, "
+        "list. *Notes* says when a key is required, the values or range it takes, "
         "and `security` for a key the fence, the gate or the vault reads. *Default* is the value in force when the pack "
         "leaves the key out; a blank cell means there is none (the feature is off, or the key is required). "
         "`cockpit pack explain <key>` prints the same for one key of the bound pack, with the value in force.\n",
@@ -290,9 +288,6 @@ def cli_md() -> str:
         verb = name[: -len("_USAGE")].lower().replace("_", "-")
         if name.endswith("_USAGE") and verb in cli.COMMANDS and isinstance(getattr(cli, name), str):
             usages[verb] = getattr(cli, name)
-    aliases = {}
-    for old, new in sorted(cli.VERB_ALIASES.items()):
-        aliases.setdefault(new, []).append(old)
     out = [
         _header("kernel/cockpitlib/cli.py (COMMANDS, EXAMPLES, FLAGS and each command's docstring)"),
         "# Command line\n",
@@ -322,8 +317,6 @@ def cli_md() -> str:
             facts.append("It checks its own options (the usage above lists them).")
         if row["zero_args"]:
             facts.append("It takes no argument.")
-        if name in aliases:
-            facts.append("Older name, still accepted: " + ", ".join(f"`{old}`" for old in aliases[name]) + ".")
         if facts:
             out.append(" ".join(facts) + "\n")
     return "\n".join(out)

@@ -231,14 +231,13 @@ def start(
     from .halt import describe, halted
     from .kanban import card_title, open_cards, open_twin, place_card
     from .lanes import free_lane
-    from .registry import MODE_ALIASES, kickoff_modes
+    from .registry import kickoff_modes
     from .settings import load as load_settings
     from .slots import free_slots
 
     if policy not in ("kickoff", "release"):
         raise CockpitError(f"unknown kickoff policy {policy}")
     modes = kickoff_modes(pack)
-    mode = MODE_ALIASES.get(mode, mode)
     if mode not in modes:
         raise Conflict(f"unknown kickoff mode {mode}")
     if chrome and policy == "release":

@@ -19,7 +19,7 @@ def _forge():
         calls.append(list(argv))
         return subprocess.CompletedProcess(argv, 0, "{}", "")
 
-    return Forge({"github_org": "acme"}, runner=runner), calls
+    return Forge({"forge": {"org": "acme"}}, runner=runner), calls
 
 
 def _address(call: list) -> str:

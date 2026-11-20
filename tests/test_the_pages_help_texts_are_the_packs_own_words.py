@@ -42,14 +42,9 @@ def test_the_page_keeps_the_same_words_for_a_kernel_that_sends_none():
     }
     assert listed == set(DESKTOP_HINTS)
     assert repr(pack_keys.find("desktop.hints.review")["default"]) == "Ref('pack:DESKTOP_HINTS', item='review')"
-    # the words the page printed before the keys existed, as its source had them
-    assert DESKTOP_HINTS["bumps_tab"] == "Bumps → reviewer (organize-bumps on a repo)"
-    assert DESKTOP_HINTS["review"].startswith(
-        "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review → judge → moderate)"
-    )
-    assert DESKTOP_HINTS["rereview"].endswith(
-        "with local-review and finding-moderation, and writes one review intent for your publish"
-    )
+    # the kernel's own words name no skill of a pack
+    assert DESKTOP_HINTS["bumps_tab"] == "Bumps → reviewer"
+    assert not any("skill" in text for text in DESKTOP_HINTS.values())
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

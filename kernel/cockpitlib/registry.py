@@ -89,8 +89,6 @@ KICKOFF_MODES = {
         "text": "The analyst answers with evidence; the answer and the files it wrote reach the Inbox.",
     },
 }
-# Older names for three modes, still accepted.
-MODE_ALIASES = {"worker": "rework", "tester": "test", "reviewer": "review"}
 PREFLIGHT = ("bumps", "tester_slot", "intake_go", "decision", "reviewer_ready", "manual_plan", "slot")
 BUCKETS = ("dev", "test", "review", "question")
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper")

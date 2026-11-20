@@ -14,6 +14,7 @@ legacy:
     config_drop: [relay.mode]
   editor_hooks: [.relay/hooks.json]
 records:
+  watch_id_prefixes: {rc: "inline:", ic: "issue:", rv: "review:"}
   map:
     - {from: relay-state/outbox, to: hermes/outbox, kind: intents}
     - {from: relay-state/plans, to: hermes/qa, kind: dir}

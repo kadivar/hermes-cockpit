@@ -13,6 +13,7 @@ import yaml
 
 from cockpitlib.errors import CockpitError, Conflict
 from cockpitlib.pack import load
+from tests.support import words
 from tests.support.boards import put_card, raw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -60,7 +61,7 @@ def test_a_refusal_waits_for_its_card_then_is_sent_back_or_dismissed(env, pack_f
     pack = load(pack_file)
     from cockpitlib import refusals
 
-    ticket = f"{pack['jira_project']}-501"
+    ticket = f"{pack['tracker']['project']}-501"
     card = put_card(pack["board"], f"{ticket}: work", "worker-1", "running")
     refusals.record(ticket, "open-pr", card, "worker-1", "the body names no plan", intent=f"{ticket}/001-open-pr")
     assert refusals.unresolved(pack) == []  # the card may still put it right
@@ -89,7 +90,7 @@ def test_a_later_intent_of_the_same_type_settles_a_refusal(env, pack_file, monke
     pack = load(pack_file)
     from cockpitlib import refusals
 
-    ticket = f"{pack['jira_project']}-502"
+    ticket = f"{pack['tracker']['project']}-502"
     refusals.record(ticket, "push-branch", "", "worker-1", "the lease moved")
     stamp = refusals.find(refusals.unresolved(pack)[0]["key"])["at"]
     monkeypatch.setattr(
@@ -105,7 +106,7 @@ def test_a_run_that_ended_without_a_board_call_shows_its_error_then_its_last_com
     pack = load(pack_file)
     from cockpitlib.kanban import BoardWrites, block_reason, db_path
 
-    card = put_card(pack["board"], f"{pack['jira_project']}-503: work", "worker-1", "triage")
+    card = put_card(pack["board"], f"{pack['tracker']['project']}-503: work", "worker-1", "triage")
     connection = sqlite3.connect(f"file:{db_path(pack['board'])}?mode=ro", uri=True)
     assert block_reason(connection, card) == ""
     connection.close()
@@ -146,15 +147,15 @@ def test_a_tester_asking_for_review_of_an_unfinished_run_gets_send_back_not_go(e
     from cockpitlib.kanban import open_card_rows
     from cockpitlib.test_flow import run_not_ready
 
-    ticket = f"{pack['jira_project']}-504"
-    asks = "Run 001 ready for your review: 1 pass, 1 fail"
+    ticket = f"{pack['tracker']['project']}-504"
+    asks = words.worded(pack, "Run 001 ready for your review: 1 pass, 1 fail")
     assert run_not_ready(pack, ticket, "where is the account?") == []
     assert run_not_ready(pack, ticket, asks) == ["(no results table)"]
     _results(
         ticket,
         [
-            "| 1 | login | ✅ | [s](evidences/1-login.png) |",
-            "| 2 | report | ❌ | [n](evidences/2.md) |",
+            f"| 1 | login | ✅ | [s]({words.evidence(pack)}/1-login.png) |",
+            f"| 2 | report | ❌ | [n]({words.evidence(pack)}/2.md) |",
             "| 3 | export | Not run | |",
         ],
         pack,
@@ -170,15 +171,20 @@ def test_a_tester_asking_for_review_of_an_unfinished_run_gets_send_back_not_go(e
     with pytest.raises(Conflict, match="not ready for your go"):
         answer_card(pack, card, "go")
     _results(
-        ticket, ["| 1 | login | ✅ | [s](evidences/1-login.png) |", "| 2 | report | ❌ | [n](evidences/2.md) |"], pack
+        ticket,
+        [
+            f"| 1 | login | ✅ | [s]({words.evidence(pack)}/1-login.png) |",
+            f"| 2 | report | ❌ | [n]({words.evidence(pack)}/2.md) |",
+        ],
+        pack,
     )
     with pytest.raises(Conflict, match="2·video"):  # waiving the screenshots does not waive the video
         answer_card(pack, card, "go without screenshots")
     _results(
         ticket,
         [
-            "| 1 | login | ✅ | [s](evidences/1-login.png) |",
-            "| 2 | report | ❌ video: not possible — no browser target | [n](evidences/2.md) |",
+            f"| 1 | login | ✅ | [s]({words.evidence(pack)}/1-login.png) |",
+            f"| 2 | report | ❌ video: not possible — no browser target | [n]({words.evidence(pack)}/2.md) |",
         ],
         pack,
     )
@@ -220,7 +226,7 @@ def test_a_packs_own_approval_runs_its_command_and_resumes_the_card(env, pack_fi
     from cockpitlib import asks
     from cockpitlib.kanban import open_card_rows
 
-    ticket = f"{pack['jira_project']}-505"
+    ticket = f"{pack['tracker']['project']}-505"
     card = put_card(pack["board"], f"{ticket}: test", "tester-1", "ready")
     _block(pack["board"], card, "CLIENT NEEDED · staging · rows 4-6")
     row = next(item for item in open_card_rows(pack["board"], pack) if item["id"] == card)
@@ -260,7 +266,7 @@ def test_a_review_waiting_for_the_tester_starts_when_the_tester_card_is_done(env
     from cockpitlib.acts import release_reviewers
     from cockpitlib.kanban import place_card
 
-    ticket = f"{pack['jira_project']}-506"
+    ticket = f"{pack['tracker']['project']}-506"
     tester = put_card(pack["board"], f"{ticket}: tester", "tester-1", "running")
     review = place_card(
         pack["board"],
@@ -338,7 +344,7 @@ def test_a_go_with_changes_resumes_unless_it_names_a_path_to_read(env, pack_file
     pack = load(pack_file)
     from cockpitlib.acts import answer_card
 
-    card = put_card(pack["board"], f"{pack['jira_project']}-507: intake", "intake", "ready")
+    card = put_card(pack["board"], f"{pack['tracker']['project']}-507: intake", "intake", "ready")
     _block(pack["board"], card, "go? the plan is on the card")
     assert answer_card(pack, card, "go with changes: keep the old endpoint")["out"] == "unblocked"
 
@@ -350,7 +356,7 @@ def test_only_a_test_kickoffs_go_ends_in_ticket_done(env, pack_file, monkeypatch
     from cockpitlib.acts import answer_card
     from cockpitlib.kanban import place_card
 
-    ticket = f"{pack['jira_project']}-508"
+    ticket = f"{pack['tracker']['project']}-508"
     chain = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready", kind="tester", ticket=ticket)
     _block(pack["board"], chain, "rows 1-3 pass")
     assert answer_card(pack, chain, "go")["published"] == ""
@@ -367,7 +373,7 @@ def test_a_ci_failure_of_a_commit_already_diagnosed_makes_no_second_card(env, pa
     from cockpitlib import ci_watch
 
     monkeypatch.setattr(ci_watch, "_tail", lambda *a: "")
-    ticket = f"{pack['jira_project']}-509"
+    ticket = f"{pack['tracker']['project']}-509"
     run = {"id": 7, "name": "tests", "run_attempt": 1, "html_url": ""}
     first = ci_watch._card(pack, ticket, "api", "abcdef1234567", "work", run, None)
     assert (
@@ -504,7 +510,7 @@ def test_rereview_is_the_reviewers_on_a_pr_you_reviewed_and_the_authors_on_yours
     pack = load(pack_file)
     from cockpitlib import pr_watch
 
-    ticket = f"{pack['jira_project']}-510"
+    ticket = f"{pack['tracker']['project']}-510"
     path = pr_watch.record_path(ticket, "api", 8)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(
@@ -546,7 +552,7 @@ def test_releasing_reviewers_stops_when_the_board_is_gone(env, pack_file, monkey
     from cockpitlib.acts import release_reviewers
     from cockpitlib.kanban import place_card
 
-    ticket = f"{pack['jira_project']}-511"
+    ticket = f"{pack['tracker']['project']}-511"
     place_card(
         pack["board"],
         f"{ticket}: review",

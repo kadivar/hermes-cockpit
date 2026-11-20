@@ -587,7 +587,7 @@ def corpus(job: dict) -> list:
     ]
     head = read("pack.yaml")
     fills = {
-        "org": str(head.get("github_org") or (head.get("forge") or {}).get("org") or "example"),
+        "org": str((head.get("forge") or {}).get("org") or "example"),
         "workspace": job["env"]["COCKPIT_WORKSPACE"],
         "home": job["env"]["COCKPIT_HERMES_HOME"],
         "wt": job["env"]["COCKPIT_WT"],

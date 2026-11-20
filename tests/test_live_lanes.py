@@ -91,7 +91,7 @@ def test_a_plugin_registers_its_profile_and_bad_registrations_are_left_out(bare)
 def test_the_brain_joins_the_job_stream_under_the_ticket_it_was_asked_about(env, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", PACKS[0])
     pack = load(PACKS[0])
-    project = pack["jira_project"]
+    project = pack["tracker"]["project"]
     card = place_card(pack["board"], f"{project}-501: test", "tester-1", "ready")
     place_card(pack["board"], f"{project}-502: work", "worker-1", "ready")
     _lane_db(

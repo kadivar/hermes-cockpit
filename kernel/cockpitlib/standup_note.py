@@ -4,11 +4,11 @@
 (published intents and their receipts, the PR watch's merges, finished test runs), never from memory.
 
 Sections, a line per ticket under each, the ticket as a link:
-    Testings:            - "The order total ignores …" TASK-101 — test results posted on the tracker
-    Developments:        Opened PRs: / Merged:  - "…" TASK-102 — api#12 opened
-    PR reviews:          - "…" TASK-103 — web#31 changes requested
+    Tested:              - "The order total ignores …" TASK-101 — test results posted on the tracker
+    Developed:           Opened: / Merged:  - "…" TASK-102 — api#12 opened
+    Reviewed:            - "…" TASK-103 — web#31 changes requested
     Dependency bumps:    - the week's batch — api#45
-    Waiting on colleagues: our PRs without an approval, PRs we sent back for changes, merged tickets the tracker does
+    Waiting on others:   our PRs without an approval, PRs we sent back for changes, merged tickets the tracker does
                          not call finished yet (the testing after the merge)
 """
 
@@ -43,19 +43,19 @@ def is_bumps(pack, ticket: str) -> bool:
 # The note's headings by section id, the order of its sections, and the file its chat-formatted twin is written to: each
 # the default of a key of the pack's standup block. `opened` and `merged` are the two halves of `developments`.
 LABELS = {
-    "testings": "Testings:",
-    "developments": "Developments:",
-    "opened": "Opened PRs:",
+    "testings": "Tested:",
+    "developments": "Developed:",
+    "opened": "Opened:",
     "merged": "Merged:",
-    "reviews": "PR reviews:",
+    "reviews": "Reviewed:",
     "bumps": "Dependency bumps:",
-    "created": "Tickets created:",
+    "created": "Created:",
     "closed": "Closed:",
     "also": "Also:",
-    "waiting": "Waiting on colleagues:",
+    "waiting": "Waiting on others:",
 }
 ORDER = ("testings", "developments", "reviews", "bumps", "created", "closed", "also", "waiting")
-CHAT_FILE = "standup.slack"
+CHAT_FILE = "standup.chat"
 
 
 def labels(pack) -> dict:
@@ -120,17 +120,12 @@ def _read_json(path):
 
 
 def _runs(pack, ticket: str, *inner) -> list:
-    """A ticket's run folders (or a file inside each): the legacy test_run_* glob as before, then the pack's run_dir
-    folders it did not already find."""
-    from .test_flow import shown_runs
+    """A ticket's run folders (or a file inside each) by the pack's testflow.run_dir, oldest first."""
+    from .test_flow import run_folders
 
     folder = qa_of(ticket)
-    found = glob.glob(os.path.join(folder, "test_run_*", *inner))
-    for run in shown_runs(pack, folder):
-        path = os.path.join(folder, run, *inner)
-        if path not in found and os.path.exists(path):
-            found.append(path)
-    return found
+    paths = [os.path.join(folder, run, *inner) for run in run_folders(pack, folder)]
+    return [path for path in paths if os.path.exists(path)]
 
 
 def collect(since: float, until: float, pack=None) -> dict:

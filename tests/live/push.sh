@@ -19,7 +19,7 @@ printf 'fixture-a\nfixture-b\n' > "$home/known-providers"
 export COCKPIT_WORKSPACE=$ws COCKPIT_ROOT=$root COCKPIT_HERMES_HOME=$home COCKPIT_PACK=$plugin/packs/$name/pack.yaml
 export COCKPIT_WT=$root/wt COCKPIT_VOLUMES=$root/volumes COCKPIT_HUMAN=1
 unset PYTEST_CURRENT_TEST COCKPIT_LANE
-project=$(python3 -c "import yaml,sys; print(yaml.safe_load(open(sys.argv[1]))['jira_project'])" "$COCKPIT_PACK")
+project=$(python3 -c "import yaml,sys; print(yaml.safe_load(open(sys.argv[1]))['tracker']['project'])" "$COCKPIT_PACK")
 ticket=$project-501
 git -C "$root/repos/$repo" checkout -q -b "work/$ticket"; echo change > "$root/repos/$repo/change.txt"; git -C "$root/repos/$repo" add change.txt
 git -C "$root/repos/$repo" commit -qm "change for $ticket"; git -C "$root/repos/$repo" checkout -q main

@@ -2,9 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 name: bravo
 board: bravo
-github_org: north
-jira_url: https://jira.north.test
-jira_project: NORTH
 ticket_pattern: ^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$
 branch_prefix: work
 commit_trailer: '[{ticket}]'
@@ -36,7 +33,6 @@ advisories:
   sources: [osv, php.net, nginx, hn]
   alert: {exploited: false, high_days: 0}
   minutes: 45
-standup_hour: 8
 working_days: [0, 1, 2, 3]
 hours:
   standup: 8
@@ -170,10 +166,13 @@ seat_config:
     soul: souls/root.md
 helpers: helpers.yaml
 tracker:
-  kind: rest   # Jira's REST API with the auth_env credentials (jira is this kind's documented name, rest another name for it); omit for Hermes's Jira connector
+  url: https://jira.north.test
+  project: NORTH
+  kind: jira   # Jira's REST API with the auth_env credentials; omit for Hermes's Jira connector
   auth_env: [NORTH_TICKETS_USER, NORTH_TICKETS_KEY]
   issue_type: Chore
 forge:
+  org: north
   human_login: north-dev
   bots: [north-builder]
   mention_tags: ["@north-dev", "#north-human"]

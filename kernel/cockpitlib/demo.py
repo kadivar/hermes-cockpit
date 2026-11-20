@@ -93,7 +93,6 @@ class Demo:
             "human_login": "you",
             "local": {"root": self.forge_root},
         }
-        raw.pop("github_org", None)
         tracker = {key: value for key, value in (raw.get("tracker") or {}).items() if key in ("project", "url")}
         raw["tracker"] = {**tracker, "kind": "local", "local": {"root": os.path.join(self.base, "tracker")}}
         with open(pack, "w", encoding="utf-8") as handle:

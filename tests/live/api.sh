@@ -42,7 +42,7 @@ from cockpitlib.registry import kickoff_modes
 name = sys.argv[1]
 pack = api._pack()
 kind = {"acme": "ledger-close", "bravo": "trace-sample"}[name]
-ticket = f"{pack['jira_project']}-701"
+ticket = f"{pack['tracker']['project']}-701"
 api.require(api.API_VERSION)
 first = api.start_card("rework", ticket, body=f"unit 1 ({name})", policy="release", idempotency_key=f"{name}-701")
 print("release card", first["card_id"], first["lane"], first["title"])
@@ -50,7 +50,7 @@ try:
     api.start_card("rework", ticket, policy="release", idempotency_key=f"{name}-701")
 except Exception as exc:
     print("second start refused:", exc)
-plugged = api.start_card(kind, f"{pack['jira_project']}-702")
+plugged = api.start_card(kind, f"{pack['tracker']['project']}-702")
 print("plugin card", plugged["card_id"], plugged["lane"], plugged["title"], "lane_kind", kickoff_modes(pack)[kind]["lane_kind"])
 card = plugged["card_id"]
 api.block(card, f"which window ({name})?", "needs_input")
@@ -61,8 +61,8 @@ print("after the same ask twice:", rows[card]["status"], "|", rows[card]["block_
 print("answer:", api.answer(card, "the last full week")["ok"])
 print("now:", {row["id"]: row["status"] for row in open_card_rows(pack["board"], pack)}[card])
 from cockpitlib.kanban import place_card
-a = place_card(pack["board"], f"{pack['jira_project']}-703: work", "worker-1", kind="work", idempotency_key=f"{name}-703")
-b = place_card(pack["board"], f"{pack['jira_project']}-703: work", "worker-1", kind="work", idempotency_key=f"{name}-703")
+a = place_card(pack["board"], f"{pack['tracker']['project']}-703: work", "worker-1", kind="work", idempotency_key=f"{name}-703")
+b = place_card(pack["board"], f"{pack['tracker']['project']}-703: work", "worker-1", kind="work", idempotency_key=f"{name}-703")
 print("same idempotency key, Hermes create_task twice:", a, b, "one card" if a == b else "TWO CARDS")
 print("board cards:", [(c["ticket"], c["kind"], c["flow"], c["status"]) for c in api.board_cards(pack=pack)])
 PY

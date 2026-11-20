@@ -36,7 +36,7 @@ def _setup(monkeypatch, pack_file):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    return pack, pack["repos"]["repos"][0]["name"], f"{pack['jira_project']}-3101"
+    return pack, pack["repos"]["repos"][0]["name"], f"{pack['tracker']['project']}-3101"
 
 
 def _sweep_cards(pack) -> list:

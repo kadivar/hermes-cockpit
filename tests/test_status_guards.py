@@ -34,7 +34,7 @@ def test_drop_and_hold_refuse_an_intent_that_is_not_open(bare, pack_file, monkey
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-3801"
+    ticket = f"{pack['tracker']['project']}-3801"
     for status in ("published", "published-manually", "acknowledged", "reopened", "dropped"):
         iid = _intent(pack, ticket, status)
         with pytest.raises(CockpitError, match=f"{iid} is {status}; only an open intent is dropped"):

@@ -641,7 +641,7 @@ test('kickoff: the Bumps type takes repos by checkbox, not a ticket', () => {
   setFx({ repos: { repos: ['api', 'admin', 'shop', 'portal', 'acme'] } })
   const html = render(createElement(KickoffForm, { onDone() {}, initialMode: 'bumps' }))
   assert.equal((html.match(/type="checkbox"/g) || []).length, 5, 'one checkbox per watched repo')
-  assert.ok(html.includes('shop') && html.includes('organize-bumps on a repo') && html.includes('dependency-bot') && !html.includes('dependabot') && !html.includes('placeholder="TASK-136"'))
+  assert.ok(html.includes('shop') && html.includes('Bumps → reviewer') && html.includes('dependency-bot') && !html.includes('dependabot') && !html.includes('placeholder="TASK-136"'))
 })
 test('gate: a published push whose repo ran no CI is not in flight, and its CI cell says so', () => {
   const rows = [intent({ ticket: 'TASK-411', status: 'published', type: 'push-branch', receipt: { time: ago(90), url: 'u' }, ci: ci({ state: 'none', summary: 'no CI runs for this push' }) })]
@@ -1250,8 +1250,8 @@ test('inbox: on a pack whose tracker is Jira, a comment added or edited while th
 })
 test('inbox: a tracker note names the tracker only when the pack\'s tracker is Jira; any other kind, or none sent, reads "Tracker"', () => {
   const { trackerWord } = mod.words
-  for (const kind of ['jira', 'rest', 'connector']) assert.equal(trackerWord(kind), 'Jira')
-  for (const kind of ['command', 'local', 'issues', '', undefined, null]) assert.equal(trackerWord(kind), 'Tracker')
+  for (const kind of ['jira', 'connector']) assert.equal(trackerWord(kind), 'Jira')
+  for (const kind of ['command', 'local', 'issues', 'rest', '', undefined, null]) assert.equal(trackerWord(kind), 'Tracker')
   const note = { id: 'TASK-139-7-new-1', ticket: 'TASK-139', comment: '7', kind: 'new', author: 'Ann Reader', at: ago(12), text: 'Still wrong.', url: 'https://tracker.example.test/TASK-139#7' }
   for (const repos of [{ tracker_kind: 'command' }, {}]) {
     setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], tracker_notes: [note] }, 'sweep-state': { running: false, requested: false }, repos })
@@ -1609,23 +1609,23 @@ test('diff: the pane asks for the base diff as `base` unless a view names anothe
   assert.deepEqual(calls.queries.map((k) => String(k[2])), ['id=TASK-1%2F001-push-branch&mode=origin'])
   setFx()
 })
-test('diff: the commits a rebase brings are read from commits_base, and from commits_rc when an older kernel answers', () => {
+test('diff: the commits a rebase brings are read from commits_base and from no other field', () => {
   assert.deepEqual(baseCommits({ commits_base: ['a1 Move the base'], commits_rc: ['old'] }), ['a1 Move the base'])
-  assert.deepEqual(baseCommits({ commits_rc: ['a1 Move the base'] }), ['a1 Move the base'])
+  assert.deepEqual(baseCommits({ commits_rc: ['a1 Move the base'] }), [])
   assert.deepEqual(baseCommits({}), [])
   const pane = (extra) => render(createElement(DiffView, { data: { diff: '', repo: 'api', range: 'origin/b..HEAD', mode: 'origin', remote_exists: true, fast_forward: true, commits: [], ...extra } }))
-  for (const extra of [{ commits_base: ['a1 Move the base'] }, { commits_rc: ['a1 Move the base'] }, { commits_base: ['a1 Move the base'], commits_rc: ['a1 Move the base'] }]) {
+  for (const extra of [{ commits_base: ['a1 Move the base'] }]) {
     const html = pane(extra)
     assert.ok(html.includes('from the base branch through the rebase (1)') && html.includes('a1 Move the base'), JSON.stringify(extra))
   }
   assert.ok(!pane({}).includes('through the rebase'))
-  assert.ok(!pane({ commits_base: [], commits_rc: [] }).includes('through the rebase'))
+  assert.ok(!pane({ commits_base: [] }).includes('through the rebase'))
 })
 
 // ---------- what a pack words its own way ----------
 test('qa: a run is named by the words the route sends, and by the kernel\'s own where it sends none', () => {
   const { runNames, evidenceRel, RUN_NAMES } = mod.words
-  assert.deepEqual(RUN_NAMES, { title: 'Test Run', results: 'test-results.md', evidence: 'evidences', plan: 'test-scenarios.md' })
+  assert.deepEqual(RUN_NAMES, { title: 'Test run', results: 'test-results.md', evidence: 'evidence', plan: 'test-plan.md' })
   for (const none of [undefined, null, {}, { title: '', results: 7, other: 'x' }]) assert.deepEqual(runNames(none), RUN_NAMES)
   assert.deepEqual(runNames({ title: 'Check', results: 'results.md', evidence: 'proof', plan: 'plan.md', other: 'x' }),
     { title: 'Check', results: 'results.md', evidence: 'proof', plan: 'plan.md' })
@@ -1645,7 +1645,7 @@ test('hints: a help text is the pack\'s where the route sends one, and the page\
   for (const none of [undefined, null, {}, { review: '', bumps: 7, other: 'x' }]) assert.deepEqual(hintsOf(none), HINTS)
   assert.deepEqual(hintsOf({ review: 'Mine.' }), { ...HINTS, review: 'Mine.' })
 })
-test('kickoff: the form prints the words it always printed for a kernel that sends no hints, and the pack\'s for one that does', () => {
+test('kickoff: the form prints its own words where the route sends no hints, and the pack\'s where it sends them', () => {
   const { HINTS } = mod.words
   const form = (hints, mode) => { setFx({ repos: { ...BASE.repos, ...(hints ? { hints } : {}) } }); return plain(render(createElement(KickoffForm, { onDone() {}, initialMode: mode }))) }
   const said = (html, text) => html.includes(text)
@@ -1670,11 +1670,11 @@ test('inbox: the re-review and bumps panels print the pack\'s words for what the
   assert.ok(review.includes('the reviewer looks again') && !said(review, HINTS.rereview))
   assert.ok(bumps.includes('Pick the batch and Start.') && !said(bumps, HINTS.bumps_start))
 })
-test('live: the lanes are listed in the order of the pack\'s seats; the list the page once had comes out the same', () => {
+test('live: the lanes are listed in the order of the pack\'s seats, and in the page\'s own order where none is sent', () => {
   const { laneOrder, sortLanes, LANES_BEFORE, TOOL_PROFILE } = mod.words
   const once = ['intake', 'worker-1', 'worker-2', 'worker-3', 'tester-1', 'tester-2', 'tester-3', 'reviewer', 'gatekeeper', 'analyst', 'advisor']
   assert.deepEqual(laneOrder(once), LANES_BEFORE)                       // the kernel's seats plus the three names that are no seat
-  for (const none of [undefined, null, [], 'x']) assert.deepEqual(laneOrder(none), LANES_BEFORE)   // an older kernel sends no order
+  for (const none of [undefined, null, [], 'x']) assert.deepEqual(laneOrder(none), LANES_BEFORE)   // no order sent
   const shuffled = [...LANES_BEFORE, 'zeta', 'alpha'].reverse()
   assert.deepEqual(sortLanes(shuffled, once), [...LANES_BEFORE, 'alpha', 'zeta'])
   assert.deepEqual(sortLanes(shuffled, null), [...LANES_BEFORE, 'alpha', 'zeta'])

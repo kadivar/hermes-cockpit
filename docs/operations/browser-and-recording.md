@@ -35,7 +35,7 @@ On a test kickoff card a failed scenario gets one reproduction video:
 
 ```sh
 cockpit record start --session tester-1-TASK-100 \
-  --out hermes/qa/TASK-100/test_run_001/evidences/videos/s3-save-button-repro.mp4 \
+  --out hermes/qa/TASK-100/run-1/evidence/videos/s3-save-button-repro.mp4 \
   [--record-id "order 4711"] [--on-screen "the saved order, form open"] [--max-seconds 180] [--url-contains /orders]
 cockpit record stop --session tester-1-TASK-100      # encodes, checks it plays, appends README.md; JSON out
 cockpit record status [--session tester-1-TASK-100]
@@ -49,11 +49,11 @@ and a detached recorder keeps `Page.startScreencast` frames (a screenshot when t
 
 `stop` encodes them with ffmpeg to H.264 `.mp4` (yuv420p, `+faststart`, a constant 8 fps by holding each frame until the
 next), keeps the file only when ffprobe reads h264/yuv420p/8 fps with a duration and a full decode has no error, and
-appends a section to `evidences/videos/README.md` (scenario, test record, what was on screen at start, tab, duration).
+appends a section to `evidence/videos/README.md` (scenario, test record, what was on screen at start, tab, duration).
 `--record-id` and `--on-screen` are recommended, not required: a clip without them says `(not given)` on those lines.
 
-The file is `qa/<ticket>/<run>/evidences/videos/<scenario>-<slug>-repro.mp4` in a run folder of the card's own ticket; a
-taken name becomes `-take2`, `-take3`, never overwritten. `evidences` and `test-results.md` are the kernel's names for a
+The file is `qa/<ticket>/<run>/evidence/videos/<scenario>-<slug>-repro.mp4` in a run folder of the card's own ticket; a
+taken name becomes `-take2`, `-take3`, never overwritten. `evidence` and `test-results.md` are the kernel's names for a
 run's evidence folder and results file; a pack may name its own (`testflow.evidence_dir`, `testflow.results_file`).
 
 Who may record:
@@ -72,7 +72,7 @@ frames folder older than a day. The standard (one clip per Fail, a new test reco
 
 The video is mandatory on a test kickoff's run card (kind `test`; not its plan card, not a `<ticket>: tester` phase inside
 a dev flow, never a supervisor card). The lane's `kanban_complete` is refused (the card stays with its lane) until every
-Fail row of the run's `test-results.md` (the newest run folder with results) has a file in `<run>/evidences/videos/` named
+Fail row of the run's `test-results.md` (the newest run folder with results) has a file in `<run>/evidence/videos/` named
 for its scenario (`<n>-…` or `s<n>-…`, `.mp4`, or `.mov`) that plays: `cockpit record`'s own check
 (h264/yuv420p/8 fps and a full decode; a `.mov` needs any video stream with a duration that decodes), cached by mtime and
 size in `watch/record-playable.json`. The refusal names the rows and the `cockpit record start`/`stop` lines.

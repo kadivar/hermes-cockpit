@@ -16,9 +16,6 @@ from .intents import TICKET_RE
 KNOWN = {
     "name",
     "board",
-    "github_org",
-    "jira_url",
-    "jira_project",
     "ticket_pattern",
     "branch_prefix",
     "commit_trailer",
@@ -43,7 +40,6 @@ KNOWN = {
     "working_days",
     "scratch",
     "hours",
-    "standup_hour",
     "standup_enabled",
     "standup",
     "grooming",
@@ -86,30 +82,27 @@ KNOWN = {
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
 DESKTOP_OVERRIDES = ("opaque-window",)
 DESKTOP_KEYS = ("overrides", "mermaid_url", "live_jobs", "done_recent_hours", "diff_held_suffix", "hints")
-# Help text of the Desktop pages that names a team's way of working (its review skill, its bump routine): the default
-# of each desktop.hints key. The page prints what the route sends, so a pack with other skills says so in its own words.
+# Help text of the Desktop pages on how a review and a bump batch go: the default of each desktop.hints key. The page
+# prints what the route sends, so a pack names its own skills and steps in its own words.
 DESKTOP_HINTS = {
-    "bumps_tab": "Bumps → reviewer (organize-bumps on a repo)",
+    "bumps_tab": "Bumps → reviewer",
     "review": (
-        "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review → judge → moderate) against the real "
-        "code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing "
+        "The reviewer checks each PR head out in a worktree, reviews it against the real code, leaves the "
+        "findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing "
         "reaches the forge before that."
     ),
     "bumps": (
-        "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch "
-        "confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), "
-        "and the approval once CI is green — every write comes back here for you to publish. The weekday scan offers the candidates "
-        "in the Inbox by itself."
+        "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you "
+        "which; every write it then prepares comes back here for you to publish. The weekday scan offers the "
+        "candidates in the Inbox by itself."
     ),
     "rereview": (
-        "the reviewer lane runs your pr-review skill's open verify on your threads (sufficient / insufficient / deferred), reviews "
-        "only the diff since your last review with local-review and finding-moderation, and writes one review intent for your "
-        "publish"
+        "the reviewer lane checks whether each of your threads was answered, reviews only the diff since "
+        "your last review, and writes one review intent for your publish"
     ),
     "bumps_start": (
-        "Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget "
-        "onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to "
-        "publish. Dismiss what a colleague takes."
+        "Nothing has started. Pick the batch and Start: a reviewer card works through it, and every write "
+        "comes back here for you to publish. Dismiss what a colleague takes."
     ),
 }
 
@@ -329,9 +322,6 @@ def _read_raw(path: str) -> dict:
     return raw
 
 
-REMOVED_KEY = "unknown key worker_branch_prefixes: it was removed; a ticket's code lives only in its worktree, on branch_prefix/<ticket>"
-
-
 def _begin(raw, path: str) -> dict:
     """The pack a load works on: what the file says, with where it is."""
     data = dict(raw)
@@ -342,8 +332,6 @@ def _begin(raw, path: str) -> dict:
 
 def _load(path: str) -> dict:
     raw = _read_raw(path)
-    if "worker_branch_prefixes" in raw:
-        raise PackError(REMOVED_KEY)
     unknown = [key for key in raw if key not in KNOWN]
     if unknown:
         raise PackError(f"unknown key {unknown[0]}")
@@ -364,8 +352,7 @@ def problems(path: str) -> list:
         raw = _read_raw(path)
     except Exception as exc:  # noqa: BLE001 - the report starts with what a load raises, whatever shape the damage has
         return [str(_refusal(exc))]
-    found = [REMOVED_KEY] if "worker_branch_prefixes" in raw else []
-    found += [f"unknown key {key}" for key in raw if key not in KNOWN and key != "worker_branch_prefixes"]
+    found = [f"unknown key {key}" for key in raw if key not in KNOWN]
     data = _begin({key: value for key, value in raw.items() if key in KNOWN}, path)
     failed = []
     for name, step in STEPS:
@@ -456,7 +443,6 @@ def _steps() -> tuple:
     """The checks of a load, in the order a load runs them: (name, check). A check raises PackError and may settle a
     value in the pack it is given, which later checks read."""
     return (
-        ("spellings", _resolve_spellings),
         ("required", _require),
         ("ticket_pattern", _ticket_pattern),
         ("protected_branches", _protected_branches),
@@ -507,9 +493,8 @@ def _steps() -> tuple:
 
 
 # What a check reads that an earlier one settles, where it is more than the required keys: a failed check named here
-# leaves the one that waits for it unrun. Every check but the first two waits for the required keys.
+# leaves the one that waits for it unrun. Every check but the first waits for the required keys.
 NEEDS = {
-    "spellings": (),
     "required": (),
     "accounts": ("required", "companions"),
     "helpers": ("required", "companions"),
@@ -521,62 +506,19 @@ NEEDS = {
 }
 
 
-# A value with two spellings: (the older top-level key, the block, the block's key). Both are accepted for good.
-SPELLINGS = (("github_org", "forge", "org"), ("jira_url", "tracker", "url"), ("jira_project", "tracker", "project"))
-
-
-def _resolve_spellings(data) -> None:
-    """A value given under one spelling is written under the other too, so every reader finds it under the one it
-    reads. A value given under both is left as written: each reader keeps the spelling it has always read."""
-    for old, block, field in SPELLINGS:
-        inner = data.get(block)
-        if inner is not None and not isinstance(inner, dict):
-            continue  # the block's own validator says what is wrong with it
-        if old in data and field not in (inner or {}):
-            data[block] = {**(inner or {}), field: data[old]}
-        elif old not in data and field in (inner or {}):
-            data[old] = inner[field]
-
-
-def spelling_conflicts(pack) -> list:
-    """One line per value the pack gives under both spellings with two answers: the readers of each then disagree."""
-    found = []
-    for old, block, field in SPELLINGS:
-        inner = (pack or {}).get(block)
-        if old not in (pack or {}) or not isinstance(inner, dict) or field not in inner:
-            continue
-        first, second = pack[old], inner[field]
-        if field == "org" and not second:
-            continue  # an empty forge.org has always meant the top-level one
-        if str(first or "").rstrip("/") != str(second or "").rstrip("/"):
-            found.append(
-                f"{block}.{field} is given twice with different values ({first} as {old} and {second} as {block}.{field})"
-            )
-    return found
-
-
 def forge_org(pack):
-    """The forge organisation the pack's repos live under, whichever spelling the pack gave it in."""
-    pack = pack or {}
-    if pack.get("github_org"):  # an older key written with no value is an absent key
-        return pack["github_org"]
-    return (pack.get("forge") or {}).get("org") or ""
+    """The forge organisation the pack's repos live under."""
+    return ((pack or {}).get("forge") or {}).get("org") or ""
 
 
 def tracker_url(pack):
-    """The tracker's base URL as the pack wrote it, whichever spelling the pack gave it in."""
-    pack = pack or {}
-    if pack.get("jira_url"):
-        return pack["jira_url"]
-    return (pack.get("tracker") or {}).get("url") or ""
+    """The tracker's base URL as the pack wrote it."""
+    return ((pack or {}).get("tracker") or {}).get("url") or ""
 
 
 def tracker_project(pack):
-    """The tracker project key, whichever spelling the pack gave it in."""
-    pack = pack or {}
-    if pack.get("jira_project"):
-        return pack["jira_project"]
-    return (pack.get("tracker") or {}).get("project") or ""
+    """The tracker project key."""
+    return ((pack or {}).get("tracker") or {}).get("project") or ""
 
 
 def batch_project(pack) -> str:
@@ -584,14 +526,22 @@ def batch_project(pack) -> str:
     return str(tracker_project(pack) or "BATCH")
 
 
+# A required value inside a block: (the block, the block's key).
+REQUIRED_IN_A_BLOCK = (("forge", "org"), ("tracker", "url"), ("tracker", "project"))
+
+
 def _require(data) -> None:
-    newer = {old: f"{block}.{field}" for old, block, field in SPELLINGS}
-    tracker = data.get("tracker")
-    for key in ("name", "board", "github_org", "jira_url", "jira_project", "seats", "providers", "roles", "skills_dir"):
-        if key == "jira_url" and isinstance(tracker, dict) and tracker.get("kind") in TRACKER_KINDS_ON_THE_FORGE:
-            continue  # its tickets are pages of the forge: there is no other URL to give
+    for key in ("name", "board", "seats", "providers", "roles", "skills_dir"):
         if key not in data:
-            raise PackError(f"missing {newer[key]} (or its older spelling {key})" if key in newer else f"missing {key}")
+            raise PackError(f"missing {key}")
+    tracker = data.get("tracker")
+    for block, field in REQUIRED_IN_A_BLOCK:
+        if (block, field) == ("tracker", "url") and isinstance(tracker, dict):
+            if tracker.get("kind") in TRACKER_KINDS_ON_THE_FORGE:
+                continue  # its tickets are pages of the forge: there is no other URL to give
+        inner = data.get(block)
+        if inner is None or (isinstance(inner, dict) and field not in inner):  # a block of another shape: its own check
+            raise PackError(f"missing {block}.{field}")
 
 
 def _ticket_pattern(data) -> None:
@@ -624,7 +574,7 @@ def _runtime(data) -> None:
     """runtime: worktree, or absent, which means the same: a ticket's code is checked out under wt/<ticket>/<repo>."""
     raw = data.get("runtime") or ""
     if raw not in ("", "worktree"):
-        raise PackError("runtime: the mounted runtime was removed; use worktree" if raw == "mounted" else "runtime")
+        raise PackError("runtime")
     if raw:
         data["runtime"] = raw
 
@@ -1171,7 +1121,7 @@ def _testflow_words(raw) -> None:
 
 def _testflow(data) -> None:
     """testflow: {never_write: [patterns], run_dir, review_mark}. A pattern is matched against "METHOD URL"; review_mark is the
-    words a tester's block uses to ask for the review of its run (default "ready for your review"). title, banners,
+    words a tester's block uses to ask for the review of its run (default "ready for review"). title, banners,
     evidence_dir, plan_file and results_file name a test report and a run's files (defaults: the kernel's own)."""
     raw = data.get("testflow")
     if raw is None:
@@ -1194,12 +1144,10 @@ def _testflow(data) -> None:
         raise PackError(f"testflow.evidence_dir, plan_file and results_file must be three names ({', '.join(names)})")
     if raw.get("attach") not in (None, "failed"):
         raise PackError(
-            "testflow.attach is failed (a Test Run results post attaches the failed rows' screenshots and videos, those only)"
+            "testflow.attach is failed (a test report's results post attaches the failed rows' screenshots and videos, those only)"
         )
     if raw.get("test_run_posts") not in (None, "kickoff"):
-        raise PackError(
-            "testflow.test_run_posts is kickoff (a Test Run report needs a Test kickoff and the human's go)"
-        )
+        raise PackError("testflow.test_run_posts is kickoff (a test report needs a test kickoff and the human's go)")
     if "send_back" in raw and not isinstance(raw["send_back"], int):
         raise PackError(
             "testflow.send_back is the seconds a tester's review request of an unfinished run waits before housekeeping sends it back"
@@ -1834,7 +1782,6 @@ TRACKER_KEYS = {
 }
 TRACKER_KINDS = (
     "connector",
-    "rest",
     "jira",
     "command",
     "local",

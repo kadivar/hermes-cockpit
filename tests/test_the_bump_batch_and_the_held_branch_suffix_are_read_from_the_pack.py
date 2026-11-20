@@ -1,9 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Two constants that only happened to match one pack are read from the pack instead. The standup note knows a bump
-batch by the pack's forge.bump_batch template (and still by the BUMPS- prefix it always read); the diff pane takes
-the repo's own branch_suffix_when_held off a branch name (and, for a repo that names none, the pack's
-desktop.diff_held_suffix, which defaults to the -wt it always took off)."""
+"""Two names are read from the pack. The standup note knows a bump batch by the pack's forge.bump_batch template (and
+by the BUMPS- prefix); the diff pane takes the repo's own branch_suffix_when_held off a branch name and, for a repo
+that names none, the pack's desktop.diff_held_suffix, which is empty unless the pack names one."""
 
 import os
 import shutil
@@ -116,15 +115,12 @@ def _repo(pack) -> dict:
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_repo_whose_suffix_is_the_old_one_reads_as_it_always_did(pack_file, tmp_path):
+def test_a_repo_that_names_a_suffix_loses_it_once_and_a_published_name_wins(pack_file, tmp_path):
     pack = _copy(pack_file, tmp_path, None, lambda data: data["repos"][0].update(branch_suffix_when_held="-wt"))
     name = _repo(pack)["name"]
     for branch in ("work/x-wt", "work/x", "work/x-wt-wt", "-wt"):
-        assert (
-            diffs.remote_branch_of(branch, "", pack, name)
-            == diffs.remote_branch_of(branch)
-            == (branch[:-3] if branch.endswith("-wt") else branch)
-        )
+        assert diffs.remote_branch_of(branch, "", pack, name) == (branch[:-3] if branch.endswith("-wt") else branch)
+        assert diffs.remote_branch_of(branch) == branch, "with no pack in reach nothing comes off"
     assert diffs.remote_branch_of("work/x-wt", "pub", pack, name) == "pub" == diffs.remote_branch_of("work/x-wt", "pub")
 
 
@@ -136,22 +132,24 @@ def test_a_repo_with_its_own_suffix_loses_that_one_and_no_other(pack_file):
     name, suffix = held[0]["name"], held[0]["branch_suffix_when_held"]
     assert suffix != "-wt" and diffs.remote_branch_of("work/x" + suffix, "", pack, name) == "work/x"
     assert diffs.remote_branch_of("work/x-wt", "", pack, name) == "work/x-wt", (
-        "before, -wt came off here and the repo's own suffix did not"
+        "the pack's own suffix is not this repo's"
     )
-    assert diffs.remote_branch_of("work/x" + suffix) == "work/x" + suffix  # with no pack in reach, the old rule
+    assert diffs.remote_branch_of("work/x" + suffix) == "work/x" + suffix  # with no pack in reach nothing comes off
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_repo_that_names_no_suffix_still_loses_the_old_one_until_the_pack_says_otherwise(pack_file, tmp_path):
+def test_a_repo_that_names_no_suffix_loses_the_packs_own_and_none_when_the_pack_names_none(pack_file, tmp_path):
     strip = lambda data: [repo.pop("branch_suffix_when_held", None) for repo in data["repos"]]
     pack = _copy(pack_file, tmp_path / "a", None, strip)
     name = _repo(pack)["name"]
-    assert diffs.held_suffix(pack) == "-wt" == diffs.held_suffix(None) == diffs.LEGACY_HELD_SUFFIX
+    given = (yaml.safe_load(open(pack_file, encoding="utf-8")).get("desktop") or {}).get("diff_held_suffix")
+    assert diffs.held_suffix(pack) == (given or "") and diffs.held_suffix(None) == ""
+    assert (pack_file == PACKS[0]) == bool(given), "one fixture pack names a suffix and the other takes none"
     assert (
-        diffs.remote_branch_of("work/x-wt", "", pack, name) == "work/x"
+        diffs.remote_branch_of("work/x" + (given or "-wt"), "", pack, name) == ("work/x" if given else "work/x-wt")
         and diffs.remote_branch_of("work/x-lane", "", pack, name) == "work/x-lane"
     )
-    assert diffs.remote_branch_of("work/x-wt", "", pack, "not-a-repo") == "work/x", (
+    assert diffs.remote_branch_of("work/x" + (given or ""), "", pack, "not-a-repo") == "work/x", (
         "a repo the pack does not list has no suffix of its own"
     )
     own = _copy(
@@ -168,13 +166,13 @@ def test_a_repo_that_names_no_suffix_still_loses_the_old_one_until_the_pack_says
     unset = _copy(
         pack_file, tmp_path / "d", lambda data: data.setdefault("desktop", {}).update(diff_held_suffix=None), strip
     )
-    assert diffs.held_suffix(unset) == "-wt" and "diff_held_suffix" not in unset["desktop"]
+    assert diffs.held_suffix(unset) == "" and "diff_held_suffix" not in unset["desktop"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_registry_resolves_the_suffix_as_the_diff_pane_reads_it(pack_file, tmp_path):
     entry = pack_keys.find("desktop.diff_held_suffix")
-    assert pack_keys.default_of(entry) is diffs.LEGACY_HELD_SUFFIX and entry["when"] == pack_keys.NONE
+    assert pack_keys.default_of(entry) == "" and entry["when"] == pack_keys.NONE
     for value in (None, "", "-held"):
         resolved = pack_keys.default_of(entry) if pack_keys.defaulted(entry, True, value) else value
         assert diffs.held_suffix({"desktop": {"diff_held_suffix": value}}) == resolved

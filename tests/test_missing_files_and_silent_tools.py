@@ -22,6 +22,7 @@ import pytest
 
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
+from cockpitlib.test_flow import evidence_dir
 
 
 def _pack():
@@ -35,11 +36,12 @@ def _done(code=0, out="", err=""):
 # ---------- record: names and folders ----------
 
 
-def _legacy_run(ticket: str, number: str = "001") -> str:
+def _first_run(ticket: str) -> str:
+    """The ticket's first run folder, by the bound pack's own pattern."""
     from cockpitlib.paths import qa
-    from cockpitlib.test_flow import LEGACY_RUN_PREFIX
+    from cockpitlib.test_flow import next_run_dir
 
-    folder = os.path.join(qa(), ticket, LEGACY_RUN_PREFIX + number)
+    folder = next_run_dir(_pack(), os.path.join(qa(), ticket))
     os.makedirs(folder)
     return folder
 
@@ -57,11 +59,12 @@ def test_the_video_path_needs_a_name_an_existing_run_and_a_real_videos_folder(en
     from cockpitlib.paths import qa
 
     pack = _pack()
-    run = _legacy_run("ACME-771")
+    run = _first_run("ACME-771")
     with pytest.raises(CockpitError, match="--out names the video"):
         record.video_path(pack, "  ")
-    absent = os.path.join(qa(), "ACME-771", "test_run_009", "evidences", "videos", "s1-save-repro.mp4")
-    with pytest.raises(CockpitError, match="no test run test_run_009"):
+    kept = evidence_dir(pack)
+    absent = os.path.join(qa(), "ACME-771", "test_run_009", kept, "videos", "s1-save-repro.mp4")
+    with pytest.raises(CockpitError, match="test_run_009 is not a test run folder of ACME-771"):
         record.video_path(pack, absent)
     # the videos folder swapped for a link while the path was being checked
     elsewhere = os.path.join(str(env["root"]), "elsewhere")
@@ -69,7 +72,7 @@ def test_the_video_path_needs_a_name_an_existing_run_and_a_real_videos_folder(en
     real = os.makedirs
 
     def linked(path, *args, **kwargs):
-        if str(path).endswith(os.path.join("evidences", "videos")):
+        if str(path).endswith(os.path.join(kept, "videos")):
             real(os.path.dirname(path), exist_ok=True)
             os.symlink(elsewhere, path)
             return
@@ -77,7 +80,7 @@ def test_the_video_path_needs_a_name_an_existing_run_and_a_real_videos_folder(en
 
     monkeypatch.setattr(os, "makedirs", linked)
     with pytest.raises(CockpitError, match="may not be a link"):
-        record.video_path(pack, os.path.join(run, "evidences", "videos", "s1-save-repro.mp4"))
+        record.video_path(pack, os.path.join(run, kept, "videos", "s1-save-repro.mp4"))
     assert os.listdir(elsewhere) == []
 
 
@@ -278,7 +281,7 @@ def _start_ready(env, monkeypatch, ticket: str, child):
     pack = _pack()
     card = _test_kickoff(pack, ticket, chrome=False)
     _on_card(monkeypatch, pack, card)
-    run = _legacy_run(ticket)
+    run = _first_run(ticket)
     session = f"tester-1-{ticket}"
     seen = {"card": card}
     monkeypatch.setattr(record, "browser_port", lambda pack, lane, session, external: 9333)
@@ -300,7 +303,7 @@ def _start_ready(env, monkeypatch, ticket: str, child):
         return child
 
     monkeypatch.setattr(record.subprocess, "Popen", spawn)
-    return pack, session, os.path.join(run, "evidences", "videos", "s2-save-button-repro.mp4"), seen
+    return pack, session, os.path.join(run, evidence_dir(pack), "videos", "s2-save-button-repro.mp4"), seen
 
 
 def test_start_refuses_a_long_screen_line_and_a_cap_outside_its_range(env):
@@ -586,12 +589,12 @@ def test_a_legacy_video_needs_a_stream_a_duration_and_a_whole_decode(monkeypatch
     from cockpitlib import record
 
     video = tmp_path / "old.mov"
-    assert record._legacy_playable(str(video)) == "empty file"
+    assert record._mov_playable(str(video)) == "empty file"
     video.write_bytes(b"")
-    assert record._legacy_playable(str(video)) == "empty file"
+    assert record._mov_playable(str(video)) == "empty file"
     video.write_bytes(b"mov")
     _tools(monkeypatch, probe=json.dumps({"streams": [], "format": {"duration": "3"}}))
-    assert record._legacy_playable(str(video)).startswith("ffprobe: ")
+    assert record._mov_playable(str(video)).startswith("ffprobe: ")
     legacy = json.dumps(
         {
             "streams": [{"codec_name": "prores", "pix_fmt": "yuv422p10le", "r_frame_rate": "30/1"}],
@@ -599,9 +602,9 @@ def test_a_legacy_video_needs_a_stream_a_duration_and_a_whole_decode(monkeypatch
         }
     )
     _tools(monkeypatch, probe=legacy, decode=_done(1, err="truncated"))
-    assert record._legacy_playable(str(video)) == "decode: truncated"
+    assert record._mov_playable(str(video)) == "decode: truncated"
     _tools(monkeypatch, probe=legacy)
-    assert record._legacy_playable(str(video)) == ""
+    assert record._mov_playable(str(video)) == ""
 
 
 def test_the_gates_verdict_is_not_cached_when_the_tools_are_missing_and_survives_a_cache_it_cannot_write(
@@ -847,7 +850,7 @@ def test_the_window_collects_bumps_tests_created_tickets_and_the_small_acts(env,
             "ACME-2": [_intent("tracker-comment", {"body": "a note"})],
         },
     )
-    _legacy_run("ACME-1")
+    _first_run("ACME-1")
     json.dump(
         {"merged": True, "merged_at": _iso(DAY + 90), "repo": "api", "number": 7, "url": pull},
         open(os.path.join(qa(), "BUMPS-2026W42", "pr", "api-7.json"), "w", encoding="utf-8"),

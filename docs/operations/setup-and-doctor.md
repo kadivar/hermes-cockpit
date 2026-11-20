@@ -138,8 +138,7 @@ value, source and meaning.
 
 A tool beside cockpit (a pack's own tests, a plugin, a script) should not read cockpit's source to learn what it offers.
 `cockpit describe --json` prints it: `api_version` and `api_min_supported`, `version`, every verb with its `flags`,
-`zero_args`, `self_parsed` and one `example`, the older verb names still accepted, the intent types, the kickoff modes and
-their older names, the card kinds, the `marks` a lane is told to write (the privileged-login block, the 2FA block, the
+`zero_args`, `self_parsed` and one `example`, the intent types, the kickoff modes, the card kinds, the `marks` a lane is told to write (the privileged-login block, the 2FA block, the
 tester's review request, the block that closes a run without a failure video), the roles and the seat kinds.
 
 Every value comes from the table the kernel runs on. It reads no workspace and no pack, so it answers on a machine that

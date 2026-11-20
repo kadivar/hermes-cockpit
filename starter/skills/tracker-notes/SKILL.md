@@ -10,7 +10,7 @@ and file an intent; you do not write to the tracker yourself.
 
 ## 1. The shape of a comment
 
-1. **The verdict first,** in one line: what is true now. "Tested and Not Ok: 3 of 4 rows pass; the empty export has
+1. **The verdict first,** in one line: what is true now. "Failed: 3 of 4 rows pass; the empty export has
    no header."
 2. **What was done,** in a short list or a table: the rows run, the commits pushed, the question answered.
 3. **What it means for the reader:** the one thing they should do next, or that nothing is needed.
@@ -37,7 +37,7 @@ Do not attach a file you have not opened. Do not attach from outside the workspa
 ## 3. The intent
 
 ```sh
-cockpit outbox new TASK-100 tracker-comment --card <card id> --summary "post the test results of run 1" --issue TASK-100 --body-file note.md --attach evidences/3-no-rows.png
+cockpit outbox new TASK-100 tracker-comment --card <card id> --summary "post the test results of run 1" --issue TASK-100 --body-file note.md --attach evidence/3-no-rows.png
 ```
 
 - `--body-file` is the comment. `--issue` names the ticket when it is not the card's own.

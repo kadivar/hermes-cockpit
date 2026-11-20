@@ -171,6 +171,13 @@ REPO_NAME = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
 SHA = re.compile(r"[0-9A-Fa-f]{1,64}")
 
 
+def _diff_mode(value) -> str:
+    """The mode a diff is asked in: one of the kernel's own names, 400 for any other."""
+    from cockpitlib import diffs
+
+    return _act(lambda: diffs.mode_of(value))
+
+
 def _repo(value) -> str:
     """The repository a request names, if any: a name, or group/name, of letters, digits, dot, dash and underscore.
     A dot name or anything else could climb out of a record folder: 400."""
@@ -844,13 +851,13 @@ def mount(router):
         return {"ok": True, "count": len(rows), "rows": rows}
 
     @router.get("/diff")
-    def diff(id: str = "", ticket: str = "", repo: str = "", mode: str = "rc"):
-        """The diff pane: an intent's push against the base (base; rc is its older name and answers the same), against
+    def diff(id: str = "", ticket: str = "", repo: str = "", mode: str = "base"):
+        """The diff pane: an intent's push against the base (base), against
         origin (origin), the pair's real change after its rebase step (change) or the rebase itself (rebase); or a ticket
         checkout against the base or origin. Read-only."""
         pack = _guard()
         # a read of a checkout by its folder name: a name no ticket has is an empty pane, as before; a path is refused
-        ticket, repo = (_chat(ticket) if ticket else ""), _repo(repo)
+        ticket, repo, mode = (_chat(ticket) if ticket else ""), _repo(repo), _diff_mode(mode)
         from cockpitlib import diffs
 
         def empty(exc):  # no checkout yet: the pane says so instead of failing

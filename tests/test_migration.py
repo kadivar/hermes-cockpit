@@ -157,7 +157,7 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
         "someone-elses-job",
         *spec["legacy"]["crons"]["replace"],
     ]  # cockpit's own job of a replaced name stays
-    ticket = f"{pack['jira_project']}-501"
+    ticket = f"{pack['tracker']['project']}-501"
     kept = load_intent(f"{ticket}/001-tracker-comment")
     assert kept["payload"] == {"body": "kept"} and kept["legacy"] == {
         "lane_mood": "calm",
@@ -200,7 +200,7 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
     assert re.search(spec["board"]["rewrite"][0]["pattern"], body) is None and "cockpit" in body
     binding = spec["slots"]["bindings"][0]
     assert (
-        (read_ticket(1) == f"{pack['jira_project']}-503")
+        (read_ticket(1) == f"{pack['tracker']['project']}-503")
         if binding["to"] == "ticket"
         else (read_owner(1) == "lane:worker-1")
     )

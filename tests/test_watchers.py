@@ -31,7 +31,7 @@ def test_a_failed_records_commit_is_a_red_watcher(env, pack_file, monkeypatch):
 
     workspace = env["workspace"]
     subprocess.run(["git", "init", "-b", pack["workspace_branch"], str(workspace)], check=True, capture_output=True)
-    ticket = f"{pack['jira_project']}-1043"
+    ticket = f"{pack['tracker']['project']}-1043"
     from cockpitlib.paths import records_name
 
     folder = workspace / records_name() / "qa" / ticket / "notes"
@@ -77,8 +77,8 @@ def test_forget_removes_only_that_watch_file(env, pack_file, monkeypatch):
     assert repo != other_repo
     from cockpitlib.paths import qa
 
-    ticket = f"{pack['jira_project']}-880"
-    other_ticket = f"{other['jira_project']}-880"
+    ticket = f"{pack['tracker']['project']}-880"
+    other_ticket = f"{other['tracker']['project']}-880"
     own = os.path.join(qa(), ticket, "pr", f"{repo}-3.json")
     theirs = os.path.join(qa(), other_ticket, "pr", f"{other_repo}-3.json")
     os.makedirs(os.path.dirname(own), exist_ok=True)
@@ -222,7 +222,7 @@ def test_an_event_goes_out_once_per_key_and_a_failed_send_waits_in_the_inbox(env
     def lines():
         return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
 
-    ticket = f"{pack['jira_project']}-71"
+    ticket = f"{pack['tracker']['project']}-71"
     first = notify(pack, "ci_green", f"{ticket}@abc", "green abc\n", ticket=ticket, sha="abc")
     assert first["sent"] is True and lines() == [line.format(key=f"{ticket}@abc", ticket=ticket, body="green abc")]
     again = notify(pack, "ci_green", f"{ticket}@abc", "green abc\n", ticket=ticket, sha="abc")
@@ -238,7 +238,7 @@ def test_an_event_goes_out_once_per_key_and_a_failed_send_waits_in_the_inbox(env
     assert "notify-ci_green" not in {row["name"] for row in _client().get("/needs-you").json()["watchers"]}
 
     # The CI watch announces a green head through the same event, once.
-    green = f"{pack['jira_project']}-72"
+    green = f"{pack['tracker']['project']}-72"
     for _ in range(2):
         _announce(pack, green, "fff", "green")
     assert [row for row in lines() if green in row] == [
@@ -357,10 +357,16 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
         open(os.path.join(changes, "skipped.json"), "w", encoding="utf-8"),
     )
     assert _client().post("/standup-update", json={}).status_code == 200
+    from cockpitlib.standup_note import labels
+
     again = _client().get("/standup").json()
     assert again["status"] == "draft"
     assert "TASK-1012" not in again["draft"]  # published before the window
-    assert "TASK-1013" in again["draft"] and "branch pushed" in again["draft"] and "**Developments:**" in again["draft"]
+    assert (
+        "TASK-1013" in again["draft"]
+        and "branch pushed" in again["draft"]
+        and f"**{labels(pack)['developments']}**" in again["draft"]
+    )
     assert (
         "Receipts" not in again["draft"] and "receipt new" not in again["draft"]
     )  # the receipt log is not a section of the note
@@ -381,7 +387,7 @@ def test_a_standup_draft_lists_the_receipt_that_left(env, pack_file):
 
     repo = pack["repos"]["repos"][0]["name"]
     other_repo = other["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-1038"
+    ticket = f"{pack['tracker']['project']}-1038"
     row = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "branch": "main"})
     row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     receipt = execute(row, pack=pack)
@@ -547,11 +553,11 @@ def test_a_forge_read_error_is_a_plain_inbox_reason(env, pack_file, monkeypatch)
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    assert pack["github_org"] != other["github_org"]
+    assert pack["forge"]["org"] != other["forge"]["org"]
     from cockpitlib.ops import watch_base
     from dashboard.cockpit.router import router as api_router
 
-    raw = f"forge {pack['github_org']}/api: denied {pack['name']}"
+    raw = f"forge {pack['forge']['org']}/api: denied {pack['name']}"
     monkeypatch.setattr("cockpitlib.acts.scan_base", lambda *_args, **_kwargs: raw)
     assert watch_base(pack) == raw
     app = FastAPI()
@@ -560,7 +566,7 @@ def test_a_forge_read_error_is_a_plain_inbox_reason(env, pack_file, monkeypatch)
     assert failed["reason"] == "the forge read failed"
     assert raw in failed["error"]
     assert other["name"] not in failed["error"]
-    assert other["github_org"] not in failed["reason"]
+    assert other["forge"]["org"] not in failed["reason"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -730,8 +736,10 @@ def test_a_forge_read_error_turns_ci_watch_red(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     name = pack["repos"]["repos"][0]["name"]
-    org = pack["github_org"]
-    row = create(pack, f"{pack['jira_project']}-1402", "push-branch", "c", "ship", {"repo": name, "branch": "main"})
+    org = pack["forge"]["org"]
+    row = create(
+        pack, f"{pack['tracker']['project']}-1402", "push-branch", "c", "ship", {"repo": name, "branch": "main"}
+    )
     row["status"] = "published"
     save(row)
     fake_gh.fail("GET actions/runs", f"{pack['name']} forge unavailable")
@@ -760,7 +768,7 @@ def test_run_now_runs_a_watcher_once_at_a_time(env, monkeypatch):
             "script": "ci-watch.sh",
             "already": True,
         }
-        assert run_watcher("housekeeping")["already"], "an alias runs the same script"
+        assert run_watcher("housekeeping")["already"], "the housekeeping record is written by the same job"
     assert not run_watcher("ci-watch").get("already"), "free again once the first run ends"
 
 
@@ -780,9 +788,9 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
+    full = f"{pack['forge']['org']}/{repo}"
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
-    ticket = f"{pack['jira_project']}-1401"
+    ticket = f"{pack['tracker']['project']}-1401"
     settle, quiet = pack["hours"]["ci_settle_minutes"] * 60, pack["hours"]["no_ci_minutes"] * 60
     extra = pack["watchers"]["ci"]["failed_states"][0]
 
@@ -912,8 +920,8 @@ def test_a_ci_card_counts_the_runs_flaky_history_and_a_dismissed_commit_stays_qu
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
-    ticket = f"{pack['jira_project']}-1403"
+    full = f"{pack['forge']['org']}/{repo}"
+    ticket = f"{pack['tracker']['project']}-1403"
 
     def watched(branch):
         sha = fake_gh.commit(repo, branch, name=f"{branch.replace('/', '-')}.txt")
@@ -982,8 +990,8 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     forge_cfg = pack["forge"]
     me, bot, tag = forge_cfg["human_login"], forge_cfg["bots"][0], forge_cfg["mention_tags"][0]
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
-    ticket = f"{pack['jira_project']}-1501"
+    full = f"{pack['forge']['org']}/{repo}"
+    ticket = f"{pack['tracker']['project']}-1501"
     fake_gh.setup(me=me, repos=[full])
     fake_gh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
     fake_gh.comment(full, 3, "reviewer-x", "an old remark", at="2026-10-01T09:00:00Z")
@@ -1178,7 +1186,7 @@ def test_the_base_watch_reads_since_its_cursor_skips_the_packs_noise_and_cards_a
     )
     assert scan_base(pack, runner=runner, now=now) == "base-watch 0"
     cards = [card for card in board_cards(pack["board"], pack) if card["flow"] == "platform"]
-    assert len(cards) == 1 and cards[0]["ticket"] == f"{pack['jira_project']}-PLATFORM"
+    assert len(cards) == 1 and cards[0]["ticket"] == f"{pack['tracker']['project']}-PLATFORM"
     writes = BoardWrites(pack["board"])
     writes.complete(cards[0]["id"], result="explained")
     writes.flush()
@@ -1198,14 +1206,14 @@ def test_the_digest_lists_review_requests_and_replies_in_the_humans_threads(env,
     from cockpitlib.paths import platform_dir, qa
 
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
+    full = f"{pack['forge']['org']}/{repo}"
     me = pack["forge"]["human_login"]
-    fake_gh.setup(me=me, repos=[full, f"{other['github_org']}/{repo}"])
+    fake_gh.setup(me=me, repos=[full, f"{other['forge']['org']}/{repo}"])
     fake_gh.pull(full, 31, "work/a", "a" * 40, title=f"asks {pack['name']}", author="someone")
     fake_gh.pull(full, 32, "work/b", "b" * 40, title="not asked", author="someone")
-    fake_gh.pull(f"{other['github_org']}/{repo}", 33, "work/c", "c" * 40, title="other org", author="someone")
+    fake_gh.pull(f"{other['forge']['org']}/{repo}", 33, "work/c", "c" * 40, title="other org", author="someone")
     data = fake_gh.state()
-    for full_name, number in ((full, "31"), (f"{other['github_org']}/{repo}", "33")):
+    for full_name, number in ((full, "31"), (f"{other['forge']['org']}/{repo}", "33")):
         data["repos"][full_name]["pulls"][number]["requested_reviewers"] = [{"login": me}]
     fake_gh.save(data)
     ticket = "TASK-8870"

@@ -14,6 +14,7 @@ import yaml
 
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
+from tests.support import words
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
@@ -57,8 +58,8 @@ def _reviewed_pr(pack_file, monkeypatch, tmp_path, change=None):
     pack = load(path)
     me = pack["forge"]["human_login"]
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
-    ticket = f"{pack['jira_project']}-1601"
+    full = f"{pack['forge']['org']}/{repo}"
+    ticket = f"{pack['tracker']['project']}-1601"
     fake_gh.setup(me=me, repos=[full])
     fake_gh.pull(full, 5, "their-branch", "b" * 40, author="colleague")
     fake_gh.review(full, 5, me, "CHANGES_REQUESTED", body="needs work", commit="b" * 40, at="2026-10-21T08:00:00Z")
@@ -103,7 +104,7 @@ def test_a_rereview_waits_the_packs_quiet_time_and_its_card_carries_the_job(env,
     card = {row["id"]: row for row in board_cards(pack["board"], pack)}[made[0]]
     body = card["body"]
     assert "Re-review request" in body and f"{repo}#5" in body and "git diff bbbbbbbbb..bbbbbbbbb" in body
-    assert "--review-id" in body and "open verify" in body and "1 resolved" in body
+    assert "--review-id" in body and "For each of YOUR threads" in body and "1 resolved" in body
     assert "re-review started" in _notified() and "|rereview|" in _notified()
 
 
@@ -211,8 +212,8 @@ def test_a_pr_the_human_opened_by_hand_on_a_pushed_branch_is_watched_when_the_pa
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(path)
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
-    ticket = f"{pack['jira_project']}-1602"
+    full = f"{pack['forge']['org']}/{repo}"
+    ticket = f"{pack['tracker']['project']}-1602"
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     fake_gh.pull(full, 21, f"work/{ticket}", "a" * 40, title="by hand")
     pushed = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": f"work/{ticket}"})
@@ -251,8 +252,8 @@ def test_the_treat_card_names_each_comment_and_the_pack_can_leave_endorsements(e
     pack = load(path)
     me = pack["forge"]["human_login"]
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
-    ticket = f"{pack['jira_project']}-1603"
+    full = f"{pack['forge']['org']}/{repo}"
+    ticket = f"{pack['tracker']['project']}-1603"
     fake_gh.setup(me=me, repos=[full])
     fake_gh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
     opened = create(
@@ -376,11 +377,11 @@ def test_a_ci_rework_can_skip_the_tester_and_reviewer_and_a_send_back_comments_t
     monkeypatch.setenv("COCKPIT_PACK", path)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(path)
-    ticket = f"{pack['jira_project']}-1604"
+    ticket = f"{pack['tracker']['project']}-1604"
     repo = pack["repos"]["repos"][0]["name"]
     made = continue_ticket(pack, ticket, "CI failed at abc: fix it", kind="rework", repos=[repo], chain=False)
     assert made["cards"][0]["chain"] == []
-    default = continue_ticket(pack, f"{pack['jira_project']}-1605", "CI failed", kind="rework", repos=[repo])
+    default = continue_ticket(pack, f"{pack['tracker']['project']}-1605", "CI failed", kind="rework", repos=[repo])
     assert len(default["cards"][0]["chain"]) == 2  # the default keeps its tester and reviewer
     intent = create(pack, ticket, "ticket-done", "worker-1", "done", {})
     intent["card_id"] = made["card_id"]
@@ -408,7 +409,7 @@ def test_a_missing_skill_sends_the_draft_back_when_the_pack_says_rework(env, pac
     monkeypatch.setenv("COCKPIT_PACK", path)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(path)
-    ticket = f"{pack['jira_project']}-1606"
+    ticket = f"{pack['tracker']['project']}-1606"
     kind = next(iter(pack["skills"]["intent"]))
     intent = outbox.create(pack, ticket, "ticket-done", "worker-1", "x", {})
     intent["type"] = kind
@@ -454,8 +455,8 @@ def test_a_ticket_done_row_announces_itself_when_the_pack_has_the_event(env, pac
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(path)
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
-    ticket = f"{pack['jira_project']}-1607"
+    full = f"{pack['forge']['org']}/{repo}"
+    ticket = f"{pack['tracker']['project']}-1607"
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     fake_gh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
     opened = create(
@@ -492,11 +493,11 @@ def test_an_in_progress_init_may_post_before_the_rows_are_done(env, pack_file, m
     monkeypatch.setattr("cockpitlib.outbox._body_text", lambda payload: payload.get("body") or "")
     intent = {
         "type": "tracker-comment",
-        "ticket": f"{pack['jira_project']}-1610",
-        "payload": {"body": "## Test Run\n\nIn progress"},
+        "ticket": f"{pack['tracker']['project']}-1610",
+        "payload": {"body": words.worded(pack, "## Test Run\n\nIn progress")},
     }
     assert post_problems(pack, intent) == []  # no rows yet: the init leaves
-    final = {**intent, "payload": {"body": "## Test Run\n\nTested and Ok"}}
+    final = {**intent, "payload": {"body": words.worded(pack, "## Test Run\n\nTested and Ok")}}
     assert post_problems(pack, final) == [
         "the ticket has no test results to post"
     ]  # a final banner is still held to its rows
@@ -514,7 +515,7 @@ def test_an_ack_stays_with_the_human_and_a_reopened_ticket_gets_a_second_done_ro
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-1611"
+    ticket = f"{pack['tracker']['project']}-1611"
     folder = os.path.join(qa(), ticket, "pr")
     os.makedirs(folder)
 
@@ -551,7 +552,7 @@ def test_a_breakdown_row_can_come_after_another_and_waits_for_its_last_card(env,
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     repos = [repo["name"] for repo in pack["repos"]["repos"]][:2]
-    ticket = f"{pack['jira_project']}-1612"
+    ticket = f"{pack['tracker']['project']}-1612"
     init(ticket, "plan", "go")
     for rows, message in (
         ([{"repo": repos[0], "after": "moon"}], "comes after moon"),
@@ -589,16 +590,16 @@ def test_the_scans_retry_after_the_packs_delay_and_a_staging_run_warms_no_slot(e
     assert ops._once(lambda: next(answers)) == "ok" and slept == [0.0]  # no setting: at once, as before
     with pytest.raises(CockpitError, match="retry_seconds"):
         load(_copy_pack(pack_file, tmp_path / "bad", lambda data, _c: data["hours"].update(retry_seconds=0)))
-    ticket = f"{pack['jira_project']}-1613"
+    ticket = f"{pack['tracker']['project']}-1613"
     staging = put_card(pack["board"], f"{ticket}: test on staging", "tester-1", "ready")
-    local = put_card(pack["board"], f"{pack['jira_project']}-1614: test on local", "tester-2", "ready")
+    local = put_card(pack["board"], f"{pack['tracker']['project']}-1614: test on local", "tester-2", "ready")
     monkeypatch.setattr("cockpitlib.housekeeping.data_ready", lambda *_a, **_k: "ready")
     monkeypatch.setattr("cockpitlib.housekeeping._unbound", lambda _n: [1])
     warmed = []
     monkeypatch.setattr("cockpitlib.housekeeping.warm_slot", lambda slot, tkt, owner, _p: warmed.append(tkt))
     monkeypatch.setattr("cockpitlib.housekeeping.claim", lambda _s: None)
     warm_waiting(pack)
-    assert warmed == [f"{pack['jira_project']}-1614"]  # the local run gets the slot, the staging run none
+    assert warmed == [f"{pack['tracker']['project']}-1614"]  # the local run gets the slot, the staging run none
     slot_assign(pack)
     from tests.test_slots_plan_gate_and_privileged_lend import _comments
 
@@ -622,7 +623,7 @@ def test_a_base_watch_analyst_card_carries_the_packs_text_and_a_lane_records_its
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
     repo = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-PLATFORM"
+    ticket = f"{pack['tracker']['project']}-PLATFORM"
     card = open_analyst(pack, "base", ticket, repos=[repo], change=f"{repo}#7")
     body = {row["id"]: row for row in board_cards(pack["board"], pack)}[card]["body"]
     assert f"Explain {repo}#7 ({repo}) on {ticket}" in body and f"id {repo}#7" in body
@@ -730,7 +731,7 @@ def test_a_session_checks_out_the_named_repos_and_close_follows_the_packs_rules(
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
     repos = [repo["name"] for repo in pack["repos"]["repos"]]
-    ticket = f"{pack['jira_project']}-1620"
+    ticket = f"{pack['tracker']['project']}-1620"
     with pytest.raises(CockpitError, match="not a repo of this pack"):
         session_open(pack, 1, ticket, ["moon"])
     added = []
@@ -789,7 +790,7 @@ def test_a_chat_starts_where_the_pack_says_with_the_packs_environment(env, pack_
     )
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
-    ticket = f"{pack['jira_project']}-1621"
+    ticket = f"{pack['tracker']['project']}-1621"
     assert chat.chat_cwd(ticket) != os.path.join(wt(), ticket)  # no such folder yet: the old rules
     os.makedirs(os.path.join(wt(), ticket))
     assert chat.chat_cwd(ticket) == os.path.join(wt(), ticket) and chat.chat_cwd("own")
@@ -832,7 +833,7 @@ def test_the_demo_card_defaults_to_the_slot_environment_and_finds_a_portal_login
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-1622"
+    ticket = f"{pack['tracker']['project']}-1622"
     os.makedirs(os.path.join(qa(), ticket))
     json.dump({"slot": 2, "account": "customer@x.test"}, open(os.path.join(qa(), ticket, "demo.json"), "w"))
     monkeypatch.setattr(
@@ -878,7 +879,7 @@ def test_a_demo_start_runs_the_packs_command_for_the_one_app_it_names(env, pack_
     )
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
-    ticket = f"{pack['jira_project']}-1623"
+    ticket = f"{pack['tracker']['project']}-1623"
     repo = pack["repos"]["repos"][0]["name"]
     calls = []
 
@@ -977,7 +978,7 @@ def test_a_close_can_leave_the_tester_runs_and_a_handoff_runs_the_packs_hook(env
     path = _copy_pack(pack_file, tmp_path, change)
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
-    ticket = f"{pack['jira_project']}-1624"
+    ticket = f"{pack['tracker']['project']}-1624"
     write_owner(1, "human")
     write_ticket(1, ticket)
     assert (
@@ -1034,7 +1035,7 @@ def test_the_advisor_line_is_asked_only_of_the_card_kinds_the_pack_names(env, mo
     path = _copy_pack(pack_file, tmp_path, lambda data, _c: data["advisor"].update(report_on=["work"]))
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
-    ticket = f"{pack['jira_project']}-1630"
+    ticket = f"{pack['tracker']['project']}-1630"
     work = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready", kind="work", ticket=ticket, pack=pack)
     rework = place_card(
         pack["board"], f"{ticket}: rework", "worker-1", "ready", kind="rework", ticket=ticket, pack=pack

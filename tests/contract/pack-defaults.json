@@ -81,14 +81,6 @@
    "key": "forge.host"
   },
   {
-   "file": "forges/github.py",
-   "key": "forge.org"
-  },
-  {
-   "file": "forges/local.py",
-   "key": "forge.org"
-  },
-  {
    "file": "gate.py",
    "key": "outbox.sweep_passes"
   },

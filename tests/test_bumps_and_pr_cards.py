@@ -122,7 +122,7 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
     connection = sqlite3.connect(db_path(pack["board"]))
     titles = [row[0] for row in connection.execute("select title from tasks")]
     connection.close()
-    platform = f"{pack['jira_project']}-PLATFORM: base change"
+    platform = f"{pack['tracker']['project']}-PLATFORM: base change"
     assert titles == [f"{platform} {repo}#2"]  # one card, on the platform ticket, only for the change that matters
     from cockpitlib.kanban import board_cards
 
@@ -142,7 +142,7 @@ def test_a_bump_kickoff_opens_one_card_per_repo(env, pack_file, monkeypatch):
     names = [item["name"] for item in pack["repos"]["repos"]]
     other_names = [item["name"] for item in other["repos"]["repos"]]
     assert names != other_names
-    assert pack["jira_project"] != other["jira_project"]
+    assert pack["tracker"]["project"] != other["tracker"]["project"]
     from cockpitlib.kanban import board_cards
 
     client = _client()
@@ -156,7 +156,7 @@ def test_a_bump_kickoff_opens_one_card_per_repo(env, pack_file, monkeypatch):
         from cockpitlib.kickoff import batch_key
 
         assert f"{batch_key(pack)}: bumps on {name}" in titles
-    assert all(other["jira_project"] not in title for title in titles)
+    assert all(other["tracker"]["project"] not in title for title in titles)
     second = client.post("/kickoff", json={"mode": "bumps", "repos": names})
     assert second.status_code == 200, second.text
     again = second.json()["cards"]
@@ -449,7 +449,7 @@ def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
     graduated["prs"] = [item for item in graduated["prs"] if isinstance(item, dict)]
     _write(os.path.join(platform_dir(), "graduated-prs.json"), graduated)
 
-    full = f"{pack['github_org']}/{repo}"
+    full = f"{pack['forge']['org']}/{repo}"
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     fake_gh.pull(full, 7, "dependabot/npm", "a" * 40, author="dependabot")
     first = fake_gh.comment(full, 7, "reviewer-x", "hi")
@@ -498,7 +498,7 @@ def test_bump_grooming_follows_the_published_intents_and_the_batch_has_the_packs
     }  # the stages' order is its own test: here every act is filed alone
     repo = pack["repos"]["repos"][0]["name"]
     key = batch_key(pack, now=1_792_000_000)
-    assert key != batch_key(_other(pack), now=1_792_000_000) and key.startswith(pack["jira_project"] + "-")
+    assert key != batch_key(_other(pack), now=1_792_000_000) and key.startswith(pack["tracker"]["project"] + "-")
     _write(
         bumps_path(), {"repos": {repo: [{"number": 4, "sha": "a" * 40, "head": "dependabot/parser"}]}, "started": {}}
     )
@@ -558,14 +558,14 @@ def test_pr_links_never_reach_a_card_and_a_guarded_card_is_handed_off_and_back(e
     from cockpitlib.settings import save as save_settings
 
     repo = pack["repos"]["repos"][0]["name"]
-    url = f"https://github.com/{pack['github_org']}/{repo}/pull/41#discussion_r9"
+    url = f"https://github.com/{pack['forge']['org']}/{repo}/pull/41#discussion_r9"
     assert defuse_pr_links(f"see {url} and https://github.com/x/y/pull/7") == f"see {repo}#41 (discussion_r9) and y#7"
     assert (
         defuse_pr_links("") == ""
         and defuse_pr_links("https://github.com/x/y/issues/7") == "https://github.com/x/y/issues/7"
     )
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
-    ticket = f"{pack['jira_project']}-401"
+    ticket = f"{pack['tracker']['project']}-401"
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "blocked", reason="waiting for the answer")
     answer_card(pack, card, f"go, it is {url}")
     connection = sqlite3.connect(db_path(pack["board"]))
@@ -626,7 +626,7 @@ def test_a_second_batch_of_comments_folds_into_the_treat_card_still_at_its_plan(
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     name = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-1401"
+    ticket = f"{pack['tracker']['project']}-1401"
     source = env["root"] / "repos" / name
     if not (source / ".git").exists():
         source.mkdir(parents=True)
@@ -947,7 +947,7 @@ def test_a_card_shows_its_own_pull_requests_and_the_ticket_groups_them(env, pack
         (mine, "14", False),
         (mine, "9", True),
     ]
-    ticket = f"{pack['jira_project']}-1501"
+    ticket = f"{pack['tracker']['project']}-1501"
     watched(ticket, mine, 31)
     watched(ticket, other, 41, merged=True)
     watched(ticket, other, 42)

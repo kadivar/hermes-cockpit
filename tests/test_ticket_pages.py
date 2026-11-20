@@ -64,7 +64,7 @@ def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     name = pack["repos"]["repos"][0]["name"]
     assert name != other["repos"]["repos"][0]["name"]
-    assert pack["github_org"] != other["github_org"]
+    assert pack["forge"]["org"] != other["forge"]["org"]
     from cockpitlib.acts import checkout_diff
     from cockpitlib.ops import worktree_add
     from cockpitlib.paths import platform_dir
@@ -110,9 +110,9 @@ def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
     assert marker in ranged
     stored = os.path.join(platform_dir(), f"pr-{name}-4.diff")
     os.makedirs(os.path.dirname(stored), exist_ok=True)
-    open(stored, "w", encoding="utf-8").write(f"forge {pack['github_org']}\n")
+    open(stored, "w", encoding="utf-8").write(f"forge {pack['forge']['org']}\n")
     forged = _client().get("/pr-diff", params={"ticket": "TASK-1007", "repo": name, "number": 4}).json()
-    assert forged["diff"] == f"forge {pack['github_org']}\n"
+    assert forged["diff"] == f"forge {pack['forge']['org']}\n"
     empty = env["root"] / "wt" / "TASK-1008" / name  # a checkout with no commit: git has no diff to give
     empty.mkdir(parents=True)
     subprocess.run(["git", "init", str(empty)], check=True, capture_output=True)
@@ -136,12 +136,16 @@ def test_the_inbox_reads_an_older_or_broken_board_without_failing(env, pack_file
     assert open_card_rows(pack["board"], pack) == []
     connection.execute("alter table tasks rename column state to status")
     connection.execute(
-        "insert into tasks values ('old', ?, 'analyst', 'blocked', '')", (f"{pack['jira_project']}-508: analyst",)
+        "insert into tasks values ('old', ?, 'analyst', 'blocked', '')", (f"{pack['tracker']['project']}-508: analyst",)
     )
     connection.commit()
     connection.close()
     [card] = open_card_rows(pack["board"], pack)
-    assert card["ticket"] == f"{pack['jira_project']}-508" and card["block_reason"] == "" and card["blocked_at"] is None
+    assert (
+        card["ticket"] == f"{pack['tracker']['project']}-508"
+        and card["block_reason"] == ""
+        and card["blocked_at"] is None
+    )
     assert db_path(pack["board"]) == path
 
 
@@ -224,7 +228,7 @@ def test_the_live_page_streams_cards_jobs_and_lane_logs(env, pack_file, monkeypa
     from cockpitlib.lane_feed import logs_dir
     from cockpitlib.outbox import create
 
-    ticket = f"{pack['jira_project']}-61"
+    ticket = f"{pack['tracker']['project']}-61"
     card = place_card(
         pack["board"], f"{ticket}: work", "worker-1", "ready", body=f"# Do it\n\n- **{pack['name']}** step"
     )
@@ -297,7 +301,7 @@ def test_a_ticket_shows_its_tracker_title_brief_plan_trail_and_activity(env, pac
     from cockpitlib.plan import append, init
     from cockpitlib.tracker import TITLES_FRESH, titles, tracker_for
 
-    ticket = f"{pack['jira_project']}-62"
+    ticket = f"{pack['tracker']['project']}-62"
     jira.issue(ticket)["fields"]["summary"] = f"Fix the {pack['name']} export"
     place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
     init(ticket, f"# Plan\n\n## Brief\n\nissue in {pack['name']} · fix the writer\n\n## Steps\n\n1. write", "go")
@@ -321,7 +325,7 @@ def test_a_ticket_shows_its_tracker_title_brief_plan_trail_and_activity(env, pac
     jira.issue(ticket)["fields"]["summary"] = "renamed"
     assert titles(pack, [ticket], refresh=True, now=time.time() + TITLES_FRESH + 1)[ticket] == "renamed"
     assert (
-        titles(pack, [f"{pack['jira_project']}-404"], refresh=True)[f"{pack['jira_project']}-404"] == ""
+        titles(pack, [f"{pack['tracker']['project']}-404"], refresh=True)[f"{pack['tracker']['project']}-404"] == ""
     )  # unreadable: left out
     shown = client.get(f"/ticket?ticket={ticket}").json()
     assert (
@@ -333,7 +337,7 @@ def test_a_ticket_shows_its_tracker_title_brief_plan_trail_and_activity(env, pac
     steps = [row["kind"] for row in shown["activity"] if row["src"] == "outbox"]
     assert steps == ["written", "held"] and all(other["name"] not in row["text"] for row in shown["activity"])
     assert any(row["src"] == "board" and row["kind"] == "created" for row in shown["activity"])
-    plain = client.get(f"/ticket?ticket={pack['jira_project']}-63").json()
+    plain = client.get(f"/ticket?ticket={pack['tracker']['project']}-63").json()
     assert plain["brief"] is None and plain["plan_parts"] == [] and plain["activity"] == []
 
     from cockpitlib.tracker import CommandTracker
@@ -360,7 +364,7 @@ def test_activity_reads_every_recorded_step_and_survives_a_broken_board(env, pac
     from cockpitlib.kanban import BoardWrites, db_path, place_card
     from cockpitlib.outbox import create
 
-    ticket = f"{pack['jira_project']}-64"
+    ticket = f"{pack['tracker']['project']}-64"
     assert ticket_activity({"board": "no-such-board"}, ticket) == []
     assert _stamp("not a time") == "" and _stamp(0) == "1970-01-01T00:00:00Z"
     row = create(pack, ticket, "tracker-comment", "c", "note", {"body": "x"})

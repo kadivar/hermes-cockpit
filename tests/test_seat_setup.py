@@ -727,7 +727,8 @@ def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file
 
     names = set()
     for each in (load(path) for path in PACKS):
-        names.update(str(each[key]) for key in ("name", "board", "github_org", "jira_project", "workspace_branch"))
+        names.update(str(each[key]) for key in ("name", "board", "workspace_branch"))
+        names.update((str(each["forge"]["org"]), str(each["tracker"]["project"])))
         names.update(str(each["privileged"][key]) for key in ("environment", "label"))
         names.update(str(host) for host in each["refused"]["hosts"])
         names.update(str(store["name"]) for store in each["stores"])
@@ -804,7 +805,11 @@ def test_a_seat_carries_the_packs_settings_under_the_ones_cockpit_owns(env, pack
         (copied / "pack.yaml").write_text(text.replace("seat_config:\n", "seat_config:\n" + bad), encoding="utf-8")
         with pytest.raises(PackError, match=message.replace(".", "\\.")):
             load(str(copied / "pack.yaml"))
-    (copied / "pack.yaml").write_text(text.split("seat_config:")[0] + "seat_config: nope\n", encoding="utf-8")
+    import yaml
+
+    raw = yaml.safe_load(text)
+    raw["seat_config"] = "nope"
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
     with pytest.raises(PackError, match="seat_config must be a mapping"):
         load(str(copied / "pack.yaml"))
 
@@ -1453,7 +1458,7 @@ def test_a_pack_that_still_names_more_worker_branch_prefixes_is_refused(pack_fil
         handle.write(f"\n{key}: [agent]\n")
     with pytest.raises(
         PackError,
-        match=f"^unknown key {key}: it was removed; a ticket's code lives only in its worktree, on branch_prefix/<ticket>$",
+        match=f"^unknown key {key}$",
     ):
         load(str(copied / "pack.yaml"))
 

@@ -24,8 +24,8 @@ def test_a_rereview_covers_the_comments_so_far_and_only_later_ones_count_as_new(
     pack = load(pack_file)
     me = pack["forge"]["human_login"]
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
-    ticket = f"{pack['jira_project']}-2001"
+    full = f"{pack['forge']['org']}/{repo}"
+    ticket = f"{pack['tracker']['project']}-2001"
     fake_gh.setup(me=me, repos=[full])
     fake_gh.pull(full, 5, "their-branch", "b" * 40, author="colleague")
     create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 5, "sha": "b" * 40})

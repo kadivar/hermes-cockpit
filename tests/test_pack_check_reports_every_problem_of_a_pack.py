@@ -59,7 +59,7 @@ def test_a_pack_that_loads_has_no_problem_and_the_report_keeps_nothing(pack_file
     before = dict(packs._LOADED)
     assert problems(pack_file) == []
     assert packs._LOADED == before, "a report is no load: nothing is kept for the next one"
-    assert [name for name, _ in packs.STEPS][:2] == ["spellings", "required"] and len(packs.STEPS) == len(
+    assert [name for name, _ in packs.STEPS][0] == "required" and len(packs.STEPS) == len(
         {name for name, _ in packs.STEPS}
     ) >= 40
     assert set(packs.NEEDS) <= {name for name, _ in packs.STEPS}
@@ -88,9 +88,7 @@ def test_a_check_that_waits_for_a_failed_one_is_not_run_and_says_which(pack_file
     missing = problems(broken_packs.make(pack_file, tmp_path, "no-seats"))
     assert missing[0] == "missing seats"
     waits = [line for line in missing[1:] if ": not checked: depends on " in line]
-    assert len(missing) == len(waits) + 1 == len(packs.STEPS) - 1, (
-        "nothing is checked on a pack without its required keys"
-    )
+    assert len(missing) == len(waits) + 1 == len(packs.STEPS), "nothing is checked on a pack without its required keys"
     assert waits[0] == "ticket_pattern: not checked: depends on required"
     late = problems(broken_packs.make(pack_file, tmp_path, "companions-and-policy"))
     assert (
@@ -98,7 +96,7 @@ def test_a_check_that_waits_for_a_failed_one_is_not_run_and_says_which(pack_file
     )
     assert "working_days" in late, "a check that does not wait for the failed one is still run"
     removed = problems(broken_packs.make(pack_file, tmp_path, "removed-key"))
-    assert removed == [packs.REMOVED_KEY]
+    assert removed == ["unknown key worker_branch_prefixes"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

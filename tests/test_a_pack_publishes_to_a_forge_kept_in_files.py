@@ -62,7 +62,7 @@ def test_an_intent_is_published_to_the_local_forge_and_the_watch_reads_what_a_re
     )
     assert forge.root() == os.path.join(str(env["workspace"]), os.path.basename(os.path.dirname(forge.root())), "forge")
     repo = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-2101"
+    ticket = f"{pack['tracker']['project']}-2101"
     branch = f"work/{ticket}"
     sha = _pushed(forge, repo, branch)
     draft = env["workspace"] / "pr.md"
@@ -106,7 +106,7 @@ def test_an_intent_is_published_to_the_local_forge_and_the_watch_reads_what_a_re
 
 def test_the_local_forge_keeps_its_files_where_the_pack_says_and_refuses_what_is_not_there(env, tmp_path):
     root = tmp_path / "forge"
-    forge = LocalForge({"github_org": "example", "forge": {"local": {"root": str(root)}}})
+    forge = LocalForge({"forge": {"org": "example", "local": {"root": str(root)}}})
     assert forge.root() == str(root) and forge.me() == "human" and forge.url("api") == "local://example/api"
     assert (
         forge.compare_diff("api", "a", "b") == ""
@@ -173,7 +173,7 @@ def test_the_local_forge_keeps_its_files_where_the_pack_says_and_refuses_what_is
 
 
 def test_the_local_forge_lists_closes_asks_for_reviews_and_reports_ci(env, tmp_path):
-    pack = {"github_org": "example", "forge": {"human_login": "dev", "local": {"root": str(tmp_path / "forge")}}}
+    pack = {"forge": {"org": "example", "human_login": "dev", "local": {"root": str(tmp_path / "forge")}}}
     forge = LocalForge(pack)
     repo = "api"
     sha = _pushed(forge, repo, "work/one")
@@ -247,7 +247,7 @@ def test_the_local_forge_lists_closes_asks_for_reviews_and_reports_ci(env, tmp_p
 
 
 def test_a_dry_run_of_the_local_forge_journals_every_write_and_stores_none(env, tmp_path):
-    pack = {"github_org": "example", "forge": {"local": {"root": str(tmp_path / "forge")}}}
+    pack = {"forge": {"org": "example", "local": {"root": str(tmp_path / "forge")}}}
     forge = LocalForge(pack)
     number = forge.create_pr("api", "T", "B", "work/x", "main", draft=True)["number"]
     review = forge.create_review("api", number, "abc", [{"path": "a.txt", "line": 1, "body": "x"}])
@@ -310,7 +310,7 @@ def test_the_local_kind_is_a_registered_forge_with_no_host_and_no_cli(tmp_path):
 
 
 def test_a_git_that_fails_is_a_refusal_for_the_remote_and_an_empty_answer_for_a_read(env, tmp_path, monkeypatch):
-    forge = LocalForge({"github_org": "example", "forge": {"local": {"root": str(tmp_path / "forge")}}})
+    forge = LocalForge({"forge": {"org": "example", "local": {"root": str(tmp_path / "forge")}}})
     real = subprocess.run
     monkeypatch.setattr(
         subprocess,

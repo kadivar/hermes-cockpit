@@ -864,11 +864,13 @@ def test_an_intents_diff_without_a_checkout_says_so_and_another_failure_is_refus
     )
 
     def broken(pack, intent, rows, mode):
-        raise CockpitError("unknown mode sideways")
+        raise CockpitError("the repo has no such commit")
 
     monkeypatch.setattr("cockpitlib.diffs.intent_diff", broken)
-    answer = client.get("/diff", params={"id": row["id"], "mode": "sideways"})
-    assert answer.status_code == 400 and answer.json()["detail"] == "unknown mode sideways"
+    answer = client.get("/diff", params={"id": row["id"], "mode": "origin"})
+    assert answer.status_code == 400 and answer.json()["detail"] == "the repo has no such commit"
+    sideways = client.get("/diff", params={"id": row["id"], "mode": "sideways"})
+    assert sideways.status_code == 400 and "a diff is asked as one of base, origin" in sideways.json()["detail"]
 
 
 def test_an_ide_that_does_not_start_is_a_server_error(bare, monkeypatch):
@@ -1011,16 +1013,6 @@ def test_the_plugin_is_enabled_before_the_next_key_of_the_plugins_block():
         _ensure_plugin(text)
         == "plugins:\n  enabled:\n    - other\n    - cockpit\n  disabled:\n    - noisy\nmodel: big\n"
     )
-
-
-def test_a_jobs_file_without_a_list_retires_nothing(tmp_path):
-    from cockpitlib.setup import retired_job_ids
-
-    path = tmp_path / "jobs.json"
-    path.write_text(json.dumps({"jobs": "none"}))
-    assert retired_job_ids(str(path), names=("old-watch",)) == []
-    path.write_text(json.dumps({"jobs": [{"id": "j1", "name": "old-watch"}, {"id": "j2", "name": "kept"}]}))
-    assert retired_job_ids(str(path), names=("old-watch",)) == ["j1"]
 
 
 def test_a_watcher_the_pack_turned_off_is_removed_from_hermes(bare, monkeypatch):

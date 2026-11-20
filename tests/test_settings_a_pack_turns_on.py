@@ -12,8 +12,10 @@ import sqlite3
 import pytest
 import yaml
 
+from cockpitlib import test_flow
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
+from tests.support import words
 from tests.support.boards import put_card, raw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -163,7 +165,7 @@ def test_a_second_instruction_for_an_intent_goes_onto_the_card_that_already_carr
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-81"
+    ticket = f"{pack['tracker']['project']}-81"
     intent = create(pack, ticket, "ticket-done", "worker-1", "done", {})
     iid = intent["id"]
     first = return_intent(pack, iid, "write more", assignee="worker-1")["returned"]["card"]
@@ -223,7 +225,7 @@ def test_a_returned_intent_whose_cards_ended_without_an_amend_gets_one_close_out
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     board = pack["board"]
-    ticket = f"{pack['jira_project']}-82"
+    ticket = f"{pack['tracker']['project']}-82"
     writes = BoardWrites(board)
     iid = create(pack, ticket, "ticket-done", "tester-1", "done", {})[
         "id"
@@ -264,7 +266,7 @@ def test_a_returned_intent_whose_cards_ended_without_an_amend_gets_one_close_out
     save(kept)
     assert closeout_returned(pack) == "0"
     # a ticket a plugin runs is left to the plugin; a board that refuses the card keeps the reason and the step goes on
-    third_ticket = f"{pack['jira_project']}-83"
+    third_ticket = f"{pack['tracker']['project']}-83"
     third = create(pack, third_ticket, "ticket-done", "worker-1", "done", {})["id"]
     writes.complete(return_intent(pack, third, "more", assignee="worker-1")["returned"]["card"], result="done")
     writes.flush()
@@ -281,7 +283,7 @@ def test_a_returned_intent_whose_cards_ended_without_an_amend_gets_one_close_out
     assert closeout_returned(pack) == "1" and "closeout_error" not in load_intent(third)["returned"]
     assert "closeout-returned" in dict(housekeeping.STEPS)
     # a card of a plugin's kind on the ticket: left to the plugin
-    fourth_ticket = f"{pack['jira_project']}-84"
+    fourth_ticket = f"{pack['tracker']['project']}-84"
     fourth = create(pack, fourth_ticket, "ticket-done", "worker-1", "done", {})["id"]
     rework_card = return_intent(pack, fourth, "more", assignee="worker-1")["returned"]["card"]
     writes.complete(rework_card, result="done")
@@ -305,7 +307,7 @@ def test_a_close_out_comments_the_card_that_wrote_the_intent_when_the_pack_asks(
     monkeypatch.setenv("COCKPIT_PACK", pack_path)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_path)
-    ticket = f"{pack['jira_project']}-85"
+    ticket = f"{pack['tracker']['project']}-85"
     writer = put_card(pack["board"], f"{ticket}: work", "worker-1", "done")
     iid = create(pack, ticket, "ticket-done", writer, "done", {})["id"]
     assert open_holder(pack["board"], "") == ""
@@ -410,7 +412,7 @@ def test_an_unread_advisor_line_holds_the_plan_gate_even_when_the_board_refuses_
     pack = load(pack_file)
     entry = pack["advisor"]["checkpoints"]["C0"]
     answers = entry["answers"]
-    ticket = f"{pack['jira_project']}-84"
+    ticket = f"{pack['tracker']['project']}-84"
     init(ticket, "plan", "go")
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
     assert gate(pack, card) == "auto"
@@ -510,19 +512,21 @@ def test_under_browser_session_a_lanes_browser_exec_names_its_session_and_each_s
     )  # a pack without the setting leaves it be
 
 
-# 7. a Test Run results post attaches the failed rows' screenshots and videos, those only
+# 7. a test report's results post attaches the failed rows' screenshots and videos, those only
 
 
 def _results(folder, rows):
     table = ["## Summary", "", "| # | Scenario | Result | Evidence |", "|---|---|---|---|", *rows]
     os.makedirs(folder, exist_ok=True)
-    (folder / "test-results.md").write_text("# Results\n\n" + "\n".join(table) + "\n", encoding="utf-8")
+    text = "# Results\n\n" + "\n".join(table) + "\n"  # written in the bound pack's own words
+    (folder / "test-results.md").write_text(words.worded(test_flow.bound(), text), encoding="utf-8")
 
 
 def _media(folder, *names):
-    (folder / "evidences").mkdir(parents=True, exist_ok=True)
+    kept = words.evidence(test_flow.bound())
+    (folder / kept).mkdir(parents=True, exist_ok=True)
     for name in names:
-        (folder / "evidences" / name).write_bytes(b"x")
+        (folder / kept / name).write_bytes(b"x")
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -548,7 +552,7 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
     monkeypatch.setenv("COCKPIT_PACK", pack_path)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_path)
-    ticket = f"{pack['jira_project']}-86"
+    ticket = f"{pack['tracker']['project']}-86"
     folder = pathlib.Path(qa()) / ticket
     first = folder / run_pattern(pack).format(n=1)
     _results(
@@ -560,16 +564,16 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
         ],
     )
     _media(first, "1-login.png", "2-export.png", "2-export.mp4", "2.mcp.json", "3-print.mov")
-    rel = lambda name: os.path.relpath(str(first / "evidences" / name), workspace())
+    rel = lambda name: os.path.relpath(str(first / words.evidence(pack) / name), workspace())
     assert failed_media(pack, ticket) == [
         rel("2-export.png"),
         rel("2-export.mp4"),
         rel("3-print.mov"),
     ]  # row order, no .mcp.json
     body = folder / "post.md"
-    body.write_text("# Test Run\n\nTested and Not Ok: rows 2 and 3 failed.\n", encoding="utf-8")
+    body.write_text(words.worded(pack, "# Test Run\n\nTested and Not Ok: rows 2 and 3 failed.\n"), encoding="utf-8")
     init = folder / "init.md"
-    init.write_text("# Test Run\n\nIn progress.\n", encoding="utf-8")
+    init.write_text(words.worded(pack, "# Test Run\n\nIn progress.\n"), encoding="utf-8")
     # a lane's results post gets the failed rows' media; its own --attach of a passed row is refused
     with pytest.raises(CockpitError, match="attaches only the failed rows"):
         create(
@@ -578,7 +582,7 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
             "tracker-comment",
             "t_1",
             "results",
-            {"body_file": str(body), "probe_title": "Test Run", "attach": [rel("1-login.png")]},
+            {"body_file": str(body), "probe_title": words.title(pack), "attach": [rel("1-login.png")]},
             created_by="tester-1",
         )
     made = create(
@@ -587,7 +591,7 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
         "tracker-comment",
         "t_1",
         "results",
-        {"body_file": str(body), "probe_title": "Test Run"},
+        {"body_file": str(body), "probe_title": words.title(pack)},
         created_by="tester-1",
     )
     assert made["payload"]["attach"] == [rel("2-export.png"), rel("2-export.mp4"), rel("3-print.mov")]
@@ -598,7 +602,7 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
         "tracker-comment",
         "t_1",
         "init",
-        {"body_file": str(init), "probe_title": "Test Run", "attach": [rel("1-login.png")]},
+        {"body_file": str(init), "probe_title": words.title(pack), "attach": [rel("1-login.png")]},
         created_by="tester-1",
     )
     assert kept["payload"]["attach"] == [rel("1-login.png")]
@@ -609,7 +613,7 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
         "tracker-comment",
         "",
         "results",
-        {"body_file": str(body), "probe_title": "Test Run", "attach": [rel("1-login.png")]},
+        {"body_file": str(body), "probe_title": words.title(pack), "attach": [rel("1-login.png")]},
     )
     assert human["payload"]["attach"] == [
         rel("2-export.png"),
@@ -642,7 +646,7 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
         "tracker-comment",
         "t_1",
         "results",
-        {"body_file": str(body), "probe_title": "Test Run", "attach": [rel("3-print.mov"), rel("1-login.png")]},
+        {"body_file": str(body), "probe_title": words.title(pack), "attach": [rel("3-print.mov"), rel("1-login.png")]},
         created_by="tester-1",
     )
     assert before["payload"]["attach"] == sorted([rel("3-print.mov"), rel("1-login.png")])
@@ -722,7 +726,7 @@ def test_a_done_row_is_made_once_and_under_done_rows_developed_only_for_a_develo
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    project = pack["jira_project"]
+    project = pack["tracker"]["project"]
     done_of = lambda ticket: [row for row in all_intents(ticket) if row["type"] == "ticket-done"]
     # today's packs: a test card's plain go makes the row, but never a second one while it waits
     ticket = f"{project}-88"
@@ -883,7 +887,7 @@ def test_the_page_gets_lane_written_markdown_rendered_beside_the_text(env, pack_
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-95"
+    ticket = f"{pack['tracker']['project']}-95"
     client = _client()
     # a hold's ask and reason, a return's instruction, the endorsement's notes
     iid = create(pack, ticket, "ticket-done", "worker-1", "done", {})["id"]
@@ -905,7 +909,7 @@ def test_the_page_gets_lane_written_markdown_rendered_beside_the_text(env, pack_
     row = next(item for item in client.get("/list").json()["rows"] if item["id"] == iid)
     assert "<em>rows</em>" in row["endorsed_html"]["notes"]
     plain = create(
-        pack, f"{pack['jira_project']}-97", "ticket-done", "worker-1", "done", {}
+        pack, f"{pack['tracker']['project']}-97", "ticket-done", "worker-1", "done", {}
     )  # nothing held, returned or endorsed
     row = next(item for item in client.get("/list").json()["rows"] if item["id"] == plain["id"])
     assert row["hold_html"] == {} and row["returned_html"] == {} and row["endorsed_html"] == {}
@@ -967,7 +971,7 @@ def test_under_supersede_reviews_a_newer_lane_review_drops_the_older_unposted_on
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_path)
     plain = load(pack_file)
-    ticket = f"{pack['jira_project']}-96"
+    ticket = f"{pack['tracker']['project']}-96"
     repo = pack["repos"]["repos"][0]["name"]
     review = lambda who, number=355, **extra: create(
         pack if not extra.pop("plain", False) else plain,
@@ -1014,7 +1018,7 @@ def test_a_plugin_starts_a_card_with_a_run_limit_and_archives_its_own_cards(env,
         pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}}
     )  # two tickets' worker cards: a slot each
     board = pack["board"]
-    ticket = f"{pack['jira_project']}-99"
+    ticket = f"{pack['tracker']['project']}-99"
     assert plugin_api.API_VERSION == 1
 
     def limit_of(card):
@@ -1029,12 +1033,12 @@ def test_a_plugin_starts_a_card_with_a_run_limit_and_archives_its_own_cards(env,
     # R1: the limit reaches the task; the default carries none; a bad value is refused before anything starts
     for bad in (-1, "1800", True, 1.5):
         with pytest.raises(CockpitError, match="max_runtime_seconds is a whole number"):
-            plugin_api.start_card("worker", ticket, policy="release", max_runtime_seconds=bad)
+            plugin_api.start_card("rework", ticket, policy="release", max_runtime_seconds=bad)
     assert plugin_api.board_cards(ticket) == []
-    limited = plugin_api.start_card("worker", ticket, body="unit 1", policy="release", max_runtime_seconds=1800)
+    limited = plugin_api.start_card("rework", ticket, body="unit 1", policy="release", max_runtime_seconds=1800)
     assert limit_of(limited["card_id"]) == 1800
-    other = f"{pack['jira_project']}-100"
-    plain = plugin_api.start_card("worker", other, body="unit 2", policy="release")
+    other = f"{pack['tracker']['project']}-100"
+    plain = plugin_api.start_card("rework", other, body="unit 2", policy="release")
     assert limit_of(plain["card_id"]) in (None, 0)
     # R2: a plugin archives only a card of a kind it owns; the reason is commented first; a running worker is ended
     plugin_api.register_card_kind("sv-check", "{ticket}: sv check", flow="review", role="reviewer", owner="supervisor")

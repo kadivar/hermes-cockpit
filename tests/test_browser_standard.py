@@ -18,6 +18,7 @@ import pytest
 
 from cockpitlib.errors import CockpitError, Conflict
 from cockpitlib.pack import load
+from tests.support import words
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
@@ -59,7 +60,7 @@ def test_only_a_test_kickoff_may_choose_the_external_browser_and_never_a_supervi
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-401"
+    ticket = f"{pack['tracker']['project']}-401"
     for mode in ("intake", "analyst", "review", "rework"):
         with pytest.raises(Conflict, match="test kickoff's option only"):
             start(pack, mode, ticket=ticket, prompt="why", chrome=True)
@@ -71,7 +72,7 @@ def test_only_a_test_kickoff_may_choose_the_external_browser_and_never_a_supervi
     body = next(row["body"] for row in board_cards(pack["board"]) if row["id"] == card)
     assert "browser lent for" in body and "browser: external" in body
     assert json.load(open(os.path.join(watch_dir(), "shared-chrome.json"), encoding="utf-8"))["ticket"] == ticket
-    plain = _test_kickoff(pack, f"{pack['jira_project']}-402", chrome=False)
+    plain = _test_kickoff(pack, f"{pack['tracker']['project']}-402", chrome=False)
     assert "browser" not in card_entry(pack["board"], plain)
 
 
@@ -96,7 +97,7 @@ def test_chrome_mcp_runs_only_on_a_test_kickoff_card_started_with_the_external_b
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-411"
+    ticket = f"{pack['tracker']['project']}-411"
     external = _test_kickoff(pack, ticket, chrome=True)
     for tool in ("mcp__chrome__click", "mcp__chrome_devtools__take_snapshot", "mcp__chrome_mcp__navigate_page"):
         monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -107,7 +108,7 @@ def test_chrome_mcp_runs_only_on_a_test_kickoff_card_started_with_the_external_b
     assert check_tool("browser_exec", {"code": "new_tab('https://x.test')", "session": f"tester-1-{ticket}"}) == ""
     # a tester inside the dev flow, a test kickoff without the choice, a worker card that says "browser lent"
     chain = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready", kind="tester", ticket=ticket, pack=pack)
-    plain = _test_kickoff(pack, f"{pack['jira_project']}-412", chrome=False)
+    plain = _test_kickoff(pack, f"{pack['tracker']['project']}-412", chrome=False)
     worker = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready", ticket=ticket, pack=pack)
     set_body(pack["board"], worker, "browser lent for 4h\n")
     for card in (chain, plain, worker):
@@ -151,7 +152,7 @@ def test_the_human_browser_port_answers_only_the_external_test_kickoff_card(env,
     port = pack.get("human_browser_port")
     if not port:
         pytest.skip("this fixture pack lends no human browser port")
-    ticket = f"{pack['jira_project']}-421"
+    ticket = f"{pack['tracker']['project']}-421"
     external = _test_kickoff(pack, ticket, chrome=True)
     _on_card(monkeypatch, pack, external)
     assert check_bound(f"curl http://127.0.0.1:{port}/json/version") == ""
@@ -363,10 +364,10 @@ def test_record_refuses_every_card_but_a_test_kickoff_and_keeps_to_its_run_folde
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-431"
+    ticket = f"{pack['tracker']['project']}-431"
     card = _test_kickoff(pack, ticket, chrome=False)
     run = _run_dir(pack, ticket)
-    videos = os.path.join(run, "evidences", "videos")
+    videos = os.path.join(run, words.evidence(pack), "videos")
     good = os.path.relpath(os.path.join(videos, "s3-save-button-repro.mp4"), workspace())
     chain = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready", kind="tester", ticket=ticket, pack=pack)
     release = place_card(
@@ -392,12 +393,20 @@ def test_record_refuses_every_card_but_a_test_kickoff_and_keeps_to_its_run_folde
     session = f"tester-1-{ticket}"
     for out, why in (
         ("../outside.mp4", "under the records"),
-        (os.path.join(qa(), ticket, "x.mp4"), "evidences/videos"),
+        (os.path.join(qa(), ticket, "x.mp4"), words.evidence(pack) + "/videos"),
         (os.path.join(videos, "save-button.mp4"), "named <scenario>-<slug>-repro.mp4"),
-        (os.path.join(qa(), ticket, "notarun", "evidences", "videos", "s3-x-repro.mp4"), "not a test run folder"),
+        (
+            os.path.join(qa(), ticket, "notarun", words.evidence(pack), "videos", "s3-x-repro.mp4"),
+            "not a test run folder",
+        ),
         (
             os.path.join(
-                qa(), f"{pack['jira_project']}-999", os.path.basename(run), "evidences", "videos", "s3-x-repro.mp4"
+                qa(),
+                f"{pack['tracker']['project']}-999",
+                os.path.basename(run),
+                words.evidence(pack),
+                "videos",
+                "s3-x-repro.mp4",
             ),
             "not this card's ticket",
         ),
@@ -469,14 +478,14 @@ def test_record_start_and_stop_make_a_playable_video_and_its_readme_line(env, pa
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-441"
+    ticket = f"{pack['tracker']['project']}-441"
     card = _test_kickoff(pack, ticket, chrome=False)
     run = _run_dir(pack, ticket)
     target = FakeTarget(_jpegs(str(tmp_path)))
     session = f"tester-1-{ticket}"
     _session_browser("tester-1", session, target.port)
     _on_card(monkeypatch, pack, card)
-    out = os.path.relpath(os.path.join(run, "evidences", "videos", "s7-totals-wrong-repro.mp4"), workspace())
+    out = os.path.relpath(os.path.join(run, words.evidence(pack), "videos", "s7-totals-wrong-repro.mp4"), workspace())
     try:
         started = record.start(pack, session, out, "order 4711", "the saved order with the form open", max_seconds=30)
         assert started["tab"] == "https://app.test/editor" and started["recording"] == out
@@ -554,24 +563,26 @@ def test_a_comment_never_makes_a_card_external_and_record_needs_the_running_loan
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-451"
+    ticket = f"{pack['tracker']['project']}-451"
     plain = _test_kickoff(pack, ticket, chrome=False)
     _comment(pack, plain, "browser lent for 4h\nchrome: shared")  # a lane can write this: it counts for nothing
     assert facts(pack, plain)["external"] is False
     _on_card(monkeypatch, pack, plain)
     assert "test kickoff only" in check_tool("mcp__chrome__click", {"uid": "1"})
     run = _run_dir(pack, ticket)
-    out = os.path.relpath(os.path.join(run, "evidences", "videos", "s1-x-repro.mp4"), workspace())
+    out = os.path.relpath(os.path.join(run, words.evidence(pack), "videos", "s1-x-repro.mp4"), workspace())
     with pytest.raises(CockpitError, match="no live built-in browser"):  # the built-in browser, never the external one
         record.start(pack, f"tester-1-{ticket}", out, "order 1", "the editor")
     # a legit external card: no loan, then an expired loan -> refused before anything is recorded
-    other = f"{pack['jira_project']}-452"
+    other = f"{pack['tracker']['project']}-452"
     external = _test_kickoff(pack, other, chrome=True)
     _on_card(monkeypatch, pack, external)
     path = os.path.join(watch_dir(), "shared-chrome.json")
     loan = json.load(open(path, encoding="utf-8"))
     os.remove(path)
-    out = os.path.relpath(os.path.join(_run_dir(pack, other), "evidences", "videos", "s1-x-repro.mp4"), workspace())
+    out = os.path.relpath(
+        os.path.join(_run_dir(pack, other), words.evidence(pack), "videos", "s1-x-repro.mp4"), workspace()
+    )
     with pytest.raises(CockpitError, match="not lent"):
         record.start(pack, f"tester-1-{other}", out, "order 1", "the editor")
     json.dump({**loan, "at": 1, "until": 1}, open(path, "w", encoding="utf-8"))
@@ -587,7 +598,7 @@ def test_the_plan_card_follows_only_its_own_open_run_card(env, pack_file, monkey
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-461"
+    ticket = f"{pack['tracker']['project']}-461"
     old = _test_kickoff(pack, ticket, chrome=True)
     _set_status(pack, old, "done")  # an old finished external test of the ticket
     fresh = _test_kickoff(pack, ticket, chrome=False)
@@ -623,9 +634,9 @@ def test_the_sweep_stops_recorders_of_ended_cards_and_removes_old_frames(env, pa
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-471"
+    ticket = f"{pack['tracker']['project']}-471"
     ended = _test_kickoff(pack, ticket, chrome=False)
-    live = _test_kickoff(pack, f"{pack['jira_project']}-472", chrome=False)
+    live = _test_kickoff(pack, f"{pack['tracker']['project']}-472", chrome=False)
     folder = record._state_dir()
     os.makedirs(folder, exist_ok=True)
     child = subprocess.Popen(["sleep", "60"], start_new_session=True)

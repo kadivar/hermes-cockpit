@@ -5,11 +5,11 @@
 start attaches to the page of a browser session over CDP (the card's Hermes built-in browser session, or the external
 browser's tab when the human started the test kickoff with it), and a detached recorder keeps Page.startScreencast
 frames under watch/record/. stop ends it, encodes the frames to H.264 .mp4 (yuv420p, +faststart, a constant 8 fps by
-holding each frame until the next), keeps the file only when ffprobe and a full decode accept it, and writes the run's
-evidences/videos/README.md section.
+holding each frame until the next), keeps the file only when ffprobe and a full decode accept it, and writes the
+section of the README.md beside the video.
 
 Only a test kickoff card records (a tester phase inside another flow and every supervisor card do not), only into its
-own ticket's run folder `qa/<ticket>/<run>/evidences/videos/<scenario>-<slug>-repro.mp4`, and never over a file: a
+own ticket's run folder `qa/<ticket>/<run>/<evidence folder>/videos/<scenario>-<slug>-repro.mp4`, and never over a file: a
 taken name gets -take2, -take3.
 """
 
@@ -95,10 +95,11 @@ def _session_name(session: str, lane: str, ticket: str = "") -> str:
 
 def video_path(pack, out: str, ticket: str = "") -> dict:
     """{path, ticket, run, scenario, slug} for --out: a file named <scenario>-<slug>-repro.mp4 in
-    qa/<ticket>/<run>/evidences/videos/ of a run folder by the pack's pattern (or a legacy test_run_NNN). A taken name
+    the videos folder of a run's evidence (qa/<ticket>/<run>/<testflow.evidence_dir>/videos/), the run folder by the
+    pack's pattern. A taken name
     moves to the next -takeN; nothing is ever overwritten."""
     from .paths import qa, workspace
-    from .test_flow import LEGACY_RUN_PREFIX, evidence_dir, run_folders
+    from .test_flow import evidence_dir, run_folders
 
     kept = evidence_dir(pack)
     raw = str(out or "").strip()
@@ -117,14 +118,11 @@ def video_path(pack, out: str, ticket: str = "") -> dict:
     owner, run, name = parts[0], parts[1], parts[4]
     if ticket and owner != ticket:
         raise CockpitError(f"{owner} is not this card's ticket ({ticket})")
-    if run not in run_folders(pack, os.path.join(root, owner)) and not re.fullmatch(
-        re.escape(LEGACY_RUN_PREFIX) + r"\d+", run
-    ):
+    if run not in run_folders(pack, os.path.join(root, owner)):
         raise CockpitError(
-            f"{run} is not a test run folder of {owner} (cockpit test run-dir {owner} names the next one)"
+            f"{run} is not a test run folder of {owner}: record into the run the results are written to "
+            f"(cockpit test run-dir {owner} names the next one)"
         )
-    if not os.path.isdir(os.path.join(root, owner, run)):
-        raise CockpitError(f"no test run {run} on {owner}: record into the run the results are written to")
     match = VIDEO.match(name)
     if not match:
         raise CockpitError(f"the video is named <scenario>-<slug>-repro.mp4, e.g. s3-save-button-repro.mp4 ({name})")
@@ -787,8 +785,9 @@ def playable(path: str) -> str:
     return ""
 
 
-def _legacy_playable(path: str) -> str:
-    """A legacy .mov (recorded before `cockpit record`): any video stream with a duration that decodes whole."""
+def _mov_playable(path: str) -> str:
+    """A .mov, which `cockpit record` does not write (a screen recording made by hand): any video stream with a
+    duration that decodes whole."""
     if not os.path.isfile(path) or os.path.getsize(path) == 0:
         return "empty file"
     probe = _probe(path)
@@ -807,7 +806,7 @@ def _legacy_playable(path: str) -> str:
 
 
 def accepted(path: str) -> str:
-    """playable() for a failure video the close gate reads (a legacy .mov by _legacy_playable), cached by the file's
+    """playable() for a failure video the close gate reads (a .mov by _mov_playable), cached by the file's
     mtime and size in watch/record-playable.json (beside watch/record/, whose .json files are recordings) so a gate that runs on every complete stays cheap."""
     from .paths import watch_dir
 
@@ -827,7 +826,7 @@ def accepted(path: str) -> str:
     if isinstance(hit, list) and hit[:2] == mark:
         return str(hit[2])
     try:
-        verdict = _legacy_playable(path) if path.lower().endswith(".mov") else playable(path)
+        verdict = _mov_playable(path) if path.lower().endswith(".mov") else playable(path)
     except (CockpitError, subprocess.TimeoutExpired) as exc:
         return str(exc) or "the check timed out"  # not cached: a missing ffprobe is not the file's fault
     cache[key] = mark + [verdict]
@@ -840,7 +839,7 @@ def accepted(path: str) -> str:
 
 
 def _readme(state: dict, video: str, probe: dict, frames: int) -> str:
-    """One section per clip in evidences/videos/README.md, appended."""
+    """One section per clip in the README.md beside the videos, appended."""
     path = os.path.join(os.path.dirname(video), "README.md")
     fresh = not os.path.isfile(path)
     when = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(float(state["started"])))

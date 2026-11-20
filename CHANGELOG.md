@@ -1,7 +1,7 @@
 # Changelog
 
 What changed, for someone who runs cockpit. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Before 1.0, pack keys may change; an older spelling stays accepted when one does.
+Before 1.0, a pack key may change; each change is listed here with what to write instead.
 
 ## [Unreleased]
 
@@ -49,9 +49,9 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   workspace last, once the pack loads.
 - **A starter pack** under `starter/`: seven generic skills, a common soul and one working script for each of five
   command contracts (notify, tracker, verify, helper, slot). `cockpit init` copies it into the new pack.
-- **Neutral spellings.** A pack may write `forge.org`, `tracker.url` and `tracker.project`; the tracker kind for Jira's REST API is `jira`; and a
-  diff may be asked against `base`. Every older spelling stays accepted and means the same, and a value given twice
-  with two answers is a doctor error.
+- **Neutral names.** A pack names its forge and its tracker as `forge.org`, `tracker.url` and `tracker.project`; a
+  tracker intent is typed `tracker-comment`, `tracker-create` or `tracker-transition`; the tracker kind for Jira's
+  REST API is `jira`; and a diff against the base branch is asked as `base`. Each has that one name.
 - **Doctor checks for a first installation**, each a warning: the coding tool's program, the programs a failure video
   needs, the code host's command line (and, with `--online`, its sign-in), a notify key no kernel code sends, an
   unset tracker credential variable, a repo folder that is not there, and a Python without PyYAML.
@@ -70,18 +70,18 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   Space, and a button that shows only a sign has a name.
 - **`cockpit pack pin`** prints the lines a pack adds so that a default which is going to change no longer decides
   anything for it (`--all`: any default). It never writes. The defaults listed for change are in
-  `kernel/cockpitlib/pending_defaults.json`, and `cockpit pack effective --sources` marks the values that come from
-  one. See `docs/operations/pinning.md`.
+  `kernel/cockpitlib/pending_defaults.json` (none today), and `cockpit pack effective --sources` marks the values
+  that come from one. See `docs/operations/pinning.md`.
 - **A pack words its test reports and names its run files**: `testflow.title`, `testflow.banners` (`ok`, `not_ok`,
-  `in_progress`), `testflow.evidence_dir`, `testflow.plan_file` and `testflow.results_file`. Each defaults to what the
-  kernel wrote and read before, and a report is read back by the same words it is written with.
+  `in_progress`), `testflow.evidence_dir`, `testflow.plan_file` and `testflow.results_file`. Each has a
+  plain default, and a report is read back by the same words it is written with.
 - **A pack words its standup note**: `standup.sections` (a heading per section; an empty one hides it),
-  `standup.order` and `standup.chat_file`. A pack without the block gets the note it always got, byte for byte.
+  `standup.order` and `standup.chat_file`. A pack without the block gets the kernel's plain headings.
 - **The comment ids of an earlier pipeline's watch records are read by the pack's mapping**: `migrate.yaml`
-  `records.watch_id_prefixes`, by default the three prefixes the kernel always read. A `migrate.yaml` that cannot be
+  `records.watch_id_prefixes`; a pack that names none has none. A `migrate.yaml` that cannot be
   read stops the PR watch's pass with a health line instead of announcing old comments as new.
 - **The pages' help texts that name a team's skills are the pack's**: `desktop.hints` (`review`, `bumps`, `bumps_tab`,
-  `rereview`, `bumps_start`), each defaulting to the words the page always printed.
+  `rereview`, `bumps_start`), each defaulting to words that name no skill.
 - **The Live page lists a pack's own seats in order.** The job stream sends the seats in force by kind and number, so
   a fourth worker or a second reviewer is listed beside its kind and no longer after everything else.
 - **`cockpit pack check --all`** reports every problem of a pack, where a load stops at the first; a check that waits
@@ -136,20 +136,47 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 - The test suite passes on any machine: no test reads the installation, a time zone or a git author. The large
   regression file is split by area.
 
+### Removed
+
+A pack that still writes a removed key does not load (`unknown key <name>`); an update that would change what a pack
+means is refused or announced by its pre-flight (`docs/operations/update.md`).
+
+- **Pack keys with one name each.** `github_org`, `jira_url` and `jira_project` are gone: write `forge.org`,
+  `tracker.url` and `tracker.project`. `standup_hour` is gone: write `hours.standup`. `tracker.kind: rest` is gone:
+  write `jira`.
+- **Defaults that were one team's habits are neutral.** A pack that wants the earlier value writes it:
+  `finding_labels` is empty (was `[B, CS, Q, PP, NTH]`; with no tags only a suggestion block asks for work);
+  `testflow.title` is `Test run` (was `Test Run`), `testflow.banners.ok` and `.not_ok` are `Passed` and `Failed`
+  (were `Tested and Ok`, `Tested and Not Ok`), `testflow.evidence_dir` is `evidence` (was `evidences`),
+  `testflow.plan_file` is `test-plan.md` (was `test-scenarios.md`), `testflow.review_mark` is `ready for review`
+  (was `ready for your review`); `standup.chat_file` is `standup.chat` (was `standup.slack`) and the headings
+  `standup.sections.testings`, `developments`, `opened`, `reviews`, `created` and `waiting` are `Tested:`,
+  `Developed:`, `Opened:`, `Reviewed:`, `Created:` and `Waiting on others:` (were `Testings:`, `Developments:`,
+  `Opened PRs:`, `PR reviews:`, `Tickets created:`, `Waiting on colleagues:`); `desktop.diff_held_suffix` is empty
+  (was `-wt`); the `desktop.hints` texts and `forge.rereview_job` name no skill of a pack; and
+  `records.watch_id_prefixes` in `migrate.yaml` is empty (was `rc`, `ic`, `rv` for `inline:`, `issue:`, `review:`).
+- **Names with one spelling.** The verbs `watch-rc` and `state-commit` (use `watch-base` and `workspace-watch`), the
+  kickoff modes `worker`, `tester` and `reviewer` (use `rework`, `test` and `review`), the diff mode `rc` and the
+  field `commits_rc` (use `base` and `commits_base`), and the watcher names `weekly-export` and `perf` (use `export`
+  and `perf-sync`). `cockpit describe --json` no longer lists `verb_aliases` and `kickoff_mode_aliases`.
+- **Readers of earlier installations.** A `test_run_<n>` folder is shown only when the pack's `testflow.run_dir`
+  names it; setup no longer removes the cron jobs and scripts `rc-watch` and `state-commit`; and the doctor check
+  `pack.spelling-conflict` is gone with the second spelling it compared.
+
 ### Fixed
 
 - **The standup note knows a pack's own bump batch.** A batch ticket was recognised only by the prefix `BUMPS-`, so a
   pack on any other `forge.bump_batch` template, the kernel's default `{project}-BUMPS` included, had its batch listed
   as ordinary work. The note now asks the same matcher the outbox does, and still reads the old prefix.
 - **The diff pane finds the remote branch of a repo with its own held-branch suffix.** Only `-wt` came off a branch
-  name; now the repo's `branch_suffix_when_held` does. A repo that names none still loses `-wt`, which is the default
-  of the new `desktop.diff_held_suffix`.
+  name; now the repo's `branch_suffix_when_held` does. A repo that names none loses the pack's
+  `desktop.diff_held_suffix`, which is empty unless the pack names one.
 
 - **`cockpit publish --all` no longer stops at a move that already left.** A move the tracker reaches only through
   an earlier move sends that earlier one first; the batch now reads each intent again before its turn, so the earlier
   one is not sent twice and is not refused as changed.
-- A tracker or forge key written with no value (`tracker: {url: }`, `github_org:`) falls back as an absent key does; it
-  stood as the text `None`, or answered for the other spelling beside it.
+- A tracker or forge key written with no value (`tracker: {url: }`) is read as an absent key; it stood as the text
+  `None`.
 - A pull-request link on any forge is written to a card as `repo#n`, not only a `github.com` one.
 - **A review label with a space or a slash is taken off.** The label went into the code host's address as it was, and
   the removal was refused; a label, a branch and an id are now encoded there.

@@ -68,14 +68,21 @@ def last_fetch(repo_dir: str):
         return None
 
 
-LEGACY_HELD_SUFFIX = "-wt"  # what came off a branch name before a repo could name its own suffix
+MODES = ("base", "origin", "change", "rebase")
+
+
+def mode_of(mode: str) -> str:
+    """The mode a diff is asked in, checked: one of MODES."""
+    if mode not in MODES:
+        raise CockpitError(f"a diff is asked as one of {', '.join(MODES)}, not {str(mode)[:40]!r}")
+    return mode
 
 
 def held_suffix(pack) -> str:
     """The suffix that comes off a branch name of a repo that names no branch_suffix_when_held: the pack's
-    desktop.diff_held_suffix (empty for none), else the one the diff pane has always taken off."""
+    desktop.diff_held_suffix, none for a pack that names none."""
     given = ((pack or {}).get("desktop") or {}).get("diff_held_suffix")
-    return LEGACY_HELD_SUFFIX if given is None else str(given)
+    return "" if given is None else str(given)
 
 
 def remote_branch_of(local_branch: str, publish_as: str = "", pack=None, repo: str = "") -> str:
@@ -188,7 +195,6 @@ def origin_diff_payload(
             range=f"(new branch) ..{local_ref}",
             commits=[],
             commits_base=[],
-            commits_rc=[],
             dropped=[],
             stat="",
             diff="",
@@ -208,9 +214,6 @@ def origin_diff_payload(
             diff=git(repo_dir, "diff", "--no-color", "--find-renames", rng, timeout=60),
             fast_forward=_ok(repo_dir, "merge-base", "--is-ancestor", remote_ref, local_ref),
         )
-        out["commits_rc"] = list(
-            out["commits_base"]
-        )  # the field's older name, which a page built before commits_base reads
     if include_uncommitted:
         _uncommitted(repo_dir, out)
     return _cut(out)
@@ -251,8 +254,8 @@ def _bare(folder: str, ticket: str, repo: str, note: str) -> dict:
     }
 
 
-def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
-    """The diff pane of one intent: a push's base..sha (base; rc is that mode's older name and reads the same), what it
+def intent_diff(pack, row: dict, rows: list, mode: str = "base") -> dict:
+    """The diff pane of one intent: a push's base..sha (base), what it
     changes on origin (origin), the pair's real change after its rebase step (change), or the rebase itself (rebase)."""
     payload = row.get("payload") or {}
     ticket = row.get("ticket") or ""
@@ -318,7 +321,6 @@ def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
                 "fast_forward": True,
                 "dropped": [],
                 "commits_base": [],
-                "commits_rc": [],
                 "last_fetch": None,
                 "range": f"{tip[:9]} → {local[:9]} (tree diff after the rebase step)",
                 "commits": git(folder, "log", "--no-decorate", "--format=%h %s (%an, %ar)", f"{base_after}..{local}")
@@ -436,8 +438,8 @@ def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
     return out
 
 
-def checkout_diff(pack, ticket: str, repo: str, mode: str = "rc") -> dict:
-    """The diff pane of a ticket checkout: against the base (base, or rc, its older name), or against origin (origin)."""
+def checkout_diff(pack, ticket: str, repo: str, mode: str = "base") -> dict:
+    """The diff pane of a ticket checkout: against the base (base), or against origin (origin)."""
     folder = checkout_of(ticket, repo)
     base_ref = _base_ref(pack, folder, repo)
     if base_ref is None or not _ok(folder, "rev-parse", "--verify", "-q", "HEAD^{commit}"):

@@ -18,7 +18,7 @@ tracker:
 ```
 
 `tracker.kind` is `connector` (the default: Hermes's hosted connector), `jira` (Jira's REST API with the two
-environment names in `tracker.auth_env`; `rest` is accepted as another name for it), `command`, `local` (tickets
+environment names in `tracker.auth_env`), `command`, `local` (tickets
 kept as files, no account needed), or `github-issues` (the issues of the code host the pack publishes to: see
 [its recipe](tracker-github-issues.md)). Naming `tracker.command` alone makes the kind `command`; `kind: command`
 without a command is refused. `{pack}` is the pack's folder.

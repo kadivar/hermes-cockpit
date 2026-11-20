@@ -70,9 +70,7 @@ class GitHubForge(Forge):
 
     def __init__(self, pack, dry_run: bool = False, runner=None):
         forge = (pack or {}).get("forge") or {}
-        from ..pack import forge_org  # the one reader of the organisation's two spellings
-
-        self.org = forge.get("org") or forge_org(pack) or ""
+        self.org = forge.get("org") or ""
         self.human_login = forge.get("human_login") or ""
         self.host = forge.get("host") or HOST
         self.dry_run = dry_run

@@ -21,7 +21,7 @@ def _forge(calls, now=1000.0):
         calls.append(list(argv))
         return subprocess.CompletedProcess(argv, 1, "", REFUSED)
 
-    forge = Forge({"github_org": "acme"}, runner=runner)
+    forge = Forge({"forge": {"org": "acme"}}, runner=runner)
     forge.pause = lambda seconds: None
     forge.clock = lambda: now
     return forge

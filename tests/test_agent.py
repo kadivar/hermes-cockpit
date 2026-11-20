@@ -100,9 +100,7 @@ def test_bad_agent_and_migrate_draft(env):
     repos_text = open(os.path.join(env["workspace"], "cockpit-pack", "repos.yaml"), encoding="utf-8").read()
     assert "demo" not in repos_text
     assert "repos: []" in repos_text
-    assert (
-        "  project: PROJECT\n" in pack_text and "\njira_project:" not in pack_text
-    )  # a draft is written in the block spellings
+    assert "  project: PROJECT\n" in pack_text  # a draft names its tracker project in the tracker block
     assert (
         "hermes_provider: fixture-a" in pack_text and "fixture-b" not in pack_text
     )  # the Hermes home's own first provider
@@ -114,12 +112,12 @@ def test_bad_agent_and_migrate_draft(env):
     for pack_file in ("packs/acme/pack.yaml", "packs/bravo/pack.yaml"):
         pack = load(os.path.join(root, pack_file))
         named = env["workspace"] / f"draft-{pack['name']}"
-        draft({**found, "jira_project": pack["jira_project"], "github_org": pack["github_org"]}, str(named))
+        draft({**found, "project": pack["tracker"]["project"], "org": pack["forge"]["org"]}, str(named))
         text = open(named / "pack.yaml", encoding="utf-8").read()
-        assert f"  project: {pack['jira_project']}\n" in text
-        assert f"  org: {pack['github_org']}\n" in text
+        assert f"  project: {pack['tracker']['project']}\n" in text
+        assert f"  org: {pack['forge']['org']}\n" in text
         assert "fixture-b" not in text and pack["providers"]["judgment"]["model"] not in text
-        other = "NORTH" if pack["jira_project"] == "TASK" else "TASK"
+        other = "NORTH" if pack["tracker"]["project"] == "TASK" else "TASK"
         assert f"project: {other}" not in text
         skilled = env["workspace"] / f"skills-{pack['name']}"
         draft({**found, "skills": pack["skills"]}, str(skilled))

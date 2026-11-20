@@ -11,6 +11,7 @@ import pytest
 
 from cockpitlib.errors import Conflict
 from cockpitlib.pack import load
+from tests.support import words
 from tests.test_browser_standard import PACKS, _on_card, _run_dir, _test_kickoff
 
 FFMPEG = shutil.which("ffmpeg") and shutil.which("ffprobe")
@@ -37,7 +38,10 @@ ALL_PASS = """# {ticket} · test run
 
 
 def _results(run: str, text: str) -> None:
-    open(os.path.join(run, "test-results.md"), "w", encoding="utf-8").write(text)
+    """The run's results, written in the bound pack's own words."""
+    from cockpitlib.test_flow import bound
+
+    open(os.path.join(run, "test-results.md"), "w", encoding="utf-8").write(words.worded(bound(), text))
 
 
 def _video(path: str, legacy: bool = False) -> str:
@@ -65,18 +69,18 @@ def test_a_fail_row_needs_a_playable_video_before_the_run_card_closes(env, pack_
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-451"
+    ticket = f"{pack['tracker']['project']}-451"
     card = _test_kickoff(pack, ticket, chrome=False)
     run = _run_dir(pack, ticket)
     _results(run, RESULTS.format(ticket=ticket, note3="It shows 9 but it should 10"))
-    videos = os.path.join(run, "evidences", "videos")
+    videos = os.path.join(run, words.evidence(pack), "videos")
     _on_card(monkeypatch, pack, card)
     refused = check_tool("kanban_complete", {"summary": "run done"})
     assert "row 3" in refused and "row 5" in refused and "row 1" not in refused
     assert f'cockpit record start --session "tester-1-{ticket}"' in refused and "cockpit record stop" in refused
     assert os.path.basename(run) in refused and "video: not possible" in refused
     # the human's go on the review is refused too, and the Inbox offers Send back
-    review = "Run 001 ready for your review: 1 pass, 2 fail"
+    review = words.worded(pack, "Run 001 ready for your review: 1 pass, 2 fail")
     assert run_not_ready(pack, ticket, review, card=card) == ["3·video", "5·video"]
     assert run_not_ready(pack, ticket, review) == []  # without the card: no kind to tell, as before
     _block(pack, card, review)
@@ -87,7 +91,7 @@ def test_a_fail_row_needs_a_playable_video_before_the_run_card_closes(env, pack_
     open(os.path.join(videos, "s3-totals-wrong-repro.mp4"), "wb").write(b"\0" * 64)
     refused = check_tool("kanban_complete", {"summary": "run done"})
     assert "row 3" in refused and "does not play" in refused
-    # a playable take, and a legacy .mov for the other row: the card closes
+    # a playable take, and a .mov made by hand for the other row: the card closes
     _video(os.path.join(videos, "s3-totals-wrong-repro-take2.mp4"))
     assert "row 3" not in check_tool("kanban_complete", {"summary": "run done"})
     _video(os.path.join(videos, "5-stars-repro.mov"), legacy=True)
@@ -105,7 +109,7 @@ def test_a_run_without_a_fail_needs_no_video(env, pack_file, monkeypatch):
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-452"
+    ticket = f"{pack['tracker']['project']}-452"
     card = _test_kickoff(pack, ticket, chrome=False)
     _results(_run_dir(pack, ticket), ALL_PASS.format(ticket=ticket))
     _on_card(monkeypatch, pack, card)
@@ -120,7 +124,7 @@ def test_the_video_gate_leaves_a_dev_tester_and_a_supervisor_card_alone(env, pac
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-453"
+    ticket = f"{pack['tracker']['project']}-453"
     _results(_run_dir(pack, ticket), RESULTS.format(ticket=ticket, note3="It shows 9 but it should 10"))
     chain = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready", kind="tester", ticket=ticket, pack=pack)
     release = place_card(
@@ -138,7 +142,8 @@ def test_the_video_gate_leaves_a_dev_tester_and_a_supervisor_card_alone(env, pac
         _on_card(monkeypatch, pack, card)
         assert check_tool("kanban_complete", {"summary": "done"}) == "", card
         assert not any(
-            item.endswith("·video") for item in run_not_ready(pack, ticket, "Run 001 ready for your review", card=card)
+            item.endswith("·video")
+            for item in run_not_ready(pack, ticket, words.worded(pack, "Run 001 ready for your review"), card=card)
         )
     worker = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready", ticket=ticket, pack=pack)
     _on_card(monkeypatch, pack, worker, lane="worker-1")
@@ -153,7 +158,7 @@ def test_video_not_possible_closes_only_after_the_human_saw_why(env, pack_file, 
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-454"
+    ticket = f"{pack['tracker']['project']}-454"
     card = _test_kickoff(pack, ticket, chrome=False)
     run = _run_dir(pack, ticket)
     _results(
@@ -163,13 +168,15 @@ def test_video_not_possible_closes_only_after_the_human_saw_why(env, pack_file, 
             note3="It shows 9 but it should 10. video: not possible — the loan of the external browser has expired",
         ),
     )
-    _video(os.path.join(run, "evidences", "videos", "s5-stars-repro.mp4"))
+    _video(os.path.join(run, words.evidence(pack), "videos", "s5-stars-repro.mp4"))
     _on_card(monkeypatch, pack, card)
     # the lane may not pass silently: it asks the human, and the ask is a row on the Inbox (a blocked card)
     refused = check_tool("kanban_complete", {"summary": "run done"})
     assert "row 3" in refused and "loan of the external browser has expired" in refused and NO_VIDEO_MARK in refused
     assert "cockpit record start" not in refused
-    assert run_not_ready(pack, ticket, "Run 001 ready for your review", card=card) == []  # the note answers the gate
+    assert (
+        run_not_ready(pack, ticket, words.worded(pack, "Run 001 ready for your review"), card=card) == []
+    )  # the note answers the gate
     _block(
         pack,
         card,

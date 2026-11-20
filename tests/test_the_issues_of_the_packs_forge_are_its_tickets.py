@@ -31,7 +31,8 @@ def _issues_pack(tmp_path, pack_file, forge_kind="local", **settings) -> str:
     )  # a fixture pack's @anchors need the folder above to be packs
     shutil.copytree(os.path.dirname(pack_file), folder)
     raw = yaml.safe_load((folder / "pack.yaml").read_text(encoding="utf-8"))
-    raw["tracker"] = {"kind": "github-issues", **settings}
+    named = {key: raw["tracker"][key] for key in ("url", "project")}
+    raw["tracker"] = {**named, "kind": "github-issues", **settings}
     if forge_kind == "local":
         raw["forge"] = {**(raw.get("forge") or {}), "kind": "local"}
     (folder / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
@@ -75,7 +76,7 @@ def test_a_ticket_key_is_the_number_of_an_issue_and_any_other_key_is_refused(
     bare, pack_file, forge_kind, tmp_path, monkeypatch
 ):
     pack, made = _made(tmp_path, pack_file, forge_kind, monkeypatch)
-    project, repo = pack["jira_project"], pack["repos"]["repos"][0]["name"]
+    project, repo = pack["tracker"]["project"], pack["repos"]["repos"][0]["name"]
     assert (made.kind, made.project, made.repo, made.noun) == (
         "github-issues",
         project,
@@ -257,7 +258,7 @@ def test_tracker_intents_are_published_to_the_issues_and_the_ticket_one_makes_is
     pack, made = _made(tmp_path, pack_file, forge_kind, monkeypatch, status_labels=LABELS, closed_statuses=["Done"])
     if forge_kind == "local":
         monkeypatch.setenv("PATH", "/usr/bin:/bin")  # no forge CLI is on the path, and none is asked for
-    ticket = f"{pack['jira_project']}-7401"
+    ticket = f"{pack['tracker']['project']}-7401"
     first = _ready(
         pack,
         ticket,
@@ -351,7 +352,7 @@ def test_an_intent_that_needs_what_issues_do_not_have_is_refused_when_it_is_writ
     from cockpitlib.outbox import create
 
     pack, made = _made(tmp_path, pack_file, forge_kind, monkeypatch)
-    ticket = f"{pack['jira_project']}-7402"
+    ticket = f"{pack['tracker']['project']}-7402"
     key = _new(made)
     evidence = env["workspace"] / pack["records_dir"] / "qa" / ticket / "row-1.png"
     evidence.parent.mkdir(parents=True, exist_ok=True)
@@ -510,26 +511,22 @@ def test_a_pack_whose_tickets_are_issues_needs_no_tracker_url_and_fences_no_othe
 
     file = _issues_pack(tmp_path, pack_file, "github")
     raw = yaml.safe_load(open(file, encoding="utf-8"))
-    url = raw.pop("jira_url")
+    url = raw["tracker"].pop("url")
     open(file, "w", encoding="utf-8").write(yaml.safe_dump(raw, sort_keys=False))
     pack = load(file)
     made = tracker.tracker_for(pack)
-    assert (
-        "url" not in pack["tracker"]
-        and "jira_url" not in pack
-        and made.browse_url(f"{made.project}-3").startswith("https://github.com/")
-    )
+    assert "url" not in pack["tracker"] and made.browse_url(f"{made.project}-3").startswith("https://github.com/")
     assert egress.forge_hosts(pack) == ["github.com"], (
         "the tracker is on the forge's own host: nothing is added, nothing is taken out"
     )
     assert egress.forge_hosts(load(_issues_pack(tmp_path / "with", pack_file, "github")))[-1] == url.split("//")[1]
-    raw["tracker"] = {"kind": "local"}
+    raw["tracker"] = {"kind": "local", "project": raw["tracker"]["project"]}
     open(file, "w", encoding="utf-8").write(yaml.safe_dump(raw, sort_keys=False))
-    with pytest.raises(PackError, match=re.escape("missing tracker.url (or its older spelling jira_url)")):
+    with pytest.raises(PackError, match=re.escape("missing tracker.url")):
         load(file)
     raw["tracker"] = ["github-issues"]
     open(file, "w", encoding="utf-8").write(yaml.safe_dump(raw, sort_keys=False))
-    with pytest.raises(PackError, match=re.escape("missing tracker.url (or its older spelling jira_url)")):
+    with pytest.raises(PackError, match="^tracker "):
         load(file)
 
 
@@ -553,7 +550,7 @@ def test_the_tracker_is_made_with_its_pack_and_says_what_it_is_missing(bare, tmp
     with pytest.raises(CockpitError, match="tracker.kind github-issues needs tracker.project"):
         trackers.make({**config, "project": ""}, pack=pack)
     assert (
-        tracker.browse({**pack, "tracker": {**pack["tracker"], "project": ""}, "jira_project": ""}, "TASK-4")
+        tracker.browse({**pack, "tracker": {**pack["tracker"], "project": ""}}, "TASK-4")
         == f"{config['url']}/browse/TASK-4"
     ), "a tracker that cannot be made still has the page its settings spell"
     forge = LocalForge(pack, root=str(tmp_path / "forge"))

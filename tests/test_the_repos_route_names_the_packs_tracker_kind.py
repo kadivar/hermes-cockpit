@@ -26,7 +26,6 @@ def test_the_repos_route_sends_the_tracker_kind_the_kernel_resolves(bare, pack_f
     [
         (None, "connector"),
         ({}, "connector"),
-        ({"kind": "rest"}, "jira"),
         ({"kind": "jira"}, "jira"),
         ({"command": ["tracker-tool"]}, "command"),
         ({"kind": "local"}, "local"),

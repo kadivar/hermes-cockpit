@@ -46,7 +46,7 @@ def test_a_missing_ticket_is_not_invented(env, pack_file, monkeypatch):
     assert sent.status_code == 400
     assert "missing ticket" in sent.text
     assert all("TASK-100" not in (card.get("title") or "") for card in board_cards(pack["board"]))
-    ticket = "NORTH-20" if pack["jira_project"] == "NORTH" else "TASK-220"
+    ticket = "NORTH-20" if pack["tracker"]["project"] == "NORTH" else "TASK-220"
     other = "TASK-100" if ticket != "TASK-100" else "NORTH-20"
     posted = client.post("/upload", json={"ticket": ticket, "name": "note.txt", "text": "hello"})
     assert posted.status_code == 200
@@ -317,8 +317,8 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     with pytest.raises(CockpitError, match="standup hour"):
         standup_draft({"name": "bare", "working_days": [0]})
     with pytest.raises(CockpitError, match="working days"):
-        standup_draft({"name": "nodays", "standup_hour": 6})
-    standup_draft({"name": "legacy", "standup_hour": 6, "working_days": [1]})
+        standup_draft({"name": "nodays", "hours": {"standup": 6}})
+    standup_draft({"name": "plain", "hours": {"standup": 6}, "working_days": [1]})
     assert "T06:00:00" in json.load(open(os.path.join(platform_dir(), "standup.json"), encoding="utf-8"))["since"]
     assert " 06:00**" in open(note, encoding="utf-8").read()
     calls = []
@@ -360,7 +360,9 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert not os.path.isfile(sent_path)
     monkeypatch.setattr("cockpitlib.acts.subprocess.run", real_run)
     os.remove(note)
-    os.remove(os.path.join(platform_dir(), "standup.slack"))  # the channel's copy of the draft goes with it
+    from cockpitlib.standup_note import chat_file
+
+    os.remove(os.path.join(platform_dir(), chat_file(pack)))  # the channel's copy of the draft goes with it
     from cockpitlib.acts import standup_send
 
     with pytest.raises(CockpitError, match="empty"):
@@ -472,10 +474,10 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     assert keep_finding("src/a.py:1", {"src/a.py:1"})
     with pytest.raises(CockpitError, match="unfinished"):
         complete([{"n": 1, "result": "Not run", "evidence": ""}])
-    shot = "qa/TASK-100/evidences/row.png"
-    os.makedirs(os.path.join(qa(), "TASK-100", "evidences"), exist_ok=True)
-    open(os.path.join(qa(), "TASK-100", "evidences", "row.png"), "wb").write(b"png")
-    assert complete([{"n": 1, "result": "✅ Pass", "evidence": shot}]) == "Tested and Ok"
+    shot = "qa/TASK-100/evidence/row.png"
+    os.makedirs(os.path.join(qa(), "TASK-100", "evidence"), exist_ok=True)
+    open(os.path.join(qa(), "TASK-100", "evidence", "row.png"), "wb").write(b"png")
+    assert complete([{"n": 1, "result": "✅ Pass", "evidence": shot}]) == "Passed"
 
     from cockpitlib.slots import state_dir
 

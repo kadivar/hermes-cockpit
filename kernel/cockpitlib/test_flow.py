@@ -27,10 +27,10 @@ HUMAN = "👤"
 
 # What a test report is called, the line it gives its verdict in, and the names of a run's files: each the default of a
 # testflow key of the pack, so a pack with its own wording is written and read by it.
-TITLE = "Test Run"
-BANNER_OK, BANNER_NOT_OK, BANNER_IN_PROGRESS = "Tested and Ok", "Tested and Not Ok", "In progress"
-EVIDENCE_DIR = "evidences"
-PLAN_FILE = "test-scenarios.md"
+TITLE = "Test run"
+BANNER_OK, BANNER_NOT_OK, BANNER_IN_PROGRESS = "Passed", "Failed", "In progress"
+EVIDENCE_DIR = "evidence"
+PLAN_FILE = "test-plan.md"
 RESULTS_FILE = "test-results.md"
 
 
@@ -90,7 +90,7 @@ PROOF = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mcp.json")  # a screenshot,
 
 def rows_failed(text: str) -> bool:
     """A row of the results failed. The mark counts in the tables' rows, not in the prose around them: a counts line
-    "12 ✅ Pass, 0 ❌ Fail" names the mark with no failure, and a run of passes must still post as Tested and Ok.
+    "12 ✅ Pass, 0 ❌ Fail" names the mark with no failure, and a run of passes must still post as passed.
     Results written without a table are read whole."""
     rows = [line for line in (text or "").splitlines() if line.strip().startswith("|")]
     return any(FAIL.search(line) for line in rows) if rows else bool(FAIL.search(text or ""))
@@ -176,21 +176,6 @@ def _numbered(pack, folder: str) -> list:
 def run_folders(pack, folder: str) -> list:
     """A ticket's test-run folders by the pack's testflow.run_dir pattern, oldest first."""
     return [name for _number, name in _numbered(pack, folder)]
-
-
-LEGACY_RUN_PREFIX = "test_run_"  # the one name the QA readers knew before testflow.run_dir: still shown, never written
-
-
-def shown_runs(pack, folder: str) -> list:
-    """The run folders the QA readers show (the QA page, the standup note): the pack's run_dir folders and the legacy
-    test_run_* folders, oldest first by run number. Without a pack (it did not load), the legacy folders only."""
-    found = {name: number for number, name in _numbered(pack, folder)} if pack is not None else {}
-    if os.path.isdir(folder):
-        for name in os.listdir(folder):
-            if name.startswith(LEGACY_RUN_PREFIX) and name not in found and os.path.isdir(os.path.join(folder, name)):
-                digits = name[len(LEGACY_RUN_PREFIX) :]
-                found[name] = int(digits) if digits.isdigit() else None
-    return sorted(found, key=lambda name: (found[name] is None, found[name] or 0, name))
 
 
 def next_run_dir(pack, folder: str) -> str:
@@ -384,7 +369,7 @@ MEDIA = tuple(ext for ext in PROOF if ext != ".mcp.json") + (
 
 
 def results_post(payload: dict, pack=None) -> bool:
-    """A Test Run results comment: a Test Run post (its probe title, the init it updates, or its heading) with a final
+    """A test report's results comment: a test report (its probe title, the init it updates, or its heading) with a final
     banner. An init says In progress and is not one. The title and the banners are the pack's."""
     from .outbox import _body_text
 
@@ -510,7 +495,7 @@ def human_go_after_review(pack, ticket: str, mark: str = "") -> bool:
 
 def post_problems(pack, intent) -> list:
     """Why a test results comment may not leave yet: a row still open, or a banner the rows do not call for. With the pack's
-    `testflow.test_run_posts: kickoff`, a Test Run report also needs a Test kickoff card on the ticket (a dev ticket reports on
+    `testflow.test_run_posts: kickoff`, a test report also needs a test kickoff card on the ticket (a dev ticket reports on
     its card) and, once rows are done, the human's go on the newest review."""
     if (intent or {}).get("type") != "tracker-comment":
         return []
@@ -555,7 +540,7 @@ def post_problems(pack, intent) -> list:
     return []
 
 
-REVIEW_MARK = "ready for your review"
+REVIEW_MARK = "ready for review"
 HUMAN_GO = re.compile(r"^\s*(?:human:\s*)?go(?:\s+without\s+screenshots\b[^\n]*|\s*[.!]?\s*)$", re.I)
 
 
@@ -592,7 +577,7 @@ def run_not_ready(pack, ticket: str, question: str, card: str = "") -> list:
 
 # ---------- the failure video a test kickoff's run card closes with ----------
 
-VIDEO_EXT = (".mp4", ".mov")  # what `cockpit record` writes, and the legacy recordings
+VIDEO_EXT = (".mp4", ".mov")  # what `cockpit record` writes, and a screen recording made by hand
 NO_VIDEO = re.compile(r"video:\s*not possible\s*(?:—|–|--?|:)\s*([^|]+)", re.I)
 NO_VIDEO_MARK = "no failure video"
 
@@ -624,7 +609,7 @@ def run_card(pack, card: str) -> bool:
 
 def failure_videos(pack, ticket: str) -> dict:
     """{run, missing: [(row, why)], waived: [(row, reason)]} of the newest run's Fail rows. A row has its video when a
-    file in <run>/<testflow.evidence_dir>/videos/ named for its scenario (<n>- or s<n>-, .mp4 or a legacy .mov) plays; a row whose
+    file in <run>/<testflow.evidence_dir>/videos/ named for its scenario (<n>- or s<n>-, .mp4 or .mov) plays; a row whose
     note says `video: not possible — <reason>` is waived (the human decides it)."""
     from .paths import workspace
     from .qa_view import parse_results

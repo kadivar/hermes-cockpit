@@ -444,14 +444,14 @@
       }
     },
     "finding_labels": {
-      "description": "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; an empty list, like a value that is no list, means the kernel's own tags.",
+      "description": "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; with none, as with a value that is no list, only a suggestion block asks for work.",
       "type": [
         "array",
         "null"
       ]
     },
     "forge": {
-      "description": "Who the human is on the forge and how reviews and bumps are handled there.",
+      "description": "The forge the pack's repos live on: their organisation, who the human is there and how reviews and bumps are handled.",
       "type": "object",
       "properties": {
         "bots": {
@@ -522,11 +522,8 @@
           "type": "array"
         },
         "org": {
-          "description": "The forge organisation the pack's repos live under; a pack gives it here or as github_org.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "The forge organisation the pack's repos live under.",
+          "type": "string"
         },
         "ready_labels": {
           "description": "Label names the pack keeps for PRs ready for review; no kernel code reads them.",
@@ -559,11 +556,10 @@
           "type": "boolean"
         }
       },
+      "required": [
+        "org"
+      ],
       "additionalProperties": false
-    },
-    "github_org": {
-      "description": "An accepted older spelling of forge.org: the forge organisation the pack's repos live under.",
-      "type": "string"
     },
     "grooming": {
       "description": "The acts a dependency bump needs before it leaves the bump flow: a name the human ticks, or a rule.",
@@ -643,8 +639,7 @@
           "description": "When the standup note is drafted; also the start of its window when no standup_window is set.",
           "type": [
             "integer",
-            "string",
-            "null"
+            "string"
           ]
         },
         "standup_window": {
@@ -681,14 +676,6 @@
           "type": "array"
         }
       }
-    },
-    "jira_project": {
-      "description": "An accepted older spelling of tracker.project: the tracker project key new tickets and the bump batch's ticket are made under.",
-      "type": "string"
-    },
-    "jira_url": {
-      "description": "An accepted older spelling of tracker.url: the tracker's base URL, where a ticket's link starts and whose host is a tracker host for the fence.",
-      "type": "string"
     },
     "kickoff": {
       "description": "Which seat kind each kickoff mode starts and the checks before its card.",
@@ -1515,13 +1502,6 @@
       "description": "The daily standup note, its cron and its Inbox row: on unless the pack says false.",
       "type": "boolean"
     },
-    "standup_hour": {
-      "description": "The older spelling of hours.standup, read when hours names no standup time.",
-      "type": [
-        "integer",
-        "string"
-      ]
-    },
     "stores": {
       "description": "The data stores a slot's baseline remembers, as the provider's snapshot lists them.",
       "type": "array",
@@ -1566,7 +1546,7 @@
       "type": "object",
       "properties": {
         "attach": {
-          "description": "A Test Run results post attaches the failed rows' screenshots and videos only.",
+          "description": "A test report's results post attaches the failed rows' screenshots and videos only.",
           "type": "string",
           "enum": [
             "failed"
@@ -1646,7 +1626,7 @@
           "type": "integer"
         },
         "test_run_posts": {
-          "description": "A Test Run report needs a Test kickoff and the human's go.",
+          "description": "A test report needs a test kickoff and the human's go.",
           "type": "string",
           "enum": [
             "kickoff"
@@ -1706,14 +1686,13 @@
           ]
         },
         "kind": {
-          "description": "How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name for it), the pack's command, tickets kept in files (local), or the issues of the pack's forge (github-issues).",
+          "description": "How the tracker is reached: Hermes's connector, Jira's REST API (jira), the pack's command, tickets kept in files (local), or the issues of the pack's forge (github-issues).",
           "type": [
             "string",
             "null"
           ],
           "enum": [
             "connector",
-            "rest",
             "jira",
             "command",
             "local",
@@ -1742,11 +1721,8 @@
           }
         },
         "project": {
-          "description": "The tracker project key new tickets and the bump batch's ticket are made under; a pack gives it here or as jira_project.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "The tracker project key new tickets and the bump batch's ticket are made under.",
+          "type": "string"
         },
         "reads": {
           "description": "The read actions a tracker command answers besides summary (comments, me, status): the comment watch and the standup note's statuses use them; one not named is never run.",
@@ -1765,13 +1741,14 @@
           "minimum": 1
         },
         "url": {
-          "description": "The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack gives it here or as jira_url.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence. A tracker whose tickets are pages of the forge needs none.",
+          "type": "string"
         }
       },
+      "required": [
+        "project",
+        "url"
+      ],
       "additionalProperties": false
     },
     "watchers": {
@@ -1858,14 +1835,13 @@
   },
   "required": [
     "board",
-    "github_org",
-    "jira_project",
-    "jira_url",
+    "forge",
     "name",
     "providers",
     "roles",
     "seats",
-    "skills_dir"
+    "skills_dir",
+    "tracker"
   ],
   "additionalProperties": false
 }

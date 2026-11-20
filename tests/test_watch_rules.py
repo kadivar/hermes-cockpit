@@ -19,12 +19,15 @@ def _client():
     return TestClient(app)
 
 
-def test_legacy_ids_and_closed_threads_are_read():
-    from cockpitlib.pr_watch import closed_thread_ids, known_ids, legacy_id
+def test_an_earlier_pipelines_ids_and_closed_threads_are_read():
+    from cockpitlib.pr_watch import closed_thread_ids, known_ids, own_id
 
-    assert legacy_id("rc123") == "inline:123" and legacy_id("ic7") == "issue:7" and legacy_id("rv9") == "review:9"
-    assert legacy_id("inline:5") == "inline:5" and legacy_id("rsABC") == "rsABC" and legacy_id("") == ""
-    assert known_ids({"ids": ["inline:1", "rv2"], "baseline": ["ic3"]}) == {"inline:1", "review:2", "issue:3"}
+    named = (("rc", "inline:"), ("ic", "issue:"), ("rv", "review:"))
+    assert own_id("rc123", named) == "inline:123" and own_id("ic7", named) == "issue:7"
+    assert own_id("rv9", named) == "review:9" and own_id("rc123") == "rc123", "a pack that names no prefix has none"
+    assert own_id("inline:5", named) == "inline:5" and own_id("rsABC", named) == "rsABC" and own_id("", named) == ""
+    assert known_ids({"ids": ["inline:1", "rv2"], "baseline": ["ic3"]}, named) == {"inline:1", "review:2", "issue:3"}
+    assert known_ids({"ids": ["inline:1", "rv2"], "baseline": ["ic3"]}) == {"inline:1", "rv2", "ic3"}
     threads = [
         {"isResolved": True, "comments": {"nodes": [{"databaseId": 10}, {"databaseId": 11}]}},
         {"isResolved": False, "comments": {"nodes": [{"databaseId": 12}, {"databaseId": 13}]}},

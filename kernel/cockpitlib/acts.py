@@ -37,17 +37,16 @@ from .worktree import dest, list_worktrees, repo_source
 RUNNING = ("in_progress", "running", "claimed")
 STOP = re.compile(r"^\s*stop\b", re.I)
 BOTS = ("dependabot", "renovate")
-# The other names a watcher record goes by, and the job that writes it.
-WATCHER_ALIASES = {"weekly-export": "export.sh", "housekeeping": "ci-watch.sh", "perf": "perf-sync.sh"}
+# A watcher record that a job of another name writes: the minute housekeeping runs in the ci-watch job.
+RECORD_JOBS = {"housekeeping": "ci-watch.sh"}
 
 
 def watchers() -> dict:
     """What a watcher row's Run now may run: every job cockpit registers (setup.CRON_JOBS), by its own name, and the
-    aliases. Read from the job list, not kept beside it: advisories was added there and not here, and Run now on its
-    row was refused."""
+    job of a record that another job writes (RECORD_JOBS). Read from the job list, not kept beside it."""
     from .setup import CRON_JOBS
 
-    return {**{name: script for name, _schedule, script in CRON_JOBS}, **WATCHER_ALIASES}
+    return {**{name: script for name, _schedule, script in CRON_JOBS}, **RECORD_JOBS}
 
 
 def _git(folder, args):
@@ -3161,7 +3160,7 @@ def _standup_window_day(pack, folder) -> str:
 
 
 def standup_send(pack, text) -> dict:
-    """Send the note: the text the human edited, else the draft in the channel's own format (standup.slack) when the
+    """Send the note: the text the human edited, else the draft in the channel's own format (the pack's standup.chat_file) when the
     draft was not edited, else the markdown."""
     body = (text or "").strip()
     folder = platform_dir()

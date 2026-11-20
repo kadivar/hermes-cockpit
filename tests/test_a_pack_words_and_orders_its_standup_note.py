@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A pack may give the standup note its own headings, hide a section, order the sections and name the file of its
-chat-formatted twin (the standup block). A pack without the block gets the note it always got: the text of a note
-that fills every section is held against the one captured before the block existed."""
+chat-formatted twin (the standup block). A pack without the block gets the kernel's own headings: the text of a note
+that fills every section is held against a kept one, for a fixture pack with the block and for one without."""
 
 import json
 import os
@@ -21,14 +21,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
 KEPT = json.load(open(os.path.join(ROOT, "tests", "contract", "standup-sections.json"), encoding="utf-8"))
 HEADS = [
-    "Testings:",
-    "Developments:",
-    "PR reviews:",
+    "Tested:",
+    "Developed:",
+    "Reviewed:",
     "Dependency bumps:",
-    "Tickets created:",
+    "Created:",
     "Closed:",
     "Also:",
-    "Waiting on colleagues:",
+    "Waiting on others:",
 ]
 
 
@@ -53,30 +53,39 @@ def _heads(lines) -> list:
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_pack_without_the_block_gets_the_note_it_always_got(pack_file):
+def test_a_pack_gets_the_note_its_own_headings_spell_and_the_kernels_without_any(pack_file):
     pack = load(pack_file)
     name = os.path.basename(os.path.dirname(pack_file))
-    assert "standup" not in pack
+    written = yaml.safe_load(open(pack_file, encoding="utf-8")).get("standup")
+    assert (pack_file == PACKS[0]) == bool(written), "one fixture pack words its note and the other names nothing"
     assert _lines(pack, "md") == KEPT[name]["md"] and _lines(pack, "slack") == KEPT[name]["slack"]
-    assert _heads(KEPT[name]["md"]) == HEADS, "the kept note has a line under every section"
-    assert "Opened PRs:" in KEPT[name]["md"] and "Merged:" in KEPT[name]["md"]
+    heads = _heads(KEPT[name]["md"])
+    assert len(heads) == len(HEADS), "the kept note has a line under every section"
+    assert "Merged:" in KEPT[name]["md"]
     assert any(line.startswith("- Review: ") for line in KEPT[name]["md"]) and any(
         line.startswith("- Test: ") for line in KEPT[name]["md"]
     )
-    assert standup_note.labels(pack) == standup_note.LABELS and standup_note.order(pack) == list(standup_note.ORDER)
-    assert standup_note.chat_file(pack) == "standup.slack" == standup_note.chat_file(None)
+    assert standup_note.order(pack) == list(standup_note.ORDER)
+    if written:
+        assert standup_note.labels(pack) == {**standup_note.LABELS, **written["sections"]} and heads != HEADS
+        assert written["sections"]["opened"] in KEPT[name]["md"]
+        assert standup_note.chat_file(pack) == written["chat_file"] != standup_note.chat_file(None)
+    else:
+        assert standup_note.labels(pack) == standup_note.LABELS and heads == HEADS and "Opened:" in KEPT[name]["md"]
+        assert standup_note.chat_file(pack) == "standup.chat" == standup_note.chat_file(None)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_block_that_writes_out_todays_words_changes_nothing(pack_file, tmp_path, monkeypatch):
+def test_a_block_that_writes_out_the_kernels_words_changes_nothing(pack_file, tmp_path, monkeypatch):
+    plain = _with(pack_file, tmp_path / "plain", monkeypatch, {})
     pack = _with(
         pack_file,
         tmp_path,
         monkeypatch,
-        {"sections": dict(standup_note.LABELS), "order": list(standup_note.ORDER), "chat_file": "standup.slack"},
+        {"sections": dict(standup_note.LABELS), "order": list(standup_note.ORDER), "chat_file": "standup.chat"},
     )
-    name = os.path.basename(os.path.dirname(pack_file))
-    assert _lines(pack, "md") == KEPT[name]["md"] and _lines(pack, "slack") == KEPT[name]["slack"]
+    assert _lines(pack, "md") == _lines(plain, "md") and _lines(pack, "slack") == _lines(plain, "slack")
+    assert _heads(_lines(pack)) == HEADS and standup_note.chat_file(pack) == standup_note.chat_file(plain)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -87,19 +96,19 @@ def test_a_heading_is_the_packs_a_section_left_out_keeps_its_own_and_an_empty_on
         pack_file,
         tmp_path,
         monkeypatch,
-        {"sections": {"testings": "Tested:", "opened": "Opened:", "also": "", "merged": " ", "closed": None}},
+        {"sections": {"testings": "Checked:", "opened": "Sent:", "also": "", "merged": " ", "closed": None}},
     )
     lines = _lines(pack)
     assert _heads(lines) == [
-        "Tested:",
-        "Developments:",
-        "PR reviews:",
+        "Checked:",
+        "Developed:",
+        "Reviewed:",
         "Dependency bumps:",
-        "Tickets created:",
+        "Created:",
         "Closed:",
-        "Waiting on colleagues:",
+        "Waiting on others:",
     ]
-    assert "Opened:" in lines and "Opened PRs:" not in lines
+    assert "Sent:" in lines and "Opened:" not in lines
     assert "Merged:" not in lines and not any(
         "api#6 merged](" in line and not line.startswith("- Test") for line in lines
     ), "a hidden half takes its lines with it"
@@ -113,10 +122,10 @@ def test_a_heading_is_the_packs_a_section_left_out_keeps_its_own_and_an_empty_on
         and not ("api#6 merged](" in line and not line.startswith("- Test"))
     ]
     both = _with(pack_file, tmp_path / "b", monkeypatch, {"sections": {"opened": "", "merged": ""}})
-    assert "Developments:" not in _heads(_lines(both)), "a section with both halves hidden has nothing to print"
+    assert "Developed:" not in _heads(_lines(both)), "a section with both halves hidden has nothing to print"
     hidden = _with(pack_file, tmp_path / "c", monkeypatch, {"sections": {"developments": ""}})
-    assert "Opened PRs:" not in _lines(hidden) and _heads(_lines(hidden)) == [
-        head for head in HEADS if head != "Developments:"
+    assert "Opened:" not in _lines(hidden) and _heads(_lines(hidden)) == [
+        head for head in HEADS if head != "Developed:"
     ]
 
 
@@ -126,9 +135,9 @@ def test_the_sections_are_printed_in_the_packs_order_and_one_left_out_is_not_pri
     for fmt, mark in (("md", "**"), ("slack", "*")):
         lines = _lines(pack, fmt)
         assert [line.strip("*") for line in lines if line.startswith(mark) and line.endswith(mark)] == [
-            "Waiting on colleagues:",
-            "Developments:",
-            "Testings:",
+            "Waiting on others:",
+            "Developed:",
+            "Tested:",
         ]
         assert lines[-1] != ""
     empty = _with(pack_file, tmp_path / "e", monkeypatch, {"order": []})
@@ -139,7 +148,7 @@ def test_the_sections_are_printed_in_the_packs_order_and_one_left_out_is_not_pri
 def test_the_chat_formatted_note_is_written_to_and_sent_from_the_file_the_pack_names(
     bare, pack_file, tmp_path, monkeypatch
 ):
-    pack = _with(pack_file, tmp_path, monkeypatch, {"chat_file": "standup.chat"})
+    pack = _with(pack_file, tmp_path, monkeypatch, {"chat_file": "standup.txt"})
     built = {
         "markdown": "**note**\n",
         "slack": "*note*\n",
@@ -154,8 +163,8 @@ def test_the_chat_formatted_note_is_written_to_and_sent_from_the_file_the_pack_n
     monkeypatch.setattr(standup_note, "draft", lambda pack, since, until: built)
     ops.standup_draft(pack)
     folder = platform_dir()
-    assert open(os.path.join(folder, "standup.chat"), encoding="utf-8").read() == "*note*\n"
-    assert not os.path.exists(os.path.join(folder, "standup.slack")) and os.path.isfile(
+    assert open(os.path.join(folder, "standup.txt"), encoding="utf-8").read() == "*note*\n"
+    assert not os.path.exists(os.path.join(folder, "standup.chat")) and os.path.isfile(
         os.path.join(folder, "standup.md")
     )
     from cockpitlib import notify

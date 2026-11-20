@@ -152,7 +152,7 @@ def test_a_pull_request_card_puts_the_checkout_back_in_lane_mode(env, pack_file,
     from cockpitlib.acts import session_open, treat_pr
     from cockpitlib.worktree import _checkout
 
-    ticket = f"{pack['jira_project']}-8944"
+    ticket = f"{pack['tracker']['project']}-8944"
     assert session_open(pack, 1, ticket).startswith("session")
     folder = _checkout(ticket, name)
 
@@ -287,7 +287,7 @@ def test_a_worktree_branches_from_the_fresh_base_and_carries_the_repos_setup(env
     git("commit", "-qam", "two", cwd=other_clone)
     git("push", "-q", "origin", "main", cwd=other_clone)
     fresh = git("rev-parse", "HEAD", cwd=other_clone)
-    ticket = f"{pack['jira_project']}-170"
+    ticket = f"{pack['tracker']['project']}-170"
     folder = add(ticket, repo["name"], pack["branch_prefix"], str(source), base="main", setup=repo)
     assert folder == dest(ticket, repo["name"])
     assert git("rev-parse", "HEAD", cwd=folder) == fresh
@@ -298,7 +298,7 @@ def test_a_worktree_branches_from_the_fresh_base_and_carries_the_repos_setup(env
     # --from starts at that ref instead.
     old = git("rev-parse", "HEAD~0", cwd=source)
     other = add(
-        f"{pack['jira_project']}-171",
+        f"{pack['tracker']['project']}-171",
         repo["name"],
         pack["branch_prefix"],
         str(source),
@@ -309,7 +309,7 @@ def test_a_worktree_branches_from_the_fresh_base_and_carries_the_repos_setup(env
     assert git("rev-parse", "HEAD", cwd=other) == old
     with pytest.raises(CockpitError, match="no ref nope"):
         add(
-            f"{pack['jira_project']}-172",
+            f"{pack['tracker']['project']}-172",
             repo["name"],
             pack["branch_prefix"],
             str(source),
@@ -317,16 +317,23 @@ def test_a_worktree_branches_from_the_fresh_base_and_carries_the_repos_setup(env
             setup=repo,
         )
     with pytest.raises(CockpitError, match="no trunk-x to branch from"):
-        add(f"{pack['jira_project']}-173", repo["name"], pack["branch_prefix"], str(source), base="trunk-x", setup=repo)
+        add(
+            f"{pack['tracker']['project']}-173",
+            repo["name"],
+            pack["branch_prefix"],
+            str(source),
+            base="trunk-x",
+            setup=repo,
+        )
     # A branch the human has checked out is taken under the repo's own suffix; without one it is refused.
-    held = f"{pack['jira_project']}-174"
+    held = f"{pack['tracker']['project']}-174"
     git("checkout", "-qb", f"{pack['branch_prefix']}/{held}")
     lane = add(held, repo["name"], pack["branch_prefix"], str(source), base="main", setup=repo)
     assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=lane) == f"{pack['branch_prefix']}/{held}{own['suffix']}"
-    git("checkout", "-qb", f"{pack['branch_prefix']}/{pack['jira_project']}-175")
+    git("checkout", "-qb", f"{pack['branch_prefix']}/{pack['tracker']['project']}-175")
     with pytest.raises(CockpitError, match="set branch_suffix_when_held"):
         add(
-            f"{pack['jira_project']}-175",
+            f"{pack['tracker']['project']}-175",
             repo["name"],
             pack["branch_prefix"],
             str(source),
@@ -335,7 +342,7 @@ def test_a_worktree_branches_from_the_fresh_base_and_carries_the_repos_setup(env
         )
     with pytest.raises(CockpitError, match="after_add sh -c exit 3"):
         add(
-            f"{pack['jira_project']}-176",
+            f"{pack['tracker']['project']}-176",
             repo["name"],
             pack["branch_prefix"],
             str(source),
@@ -357,7 +364,7 @@ def test_worktree_add_checks_the_ticket_branch_out_beside_the_repo(env, pack_fil
     assert pack["runtime"] == "worktree"
     with pytest.raises(PackError, match="^runtime$"):
         _runtime({"runtime": "side"})
-    with pytest.raises(PackError, match="^runtime: the mounted runtime was removed; use worktree$"):
+    with pytest.raises(PackError, match="^runtime$"):
         _runtime({"runtime": "mounted"})
     for accepted in ({}, {"runtime": ""}, {"runtime": None}):  # absent means worktree and is left absent
         _runtime(accepted)
@@ -420,7 +427,7 @@ def test_open_ide_finds_the_ticket_of_any_pane_and_says_when_it_has_no_worktree(
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-1601"
+    ticket = f"{pack['tracker']['project']}-1601"
     repo = pack["repos"]["repos"][0]["name"]
     made = create(pack, ticket, "tracker-comment", "c", "note", {"body": f"hello {pack['name']}"})
     client = _client()
@@ -440,7 +447,7 @@ def test_open_ide_finds_the_ticket_of_any_pane_and_says_when_it_has_no_worktree(
         opened["path"].endswith(f"ide-{ticket}.json")
         and json.load(open(opened["path"], encoding="utf-8"))["worktrees"][0]["repo"] == repo
     )
-    other = f"{pack['jira_project']}-1602"
+    other = f"{pack['tracker']['project']}-1602"
     filed = client.post(
         "/open-ide", json={"ticket": other, "file": "/x/intent.json"}
     ).json()  # a file opens whatever the worktrees

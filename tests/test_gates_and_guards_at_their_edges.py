@@ -283,7 +283,7 @@ def test_the_plan_gate_opens_only_on_the_human_s_go_after_the_plan(env, pack_fil
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-901"
+    ticket = f"{pack['tracker']['project']}-901"
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready", body="Plan gate: human\n")
     now = time.time()
     _comment(pack["board"], card, "human", "Human: go", at=now - 600)  # an earlier, unrelated question
@@ -313,7 +313,7 @@ def test_an_in_tool_advisor_line_recorded_after_the_go_does_not_hold_the_plan(en
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-912"
+    ticket = f"{pack['tracker']['project']}-912"
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready", body="Plan gate: human\n")
     writes = BoardWrites(pack["board"])
     writes.block(card, "plan ready: the outline is in the plan, waiting for plan ok")
@@ -348,7 +348,7 @@ def test_an_outside_review_s_go_never_starts_a_rework(env, pack_file, monkeypatc
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-902"
+    ticket = f"{pack['tracker']['project']}-902"
     started = plugin_api.start_card("review", ticket, pack=pack)
     assert OUTSIDE_GO in show(ticket)
     archive_card(pack, started["card_id"])
@@ -368,7 +368,7 @@ def test_a_re_review_that_starts_no_card_keeps_the_human_s_review(bare, pack_fil
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-903"
+    ticket = f"{pack['tracker']['project']}-903"
     record = {
         "ticket": ticket,
         "repo": "api",
@@ -397,7 +397,7 @@ def test_the_bump_guard_reads_the_batch_as_the_sequence_does(env, pack_file):
     from cockpitlib.outbox import _bump_push_problems as problems
 
     pack = load(pack_file)
-    project = pack["jira_project"]
+    project = pack["tracker"]["project"]
     weekly = {
         **pack,
         "forge": {**(pack.get("forge") or {}), "bump_push_prefix": "dependabot/", "bump_batch": "{project}-{week}"},
@@ -423,7 +423,7 @@ def test_a_pack_writes_its_own_re_review_job(env, pack_file, monkeypatch, tmp_pa
     )
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
-    ticket = f"{pack['jira_project']}-904"
+    ticket = f"{pack['tracker']['project']}-904"
     record = pr_watch.normal(
         {
             "ticket": ticket,
@@ -442,7 +442,7 @@ def test_a_pack_writes_its_own_re_review_job(env, pack_file, monkeypatch, tmp_pa
 
     body = next(item for item in board_cards(pack["board"]) if item["id"] == card)["body"]
     assert "Load `local-review`; diff ddddddddd..ccccccccc on api#9" in body and "pr-review" not in body
-    assert "Load skill `pr-review`" in pr_watch.REREVIEW_JOB
+    assert "skill" not in pr_watch.REREVIEW_JOB and "git diff {since}..{head}" in pr_watch.REREVIEW_JOB
     with pytest.raises(PackError, match="rereview_job"):
         load(
             _copy_pack(
@@ -460,7 +460,7 @@ def test_intake_s_outline_keeps_its_sections_and_plan_words_refuse_what_they_can
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-905"
+    ticket = f"{pack['tracker']['project']}-905"
     init(ticket, "", "go")
     init(
         ticket, f"# Plan {ticket}\n\nthe outline\n\n## Scope\n\nthe api\n\n## Steps\n\n1. add it\n", "go", outline=True
@@ -484,7 +484,7 @@ def test_a_denied_privileged_login_does_not_come_back_until_the_lane_asks_again(
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     pack = {**pack, "privileged": {**(pack.get("privileged") or {}), "environment": "staging"}}
-    ticket = f"{pack['jira_project']}-906"
+    ticket = f"{pack['tracker']['project']}-906"
     card = place_card(pack["board"], f"{ticket}: test", "tester-1", "ready")
     asked = "PRIVILEGED LOGIN NEEDED · staging · open the admin page · the row needs it"
     assert lend.ask(asked)
@@ -545,7 +545,7 @@ def test_a_refusal_row_without_a_card_is_shown_and_an_amend_settles_only_its_own
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-907"
+    ticket = f"{pack['tracker']['project']}-907"
     refusals.record(ticket, "tracker-comment", "", "human", "the human's own act")  # no card: shown all the same
     assert [row["type"] for row in refusals.unresolved(pack)] == ["tracker-comment"]
     refusals.record(
@@ -577,7 +577,7 @@ def test_a_blocked_card_never_reads_the_human_s_answer_as_its_question(env, pack
     from tests.support.boards import put_card, raw
 
     pack = load(pack_file)
-    card = put_card(pack["board"], f"{pack['jira_project']}-908: work", "worker-1", "triage")
+    card = put_card(pack["board"], f"{pack['tracker']['project']}-908: work", "worker-1", "triage")
     _comment(pack["board"], card, "worker-1", "which repo holds the schema?", at=time.time() - 60)
     _comment(pack["board"], card, "human", "Human: go")
     connection = raw(pack["board"])
@@ -626,7 +626,7 @@ def test_ci_retries_a_failed_notify_and_an_answered_attempt_is_handled(env, pack
     monkeypatch.setattr("cockpitlib.notify.notify", lambda *a, **k: {"ok": True, "out": "sent"})
     assert ci_watch._announce({}, "T-1", "a" * 40, "failed") is True
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-909"
+    ticket = f"{pack['tracker']['project']}-909"
     # no card could be made (a halted ticket): the failure stays the human's row
     ci_watch._write(
         ci_watch.record_path(ticket, "api", "b" * 40), {"state": "failed", "cards": {"1-1": ""}, "sha": "b" * 40}
@@ -653,7 +653,7 @@ def test_an_upload_names_a_ticket_never_a_path_and_keeps_both_files_of_one_name(
     data = base64.b64encode(b"hello").decode()
     assert client.post("/upload", json={"ticket": "../../etc", "name": "x.txt", "b64": data}).status_code == 400
     assert client.post("/upload", json={"ticket": "T-1", "name": "x.txt", "b64": "not base64!"}).status_code == 400
-    ticket = f"{pack['jira_project']}-910"
+    ticket = f"{pack['tracker']['project']}-910"
     first = client.post("/upload", json={"ticket": ticket, "name": "x.txt", "b64": data}).json()["path"]
     second = client.post("/upload", json={"ticket": ticket, "name": "x.txt", "b64": data}).json()["path"]
     assert first != second and os.path.isfile(first) and os.path.isfile(second) and first.startswith(qa())
@@ -680,7 +680,7 @@ def test_a_ticket_owed_its_done_row_is_asked_again_and_never_gets_a_second_row(b
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-911"
+    ticket = f"{pack['tracker']['project']}-911"
     pr_watch._write(
         pr_watch.record_path(ticket, "api", 12),
         {
@@ -720,8 +720,9 @@ def test_discovery_finds_a_hand_opened_pr_unless_its_branch_is_known_or_the_ack_
     from cockpitlib import pr_watch
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = {**load(pack_file), "forge": {"discover_prs": True}}
-    ticket = f"{pack['jira_project']}-913"
+    pack = load(pack_file)
+    pack = {**pack, "forge": {"org": pack["forge"]["org"], "discover_prs": True}}
+    ticket = f"{pack['tracker']['project']}-913"
     pr_watch._write(
         pr_watch.record_path(ticket, "api", 40), {"ticket": ticket, "repo": "api", "number": 40, "head": "work/one"}
     )
@@ -782,7 +783,7 @@ def test_a_redo_with_skill_hold_with_a_rework_carries_the_skill(bare, pack_file,
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-914"
+    ticket = f"{pack['tracker']['project']}-914"
     intent = outbox.create(pack, ticket, "ticket-done", "worker-1", "x", {})
     seen = {}
     monkeypatch.setattr("cockpitlib.gate.return_intent", lambda *a, **k: seen.update(k) or {"status": "returned"})

@@ -254,7 +254,7 @@ def test_a_quota_wall_holds_the_providers_seats_until_reset_with_one_inbox_row(e
 
     judged, worked = _providers(pack)
     now = time.time()
-    ticket = f"{pack['jira_project']}-71"
+    ticket = f"{pack['tracker']['project']}-71"
     walled = place_card(pack["board"], f"{ticket}: worker", "worker-1", "ready")
     analyst = place_card(pack["board"], f"{ticket}: analyst", "analyst", "ready")
     reviewer = place_card(pack["board"], f"{ticket}: review", "reviewer", "ready")
@@ -287,7 +287,8 @@ def test_a_quota_wall_holds_the_providers_seats_until_reset_with_one_inbox_row(e
     refused = client.post("/kickoff", json={"ticket": "TASK-100", "mode": "analyst", "prompt": "why"})
     assert refused.status_code == 409 and f"provider {worked} limit reached; held until " in refused.json()["detail"]
     other = client.post(
-        "/kickoff", json={"ticket": f"{pack['jira_project']}-72", "mode": "intake", "prompt": "the report is wrong"}
+        "/kickoff",
+        json={"ticket": f"{pack['tracker']['project']}-72", "mode": "intake", "prompt": "the report is wrong"},
     )
     assert "limit reached" not in other.text
     # a second wall on the same provider extends the hold: still one row

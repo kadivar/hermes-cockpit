@@ -64,7 +64,7 @@ def test_the_egress_hook_refuses_a_write_outside_the_lane_tree(env, pack_file, m
 
     from cockpitlib.paths import qa
 
-    inside = os.path.join(qa(), f"{pack['jira_project']}-1045", "note.md")
+    inside = os.path.join(qa(), f"{pack['tracker']['project']}-1045", "note.md")
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     blocked = hook("write_file", {"file_path": "/tmp/outside.txt", "contents": pack["name"]})
     assert blocked["action"] == "block"

@@ -59,7 +59,7 @@ def test_intake_finish_writes_the_proposal_and_blocks_for_go(env, pack_file, mon
     write_ticket(1, "")
     with pytest.raises(CockpitError, match="no decision"):
         require_decision(ticket)
-    blocked = client.post("/kickoff", json={"ticket": ticket, "mode": "worker"})
+    blocked = client.post("/kickoff", json={"ticket": ticket, "mode": "rework"})
     assert blocked.status_code == 409 and "waiting for go" in blocked.text
     assert client.post("/answer", json={"id": card, "text": "go"}).status_code == 200
     plan = show(ticket)
@@ -129,7 +129,9 @@ def test_over_budget_refuses_kickoff_and_names_the_window_or_the_spend(env, pack
     assert state["window"]["name"] == f"session {pack['name']}" and state["window"]["resets_in"].endswith("d")
     assert {window["name"] for window in state["windows"]} == {f"session {pack['name']}", "one model"}
     os.remove(os.path.join(watch_dir(), "plan-windows.json"))
-    refused = client.post("/kickoff", json={"mode": "intake", "ticket": f"{pack['jira_project']}-41", "prompt": "go"})
+    refused = client.post(
+        "/kickoff", json={"mode": "intake", "ticket": f"{pack['tracker']['project']}-41", "prompt": "go"}
+    )
     assert refused.status_code == 409 and f"session {pack['name']}" in refused.json()["detail"]
     caps = client.get("/capacity").json()
     assert caps["dev"] == 0 and caps["review"] == 0 and f"session {pack['name']}" in caps["why"]
@@ -285,7 +287,7 @@ def test_go_with_changes_keeps_every_section_and_append_stamps_one_heading(env, 
     other = _other(pack)
     from cockpitlib.plan import CHANGES, append, decided, init, plan_path, sections, show
 
-    ticket = f"{pack['jira_project']}-77"
+    ticket = f"{pack['tracker']['project']}-77"
     with pytest.raises(CockpitError, match=f"no plan for {ticket}"):
         append(ticket, "Delivered", "x")
     init(ticket, f"# Plan {pack['name']}\n\nscope {pack['name']}\n\n## Steps\n\n1. build", "go")
@@ -308,7 +310,7 @@ def test_go_with_changes_keeps_every_section_and_append_stamps_one_heading(env, 
     assert sections(ticket) == ["Tested", "Notes"]
     append(ticket, "Notes", "c")
     assert show(ticket).count("## Tested") == 1 and "a\n\nb" in show(ticket)
-    fresh = f"{pack['jira_project']}-78"
+    fresh = f"{pack['tracker']['project']}-78"
     init(fresh, "", "go")
     assert show(fresh).startswith(f"# Plan {fresh}") and sections(fresh) == ["Decision"]
 
@@ -337,7 +339,7 @@ def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failu
     cfg = pack["advisor"]
     assert set(cfg["checkpoints"]["C0"]["answers"]) != set(other["advisor"]["checkpoints"]["C0"]["answers"])
     assert "advisor" not in seats_from(pack)  # a command or an in-tool advisor needs no seat
-    ticket = f"{pack['jira_project']}-81"
+    ticket = f"{pack['tracker']['project']}-81"
     init(ticket, f"plan {pack['name']}", "go")
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
     with pytest.raises(CockpitError, match="no checkpoint C9"):
@@ -395,7 +397,7 @@ def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failu
         with pytest.raises(CockpitError, match="advisor limit: 3 calls"):
             advise(pack, "C0", ticket=ticket)
         assert main(["advise", "C0", "--ticket", ticket]) == 1
-        ticket2 = f"{pack['jira_project']}-82"
+        ticket2 = f"{pack['tracker']['project']}-82"
         monkeypatch.setenv("ACME_ADVICE", "fail")
         failed = advise(pack, "C0", ticket=ticket2)
         assert failed["ok"] is False and "acme advisor offline" in failed["reason"]
@@ -486,7 +488,7 @@ def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_p
 
     assert chain(pack) != chain(other)
     repos = [repo["name"] for repo in pack["repos"]["repos"]][:2]
-    ticket = f"{pack['jira_project']}-91"
+    ticket = f"{pack['tracker']['project']}-91"
     breakdown = {
         "repos": [
             {"repo": repos[0], "slot": "1", "prs": ["#4"], "plan_gate": "human"},
@@ -546,7 +548,7 @@ def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_p
     monkeypatch.delenv("HERMES_KANBAN_TASK")
     breakdown_file = tmp_path / "breakdown.json"
     breakdown_file.write_text(json.dumps({"repos": [{"repo": repos[0]}]}), encoding="utf-8")
-    second = f"{pack['jira_project']}-92"
+    second = f"{pack['tracker']['project']}-92"
     init(second, "plan", "go")
     assert main(["flow", "decompose", second, str(breakdown_file)]) == 0
     assert len(json.loads(capsys.readouterr().out)["cards"]) == per_repo
@@ -583,7 +585,7 @@ def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_p
     assert (
         client.post("/kickoff", json={"ticket": ticket, "mode": "rework", "repos": [repos[0]]}).status_code == 409
     )  # a rework is open
-    third = f"{pack['jira_project']}-93"
+    third = f"{pack['tracker']['project']}-93"
     init(third, "plan", "go")
     closing = BoardWrites(pack["board"])
     for card in board_cards(pack["board"]):
@@ -624,7 +626,7 @@ def test_the_advisor_and_plan_gate_read_damaged_records_as_empty(env, pack_file,
     from cockpitlib.advise import _folder, _run, calls
     from cockpitlib.plan_gate import said_ok
 
-    ticket = f"{pack['jira_project']}-95"
+    ticket = f"{pack['tracker']['project']}-95"
     os.makedirs(_folder(ticket), exist_ok=True)
     open(os.path.join(_folder(ticket), "calls.jsonl"), "w", encoding="utf-8").write('{bad\n[1]\n{"checkpoint": "C0"}\n')
     assert calls(ticket) == [{"checkpoint": "C0"}]

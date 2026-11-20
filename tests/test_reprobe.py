@@ -35,7 +35,7 @@ def _unreadable(monkeypatch, pack_file, number):
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     name = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-{number}"
+    ticket = f"{pack['tracker']['project']}-{number}"
     worktree_add(pack, ticket, name)
     branch = f"{pack['branch_prefix']}/{ticket}"
     with monkeypatch.context() as patched:

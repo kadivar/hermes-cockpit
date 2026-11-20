@@ -17,7 +17,6 @@ import os
 
 from . import trackers
 from .errors import CockpitError
-from .pack import tracker_project, tracker_url
 from .store import dump_json
 from .trackers.command import CommandTracker  # noqa: F401 - imported from here by code and tests from before the package
 from .trackers.jira import MOVE_THROUGH_TRIES, ConnectorTracker, JiraTracker, adf, adf_count, adf_text  # noqa: F401 - the same
@@ -25,21 +24,15 @@ from .trackers.jira import MOVE_THROUGH_TRIES, ConnectorTracker, JiraTracker, ad
 
 def _config(pack) -> dict:
     tracker = dict((pack or {}).get("tracker") or {})
-    for field, other in (("url", tracker_url), ("project", tracker_project)):
-        if not tracker.get(field):  # a key written with no value is an absent key, never the text "None"
-            tracker[field] = other(pack) or ""
+    for field in ("url", "project"):
+        tracker[field] = tracker.get(field) or ""  # a key written with no value is an absent key, never the text "None"
     tracker["url"] = str(tracker["url"]).rstrip("/")
     return tracker
 
 
-# jira is the kind's documented name and rest another name it is accepted under; this module's callers know both as "rest"
-REST_KINDS = ("rest", "jira")
-
-
 def tracker_kind(config) -> str:
     """connector unless the pack says otherwise; a pack that only names its command keeps meaning the command."""
-    kind = trackers.kind_of(config)
-    return "rest" if kind in REST_KINDS else kind
+    return trackers.kind_of(config)
 
 
 def _made(pack, config, *more):

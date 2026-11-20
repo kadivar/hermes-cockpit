@@ -1,13 +1,12 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Cron scripts find cockpit without PATH, and state-commit writes local commits only."""
+"""Cron scripts find cockpit without PATH, and the workspace watch writes local commits only."""
 
 import json
 import os
 import subprocess
 
 from cockpitlib.pack import load
-from cockpitlib.setup import _crons, retire_named, retired_job_ids
 from cockpitlib.state_commit import state_commit
 from tests.support.boards import put_card
 
@@ -151,50 +150,6 @@ def test_a_pack_with_no_branch_does_not_commit(env):
         ["git", "-C", root, "status", "--porcelain"], check=True, capture_output=True, text=True
     ).stdout
     assert "hermes/" in status
-
-
-def test_retired_cron_name_and_stale_script(env, monkeypatch):
-    home = str(env["home"])
-    assert retired_job_ids(os.path.join(home, "missing.json")) == []
-    path = os.path.join(home, "cron", "jobs.json")
-    os.makedirs(os.path.dirname(path))
-    open(path, "w", encoding="utf-8").write("{")
-    assert retired_job_ids(path) == []
-    open(path, "w", encoding="utf-8").write("[]")
-    assert retired_job_ids(path) == []
-    open(path, "w", encoding="utf-8").write(
-        json.dumps(
-            {"jobs": [{"name": "rc-watch", "id": "abc"}, {"name": "ci-watch", "id": "def"}, {"name": "rc-watch"}]}
-        )
-    )
-    calls = []
-
-    def runner(argv):
-        calls.append(argv)
-
-    assert retire_named(home, runner) == ["abc"]
-    assert calls == [["hermes", "cron", "remove", "abc"]]
-    scripts = os.path.join(home, "scripts")
-    os.makedirs(scripts, exist_ok=True)
-    open(os.path.join(scripts, "rc-watch.sh"), "w", encoding="utf-8").write("old\n")
-    open(os.path.join(scripts, "state-commit.sh"), "w", encoding="utf-8").write("old\n")
-    assert os.path.basename(_crons()) == "scripts"
-    assert not os.path.isfile(os.path.join(scripts, "rc-watch.sh"))
-    assert not os.path.isfile(os.path.join(scripts, "state-commit.sh"))
-    assert os.path.isfile(os.path.join(scripts, "base-watch.sh"))
-    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
-    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: "")
-    from cockpitlib.setup import _retire_crons
-
-    _retire_crons()
-    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: "/bin/hermes")
-
-    def _run(*_args, **_kwargs):
-        calls.append("ran")
-
-    monkeypatch.setattr("cockpitlib.setup.subprocess.run", _run)
-    _retire_crons()
-    assert "ran" in calls
 
 
 def test_the_entry_points_run_on_a_bare_path(env):

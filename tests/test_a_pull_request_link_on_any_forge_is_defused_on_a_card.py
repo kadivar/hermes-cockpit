@@ -39,11 +39,12 @@ def test_a_link_of_the_file_backed_forge_is_defused(bare, pack_file, monkeypatch
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
     assert (
-        kanban.defuse_pr_links(f"opened local://{pack['github_org']}/{repo}/pull/3 today", pack)
+        kanban.defuse_pr_links(f"opened local://{pack['forge']['org']}/{repo}/pull/3 today", pack)
         == f"opened {repo}#3 today"
     )
     assert (
-        kanban.defuse_pr_links(f"local://{pack['github_org']}/{repo}", pack) == f"local://{pack['github_org']}/{repo}"
+        kanban.defuse_pr_links(f"local://{pack['forge']['org']}/{repo}", pack)
+        == f"local://{pack['forge']['org']}/{repo}"
     )
 
 

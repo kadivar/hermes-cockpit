@@ -42,7 +42,7 @@ Desktop's packages itself.
 - Nothing is looser: no check, path, approval or refusal becomes weaker than it is today.
 - Generic names only: no adopter, company, product, person, host, real ticket key or AI vendor in code, comments, docs or tests.
 - Existing packs behave as before: a new pack key's absence means exactly today's behaviour.
-- Aliases, never renames: a public name (key, verb, flag, intent type, route, record file) gains a new spelling and keeps the old one.
+- One name for one thing: a public name (key, verb, flag, intent type, route, record file) has one spelling. A rename changes it everywhere in one change and is listed in the changelog; no alias is kept.
 - Records on disk stay readable; none is rewritten to a new shape.
 - Every behaviour has a test, named as a sentence, run over both fixture packs where a pack matters (`tests/support/both_packs.py`).
 - No issues: a bug report is a pull request that adds one failing test under `tests/reports/`.

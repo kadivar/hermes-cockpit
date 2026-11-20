@@ -23,7 +23,7 @@ def _forge(answers, waits, tmp_path, now=1000.0):
         code, out, err = answers[min(len(calls), len(answers)) - 1]
         return subprocess.CompletedProcess(argv, code, out, err)
 
-    forge = Forge({"github_org": "acme"}, runner=runner)
+    forge = Forge({"forge": {"org": "acme"}}, runner=runner)
     forge.pause = waits.append
     forge.clock = lambda: now
     forge._pause_file = lambda: str(tmp_path / "watch" / "forge-pause.json")

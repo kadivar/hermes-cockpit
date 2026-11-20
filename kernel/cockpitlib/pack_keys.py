@@ -5,8 +5,7 @@
 Nothing here checks a pack: pack.load and its validators do that, and this table only describes what they accept and
 what the readers do with an absent value. A path is dotted; `*` stands for a name the pack chooses and `[]` for each
 item of a list. A default is a literal, a Ref to the constant the reader itself uses (resolved on use, so this module
-imports nothing), or a Key: the other pack key whose value stands in. `aliases` on an entry are the older spellings of
-that key, each with an entry of its own: a pack may use either, for good.
+imports nothing), or a Key: the other pack key whose value stands in.
 """
 
 PACK, REPOS, SKILLS, EGRESS = "pack.yaml", "repos.yaml", "skills.yaml", "egress.yaml"
@@ -61,7 +60,7 @@ _MISSING = object()
 
 
 def _k(path, kind, doc, example=_MISSING, *, file=PACK, default=_MISSING, **more) -> dict:
-    entry = {"path": path, "file": file, "type": kind, "doc": doc, "aliases": ()}
+    entry = {"path": path, "file": file, "type": kind, "doc": doc}
     if example is not _MISSING:
         entry["example"] = example
     if default is not _MISSING:
@@ -80,30 +79,6 @@ _SEATS = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "ad
 _TOP = (
     _k("name", "str", "The pack's name, which `pack check` prints and the pages show.", "example", required=True),
     _k("board", "str", "The Hermes kanban board every card of this pack lives on.", "example", required=True),
-    _k(
-        "github_org",
-        "str",
-        "An accepted older spelling of forge.org: the forge organisation the pack's repos live under.",
-        "example-org",
-        required=True,
-    ),
-    _k(
-        "jira_url",
-        "url",
-        "An accepted older spelling of tracker.url: the tracker's base URL, where a ticket's link starts and whose host "
-        "is a tracker host for the fence.",
-        "https://tracker.example.test",
-        required=True,
-        security=True,
-    ),
-    _k(
-        "jira_project",
-        "str",
-        "An accepted older spelling of tracker.project: the tracker project key new tickets and the bump batch's "
-        "ticket are made under.",
-        "TASK",
-        required=True,
-    ),
     _k(
         "ticket_pattern",
         "regex",
@@ -305,9 +280,9 @@ _TOP = (
         "finding_labels",
         "list",
         "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; "
-        "an empty list, like a value that is no list, means the kernel's own tags.",
+        "with none, as with a value that is no list, only a suggestion block asks for work.",
         ["B", "Q"],
-        default=Ref("pr_watch:DEFAULT_TAGS"),
+        default=[],
         when=NOT_LIST,
         site="pr_watch._tag_pattern",
     ),
@@ -540,9 +515,6 @@ _TOP = (
         "time",
         "When the standup note is drafted; also the start of its window when no standup_window is set.",
         11,
-        default=Key("standup_hour"),
-        when=NONE,
-        site="window.pack_standup",
     ),
     _k(
         "hours.standup_window",
@@ -599,7 +571,6 @@ _TOP = (
         when=FALSY,
         site="ops._once",
     ),
-    _k("standup_hour", "time", "The older spelling of hours.standup, read when hours names no standup time.", 11),
     _k(
         "standup_enabled",
         "bool",
@@ -626,7 +597,7 @@ _TOP = (
         "str",
         "The standup note's heading for tickets tested for someone else; empty hides the section.",
         "Tested:",
-        default="Testings:",
+        default="Tested:",
         when=NONE,
     ),
     _k(
@@ -634,7 +605,7 @@ _TOP = (
         "str",
         "The standup note's heading for the human's own tickets with a push or a pull request; empty hides the section.",
         "Built:",
-        default="Developments:",
+        default="Developed:",
         when=NONE,
     ),
     _k(
@@ -642,7 +613,7 @@ _TOP = (
         "str",
         "The standup note's heading for the opened half of the developments; empty hides the section.",
         "Opened:",
-        default="Opened PRs:",
+        default="Opened:",
         when=NONE,
     ),
     _k(
@@ -658,7 +629,7 @@ _TOP = (
         "str",
         "The standup note's heading for pull requests reviewed; empty hides the section.",
         "Reviewed:",
-        default="PR reviews:",
+        default="Reviewed:",
         when=NONE,
     ),
     _k(
@@ -674,7 +645,7 @@ _TOP = (
         "str",
         "The standup note's heading for tracker tickets created; empty hides the section.",
         "Tickets opened:",
-        default="Tickets created:",
+        default="Created:",
         when=NONE,
     ),
     _k(
@@ -698,7 +669,7 @@ _TOP = (
         "str",
         "The standup note's heading for what waits on a colleague; empty hides the section.",
         "Waiting on others:",
-        default="Waiting on colleagues:",
+        default="Waiting on others:",
         when=NONE,
     ),
     _k(
@@ -919,7 +890,7 @@ _TOP = (
     _k(
         "testflow.test_run_posts",
         "str",
-        "A Test Run report needs a Test kickoff and the human's go.",
+        "A test report needs a test kickoff and the human's go.",
         "kickoff",
         enum=("kickoff",),
         security=True,
@@ -927,7 +898,7 @@ _TOP = (
     _k(
         "testflow.attach",
         "str",
-        "A Test Run results post attaches the failed rows' screenshots and videos only.",
+        "A test report's results post attaches the failed rows' screenshots and videos only.",
         "failed",
         enum=("failed",),
     ),
@@ -1210,14 +1181,20 @@ _TOP = (
         "The helpers file beside pack.yaml: the dev stack, tunnels and services started from one place.",
         "helpers.yaml",
     ),
-    _k("tracker", "map", "The tracker cockpit writes to and how it signs in.", {"kind": "connector"}, security=True),
+    _k(
+        "tracker",
+        "map",
+        "The tracker cockpit writes to and how it signs in.",
+        {"kind": "connector", "url": "https://tracker.example.test", "project": "TASK"},
+        required=True,
+        security=True,
+    ),
     _k(
         "tracker.kind",
         "str",
-        "How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name "
-        "for it), the pack's command, tickets kept in files (local), or the issues of the pack's forge (github-issues).",
+        "How the tracker is reached: Hermes's connector, Jira's REST API (jira), the pack's command, tickets kept in files (local), or the issues of the pack's forge (github-issues).",
         "jira",
-        enum=("connector", "rest", "jira", "command", "local", "github-issues"),
+        enum=("connector", "jira", "command", "local", "github-issues"),
         default=Ref("trackers:DEFAULT"),
         cases=(("tracker.command", TRUTHY, "command"),),
         when=FALSY,
@@ -1227,25 +1204,18 @@ _TOP = (
     _k(
         "tracker.url",
         "url",
-        "The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack "
-        "gives it here or as jira_url.",
+        "The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence. A tracker "
+        "whose tickets are pages of the forge needs none.",
         "https://tracker.example.test",
-        default=Key("jira_url"),
-        when=FALSY,
-        site="tracker._config",
+        required=True,
         security=True,
-        aliases=("jira_url",),
     ),
     _k(
         "tracker.project",
         "str",
-        "The tracker project key new tickets and the bump batch's ticket are made under; a pack gives it here "
-        "or as jira_project.",
+        "The tracker project key new tickets and the bump batch's ticket are made under.",
         "TASK",
-        default=Key("jira_project"),
-        when=FALSY,
-        site="tracker._config",
-        aliases=("jira_project",),
+        required=True,
     ),
     _k(
         "tracker.auth_env",
@@ -1358,8 +1328,10 @@ _TOP = (
     _k(
         "forge",
         "map",
-        "Who the human is on the forge and how reviews and bumps are handled there.",
-        {"human_login": "example-dev"},
+        "The forge the pack's repos live on: their organisation, who the human is there and how reviews and bumps "
+        "are handled.",
+        {"org": "example-org", "human_login": "example-dev"},
+        required=True,
     ),
     _k(
         "forge.kind",
@@ -1394,12 +1366,9 @@ _TOP = (
     _k(
         "forge.org",
         "str",
-        "The forge organisation the pack's repos live under; a pack gives it here or as github_org.",
+        "The forge organisation the pack's repos live under.",
         "example-org",
-        default=Key("github_org"),
-        when=FALSY,
-        site="forges/github.GitHubForge.__init__",
-        aliases=("github_org",),
+        required=True,
     ),
     _k(
         "forge.human_login",
@@ -1780,7 +1749,7 @@ _TOP = (
         "The end of a branch name the diff pane takes off to find the remote branch, for a repo that "
         "names no branch_suffix_when_held; empty for none.",
         "-held",
-        default=Ref("diffs:LEGACY_HELD_SUFFIX"),
+        default="",
         when=NONE,
     ),
     _k(
@@ -2302,9 +2271,9 @@ _MIGRATE = _in(
         "records.watch_id_prefixes",
         "map",
         "How an earlier pipeline wrote a comment id in a watch record: its prefix, and which of "
-        "inline:, issue: or review: it stands for; an empty map means no such record is left.",
+        "inline:, issue: or review: it stands for; without it no such record is expected.",
         {"rc": "inline:"},
-        default=Ref("pr_watch:LEGACY_IDS"),
+        default={},
         when=NONE,
         open=True,
     ),
@@ -2352,7 +2321,6 @@ _MIGRATE = _in(
 
 ENTRIES = (*_TOP, *_REPOS, *_SKILLS, *_EGRESS, *_STAGING, *_HELPERS, *_ACCOUNTS, *_MIGRATE)
 _BY_KEY = {(entry["file"], entry["path"]): entry for entry in ENTRIES}
-_SPELLED = {(entry["file"], alias): entry for entry in ENTRIES for alias in entry["aliases"]}
 
 
 def entries(file: str = "") -> tuple:
@@ -2363,11 +2331,6 @@ def entries(file: str = "") -> tuple:
 def label(entry) -> str:
     """How a key is named outside its file: bare for pack.yaml, <file>:<path> for a companion file."""
     return entry["path"] if entry["file"] == PACK else f"{entry['file']}:{entry['path']}"
-
-
-def spelling_of(name: str):
-    """The entry a key is an older spelling of, or None for a key that is no alias."""
-    return _SPELLED.get(split(name))
 
 
 def split(name: str) -> tuple:

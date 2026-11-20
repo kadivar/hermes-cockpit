@@ -337,19 +337,19 @@ var endorserOf = (r) => r && r.endorsed && r.endorsed.by || "gatekeeper";
 import { useState as useState20, useEffect as useEffect12 } from "react";
 
 // src/lib/packwords.js
-var RUN_NAMES = { title: "Test Run", results: "test-results.md", evidence: "evidences", plan: "test-scenarios.md" };
+var RUN_NAMES = { title: "Test run", results: "test-results.md", evidence: "evidence", plan: "test-plan.md" };
 var runNames = (names) => ({ ...RUN_NAMES, ...Object.fromEntries(Object.entries(names || {}).filter(([k, v]) => k in RUN_NAMES && typeof v === "string" && v)) });
 var escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 var evidenceRel = (rel, evidence) => String(rel).replace(new RegExp("^\\.?\\/?" + escapeRe(evidence) + "\\/"), "");
 var HINTS = {
-  "bumps_tab": "Bumps \u2192 reviewer (organize-bumps on a repo)",
-  "review": "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review \u2192 judge \u2192 moderate) against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that.",
-  "bumps": "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), and the approval once CI is green \u2014 every write comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself.",
-  "rereview": "the reviewer lane runs your pr-review skill's open verify on your threads (sufficient / insufficient / deferred), reviews only the diff since your last review with local-review and finding-moderation, and writes one review intent for your publish",
-  "bumps_start": "Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to publish. Dismiss what a colleague takes."
+  "bumps_tab": "Bumps \u2192 reviewer",
+  "review": "The reviewer checks each PR head out in a worktree, reviews it against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that.",
+  "bumps": "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which; every write it then prepares comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself.",
+  "rereview": "the reviewer lane checks whether each of your threads was answered, reviews only the diff since your last review, and writes one review intent for your publish",
+  "bumps_start": "Nothing has started. Pick the batch and Start: a reviewer card works through it, and every write comes back here for you to publish. Dismiss what a colleague takes."
 };
 var hintsOf = (hints) => ({ ...HINTS, ...Object.fromEntries(Object.entries(hints || {}).filter(([k, v]) => k in HINTS && typeof v === "string" && v)) });
-var JIRA_KINDS = ["jira", "rest", "connector"];
+var JIRA_KINDS = ["jira", "connector"];
 var trackerWord = (kind) => JIRA_KINDS.includes(kind) ? "Jira" : "Tracker";
 var TOOL_PROFILE = "claude";
 var MODEL_PREFIX = "claude-";
@@ -561,7 +561,7 @@ function DiffFile({ f, repoDir, ticket, startOpen }) {
     ))) : null
   );
 }
-var baseCommits = (data) => data.commits_base || data.commits_rc || [];
+var baseCommits = (data) => data.commits_base || [];
 function DiffView({ data, onFetch }) {
   const codeFirst = (fs) => [...fs.filter((f) => !isTestFile(f.path)), ...fs.filter((f) => isTestFile(f.path))];
   const files = useMemo2(() => codeFirst(parseDiff(data.diff)), [data.diff]);
@@ -734,7 +734,7 @@ function Run({ run, ticket, onView, selected, names }) {
       "div",
       { className: "flex items-center gap-2 px-2 py-1 text-xs cursor-pointer", onClick: () => setOpen(!open), style: { background: "rgba(127,127,127,.08)" } },
       h("span", null, open ? "\u25BE" : "\u25B8"),
-      h("span", { className: "font-medium" }, run.name.replace("test_run_", named.title + " ")),
+      h("span", { className: "font-medium" }, run.name),
       r ? h("span", { style: sub, title: r.date_detail || "" }, r.date || "") : h("span", { style: sub }, "no " + named.results),
       counts ? h(Counts, { c: counts, total: r.rows.length }) : null,
       h("span", { className: "ml-auto", style: sub }, `${run.files.length} files \xB7 ${media.length} media`),
@@ -3503,7 +3503,7 @@ function BlockedCard({ c, refresh }) {
           { className: "flex flex-wrap items-center gap-2" },
           primary(
             onlyShots(c) ? "Send back: take the screenshots" : "Send back: finish those rows",
-            () => send(onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(", ")} first (a screenshot from your browser_exec session, copied to evidences/), then ask for the review again` : `finish rows ${rowsOf(c).join(", ")} first: a run with blocked or not-run rows is not finished, so it is not ready for review`),
+            () => send(onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(", ")} first (a screenshot from your browser_exec session, copied to the run's evidence folder), then ask for the review again` : `finish rows ${rowsOf(c).join(", ")} first: a run with blocked or not-run rows is not finished, so it is not ready for review`),
             { bg: "var(--ui-danger, #d33)" }
           ),
           onlyShots(c) ? primary("go without screenshots", () => send("go without screenshots: the text evidence is accepted for this run"), { title: "accept this run as it is: the text evidence stands for these rows, the results post may follow", bg: "var(--ui-success, #2a9d5c)" }) : null
@@ -6421,7 +6421,7 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
     { className: "flex flex-col gap-2 border-b px-3 py-2 text-xs", style: { borderColor: "var(--ui-accent)" } },
     h("div", { className: "flex items-center gap-2" }, h("div", { className: "font-medium" }, "Kick off"), tabs(mode, setMode, [...kickoffTabs(info.hints), ...added.map((m) => [m.mode, m.label])])),
     mode === "test" ? h("div", { className: "flex items-center gap-2" }, h("span", { style: sub }, "where"), tabs(env, setEnv, envs.map((e) => [e.name, e.slot ? `${e.name} (a slot of this machine)` : `${e.name} (test accounts)`]))) : null,
-    h("div", { style: sub }, mode === "intake" ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + " and describe it; intake proposes the ticket too." : mode === "test" ? !slotted ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.' : `A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket's worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.` : mode === "review" ? hintsOf(info.hints).review : mode === "bumps" ? hintsOf(info.hints).bumps : plugged ? plugged.text || plugged.label : "The analyst answers with evidence from code, staging and logs (read-only). Its answer and the files it wrote come to the Inbox as a row: reopen, rework or kick off with them in one click, ask for a patch plan, or dismiss."),
+    h("div", { style: sub }, mode === "intake" ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + " and describe it; intake proposes the ticket too." : mode === "test" ? !slotted ? 'A tester stakes out the test report comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.' : `A tester stakes out the test report comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket's worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.` : mode === "review" ? hintsOf(info.hints).review : mode === "bumps" ? hintsOf(info.hints).bumps : plugged ? plugged.text || plugged.label : "The analyst answers with evidence from code, staging and logs (read-only). Its answer and the files it wrote come to the Inbox as a row: reopen, rework or kick off with them in one click, ask for a patch plan, or dismiss."),
     h(
       "div",
       { className: "flex gap-2" },

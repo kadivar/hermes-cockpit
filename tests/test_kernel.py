@@ -111,10 +111,10 @@ def test_capacity_patch_testflow_health_settings():
     )
     assert rows[0]["resolve"] and rows[1]["leave_open"] and not rows[2]["reply"]
     assert leave_open({"type": "Code"}, True) is True
-    table = [{"n": 1, "result": "✅ Pass", "evidence": "evidences/1.png"}, {"n": 2, "result": "", "evidence": ""}]
+    table = [{"n": 1, "result": "✅ Pass", "evidence": "evidence/1.png"}, {"n": 2, "result": "", "evidence": ""}]
     assert unfinished(table) == ["2·open"]
-    assert banner([{"n": 1, "result": "❌ Fail", "evidence": "evidences/1.png"}]) == "Tested and Not Ok"
-    assert banner([{"n": 1, "result": "✅ Pass", "evidence": "evidences/1.png"}]) == "Tested and Ok"
+    assert banner([{"n": 1, "result": "❌ Fail", "evidence": "evidence/1.png"}]) == "Failed"
+    assert banner([{"n": 1, "result": "✅ Pass", "evidence": "evidence/1.png"}]) == "Passed"
     assert reason(None) == "no successful run yet"
     assert reason({"ok": True}) == ""
     assert "timed out" in reason({"ok": False, "output": "timed out"})
@@ -1004,8 +1004,9 @@ def test_a_seat_file_cockpit_cannot_read_is_still_given_the_plugin(env, tmp_path
     assert _settings_of("- one\n- two\n") == ["one", "two"]
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
-    text = (copied / "pack.yaml").read_text(encoding="utf-8")
-    (copied / "pack.yaml").write_text(text.split("seat_config:")[0], encoding="utf-8")
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    raw.pop("seat_config")
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
     assert "seat_config" not in load(str(copied / "pack.yaml"))
 
 
@@ -1276,8 +1277,8 @@ def test_staging_write_parsing_and_testflow_shape(env, tmp_path, monkeypatch):
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     text = (copied / "pack.yaml").read_text(encoding="utf-8")
-    line = 'testflow:\n  never_write: ["/billing/"]\n  run_dir: "pass-{n:02d}"\n'
-    assert line in text
+    line = re.search(r"^testflow:\n(?:  .*\n)+", text, re.M).group(0)  # the whole block, whatever keys it has
+    assert line.startswith('testflow:\n  never_write: ["/billing/"]\n  run_dir: "pass-{n:02d}"\n')
     for new, message in (
         ("testflow: []\n", "testflow takes never_write, run_dir and review_mark"),
         ("testflow:\n  mood: x\n", "testflow takes never_write, run_dir and review_mark"),

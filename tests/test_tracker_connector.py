@@ -17,7 +17,7 @@ from cockpitlib.pack import load
 from cockpitlib.tracker import CommandTracker, ConnectorTracker, JiraTracker, tracker_for
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PACK = {"jira_url": "https://acme.atlassian.net", "jira_project": "TASK", "tracker": {}}
+PACK = {"tracker": {"url": "https://acme.atlassian.net", "project": "TASK"}}
 
 
 class FakeJira:
@@ -87,13 +87,13 @@ def tools(fake):
 
 def test_the_kind_picks_the_tracker_and_the_connector_is_the_default():
     assert isinstance(tracker_for(PACK), ConnectorTracker)
-    for kind in ("rest", "jira"):
-        made = tracker_for({**PACK, "tracker": {"kind": kind}})
+    for kind in ("jira",):
+        made = tracker_for({"tracker": {**PACK["tracker"], "kind": kind}})
         assert isinstance(made, JiraTracker) and not isinstance(made, ConnectorTracker), kind
-    assert isinstance(tracker_for({**PACK, "tracker": {"command": ["tickets"]}}), CommandTracker), (
+    assert isinstance(tracker_for({"tracker": {**PACK["tracker"], "command": ["tickets"]}}), CommandTracker), (
         "a command alone still means it"
     )
-    assert tracker_for({**PACK, "tracker": {"connector": "jira_cloud"}}).connector == "jira_cloud"
+    assert tracker_for({"tracker": {**PACK["tracker"], "connector": "jira_cloud"}}).connector == "jira_cloud"
 
 
 def test_a_transition_goes_through_the_connector_and_is_read_back():
@@ -240,19 +240,19 @@ def test_the_child_runs_the_connector_dispatch_on_hermess_interpreter(env, monke
 
 
 def acme_copy(folder, line):
-    """The acme pack with its tracker's `kind: rest` line replaced by `line` (empty: the default kind)."""
+    """The acme pack with its tracker's `kind: jira` line replaced by `line` (empty: the default kind)."""
     folder = folder / "packs" / "acme"  # where the pack's @skills resolves, as the fixtures' copies do
     shutil.copytree(os.path.join(ROOT, "packs", "acme"), folder)
     path = folder / "pack.yaml"
     text = path.read_text(encoding="utf-8")
-    kind = next(row for row in text.splitlines(keepends=True) if row.startswith("  kind: rest"))
+    kind = next(row for row in text.splitlines(keepends=True) if row.startswith("  kind: jira"))
     path.write_text(text.replace(kind, line, 1), encoding="utf-8")
     return path
 
 
 def test_the_pack_says_which_tracker_and_connector(bare, tmp_path):
     for line, message in (
-        ("  kind: carrier-pigeon\n", "tracker.kind is one of connector, rest, jira, command"),
+        ("  kind: carrier-pigeon\n", "tracker.kind is one of connector, jira, command"),
         ("  connector: Jira Cloud!\n", "tracker.connector names a Hermes connector"),
     ):
         path = acme_copy(tmp_path / f"p{len(message)}", line)

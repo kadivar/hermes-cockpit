@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""finding_labels is a list of short tags. A pack that wrote something else has always loaded, and still does, read
-exactly as before; doctor now says so in a warning, which fails nothing."""
+"""finding_labels is a list of short tags, and a pack that names none has none. A pack that wrote something else
+loads and is read as written; doctor says so in a warning, which fails nothing."""
 
 import os
 import shutil
@@ -15,7 +15,7 @@ from cockpitlib.pack import load
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
 STARTER = os.path.join(ROOT, "starter")
-OWN_TAGS = "|".join(pr_watch.DEFAULT_TAGS)
+NO_TAGS = None  # a pack with no tags is read by a pattern no line matches
 
 
 def _with(pack_file, tmp_path, value) -> dict:
@@ -27,14 +27,20 @@ def _with(pack_file, tmp_path, value) -> dict:
     return load(str(folder / "pack.yaml"))
 
 
-def _tags(pack) -> str:
-    return pr_watch._tag_pattern(pack).pattern.rsplit("(?:", 2)[1].rsplit(")", 1)[0]
+def _tags(pack):
+    pattern = pr_watch._tag_pattern(pack)
+    if pattern is pr_watch.NO_TAG:
+        assert not pattern.search("B: a finding\nQ: a question\n")
+        return NO_TAGS
+    return pattern.pattern.rsplit("(?:", 2)[1].rsplit(")", 1)[0]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_no_shipped_pack_sets_the_key_and_none_is_warned(pack_file):
+def test_a_shipped_pack_names_its_tags_or_has_none_and_neither_is_warned(pack_file):
     pack = load(pack_file)
-    assert "finding_labels" not in pack and pr_watch.finding_labels_problem(pack) == "" and _tags(pack) == OWN_TAGS
+    named = pack.get("finding_labels")
+    assert (pack_file == PACKS[0]) == bool(named), "one fixture pack names its tags and the other has none"
+    assert pr_watch.finding_labels_problem(pack) == "" and _tags(pack) == ("|".join(named) if named else NO_TAGS)
     for base, _dirs, files in os.walk(STARTER):
         for name in files:
             if name.endswith(".yaml"):
@@ -47,22 +53,26 @@ def test_no_shipped_pack_sets_the_key_and_none_is_warned(pack_file):
     "value, tags, said",
     [
         (["B", "Q"], "B|Q", ""),
-        ([], OWN_TAGS, ""),
-        (None, OWN_TAGS, ""),
-        ("B, Q", OWN_TAGS, "is str 'B, Q', not a list, so the kernel's own tags (B, CS, Q, PP, NTH) are used"),
-        ({"B": "blocker"}, OWN_TAGS, "is dict"),
-        (7, OWN_TAGS, "is int '7', not a list"),
+        ([], NO_TAGS, ""),
+        (None, NO_TAGS, ""),
+        (
+            "B, Q",
+            NO_TAGS,
+            "is str 'B, Q', not a list, so no tag marks a finding (only a suggestion block asks for work)",
+        ),
+        ({"B": "blocker"}, NO_TAGS, "is dict"),
+        (7, NO_TAGS, "is int '7', not a list"),
         (["B", 7], "B|7", "has an item that is not a tag: '7'"),
         (["B", ""], "B|", "has an item that is not a tag: ''"),
         (["B", " Q"], r"B|\ Q", "has an item that is not a tag: ' Q'"),
-        (["a tag far too long to be one"], None, "(a tag is a text of 1 to 16 characters"),
+        (["a tag far too long to be one"], "skip", "(a tag is a text of 1 to 16 characters"),
     ],
 )
 def test_a_value_of_another_shape_loads_and_is_read_as_before_and_doctor_says_what_it_is(
     env, pack_file, tmp_path, value, tags, said
 ):
     pack = _with(pack_file, tmp_path, value)  # it loads, whatever the shape
-    if tags is not None:
+    if tags != "skip":
         assert _tags(pack) == tags
     problem = pr_watch.finding_labels_problem(pack)
     assert (said in problem and problem != "") if said else problem == ""
@@ -81,7 +91,8 @@ def test_a_value_of_another_shape_loads_and_is_read_as_before_and_doctor_says_wh
 
 def test_the_registry_says_what_an_empty_list_means():
     entry = pack_keys.find("finding_labels")
-    assert entry["when"] == pack_keys.NOT_LIST and "an empty list" in entry["doc"]
+    assert entry["when"] == pack_keys.NOT_LIST and "only a suggestion block asks for work" in entry["doc"]
+    assert pack_keys.default_of(entry) == []
     assert (
         pack_keys.defaulted(entry, True, [])
         and pack_keys.defaulted(entry, True, "B")

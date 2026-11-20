@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A pack may word a test report its own way (testflow.title, testflow.banners) and name a run's files its own way
 (testflow.evidence_dir, plan_file, results_file). The report is written and read back by the same words. A pack that
-sets none of them is read by the kernel's own, exactly as before the keys existed."""
+sets none of them is read by the kernel's own."""
 
 import os
 import shutil
@@ -61,63 +61,78 @@ def _post(body, **payload) -> dict:
     return {"type": "tracker-comment", "ticket": TICKET, "payload": {"body": body, **payload}}
 
 
-@pytest.mark.parametrize("pack_file", PACKS)
-def test_a_pack_that_sets_none_of_them_is_read_by_the_kernels_own_words(bare, pack_file, monkeypatch):
+def test_a_pack_that_sets_none_of_them_is_read_by_the_kernels_own_words(bare, monkeypatch):
+    pack_file = PACKS[1]  # the fixture pack that names none of them
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     assert not set(pack["testflow"]) & set(OWN)
-    assert test_flow.title(pack) == test_flow.title(None) == "Test Run"
+    assert test_flow.title(pack) == test_flow.title(None) == "Test run"
     assert (
         test_flow.banners(pack)
         == test_flow.banners(None)
-        == {"ok": "Tested and Ok", "not_ok": "Tested and Not Ok", "in_progress": "In progress"}
+        == {"ok": "Passed", "not_ok": "Failed", "in_progress": "In progress"}
     )
     assert (test_flow.evidence_dir(pack), test_flow.plan_file(pack), test_flow.results_file(pack)) == (
-        "evidences",
-        "test-scenarios.md",
+        "evidence",
+        "test-plan.md",
         "test-results.md",
     )
-    assert test_flow.BANNERS == ("Tested and Not Ok", "Tested and Ok", "In progress")
-    passed = [{"n": 1, "result": "✅ Pass", "evidence": "evidences/1.png"}]
-    failed = [*passed, {"n": 2, "result": "❌ Fail", "evidence": "evidences/2.png"}]
+    assert test_flow.BANNERS == ("Failed", "Passed", "In progress")
+    passed = [{"n": 1, "result": "✅ Pass", "evidence": "evidence/1.png"}]
+    failed = [*passed, {"n": 2, "result": "❌ Fail", "evidence": "evidence/2.png"}]
     for rows, said in (
-        (passed, "Tested and Ok"),
-        (failed, "Tested and Not Ok"),
+        (passed, "Passed"),
+        (failed, "Failed"),
         ([{"n": 1, "result": "Not run"}], "In progress"),
         ([{"n": 1, "result": "✅ Pass", "evidence": "proof/1.png"}], "In progress"),
     ):
         assert test_flow.banner(rows) == test_flow.banner(rows, pack) == said
-    assert test_flow.complete(failed) == test_flow.complete(failed, pack) == "Tested and Not Ok"
+    assert test_flow.complete(failed) == test_flow.complete(failed, pack) == "Failed"
     for payload, final in (
-        ({"body": "h2. Test Run 1\nTested and Ok"}, True),
-        ({"body": "## Test Run\nTested and Not Ok"}, True),
-        ({"body": "Tested and Ok", "probe_title": "Test Run"}, True),
-        ({"body": "Tested and Ok", "comment_from": "TASK-100/001"}, True),
-        ({"body": "Test Run\nIn progress"}, False),
-        ({"body": "Test Runner\nTested and Ok"}, False),
-        ({"body": "Check report\nPassed", "probe_title": "Check report"}, False),
+        ({"body": "h2. Test run 1\nPassed"}, True),
+        ({"body": "## Test run\nFailed"}, True),
+        ({"body": "Passed", "probe_title": "Test run"}, True),
+        ({"body": "Passed", "comment_from": "TASK-100/001"}, True),
+        ({"body": "Test run\nIn progress"}, False),
+        ({"body": "Test runner\nPassed"}, False),
+        ({"body": "Check report\nAll good", "probe_title": "Check report"}, False),
     ):
         assert test_flow.results_post(payload) is test_flow.results_post(payload, pack) is final, payload
     _run(pack, _table(pack, "✅ Pass", "❌ Fail"), ("1-shot.png", "2-shot.png"))
-    assert test_flow.post_problems(pack, _post("Test Run\nTested and Ok")) == [
-        "the post says 'Tested and Ok' but the rows call for 'Tested and Not Ok'"
+    assert test_flow.post_problems(pack, _post("Test run\nPassed")) == [
+        "the post says 'Passed' but the rows call for 'Failed'"
     ]
-    assert test_flow.post_problems(pack, _post("Test Run\nTested and Not Ok")) == []
+    assert test_flow.post_problems(pack, _post("Test run\nFailed")) == []
     assert (
-        test_flow.post_problems(pack, _post("Test Run\nIn progress"))
+        test_flow.post_problems(pack, _post("Test run\nIn progress"))
         == []
-        == test_flow.post_problems(pack, _post("Passed with failures"))
+        == test_flow.post_problems(pack, _post("Done with failures"))
     )
     shown = qa_view.ticket(TICKET, pack)
     assert shown["names"] == {
-        "title": "Test Run",
+        "title": "Test run",
         "results": "test-results.md",
-        "evidence": "evidences",
-        "plan": "test-scenarios.md",
+        "evidence": "evidence",
+        "plan": "test-plan.md",
     }
     assert [file["rel"] for file in shown["runs"][0]["files"]] == ["1-shot.png", "2-shot.png"] and shown["runs"][0][
         "results"
     ]["rows"]
+
+
+def test_a_fixture_pack_that_names_its_own_words_is_read_by_them(bare, monkeypatch):
+    pack_file = PACKS[0]
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    written = yaml.safe_load(open(pack_file, encoding="utf-8"))["testflow"]
+    assert test_flow.title(pack) == written["title"] != test_flow.title(None)
+    assert test_flow.banners(pack) == {**test_flow.banners(None), **written["banners"]} != test_flow.banners(None)
+    assert (test_flow.evidence_dir(pack), test_flow.plan_file(pack)) == (written["evidence_dir"], written["plan_file"])
+    assert written["review_mark"] != test_flow.REVIEW_MARK
+    rows = [{"n": 1, "result": "✅ Pass", "evidence": f"{written['evidence_dir']}/1.png"}]
+    assert test_flow.banner(rows, pack) == written["banners"]["ok"] and test_flow.banner(rows) == "In progress"
+    post = _post(f"{written['title']}\n{written['banners']['ok']}")
+    assert test_flow.results_post(post["payload"], pack) is True and test_flow.results_post(post["payload"]) is False
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -233,8 +248,8 @@ def test_a_reader_that_is_handed_no_pack_reads_the_bound_ones_names(bare, pack_f
         ({"plan_file": ".."}, "testflow.plan_file is one file or folder name"),
         ({"results_file": ""}, "testflow.results_file is one file or folder name"),
         ({"results_file": 3}, "testflow.results_file is one file or folder name"),
-        ({"plan_file": "notes.md", "results_file": "notes.md"}, "must be three names (evidences, notes.md, notes.md)"),
-        ({"results_file": "test-scenarios.md"}, "must be three names"),
+        ({"plan_file": "notes.md", "results_file": "notes.md"}, ", notes.md, notes.md)"),
+        ({"evidence_dir": "proof", "plan_file": "proof"}, "must be three names (proof, proof, test-results.md)"),
         ({"heading": "x"}, "testflow takes never_write, run_dir and review_mark"),
     ],
 )
@@ -262,13 +277,13 @@ def test_a_key_named_with_no_value_and_a_partial_banner_map_keep_the_kernels_wor
             "results_file": None,
         },
     )
-    assert test_flow.title(pack) == "Test Run" and test_flow.banners(pack) == {
+    assert test_flow.title(pack) == "Test run" and test_flow.banners(pack) == {
         "ok": "Passed",
-        "not_ok": "Tested and Not Ok",
+        "not_ok": "Failed",
         "in_progress": "In progress",
     }
     assert (test_flow.evidence_dir(pack), test_flow.plan_file(pack), test_flow.results_file(pack)) == (
-        "evidences",
-        "test-scenarios.md",
+        "evidence",
+        "test-plan.md",
         "test-results.md",
     )

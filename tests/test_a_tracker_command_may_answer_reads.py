@@ -27,7 +27,8 @@ def _command_pack(tmp_path, pack_file, command, **more) -> str:
     folder = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
     shutil.copytree(os.path.dirname(pack_file), folder)
     raw = yaml.safe_load((folder / "pack.yaml").read_text(encoding="utf-8"))
-    raw["tracker"] = {"command": command, **more}
+    named = {key: raw["tracker"][key] for key in ("url", "project")}
+    raw["tracker"] = {**named, "command": command, **more}
     (folder / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return str(folder / "pack.yaml")
 
@@ -151,9 +152,9 @@ def test_the_comment_watch_works_for_a_command_that_reads_and_stays_off_for_one_
     file = _command_pack(tmp_path / "reads", pack_file, [STARTER], reads=["comments", "me", "status"])
     monkeypatch.setenv("COCKPIT_PACK", file)
     pack = load(file)
-    ticket = f"{pack['jira_project']}-1"
+    ticket = f"{pack['tracker']['project']}-1"
     made = tracker.tracker_for(pack)
-    assert made.create({"payload": {"summary": "One", "project": pack["jira_project"]}}, {})[2] == {"key": ticket}
+    assert made.create({"payload": {"summary": "One", "project": pack["tracker"]["project"]}}, {})[2] == {"key": ticket}
     made.comment({"ticket": ticket, "payload": {"body": "Tested and Ok."}}, {})
     card = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready")
     create(pack, ticket, "ticket-done", card, "test run finished", {"numbers": ["3"]})
@@ -173,7 +174,7 @@ def test_the_comment_watch_works_for_a_command_that_reads_and_stays_off_for_one_
     assert out["read"] == [ticket] and len(out["notes"]) == 1 and tracker_watch._state()["me"] == "me"
     row = tracker_watch.rows()[0]
     assert (row["comment"], row["kind"], row["author"], row["text"]) == ("3", "new", "ann", "Still broken for me.")
-    assert row["url"] == f"{pack['jira_url'].rstrip('/')}/browse/{ticket}"
+    assert row["url"] == f"{pack['tracker']['url'].rstrip('/')}/browse/{ticket}"
     assert standup_note._statuses(pack, [ticket]) == {ticket: "To Do"}
     # the same command in a pack that names no reads: watched as before, which is not at all
     file = _command_pack(tmp_path / "writes", pack_file, [STARTER])

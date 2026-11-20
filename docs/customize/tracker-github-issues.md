@@ -96,7 +96,7 @@ when you give none).
 
 ```sh
 cockpit pack check                         # the pack loads: tracker.repo names a repo of repos.yaml
-cockpit outbox new GH-12 tracker-comment --card t_1 --summary "say it is tested" --issue GH-12 --body "Tested and Ok."
+cockpit outbox new GH-12 tracker-comment --card t_1 --summary "say it is tested" --issue GH-12 --body "Tested: it works."
 cockpit publish --id GH-12/001-tracker-comment --dry-run     # what would be sent; the issue is read, nothing is written
 ```
 
