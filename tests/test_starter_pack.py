@@ -358,7 +358,15 @@ def test_without_the_starter_the_pack_names_cockpits_own_skill_only(machine, cap
     assert (
         set(map(tuple, pack["skills"]["kickoff"].values())) == {("cockpit:outbox",)} and pack["skills"]["intent"] == {}
     )
-    assert sorted(os.listdir(machine["pack"])) == ["egress.yaml", "pack.yaml", "repos.yaml", "skills", "skills.yaml"]
+    assert sorted(os.listdir(machine["pack"])) == [
+        ".gitignore",
+        "egress.yaml",
+        "pack.local.example.yaml",
+        "pack.yaml",
+        "repos.yaml",
+        "skills",
+        "skills.yaml",
+    ]
     assert (
         pack["tracker"] == {"url": "https://tracker.example.test", "project": "TASK"} and "seat_config" not in pack
     )  # no kind: the connector

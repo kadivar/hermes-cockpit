@@ -147,7 +147,9 @@ def test_write_makes_the_pack_then_the_binding_and_says_what_is_next(machine, ca
         told["written"] is True and told["production"] == "none" and told["refused"] == "" and told["tracker"] == "jira"
     )
     assert sorted(os.path.relpath(path, told["pack"]) for path in told["files"]) == [
+        ".gitignore",
         "egress.yaml",
+        "pack.local.example.yaml",
         "pack.yaml",
         "repos.yaml",
         "skills.yaml",
@@ -155,7 +157,9 @@ def test_write_makes_the_pack_then_the_binding_and_says_what_is_next(machine, ca
         "staging.yaml",
     ]
     assert sorted(_tree(machine["pack"])) == [
+        ".gitignore",
         "egress.yaml",
+        "pack.local.example.yaml",
         "pack.yaml",
         "repos.yaml",
         "skills",

@@ -474,6 +474,18 @@ def test_a_soul_names_the_readers_home(bare, home, pack_file, tmp_path, monkeypa
         assert f"Your own notes are under {home}/notes." in text and "{{HOME}}" not in text
 
 
+def test_init_writes_an_example_of_the_local_file_and_keeps_the_real_one_out_of_version_control(home, tmp_path):
+    from cockpitlib import scaffold
+
+    assert scaffold.PERSONAL_FILES[".gitignore"].splitlines() == [pack_local.LOCAL_FILE]
+    example = scaffold.PERSONAL_FILES["pack.local.example.yaml"]
+    assert "# forge_login: your-login" in example and '# checkouts: "{home}/src"' in example
+    (tmp_path / pack_local.LOCAL_FILE).write_text(example, encoding="utf-8")
+    assert pack_local.values(str(tmp_path)) == {}  # copied as it is, it sets nothing and is a valid local file
+    (tmp_path / pack_local.LOCAL_FILE).write_text(example.replace("# forge_login", "forge_login"), encoding="utf-8")
+    assert pack_local.values(str(tmp_path)) == {"forge_login": "your-login"}
+
+
 @pytest.mark.parametrize("personal", PACKS, indirect=True)
 def test_a_snapshot_for_a_replay_holds_the_local_file_with_the_pack(personal, tmp_path):
     from scripts.replay_support import tool

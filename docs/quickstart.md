@@ -63,7 +63,9 @@ Then write it:
 
 It writes `<workspace>/cockpit-pack/`: `pack.yaml`, `repos.yaml`, `skills.yaml`, `egress.yaml`, `staging.yaml` when you
 named an origin, and the `skills/`, `souls/` and `bin/` of the [starter pack](../starter/README.md). Every key is
-written under its one-sentence meaning. The pack is built beside its place, loaded and checked there, and moved in;
+written under its one-sentence meaning. Beside them it writes `pack.local.example.yaml` and a `.gitignore` naming
+`pack.local.yaml`: the file for what differs between two people who share the pack
+([personal values](customize/personal-values.md)). The pack is built beside its place, loaded and checked there, and moved in;
 only then is the workspace bound in `~/.hermes/cockpit.yaml`. It never replaces a file: a `cockpit-pack/` that is there
 and not empty is refused, and so is a Hermes home that names no provider. Writing is a human's act: a lane's call is
 refused.

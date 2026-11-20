@@ -7,6 +7,11 @@ is, how your team works, and what no lane may reach. This folder is the material
 copies are yours: edit them, delete what you do not use, add your own. Nothing reads this folder after the copy, and
 an update of cockpit never touches a pack.
 
+`cockpit init` also writes `pack.local.example.yaml` beside the new pack's `pack.yaml`, and a `.gitignore` naming
+`pack.local.yaml`. That file is where each person who shares the pack keeps what is theirs (a login, a folder under
+their home): a pack file asks for a value as `{local.<name>}`, and `{home}` is the home folder. There is no such file in
+this folder because it is not a pack; `docs/customize/personal-values.md` has the recipe.
+
 That is also why no file here carries a copyright header: a header would put this project's name on a file that
 becomes yours. And it is why this folder, alone in the repository, is under the 0BSD licence (`LICENSES/0BSD.txt`;
 `REUSE.toml` at the root says so) and not under the project's own: 0BSD lets you use, change and pass on a copy

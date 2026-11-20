@@ -46,6 +46,20 @@ INTENT_SKILLS = {
     "tracker-comment": ("tracker-notes",),
 }
 PLACEHOLDER_MODEL = "set-a-model"
+# Written beside the pack's own files: the example of a personal-values file, and the line that keeps the real one out
+# of version control (pack_local).
+PERSONAL_FILES = {
+    "pack.local.example.yaml": (
+        "# Personal values: what differs between two people who share this pack.\n"
+        "# Copy this file to pack.local.yaml (.gitignore keeps that one out of version control) and set your own.\n"
+        "# A pack file asks for a value as {local.<name>}; {home} is your home folder and needs no line here.\n"
+        "# `cockpit pack check` names a value a pack file asks for and pack.local.yaml does not set.\n"
+        "\n"
+        "# forge_login: your-login\n"
+        '# checkouts: "{home}/src"\n'
+    ),
+    ".gitignore": "pack.local.yaml\n",
+}
 REMOTE = re.compile(
     r"^(?:[a-z+]+://)?(?:[^@/]+@)?(?P<host>[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,})(?::\d+)?[:/](?P<org>[^/:]+(?:/[^/]+)*)/(?P<name>[^/]+?)(?:\.git)?/?$"
 )
@@ -514,7 +528,7 @@ def plan(found: dict, bind: bool = True, rebind: bool = False) -> dict:
     """What init would do with a detection: the files by name, the starter folders copied in, and the binding. A
     refusal is a reason in `refused`; nothing here touches the disk."""
     pack_dir = found["pack"]
-    files = files_for(found)
+    files = {**files_for(found), **PERSONAL_FILES}
     copies = [part for part in STARTER_PARTS if found["starter"] and os.path.isdir(os.path.join(starter_dir(), part))]
     listed = [os.path.join(pack_dir, name) for name in files]
     for part in copies:
