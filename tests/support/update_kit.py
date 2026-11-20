@@ -14,7 +14,7 @@ LAUNCHER = """#!/usr/bin/env python3
 import os
 import sys
 
-tree = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+tree = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 words = sys.argv[1:]
 log = os.environ.get("PREFLIGHT_LOG")
 if log:

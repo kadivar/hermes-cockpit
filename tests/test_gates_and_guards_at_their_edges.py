@@ -48,7 +48,7 @@ def _comment(board, card, author, body, at=None):
     writes.comment(card, author, body)
     writes.flush()
     if at is not None:
-        from boards import raw
+        from tests.support.boards import raw
 
         connection = raw(board)
         connection.execute(
@@ -573,9 +573,8 @@ def test_a_refusal_row_without_a_card_is_shown_and_an_amend_settles_only_its_own
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_blocked_card_never_reads_the_human_s_answer_as_its_question(env, pack_file):
-    from boards import put_card, raw
-
     from cockpitlib.kanban import block_reason
+    from tests.support.boards import put_card, raw
 
     pack = load(pack_file)
     card = put_card(pack["board"], f"{pack['jira_project']}-908: work", "worker-1", "triage")
@@ -633,7 +632,7 @@ def test_ci_retries_a_failed_notify_and_an_answered_attempt_is_handled(env, pack
         ci_watch.record_path(ticket, "api", "b" * 40), {"state": "failed", "cards": {"1-1": ""}, "sha": "b" * 40}
     )
     assert ci_watch.state_for(ticket, "api", "b" * 40, pack)["handled"] is False
-    from boards import put_card
+    from tests.support.boards import put_card
 
     finished = put_card(
         pack["board"], f"{ticket}: ci", "analyst-1", "done"

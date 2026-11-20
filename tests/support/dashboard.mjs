@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from "node:assert/strict"
-import { PANES, createPage, kickoffRequest, loadScreen, publishRequest } from "../dashboard/src/page.js"
+import { PANES, createPage, kickoffRequest, loadScreen, publishRequest } from "../../dashboard/src/page.js"
 
 const screen = {
   name: "acme",

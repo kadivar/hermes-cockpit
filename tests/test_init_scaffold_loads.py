@@ -123,7 +123,7 @@ def _tokens() -> list:
     for name in ("forbidden-tokens.txt", "ui-vendor-names.txt"):
         words += [
             line.strip()
-            for line in open(os.path.join(ROOT, "tests", name), encoding="utf-8")
+            for line in open(os.path.join(ROOT, "tests", "guards", name), encoding="utf-8")
             if line.strip() and not line.startswith("#")
         ]
     return words
