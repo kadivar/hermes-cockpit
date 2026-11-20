@@ -1,17 +1,16 @@
 # Pinning a pack's defaults
 
-Some of the kernel's defaults are one team's working habits: the tags a review comment carries, the words of a test
-report's banner, the headings of the standup note. They are pack keys now, and their defaults will become neutral. That
-happens in three steps, so that no installation sees a change it did not ask for:
+A default is the kernel's choice, and a release may change one. A pack that wants a value to stay what it is writes
+the value out: a key the pack sets is never decided by a default. When a release plans to change a default, it goes
+in three steps, so that no installation sees a change it did not ask for:
 
-1. **Expand.** Each such value becomes a pack key whose default is exactly what the kernel did before. Nothing changes
-   for any pack.
-2. **Pin.** Each installation writes today's values into its own pack. Its settings read the same; only their source
+1. **Announce.** The key is listed with the value its default will become and why. Nothing changes for any pack.
+2. **Pin.** Each installation writes today's value into its own pack. Its settings read the same; only their source
    moves from the default to the pack.
-3. **Contract.** A later release changes the defaults. A pack that pinned is not affected; a pack that did not is
-   refused the update (see below) until it pins or accepts the new values.
+3. **Change.** A later release changes the default. A pack that pinned is not affected; a pack that did not is
+   refused the update (see below) until it pins or the release declares the key.
 
-Nothing changes until an adopter pins and a later release contracts.
+No default is listed today.
 
 ## The command
 
@@ -22,17 +21,18 @@ cockpit pack pin --all      # every value this pack takes from any default
 ```
 
 It prints and never writes: the pack is yours to edit. The output is one YAML document per pack file, with the key's
-meaning and what its default will become as comments above it:
+meaning and what its default will become as comments above it. For a release that planned a shorter wait before a
+pull request counts as stale, it would read:
 
 ```yaml
 # pack.yaml: add these lines; a block the file already has takes the keys printed under it
-testflow:
-  # The words a tester's block uses to ask for the human's review of its run.
-  # its default will become ready for review: the words are one team's phrasing
-  review_mark: ready for your review
+hours:
+  # How long a watched PR may go without activity before it is called stale.
+  # its default will become 48: a shorter wait
+  pr_stale_hours: 72
 ```
 
-Add each key under the block the file already has (`testflow:` above), then:
+Add each key under the block the file already has (`hours:` above), then:
 
 ```sh
 cockpit pack check                 # the pack still loads
@@ -50,6 +50,8 @@ does not have, is printed as a comment and not as a line, because adding the blo
 
 `kernel/cockpitlib/pending_defaults.json` lists them: the key, the value its default will become, and one line on why.
 The list is data. No code reads it to change what a key means; `pack pin` and the mark in the dump are its only readers.
+The list is empty when no change is planned, and `cockpit pack pin` then prints nothing; `--all` still prints every
+value a default decides.
 
 ## What protects a pack that did not pin
 
