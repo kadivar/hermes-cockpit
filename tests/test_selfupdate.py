@@ -137,7 +137,7 @@ def test_apply_fast_forwards_refreshes_what_changed_and_asks_the_gateway_to_rest
     plugin, advance = _plugin_pair(tmp_path)
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", plugin)
     launched = []
-    monkeypatch.setattr(self_update, "_spawn", lambda argv: launched.append(list(argv)))
+    monkeypatch.setattr(self_update, "_spawn", lambda argv, wait=0.0: launched.append(list(argv)) or "")
     monkeypatch.setattr(self_update.shutil, "which", lambda name: "/usr/bin/hermes" if name == "hermes" else None)
     recorded = []
     monkeypatch.setattr(

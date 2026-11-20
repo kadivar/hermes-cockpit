@@ -370,11 +370,33 @@ def inbox_row() -> dict:
     }  # `update`: an update to apply, not a watcher that failed (the Inbox offers the update, not a run)
 
 
-def _spawn(argv: list) -> None:
-    """Start a command detached from this process (the gateway restart drains running jobs for minutes)."""
-    subprocess.Popen(
-        argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
-    )
+RESTART_WAIT = 6.0  # seconds: a refusal comes at once; a restart that began drains running jobs for minutes
+
+
+def _spawn(argv: list, wait: float = 0.0) -> str:
+    """Start a command detached from this process (the gateway restart drains running jobs for minutes). With `wait`,
+    what the command said when it gave up within that time (Hermes refuses a restart while a session is live); "" when
+    it ended well or is still at work."""
+    if not wait:
+        subprocess.Popen(
+            argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True
+        )
+        return ""
+    import tempfile
+
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as said:
+        process = subprocess.Popen(
+            argv, stdin=subprocess.DEVNULL, stdout=said, stderr=subprocess.STDOUT, start_new_session=True
+        )
+        try:
+            code = process.wait(timeout=wait)
+        except subprocess.TimeoutExpired:
+            return ""
+        if code == 0:
+            return ""
+        said.seek(0)
+        lines = [line.strip() for line in said.read().splitlines() if line.strip()]
+        return (lines[0] if lines else f"exit {code}")[:300]
 
 
 def _clear_bytecode(root: str) -> int:
@@ -680,6 +702,29 @@ def apply(root: str = "", restart: bool = True, now=None, to: str = "") -> dict:
     return result
 
 
+def _summary(before: str, after: str, commits: list, back: bool, pip: str, restarted: str, desktop) -> str:
+    """One line on what an update or a rollback did, and what it could not do."""
+    if after == before:
+        moved = f"already at {after[:7]}" if back else "already up to date"
+    elif back:
+        moved = f"rolled back {before[:7]} → {after[:7]}: {len(commits)} commit(s) left"
+    else:
+        moved = f"updated {before[:7]} → {after[:7]}: {len(commits)} commit(s)"
+    parts = [moved]
+    if pip:
+        parts.append(pip)
+    if restarted == "requested":
+        parts.append("gateway restart requested")
+    if restarted.startswith("refused: "):
+        parts.append(
+            "THE GATEWAY DID NOT RESTART and still runs the code from before: run `hermes gateway restart` when no "
+            f"session is live ({restarted[len('refused: ') :]})"
+        )
+    if desktop:
+        parts.append("restart the Desktop to load the new UI")
+    return "; ".join(parts)
+
+
 def _finish(root: str, before: str, branch: str, restart: bool, now, checked: dict, back: bool = False) -> dict:
     """What follows a checkout that moved, forward or back: the kernel's dependencies when pyproject changed, no stale
     bytecode, the Desktop bundle time, Hermes's record, the update record, the gateway restart, the line left to the human."""
@@ -721,8 +766,8 @@ def _finish(root: str, before: str, branch: str, restart: bool, now, checked: di
     if restart and after != before:
         hermes = shutil.which("hermes")
         if hermes:
-            _spawn([hermes, "gateway", "restart"])
-            restarted = "requested"
+            refused = _spawn([hermes, "gateway", "restart"], wait=RESTART_WAIT)
+            restarted = f"refused: {refused}" if refused else "requested"
         else:
             restarted = "hermes not found"
     result = {
@@ -738,20 +783,7 @@ def _finish(root: str, before: str, branch: str, restart: bool, now, checked: di
         "hermes_record": recorded,
         "restart": restarted,
         "preflight": checked,
-        "out": (
-            (
-                f"rolled back {before[:7]} → {after[:7]}: {len(commits)} commit(s) left"
-                if back
-                else f"updated {before[:7]} → {after[:7]}: {len(commits)} commit(s)"
-            )
-            if after != before
-            else f"already at {after[:7]}"
-            if back
-            else "already up to date"
-        )
-        + (f"; {pip}" if pip else "")
-        + ("; gateway restart requested" if restarted == "requested" else "")
-        + ("; restart the Desktop to load the new UI" if desktop else ""),
+        "out": _summary(before, after, commits, back, pip, restarted, desktop),
     }
     # what is left to the human, as one line for this machine's shell: the launcher resolved, the seats, doctor, the Desktop
     from .after_update import after as next_steps

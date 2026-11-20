@@ -21,8 +21,10 @@ cockpit update rehome --undo            # take that move back, while no update w
 
 The Settings page shows the installed commit, the branch it is installed from (`installed from`, also `installed.follows`
 in `cockpit update`), the repository's state and two buttons, Check now and Update now; the Inbox
-carries a row while the repository is ahead. A checkout with local edits is refused. After an update the gateway restarts
-by itself (it drains running jobs first).
+carries a row while the repository is ahead. A checkout with local edits is refused. After an update the gateway is asked to restart
+(it drains running jobs first). Hermes refuses that while a session is live; the update then says in capitals that the
+gateway did not restart, and the Inbox keeps a row until it has: the pages are answered by the gateway, which runs the
+code it loaded when it started. Restart it yourself with `hermes gateway restart` once nothing is running.
 
 What is left to you comes as one line for this machine's shell, from `cockpit update apply` (its last lines) and from the
 Settings page and the Inbox row after Update now, with a copy button: the plugin's launcher by its real path

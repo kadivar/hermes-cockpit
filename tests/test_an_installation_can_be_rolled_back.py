@@ -39,7 +39,7 @@ def made(tmp_path, monkeypatch):
     monkeypatch.setattr(
         self_update, "_record_hermes_revision", lambda name, revision: recorded.append((name, revision)) or ""
     )
-    monkeypatch.setattr(self_update, "_spawn", lambda argv: launched.append(list(argv)))
+    monkeypatch.setattr(self_update, "_spawn", lambda argv, wait=0.0: launched.append(list(argv)) or "")
     monkeypatch.setattr(self_update.shutil, "which", lambda name: "/usr/bin/hermes" if name == "hermes" else None)
     return {
         **found,

@@ -1194,6 +1194,37 @@ def test_the_gateway_restart_is_started_detached(monkeypatch):
     assert kwargs["stdin"] == kwargs["stdout"] == kwargs["stderr"] == subprocess.DEVNULL
 
 
+def test_a_gateway_restart_hermes_refuses_is_reported_and_not_called_requested(env, tmp_path, monkeypatch):
+    from cockpitlib import self_update
+    from tests.test_selfupdate import _plugin_pair
+
+    said = tmp_path / "hermes-stand-in"
+
+    def stand_in(lines, code, sleep=0):
+        said.write_text("#!/bin/sh\n" + "".join(f"echo '{line}'\n" for line in lines) + f"sleep {sleep}\nexit {code}\n")
+        said.chmod(0o755)
+        return [str(said), "gateway", "restart"]
+
+    assert self_update._spawn(
+        stand_in(["", "Refusing to restart the gateway: 1 session is live", "more"], 1), wait=5
+    ) == ("Refusing to restart the gateway: 1 session is live")
+    assert self_update._spawn(stand_in([], 3), wait=5) == "exit 3"
+    assert self_update._spawn(stand_in(["restarting"], 0), wait=5) == ""
+    assert self_update._spawn(stand_in(["draining"], 1, sleep=3), wait=0.3) == ""  # still at work: it is restarting
+    plugin, advance = _plugin_pair(tmp_path)
+    monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", plugin)
+    monkeypatch.setattr(self_update, "_record_hermes_revision", lambda name, revision: "")
+    monkeypatch.setattr(self_update.shutil, "which", lambda name: "/usr/bin/hermes")
+    monkeypatch.setattr(
+        self_update, "_spawn", lambda argv, wait=0.0: "Refusing to restart the gateway: 1 session is live"
+    )
+    advance()
+    done = self_update.apply(plugin, restart=True)
+    assert done["restart"] == "refused: Refusing to restart the gateway: 1 session is live"
+    assert "gateway restart requested" not in done["out"] and "THE GATEWAY DID NOT RESTART" in done["out"]
+    assert "run `hermes gateway restart` when no session is live (Refusing to restart the gateway" in done["out"]
+
+
 def test_hermes_install_record_is_best_effort(monkeypatch):
     from cockpitlib import hermes_runtime, self_update
 
