@@ -2563,7 +2563,14 @@ function PluginUpdate() {
       "div",
       { className: "grid items-center gap-x-3 gap-y-1", style: { gridTemplateColumns: "7rem 1fr" } },
       h("span", { style: sub }, "installed"),
-      h("span", null, h("span", { style: mono }, i.short || "?"), i.subject ? ` \xB7 ${i.subject}` : "", i.date ? h("span", { style: sub }, ` \xB7 ${ago(i.date)} ago \xB7 ${i.branch || ""}`) : null),
+      h("span", null, h("span", { style: mono }, i.short || "?"), i.subject ? ` \xB7 ${i.subject}` : "", i.date ? h("span", { style: sub }, ` \xB7 ${ago(i.date)} ago`) : null),
+      h("span", { style: sub }, "installed from"),
+      h(
+        "span",
+        null,
+        h("span", { className: "rounded border px-1.5 py-0.5", style: { ...mono, borderColor: stroke }, title: "the branch this checkout follows; an update moves to its head" }, i.follows || "no branch followed"),
+        i.branch && i.follows && !i.follows.endsWith("/" + i.branch) ? h("span", { style: sub }, ` \xB7 local branch ${i.branch}`) : null
+      ),
       h("span", { style: sub }, "repository"),
       h("span", { style: { color: state[1] } }, state[0], r.checked_at ? h("span", { style: sub }, ` \xB7 checked ${ago(new Date(r.checked_at * 1e3).toISOString())} ago`) : null),
       d.desktop_stale ? h("span", { style: sub }, "Desktop") : null,

@@ -86,6 +86,7 @@ def test_status_check_and_the_inbox_row_follow_the_repository(env, tmp_path, mon
     seen = selfupdate.status(plugin)
     assert (
         seen["installed"]["branch"] == "master"
+        and seen["installed"]["follows"] == "origin/master"
         and seen["installed"]["subject"] == "first"
         and seen["dirty"] is False
         and seen["remote"] == {}
@@ -118,6 +119,7 @@ def test_status_check_and_the_inbox_row_follow_the_repository(env, tmp_path, mon
         seen["remote"]["behind"] == 1
         and seen["remote"]["branch"] == "master"
         and seen["installed"]["branch"] == "live/fix"
+        and seen["installed"]["follows"] == ""  # it follows nothing, and the page says so
     )
     done = selfupdate.apply(plugin, restart=False)
     assert done["to"] == newest[:7] and _git(plugin, "rev-parse", "--abbrev-ref", "HEAD") == "live/fix"

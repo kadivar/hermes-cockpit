@@ -19,7 +19,8 @@ cockpit update rehome --undo            # take that move back, while no update w
 
 `apply` and `rollback` also take `--no-restart`, which leaves the gateway as it is.
 
-The Settings page shows the installed commit, the repository's state and two buttons, Check now and Update now; the Inbox
+The Settings page shows the installed commit, the branch it is installed from (`installed from`, also `installed.follows`
+in `cockpit update`), the repository's state and two buttons, Check now and Update now; the Inbox
 carries a row while the repository is ahead. A checkout with local edits is refused. After an update the gateway restarts
 by itself (it drains running jobs first).
 

@@ -108,6 +108,20 @@ def emptied(path: str, size: int, limit: int) -> bool:
     return bool(limit) and size > limit and os.path.splitext(path)[1].lower() not in WHOLE
 
 
+def top_files(folder: str, copy: str, top: str) -> int:
+    """A link that leads out of the tree is skipped, and counts as one. When it is a folder that lives elsewhere (a
+    pack's plugin) the copy is a real folder with its top files and nothing below them: a loader asks that the folder is
+    there and reads those. Never a folder the tree itself lies in."""
+    if not os.path.isdir(folder) or inside(top, folder):
+        return 1
+    os.makedirs(copy, exist_ok=True)
+    for name in sorted(os.listdir(folder)):
+        given = os.path.join(folder, name)
+        if os.path.isfile(given) and not os.path.islink(given) and os.path.getsize(given) <= 1 << 20:
+            shutil.copyfile(given, os.path.join(copy, name))
+    return 1
+
+
 def copy_tree(source: str, target: str, limit: int, skip=()) -> dict:
     """A copy that only reads its source. Times are kept (a view reads a record's age). A file over the limit becomes an
     empty file of the same size and time, unless it is of a kind the views parse: evidence videos are listed, never read.
@@ -127,15 +141,7 @@ def copy_tree(source: str, target: str, limit: int, skip=()) -> dict:
             if os.path.islink(path):
                 aim = os.readlink(path)
                 if os.path.isabs(aim) or not inside(os.path.join(os.path.realpath(folder), aim), top):
-                    counts["links_skipped"] += 1
-                    if os.path.isdir(path) and not inside(top, path):  # never a folder the tree itself lies in
-                        # a pack may link a folder that lives elsewhere (a plugin): the loader asks that it is there and
-                        # reads its top files, so the copy is a real folder with those files and nothing below them
-                        os.makedirs(copy, exist_ok=True)
-                        for inner in sorted(os.listdir(path)):
-                            given = os.path.join(path, inner)
-                            if os.path.isfile(given) and not os.path.islink(given) and os.path.getsize(given) <= 1 << 20:
-                                shutil.copyfile(given, os.path.join(copy, inner))
+                    counts["links_skipped"] += top_files(path, copy, top)
                     continue
                 if not os.path.lexists(copy):
                     os.symlink(aim, copy)

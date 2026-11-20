@@ -154,6 +154,14 @@ def desktop_refresh(root: str = "") -> bool:
     return False
 
 
+def _same_bytes(one: str, other: str) -> bool:
+    try:
+        with open(one, "rb") as first, open(other, "rb") as second:
+            return first.read() == second.read()
+    except OSError:
+        return False
+
+
 def desktop_copy_stale(root: str = "") -> str:
     """The Desktop's copy of the UI half is older than the source: the finding, or empty."""
     import json
@@ -166,8 +174,13 @@ def desktop_copy_stale(root: str = "") -> str:
     if not os.path.isfile(entry) or not os.path.isfile(marker):
         return ""
     try:
-        stamp = float(json.load(open(marker, encoding="utf-8")).get("sourceMtimeMs") or 0)
-    except (OSError, ValueError, TypeError):
+        noted = json.load(open(marker, encoding="utf-8"))
+        stamp = float(noted.get("sourceMtimeMs") or 0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return ""
+    if noted.get("linked") and _same_bytes(entry, os.path.join(os.path.dirname(marker), "plugin.js")):
+        # the Desktop keeps the copy of a linked checkout while the entry's bytes are the same, and leaves the stamp
+        # as it was: a newer time alone (setup's bump, a checkout) is not a stale copy
         return ""
     if stamp and os.path.getmtime(entry) * 1000 > stamp + 1:
         return "Desktop runs a stale copy of the plugin UI (restart the Desktop; it re-copies on start)"

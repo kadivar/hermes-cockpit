@@ -334,6 +334,18 @@ def test_setup_bumps_the_desktop_entry_when_the_ui_changed_and_doctor_names_a_st
         open(copy / ".hermes-package.json", "w", encoding="utf-8"),
     )
     assert desktop_copy_stale(str(root)) == ""
+    # a linked checkout: the Desktop keeps a copy whose entry has the same bytes and never moves the stamp, so only
+    # different bytes are a stale copy
+    json.dump(
+        {"package": "plugin", "source": str(root / "desktop"), "sourceMtimeMs": old * 1000, "linked": True},
+        open(copy / ".hermes-package.json", "w", encoding="utf-8"),
+    )
+    (copy / "plugin.js").write_text("export {}\n", encoding="utf-8")
+    assert desktop_copy_stale(str(root)) == ""
+    (copy / "plugin.js").write_text("export { old }\n", encoding="utf-8")
+    assert desktop_copy_stale(str(root)).startswith("Desktop runs a stale copy")
+    os.remove(copy / "plugin.js")
+    assert desktop_copy_stale(str(root)).startswith("Desktop runs a stale copy")
 
 
 def test_a_repo_the_watches_leave_out_is_skipped_by_the_base_and_bump_scans_but_stays_a_repo(

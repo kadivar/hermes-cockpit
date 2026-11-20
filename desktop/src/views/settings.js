@@ -31,7 +31,10 @@ function PluginUpdate() {
     : behind == null ? [r.error ? `last check failed: ${r.error}` : 'not checked yet', sub.color] : behind > 0 ? [`${behind} commit(s) behind origin/${r.branch || i.branch || ''} (${r.short || ''})`, 'var(--ui-accent)'] : ['up to date', 'var(--ui-success, #2a9d5c)']
   return box('Plugin update (this cockpit against its repository)',
     h('div', { className: 'grid items-center gap-x-3 gap-y-1', style: { gridTemplateColumns: '7rem 1fr' } },
-      h('span', { style: sub }, 'installed'), h('span', null, h('span', { style: mono }, i.short || '?'), i.subject ? ` · ${i.subject}` : '', i.date ? h('span', { style: sub }, ` · ${ago(i.date)} ago · ${i.branch || ''}`) : null),
+      h('span', { style: sub }, 'installed'), h('span', null, h('span', { style: mono }, i.short || '?'), i.subject ? ` · ${i.subject}` : '', i.date ? h('span', { style: sub }, ` · ${ago(i.date)} ago`) : null),
+      h('span', { style: sub }, 'installed from'), h('span', null,
+        h('span', { className: 'rounded border px-1.5 py-0.5', style: { ...mono, borderColor: stroke }, title: 'the branch this checkout follows; an update moves to its head' }, i.follows || 'no branch followed'),
+        i.branch && i.follows && !i.follows.endsWith('/' + i.branch) ? h('span', { style: sub }, ` · local branch ${i.branch}`) : null),
       h('span', { style: sub }, 'repository'), h('span', { style: { color: state[1] } }, state[0], r.checked_at ? h('span', { style: sub }, ` · checked ${ago(new Date(r.checked_at * 1000).toISOString())} ago`) : null),
       d.desktop_stale ? h('span', { style: sub }, 'Desktop') : null, d.desktop_stale ? h('span', { style: { color: 'var(--ui-warning, #c98a00)' } }, d.desktop_stale) : null),
     h('div', { className: 'flex items-center gap-2 pt-1' },

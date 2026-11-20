@@ -119,6 +119,13 @@ def branch_of(root: str) -> str:
     return name if name and name != "HEAD" else "master"
 
 
+def follows(root: str) -> str:
+    """What the checkout is installed from, as git names it: `origin/<branch>`, or empty when the checked-out branch
+    follows nothing. Read from the checkout alone, with no call to the remote."""
+    done = _git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
 def remote_branch(root: str) -> str:
     """The branch on origin the checkout follows: its upstream, else origin's default branch, else master. A local
     branch with no counterpart on origin (a fix branch checked out in place) still updates from the default branch."""
@@ -235,7 +242,7 @@ def _fetch_tags(root: str) -> None:
 
 
 def status(root: str = "") -> dict:
-    """What is installed and what the last check saw: {installed: {sha, short, subject, date, branch}, dirty, remote:
+    """What is installed and what the last check saw: {installed: {sha, short, subject, date, branch, follows}, dirty, remote:
     {sha, short, behind, checked_at, error}, desktop_stale}."""
     root = _root(root)
     if not os.path.isdir(os.path.join(root, ".git")) and not os.path.isfile(os.path.join(root, ".git")):
@@ -261,7 +268,14 @@ def status(root: str = "") -> dict:
     from .setup import desktop_copy_stale
 
     return {
-        "installed": {"sha": sha, "short": sha[:7], "subject": subject, "date": date, "branch": branch_of(root)},
+        "installed": {
+            "sha": sha,
+            "short": sha[:7],
+            "subject": subject,
+            "date": date,
+            "branch": branch_of(root),
+            "follows": follows(root),
+        },
         "dirty": dirty,
         "remote": remote,
         "desktop_stale": desktop_copy_stale(root),
