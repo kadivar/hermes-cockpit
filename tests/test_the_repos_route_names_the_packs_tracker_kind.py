@@ -7,7 +7,7 @@ import pytest
 
 from cockpitlib.pack import load
 from cockpitlib.trackers import kind_of
-from tests.both_packs import PACKS, _client
+from tests.support.both_packs import PACKS, _client
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

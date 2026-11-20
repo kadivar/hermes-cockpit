@@ -13,7 +13,7 @@ from cockpitlib import egress, forges, pack_keys
 from cockpitlib.errors import PackError
 from cockpitlib.forges.github import GitHubForge
 from cockpitlib.pack import load
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 
 class _Done:

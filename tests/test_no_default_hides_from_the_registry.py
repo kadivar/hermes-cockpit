@@ -12,7 +12,7 @@ import json
 import os
 
 from cockpitlib import pack_keys
-from tests.pack_default_scan import scan, scan_source
+from tests.guards.pack_default_scan import scan, scan_source
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOWED = os.path.join(ROOT, "tests", "contract", "pack-defaults.json")

@@ -10,7 +10,7 @@ import pytest
 
 from cockpitlib.pack import load
 from dashboard.cockpit.router import router
-from tests.both_packs import PACKS, _client, _other
+from tests.support.both_packs import PACKS, _client, _other
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -124,7 +124,7 @@ def test_the_inbox_reads_an_older_or_broken_board_without_failing(env, pack_file
     import sqlite3
 
     from cockpitlib.kanban import db_path, open_card_rows
-    from tests.boards import init_db
+    from tests.support.boards import init_db
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

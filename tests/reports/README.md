@@ -49,5 +49,5 @@ It lists every open report with its place and sentence. That list is this projec
 
 - Generic names only: `TASK-100`, `example.test`. Never a real ticket, host, company or person.
 - Use the `bare` or `env` fixture from `tests/conftest.py`; never read the machine's own installation.
-- Where the pack matters, run the test over both fixture packs (`tests/both_packs.py` has `PACKS`).
+- Where the pack matters, run the test over both fixture packs (`tests/support/both_packs.py` has `PACKS`).
 - A security problem is never reported here. See `SECURITY.md`.

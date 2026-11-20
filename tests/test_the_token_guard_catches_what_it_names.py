@@ -8,7 +8,9 @@ import os
 import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-spec = importlib.util.spec_from_file_location("grep_tokens_under_test", os.path.join(ROOT, "tests", "grep_tokens.py"))
+spec = importlib.util.spec_from_file_location(
+    "grep_tokens_under_test", os.path.join(ROOT, "tests", "guards", "grep_tokens.py")
+)
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
@@ -46,10 +48,10 @@ PLANTED = (
 def _tree(tmp_path, files: dict, allow: str = "", vendors: str = VENDOR) -> str:
     root = str(tmp_path)
     for name, text in {
-        "tests/forbidden-tokens.txt": "fixturename\n",
-        "tests/ui-vendor-names.txt": vendors + "\n",
-        "tests/process-words.txt": "widgetry\n",
-        "tests/token-allow.txt": allow,
+        "tests/guards/forbidden-tokens.txt": "fixturename\n",
+        "tests/guards/ui-vendor-names.txt": vendors + "\n",
+        "tests/guards/process-words.txt": "widgetry\n",
+        "tests/guards/token-allow.txt": allow,
         **files,
     }.items():
         path = os.path.join(root, name)
@@ -161,9 +163,9 @@ def test_an_exception_needs_a_reason_a_shape_and_a_line_that_still_exists(tmp_pa
     )
     told = guard.problems(_tree(tmp_path, {"docs/a.md": "fine\n"}, allow), ["docs/a.md"])
     assert told == [
-        "allowlist: tests/token-allow.txt:2 has no `reason:` line above it",
-        "allowlist: tests/token-allow.txt:5 is not `<rule> <path>:<the exact line>`",
-        "allowlist: unused exception `card-id docs/gone.md:a line that is not there` in tests/token-allow.txt",
+        "allowlist: tests/guards/token-allow.txt:2 has no `reason:` line above it",
+        "allowlist: tests/guards/token-allow.txt:5 is not `<rule> <path>:<the exact line>`",
+        "allowlist: unused exception `card-id docs/gone.md:a line that is not there` in tests/guards/token-allow.txt",
     ]
 
 
@@ -197,7 +199,7 @@ def test_a_script_comment_is_told_from_a_quoted_string(tmp_path):
 
 
 def test_the_tracked_files_are_gits_and_a_folder_that_is_no_checkout_has_none(tmp_path):
-    assert "tests/grep_tokens.py" in guard.tracked(ROOT)
+    assert "tests/guards/grep_tokens.py" in guard.tracked(ROOT)
     assert guard.tracked(str(tmp_path)) == []
 
 

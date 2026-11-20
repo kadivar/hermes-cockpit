@@ -8,7 +8,7 @@ setting nothing is checked: the routes answer as they always did."""
 import pytest
 
 from dashboard.cockpit import router as web
-from tests.both_packs import PACKS, _client
+from tests.support.both_packs import PACKS, _client
 
 LOOPBACK = (
     "http://localhost",

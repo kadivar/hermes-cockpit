@@ -9,7 +9,7 @@ import re
 import pytest
 
 from cockpitlib import diffs
-from tests.both_packs import _client
+from tests.support.both_packs import _client
 from tests.test_read_only_view_edges import rebased, rebased_repo  # noqa: F401 - the fixtures: a pushed branch, rebased, then extended
 
 

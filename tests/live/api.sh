@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Outside pytest: cockpit's plugin API against a real Hermes board on a fresh temp home.
-# Usage: real-api.sh <plugin-root> <pack-name> <out-dir>
+# Usage: api.sh <plugin-root> <pack-name> <out-dir>
 set -u
 plugin=$1; name=$2; out=$3
 rm -rf "$out"; mkdir -p "$out"

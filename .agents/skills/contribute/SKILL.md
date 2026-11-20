@@ -240,7 +240,7 @@ Required output: the address step 5 returned, the head commit it shows, the chec
 | updating an installation | `kernel/cockpitlib/self_update.py` | `tests/test_selfupdate.py`, `tests/test_an_installation_can_be_rolled_back.py` |
 | records on disk | `kernel/cockpitlib/store.py`, `kernel/cockpitlib/paths.py`, `scripts/replay` | `tests/test_a_replay_proves_two_kernels_read_the_same_records.py`, `tests/test_a_ticket_key_never_names_a_path.py` |
 | what lanes are told | `skills/`, `souls/`, `prompts/` | `tests/test_foundations.py` |
-| a fixture pack | `packs/` | every test that takes `PACKS` from `tests/both_packs.py` |
+| a fixture pack | `packs/` | every test that takes `PACKS` from `tests/support/both_packs.py` |
 | a bug report | `tests/reports/` | `tests/test_a_bug_report_is_a_test_that_fails_as_declared.py` |
 | this skill, the entry points | `.agents/skills/contribute/SKILL.md`, `AGENTS.md`, `scripts/gen-pointers` | `tests/test_contribute_skill.py`, `tests/test_ai_entry_points.py` |
 
@@ -257,7 +257,7 @@ intent" rung 4 asks you to quote.
 - **Where the pack matters, run over both fixture packs** and derive every identifier from the pack itself:
 
   ```python
-  from tests.both_packs import PACKS
+  from tests.support.both_packs import PACKS
 
   @pytest.mark.parametrize("pack_file", PACKS)
   def test_a_pack_without_the_key_behaves_as_before(env, pack_file, monkeypatch):
@@ -327,12 +327,12 @@ pull-request number, a host or a dated incident. Nothing the page prints, and no
 `skills/` or this folder, names an AI vendor or product: write "your coding assistant", "the coding tool", "the
 provider". The fixture packs' own names appear only under `packs/` and `tests/`.
 
-`tests/grep_tokens.py` enforces this (`scripts/check --only tokens`): two word lists (`tests/forbidden-tokens.txt`,
-`tests/ui-vendor-names.txt`) and shape rules over every tracked file (a ticket key of four digits, a fixture key of
+`tests/guards/grep_tokens.py` enforces this (`scripts/check --only tokens`): two word lists (`tests/guards/forbidden-tokens.txt`,
+`tests/guards/ui-vendor-names.txt`) and shape rules over every tracked file (a ticket key of four digits, a fixture key of
 five, a pull-request number of three, a board card id, a home path, a date in a code comment, a word of
-`tests/process-words.txt`). Fixtures use `TASK-101`, `t_00000001`, numbers under 100 and hosts under `example.test`. A
+`tests/guards/process-words.txt`). Fixtures use `TASK-101`, `t_00000001`, numbers under 100 and hosts under `example.test`. A
 failure there is fixed by rewording, never by editing the lists or the scan; an identifier the code must match against
-the machine sits in one named table with an entry and its reason in `tests/token-allow.txt`.
+the machine sits in one named table with an entry and its reason in `tests/guards/token-allow.txt`.
 
 ## Regenerate
 

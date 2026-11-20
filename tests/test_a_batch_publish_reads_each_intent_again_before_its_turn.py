@@ -8,7 +8,7 @@ changed underneath; a row someone held meanwhile is refused for what it says now
 import pytest
 
 from cockpitlib.pack import load
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 
 def _two_moves(pack, jira, number: int) -> tuple:

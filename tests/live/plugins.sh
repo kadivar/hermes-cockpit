@@ -3,10 +3,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Outside pytest: one real setup of a pack, then show each seat would load register().
-# Usage: real-plugins.sh <plugin-root> <pack-name> <out-dir>
+# Usage: plugins.sh <plugin-root> <pack-name> <out-dir>
 set -u
 here=$(dirname "$0")
-"$here/real-home.sh" "$@"
+"$here/home.sh" "$@"
 home=$(ls -d "$3"/run.*/hermes)
 echo "== plugin per profile (plugins/cockpit target | plugins.enabled has cockpit)"
 python3 - "$home" "$1" <<'PY'

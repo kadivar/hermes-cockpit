@@ -12,7 +12,7 @@ from cockpitlib import pack as packs
 from cockpitlib import pack_keys
 from cockpitlib.pack import load
 from cockpitlib.pack_effective import _Dump, _files, effective, explain, render, render_explain
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 from tests.test_a_pack_may_name_its_forge_and_tracker_in_either_spelling import _copy, _newer
 
 PAIRS = tuple((old, f"{block}.{field}") for old, block, field in packs.SPELLINGS)

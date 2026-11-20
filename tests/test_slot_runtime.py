@@ -11,8 +11,8 @@ import pytest
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.boards import put_card
-from tests.both_packs import PACKS, _client
+from tests.support.boards import put_card
+from tests.support.both_packs import PACKS, _client
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -863,7 +863,7 @@ def test_a_slot_comes_up_detached_under_one_lock_for_one_ticket_and_stays_while_
         open(os.path.join(state_dir(slot), "last_activity"), "w", encoding="utf-8").write(str(time.time() - 7200))
     place_card(pack["board"], f"{project}-130: work", "worker-1", "ready")
     card = place_card(pack["board"], f"{project}-136: test", "tester-1", "ready")
-    from tests.boards import raw
+    from tests.support.boards import raw
 
     connection = raw(pack["board"])
     connection.execute("update tasks set status = 'done' where id = ?", (card,))
@@ -889,7 +889,7 @@ def test_a_waiting_card_hears_once_and_a_session_hands_over_and_closes_cleanly(e
     from cockpitlib.housekeeping import slot_assign
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.slots import read_owner, write_owner, write_ticket
-    from tests.boards import raw
+    from tests.support.boards import raw
 
     project = pack["jira_project"]
     slots = pack["seats"]["slots"]

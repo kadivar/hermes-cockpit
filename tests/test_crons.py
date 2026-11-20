@@ -9,7 +9,7 @@ import subprocess
 from cockpitlib.pack import load
 from cockpitlib.setup import _crons, retire_named, retired_job_ids
 from cockpitlib.state_commit import state_commit
-from tests.boards import put_card
+from tests.support.boards import put_card
 
 
 def _git(folder, *args):

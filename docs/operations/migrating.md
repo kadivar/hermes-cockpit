@@ -68,4 +68,4 @@ held for the human with the reason; published or dropped, it keeps its status as
 Replacing an older cockpit is the same call. Keep the workspace. Do not copy the old plugin's scripts or product hosts
 into this one. Records from an older pipeline are moved in by the migration, not by setup.
 
-`tests/real/run-all.sh` runs cockpit against the installed Hermes on fresh temporary homes for both fixture packs.
+`tests/live/run-all.sh` runs cockpit against the installed Hermes on fresh temporary homes for both fixture packs.

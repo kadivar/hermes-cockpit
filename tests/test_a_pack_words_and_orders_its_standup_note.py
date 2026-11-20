@@ -15,7 +15,7 @@ from cockpitlib import acts, ops, pack_keys, standup_note
 from cockpitlib.errors import PackError
 from cockpitlib.pack import load, tracker_project
 from cockpitlib.paths import platform_dir
-from tests.standup_sample import sample
+from tests.support.standup_sample import sample
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))

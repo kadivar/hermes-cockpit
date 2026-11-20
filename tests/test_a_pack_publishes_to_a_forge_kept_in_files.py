@@ -17,8 +17,8 @@ from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.forges import base
 from cockpitlib.forges.local import LocalForge
 from cockpitlib.pack import load
-from tests import fakegh
-from tests.both_packs import PACKS
+from tests.support import fake_gh
+from tests.support.both_packs import PACKS
 
 
 def _local_pack(tmp_path, pack_file, **local) -> str:
@@ -33,7 +33,7 @@ def _local_pack(tmp_path, pack_file, **local) -> str:
 
 
 def _pushed(forge, repo: str, branch: str, text: str = "one") -> str:
-    sha = fakegh.commit(repo, branch, name=f"{branch.replace('/', '-')}.txt", text=f"{text}\n")
+    sha = fake_gh.commit(repo, branch, name=f"{branch.replace('/', '-')}.txt", text=f"{text}\n")
     folder = os.path.join(os.environ["COCKPIT_ROOT"], "repos", repo)
     subprocess.run(
         ["git", "-C", folder, "push", "-q", forge.remote(repo), "main", branch], check=True, capture_output=True

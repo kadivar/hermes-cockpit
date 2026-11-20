@@ -44,7 +44,7 @@ Desktop's packages itself.
 - Existing packs behave as before: a new pack key's absence means exactly today's behaviour.
 - Aliases, never renames: a public name (key, verb, flag, intent type, route, record file) gains a new spelling and keeps the old one.
 - Records on disk stay readable; none is rewritten to a new shape.
-- Every behaviour has a test, named as a sentence, run over both fixture packs where a pack matters (`tests/both_packs.py`).
+- Every behaviour has a test, named as a sentence, run over both fixture packs where a pack matters (`tests/support/both_packs.py`).
 - No issues: a bug report is a pull request that adds one failing test under `tests/reports/`.
 - A security problem is never a public pull request: follow `SECURITY.md`.
 - No new dependency without a proposal (`docs/proposals/`).

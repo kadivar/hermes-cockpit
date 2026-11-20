@@ -6,7 +6,7 @@
 # check_respawn_guard return active_pr; the same link written by cockpit is defused and does not; cockpit's unguard
 # hands a guarded card to another seat of its kind and back, and the guard lets the card go. A blocked treat card is
 # closed as superseded with a result.
-# Usage: real-guard.sh <plugin-root> <pack-name> <out-dir>
+# Usage: guard.sh <plugin-root> <pack-name> <out-dir>
 set -u
 plugin=$1; name=$2; out=$3
 rm -rf "$out"; mkdir -p "$out"

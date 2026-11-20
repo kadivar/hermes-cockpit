@@ -12,7 +12,7 @@ import yaml
 
 from cockpitlib import doctor
 from cockpitlib.pack import load
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 READS = ("git status", "git diff", "git log")
 

@@ -50,7 +50,7 @@ def _plugin_pair(tmp_path):
     import importlib.util  # by path: the name `tests` may resolve to another folder beside this checkout
 
     spec = importlib.util.spec_from_file_location(
-        "cockpit_tests_updatekit", os.path.join(os.path.dirname(os.path.abspath(__file__)), "updatekit.py")
+        "cockpit_tests_update_kit", os.path.join(os.path.dirname(os.path.abspath(__file__)), "support", "update_kit.py")
     )
     kit = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(kit)

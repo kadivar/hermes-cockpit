@@ -25,14 +25,14 @@ KEY = "testflow.review_mark"
 
 def _beside(name):
     spec = importlib.util.spec_from_file_location(
-        f"cockpit_tests_{name}", os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py")
+        f"cockpit_tests_{name}", os.path.join(os.path.dirname(os.path.abspath(__file__)), "support", f"{name}.py")
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-git, install = _beside("updatekit").git, _beside("updatekit").install
+git, install = _beside("update_kit").git, _beside("update_kit").install
 
 
 @pytest.fixture

@@ -13,7 +13,7 @@ import yaml
 
 from cockpitlib.errors import CockpitError, Conflict
 from cockpitlib.pack import load
-from tests.boards import put_card, raw
+from tests.support.boards import put_card, raw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))

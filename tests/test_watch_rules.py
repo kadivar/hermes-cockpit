@@ -274,7 +274,7 @@ def test_a_merged_pr_leaves_the_watch_once_the_ticket_is_done(bare):
 def test_a_bumps_card_that_ended_makes_no_in_progress_row(env):
     from cockpitlib.acts import bumps_path, started_bumps
     from cockpitlib.kanban import place_card
-    from tests.boards import put_card
+    from tests.support.boards import put_card
 
     pack = load(os.environ["COCKPIT_PACK"])
     repo = pack["repos"]["repos"][0]["name"]

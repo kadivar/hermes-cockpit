@@ -6,7 +6,7 @@
 Two layers. The word lists (fixture names, vendor names, and a local list of real names) are matched over the product
 folders. The shape rules (a ticket key, a pull-request number, a dated note, a board card id, a home path, a machine
 name in a file name, a word of one team's product) are matched over every tracked file and its name. An exception is
-one exact line in tests/token-allow.txt, with its reason.
+one exact line in tests/guards/token-allow.txt, with its reason.
 """
 
 import ast
@@ -16,7 +16,7 @@ import re
 import subprocess
 import tokenize
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCAN = (
     "README.md",
     "docs",
@@ -54,8 +54,8 @@ SKIP_FILES = {
 # Where the fixture packs' names are expected: the packs themselves and the test data that uses them.
 FIXTURE_HOMES = ("packs", "desktop/test", "desktop/node_modules")
 COMMITTED = ("forbidden-tokens.txt", "ui-vendor-names.txt")
-ALLOW = "tests/token-allow.txt"
-WORDS = "tests/process-words.txt"
+ALLOW = "tests/guards/token-allow.txt"
+WORDS = "tests/guards/process-words.txt"
 
 # ---------- the shape rules ----------
 
@@ -84,8 +84,8 @@ SHAPE_SKIP = (
     "requirements-test.lock",
     ALLOW,
     WORDS,
-    "tests/forbidden-tokens.txt",
-    "tests/ui-vendor-names.txt",
+    "tests/guards/forbidden-tokens.txt",
+    "tests/guards/ui-vendor-names.txt",
 )
 SHAPE_SKIP_FOLDERS = ("desktop/node_modules/", "desktop/vendor/", "dashboard/dist/")
 # How a file's comments are found. A dated note is looked for in code, never in prose.
@@ -162,8 +162,8 @@ def lists(root=ROOT):
     COCKPIT_EXTRA_TOKENS names a local, uncommitted file of real adopter names, checked like the fixture names.
     """
     found = [
-        ("forbidden-tokens.txt", os.path.join(root, "tests", "forbidden-tokens.txt"), FIXTURE_HOMES, ()),
-        ("ui-vendor-names.txt", os.path.join(root, "tests", "ui-vendor-names.txt"), (), ()),
+        ("forbidden-tokens.txt", os.path.join(root, "tests", "guards", "forbidden-tokens.txt"), FIXTURE_HOMES, ()),
+        ("ui-vendor-names.txt", os.path.join(root, "tests", "guards", "ui-vendor-names.txt"), (), ()),
     ]
     extra = os.environ.get("COCKPIT_EXTRA_TOKENS")
     if extra:

@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from cockpitlib.cli import EXAMPLES, main, parse_command
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.both_packs import PACKS, _client
+from tests.support.both_packs import PACKS, _client
 
 
 def test_examples_parse_and_a_bad_flag_does_not_run(capsys):
@@ -437,15 +437,15 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     from cockpitlib.settings import frozen
     from cockpitlib.settings import save as save_settings
     from cockpitlib.test_flow import accept_block, complete, keep_finding, require_restatement
-    from tests import fakegh
+    from tests.support import fake_gh
     from tests.test_vault import seal_ephemeral
 
     pack = load(os.environ["COCKPIT_PACK"])
     seal_ephemeral(monkeypatch, str(env["home"]))
     client = _client()
     create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "main", "number": 7})
-    fakegh.pull("acme/api", 7, "main", "e" * 40)
-    fakegh.comment("acme/api", 7, "reviewer-x", "please")
+    fake_gh.pull("acme/api", 7, "main", "e" * 40)
+    fake_gh.comment("acme/api", 7, "reviewer-x", "please")
     from cockpitlib.ops import watch_pr
 
     assert watch_pr(pack).endswith("0") and watch_pr(pack).endswith("0")
@@ -529,7 +529,7 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
 
     endorsed = []
     for name in ("one", "two", "three"):
-        fakegh.commit("api", f"work/{name}")
+        fake_gh.commit("api", f"work/{name}")
         row = create(pack, "TASK-300", "push-branch", "c", "ship", {"repo": "api", "branch": f"work/{name}"})
         row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
         endorsed.append(row)
@@ -881,7 +881,7 @@ def test_remaining_branches(env, monkeypatch):
     )
     assert check_bound("curl http://127.0.0.1:9222") == "blocked"
     from cockpitlib.kanban import place_card
-    from tests.boards import set_body
+    from tests.support.boards import set_body
 
     lent = place_card(pack["board"], "TASK-100: work", "worker-1", "ready")
     set_body(pack["board"], lent, "browser lent\n")
@@ -956,7 +956,7 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
 
     monkeypatch.setenv("COCKPIT_LANE", "tester-1")
     monkeypatch.setenv("COCKPIT_TICKET", "TASK-910")
-    from tests.boards import set_body
+    from tests.support.boards import set_body
 
     lent = place_card(pack["board"], "TASK-910: work", "worker-1", "ready")
     set_body(pack["board"], lent, "browser lent\n")

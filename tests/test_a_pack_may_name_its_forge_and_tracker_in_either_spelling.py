@@ -14,7 +14,7 @@ from cockpitlib import pack as packs
 from cockpitlib.errors import PackError
 from cockpitlib.pack import load
 from cockpitlib.pack_effective import effective
-from tests.both_packs import PACKS, _client
+from tests.support.both_packs import PACKS, _client
 
 SPELLED = ("github_org", "jira_url", "jira_project", "forge.org", "tracker.url", "tracker.project")
 

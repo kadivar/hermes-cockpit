@@ -92,7 +92,7 @@ def test_the_kickoff_page_offers_the_external_browser_on_the_test_flow_only():
 def test_chrome_mcp_runs_only_on_a_test_kickoff_card_started_with_the_external_browser(env, pack_file, monkeypatch):
     from cockpitlib.egress import check_tool
     from cockpitlib.kanban import mark_card, place_card
-    from tests.boards import set_body
+    from tests.support.boards import set_body
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -144,7 +144,7 @@ def test_chrome_mcp_runs_only_on_a_test_kickoff_card_started_with_the_external_b
 def test_the_human_browser_port_answers_only_the_external_test_kickoff_card(env, pack_file, monkeypatch):
     from cockpitlib.egress import check_bound
     from cockpitlib.kanban import place_card
-    from tests.boards import set_body
+    from tests.support.boards import set_body
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

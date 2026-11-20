@@ -10,7 +10,7 @@ import os
 
 from cockpitlib import pack_keys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 KERNEL = os.path.join(ROOT, "kernel", "cockpitlib")
 COMPANIONS = {"repos": pack_keys.REPOS, "skills": pack_keys.SKILLS, "egress": pack_keys.EGRESS}
 # Names that are the loaded pack, and the files where `data` is one too (the validators).

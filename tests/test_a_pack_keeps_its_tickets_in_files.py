@@ -15,7 +15,7 @@ from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.pack import load
 from cockpitlib.trackers import base
 from cockpitlib.trackers.local import ME, STATUSES, LocalTracker
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 
 def _local_pack(tmp_path, pack_file, **local) -> str:

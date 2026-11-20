@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.boards import put_card
-from tests.both_packs import PACKS, _client, _other
+from tests.support.boards import put_card
+from tests.support.both_packs import PACKS, _client, _other
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -674,7 +674,7 @@ def test_a_tester_run_without_complete_or_block_is_failed(env, pack_file, monkey
     assert session_close(pack, 1).startswith("closed")
     cards = {item["id"]: item["status"] for item in board_cards(pack["board"])}
     from cockpitlib.kanban import block_reason
-    from tests.boards import raw
+    from tests.support.boards import raw
 
     reader = raw(pack["board"])
     for card in (running, ready):

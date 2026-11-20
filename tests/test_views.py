@@ -85,7 +85,7 @@ def test_a_brief_nested_under_the_ticket_heading_is_the_brief(env):
 
 def test_the_board_shows_open_cards_and_the_recent_done_ones_with_their_state(env):
     from cockpitlib.kanban import BoardWrites, place_card
-    from tests.boards import put_card, raw
+    from tests.support.boards import put_card, raw
 
     pack = load(os.environ["COCKPIT_PACK"])
     slug = pack["board"]
@@ -940,7 +940,7 @@ def test_a_live_tickets_cards_stay_on_the_board_whatever_their_age(env, monkeypa
     from cockpitlib.board_view import board
     from cockpitlib.outbox import create
     from cockpitlib.paths import qa
-    from tests.boards import put_card, raw
+    from tests.support.boards import put_card, raw
 
     pack = load(os.environ["COCKPIT_PACK"])
     slug = pack["board"]

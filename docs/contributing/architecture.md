@@ -97,7 +97,7 @@ House rules that explain the shape of the code:
 
 1. Add `desktop/src/views/<name>.js` and import it in `desktop/src/app.js`.
 2. Styles go through `desktop/src/lib/sdk.js`; text the page prints names no AI vendor or product
-   (`tests/grep_tokens.py` scans the bundle). Make every element with `h(...)` from that file: an element with a
+   (`tests/guards/grep_tokens.py` scans the bundle). Make every element with `h(...)` from that file: an element with a
    click handler that is no button or link then gets a role, a tab stop and Enter/Space from
    `desktop/src/lib/a11y.js`. An element that only catches a click (a dialog's body) says `role: 'presentation'`, and
    a button that shows only a sign needs a `title` or an `aria-label`. A rule in `desktop/test/rules.mjs` holds both.
@@ -187,13 +187,13 @@ the change that makes it worse, and none asks for a clean-up of what is already 
 
 ## The token guard
 
-`tests/grep_tokens.py` (`scripts/check --only tokens`) keeps the tree free of the places it was used in. It reads the
+`tests/guards/grep_tokens.py` (`scripts/check --only tokens`) keeps the tree free of the places it was used in. It reads the
 files git knows (tracked, or new and not ignored), so a file is checked before its first commit and a scratch file git
 ignores never fails it. It has two
 layers:
 
-- **Word lists**, over the product folders: the fixture packs' names (`tests/forbidden-tokens.txt`, allowed only under
-  `packs/` and the test data) and AI vendor names (`tests/ui-vendor-names.txt`, in any letter case).
+- **Word lists**, over the product folders: the fixture packs' names (`tests/guards/forbidden-tokens.txt`, allowed only under
+  `packs/` and the test data) and AI vendor names (`tests/guards/ui-vendor-names.txt`, in any letter case).
 - **Shape rules**, over every tracked file and its name:
 
   | Rule | What it refuses |
@@ -205,9 +205,9 @@ layers:
   | `home-path` | a path under a person's home folder |
   | `host-filename` | a file named after a machine |
   | `dated-note` | an ISO date in a comment or a docstring of code: a comment states the rule, not the day it was learned |
-  | `process-word` | a word of one team's product or stack, listed in `tests/process-words.txt` |
+  | `process-word` | a word of one team's product or stack, listed in `tests/guards/process-words.txt` |
 
-An exception is one exact line of one file in `tests/token-allow.txt`, under a `reason:` line. An entry without a
+An exception is one exact line of one file in `tests/guards/token-allow.txt`, under a `reason:` line. An entry without a
 reason fails the guard, and so does an entry whose line is gone. Fix a failure by rewording; add an exception only for
 an identifier the code must match against the machine (a program name on `PATH`, a provider id, a file name), kept in
 one named table.

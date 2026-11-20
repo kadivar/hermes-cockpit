@@ -12,7 +12,7 @@ from cockpitlib import quota
 from cockpitlib.errors import CockpitError
 from cockpitlib.inbox import put_row, rows
 from cockpitlib.pack import load
-from tests.boards import put_card
+from tests.support.boards import put_card
 from tests.test_quota import (
     PACKS,
     UNREADABLE,
@@ -165,7 +165,7 @@ def test_cards_parked_at_the_budget_ceiling_are_a_row_and_can_be_let_run(env, pa
     }
     _usage(under)
     _forget_cache()
-    from tests.boards import raw
+    from tests.support.boards import raw
 
     connection = raw(pack["board"])
     connection.execute("update tasks set status = 'done' where id = ?", (second,))

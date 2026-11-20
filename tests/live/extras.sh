@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Outside pytest: a real setup of a pack, then Hermes's own view of each home's extra plugins, provider plugins and skills.
-# Usage: real-extras.sh <plugin-root> <pack-dir> <out-dir>
+# Usage: extras.sh <plugin-root> <pack-dir> <out-dir>
 set -u
 here=$(dirname "$0")
 plugin=$1; pack=$2; out=$3

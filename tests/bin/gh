@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A forge stand-in for tests: the `gh api` REST and GraphQL calls cockpit makes, against a JSON state file.
 
-State: $COCKPIT_ROOT/fake-gh.json (tests.fakegh seeds it). Every call is appended to $COCKPIT_ROOT/fake-gh-calls.jsonl.
+State: $COCKPIT_ROOT/fake-gh.json (tests.support.fake_gh seeds it). Every call is appended to $COCKPIT_ROOT/fake-gh-calls.jsonl.
 state["fail"] maps "METHOD path-regex" to an error message, to make one call fail.
 """
 
@@ -468,7 +468,7 @@ def graphql(state, body):
 
 
 def transcript(argv):
-    """When a transcript is being recorded (tests/forge_transcript.py), every call is kept there, known or not."""
+    """When a transcript is being recorded (tests/support/forge_transcript.py), every call is kept there, known or not."""
     if not os.environ.get("COCKPIT_FORGE_TRANSCRIPT"):
         return
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

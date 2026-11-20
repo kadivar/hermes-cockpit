@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Every built-in forge passes the one conformance suite (tests/forge_conformance.py): GitHub through the stand-in `gh`,
+"""Every built-in forge passes the one conformance suite (tests/support/forge_conformance.py): GitHub through the stand-in `gh`,
 and the local forge over its files and a bare repository."""
 
 import os
@@ -10,13 +10,13 @@ import pytest
 
 from cockpitlib import forges
 from cockpitlib.pack import load
-from tests import fakegh
 from tests.conftest import PACK
-from tests.forge_conformance import CHECKS, World
+from tests.support import fake_gh
+from tests.support.forge_conformance import CHECKS, World
 
 
 def _commit(repo: str, branch: str) -> str:
-    return fakegh.commit(repo, branch, name=f"{branch.replace('/', '-')}.txt", text=f"{branch}\n")
+    return fake_gh.commit(repo, branch, name=f"{branch.replace('/', '-')}.txt", text=f"{branch}\n")
 
 
 class GitHubWorld(World):
@@ -25,35 +25,35 @@ class GitHubWorld(World):
         self.repo = self.pack["repos"]["repos"][0]["name"]
         self.forge = forges.make(self.pack)
         self.full = self.forge.repo(self.repo)
-        fakegh.setup(me=self.forge.human_login or "human", repos=[self.full])
+        fake_gh.setup(me=self.forge.human_login or "human", repos=[self.full])
 
     def dry(self):
         return forges.make(self.pack, dry_run=True)
 
     def branch(self, name: str) -> str:
         sha = _commit(self.repo, name)
-        fakegh.head(self.full, name, sha)
-        data = fakegh.state()
-        fakegh.repo(data, self.full).setdefault("compares", {})[f"{self.main()}...{sha}"] = {
+        fake_gh.head(self.full, name, sha)
+        data = fake_gh.state()
+        fake_gh.repo(data, self.full).setdefault("compares", {})[f"{self.main()}...{sha}"] = {
             "total_commits": 1,
             "files": [{"filename": "one.txt"}],
         }
-        fakegh.save(data)
+        fake_gh.save(data)
         return sha
 
     def draft(self, head: str) -> int:
-        fakegh.pull(self.full, 50, head, fakegh.state()["heads"][f"{self.full}:{head}"], draft=True)
+        fake_gh.pull(self.full, 50, head, fake_gh.state()["heads"][f"{self.full}:{head}"], draft=True)
         return 50
 
     def their_thread(self, number: int, body: str) -> int:
-        fakegh.thread(self.full, number, 7001, "reviewer", body)
+        fake_gh.thread(self.full, number, 7001, "reviewer", body)
         return 7001
 
     def check(self, sha: str, name: str, conclusion: str) -> None:
-        data = fakegh.state()
-        held = fakegh.repo(data, self.full)["checks"].setdefault(sha, {"check_runs": [], "statuses": []})
+        data = fake_gh.state()
+        held = fake_gh.repo(data, self.full)["checks"].setdefault(sha, {"check_runs": [], "statuses": []})
         held["check_runs"].append({"name": name, "status": "completed", "conclusion": conclusion})
-        fakegh.save(data)
+        fake_gh.save(data)
 
 
 class LocalWorld(World):

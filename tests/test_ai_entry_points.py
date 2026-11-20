@@ -16,7 +16,7 @@ pytestmark = pytest.mark.structure
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "scripts", "gen-pointers")
 SKILL = ".agents/skills/contribute/SKILL.md"
-VENDORS = os.path.join(ROOT, "tests", "ui-vendor-names.txt")
+VENDORS = os.path.join(ROOT, "tests", "guards", "ui-vendor-names.txt")
 
 
 def _load():

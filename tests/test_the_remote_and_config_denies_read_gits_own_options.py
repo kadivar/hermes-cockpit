@@ -7,7 +7,7 @@ the fence. Listing remotes and reading settings behind the same options stays a 
 import pytest
 
 from cockpitlib import egress
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 SEATS = ("worker-1", "reviewer", "")  # a seat that writes, a seat that only reads, the human
 

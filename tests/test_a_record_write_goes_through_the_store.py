@@ -11,7 +11,7 @@ tests/contract/record-writes.json, with the reason it stays as it is: no write o
 import json
 import os
 
-from tests.record_write_scan import key, scan, scan_source, unlisted
+from tests.guards.record_write_scan import key, scan, scan_source, unlisted
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LISTED = os.path.join(ROOT, "tests", "contract", "record-writes.json")

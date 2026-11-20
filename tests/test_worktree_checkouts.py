@@ -9,7 +9,7 @@ import pytest
 
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.both_packs import PACKS, _client
+from tests.support.both_packs import PACKS, _client
 
 
 def test_a_card_shows_the_checkout_it_works_in_and_a_ticket_its_checkouts(env, tmp_path):

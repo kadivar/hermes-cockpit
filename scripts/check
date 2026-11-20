@@ -508,7 +508,7 @@ def step_tokens(options) -> list:
             flush=True,
         )
     try:
-        code, output = run([python(), os.path.join("tests", "grep_tokens.py")], env=env)
+        code, output = run([python(), os.path.join("tests", "guards", "grep_tokens.py")], env=env)
     finally:
         if folder:
             shutil.rmtree(folder, ignore_errors=True)
@@ -642,14 +642,14 @@ def step_tests(options) -> list:
 
 
 def step_dashboard(options) -> list:
-    code, output = run(["node", os.path.join("tests", "dashboard.mjs")])
+    code, output = run(["node", os.path.join("tests", "support", "dashboard.mjs")])
     last = (output.strip().splitlines() or [""])[-1]
     return [
         check(
             "dashboard",
             "fail" if code else "pass",
             last or f"node exited {code}",
-            [failure("dashboard", "tests/dashboard.mjs", None, last)] if code else [],
+            [failure("dashboard", "tests/support/dashboard.mjs", None, last)] if code else [],
         )
     ]
 

@@ -136,12 +136,12 @@ class Jira:
 
 
 def _transcript(method, path, body, raw, headers) -> None:
-    """When a transcript is being recorded (tests/forge_transcript.py), every request is kept there, answered or not."""
+    """When a transcript is being recorded (tests/support/forge_transcript.py), every request is kept there, answered or not."""
     import os
 
     if not os.environ.get("COCKPIT_FORGE_TRANSCRIPT"):
         return
-    from tests.forge_transcript import tracker_request
+    from tests.support.forge_transcript import tracker_request
 
     tracker_request(method, path, body, raw, headers)
 

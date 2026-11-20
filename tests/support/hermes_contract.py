@@ -7,7 +7,10 @@ import json
 import os
 
 CONTRACT = json.load(
-    open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "contract", "hermes-hooks.json"), encoding="utf-8")
+    open(
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "contract", "hermes-hooks.json"),
+        encoding="utf-8",
+    )
 )
 
 
@@ -46,7 +49,7 @@ def as_hermes_process(monkeypatch) -> None:
     import os
     import sys
 
-    fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_hermes")
+    fake = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fake_hermes")
     monkeypatch.syspath_prepend(fake)
     for name in [name for name in sys.modules if name == "agent" or name.startswith("agent.")]:
         monkeypatch.delitem(sys.modules, name)
@@ -57,7 +60,9 @@ def seat_secret(home: str, label: str) -> dict:
     import importlib.util
     import os
 
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_hermes", "agent", "vault_store.py")
+    path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fake_hermes", "agent", "vault_store.py"
+    )
     spec = importlib.util.spec_from_file_location("recorded_vault_store", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

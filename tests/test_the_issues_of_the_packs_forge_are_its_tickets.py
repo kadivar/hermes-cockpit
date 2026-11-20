@@ -17,8 +17,8 @@ from cockpitlib.forges.local import LocalForge
 from cockpitlib.pack import load
 from cockpitlib.trackers import base
 from cockpitlib.trackers.github_issues import GitHubIssuesTracker
-from tests import fakegh
-from tests.both_packs import PACKS
+from tests.support import fake_gh
+from tests.support.both_packs import PACKS
 
 FORGES = ("github", "local")
 LABELS = {"In Progress": "in progress", "In Review": "in review", "Done": "done"}
@@ -46,7 +46,7 @@ def _made(tmp_path, pack_file, forge_kind, monkeypatch, **settings):
     made = tracker.tracker_for(pack)
     assert type(made) is GitHubIssuesTracker and made.forge.kind == forge_kind
     if forge_kind == "github":
-        fakegh.setup(me=made.forge.human_login, repos=[made.forge.repo(made.repo)])
+        fake_gh.setup(me=made.forge.human_login, repos=[made.forge.repo(made.repo)])
     return pack, made
 
 
@@ -54,7 +54,7 @@ def _theirs(made, number: int, body: str, who: str = "reporter") -> str:
     """A comment someone else wrote on the issue. Its id."""
     if made.forge.kind == "local":
         return str(made.forge.add_issue_comment(made.repo, number, body, author=who)["id"])
-    return str(fakegh.issue_comment(made.forge.repo(made.repo), number, who, body))
+    return str(fake_gh.issue_comment(made.forge.repo(made.repo), number, who, body))
 
 
 def _new(made, summary="The export has no header", **more) -> str:
@@ -136,7 +136,7 @@ def test_a_pull_request_is_not_a_ticket(env, forge_kind, tmp_path, monkeypatch):
     if forge_kind == "local":
         number = made.forge.create_pr(made.repo, "A change", "", "work/one", "main")["number"]
     else:
-        number = fakegh.pull(made.forge.repo(made.repo), 4, "work/one", "0" * 40, title="A change")["number"]
+        number = fake_gh.pull(made.forge.repo(made.repo), 4, "work/one", "0" * 40, title="A change")["number"]
     key = made.key(number)
     for ask in (
         lambda: made.summary(key),

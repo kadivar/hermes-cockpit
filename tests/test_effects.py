@@ -57,7 +57,7 @@ from cockpitlib.settings import load as load_settings
 from cockpitlib.settings import save as save_settings
 from cockpitlib.slots import write_owner, write_ticket
 from dashboard.cockpit.router import router
-from tests.boards import put_card, set_body
+from tests.support.boards import put_card, set_body
 
 
 class _Done:
@@ -304,19 +304,19 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
     monkeypatch.setattr("cockpitlib.acts.repo_source", _unknown)
     assert snapshot(pack, "TASK-1") == []
     from cockpitlib.ops import watch_pr
-    from tests import fakegh
+    from tests.support import fake_gh
 
     row = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "main", "number": 3})
     assert watch_pr(pack).startswith("forge")
-    fakegh.setup(me="acme-dev", repos=["acme/api"])
-    fakegh.pull("acme/api", 3, "main", "e" * 40)
-    fakegh.comment("acme/api", 3, "reviewer-x", "please")
+    fake_gh.setup(me="acme-dev", repos=["acme/api"])
+    fake_gh.pull("acme/api", 3, "main", "e" * 40)
+    fake_gh.comment("acme/api", 3, "reviewer-x", "please")
     assert watch_pr(pack).endswith("0")
-    fakegh.comment("acme/api", 3, "reviewer-x", "next", at="2026-10-21T10:00:00Z")
+    fake_gh.comment("acme/api", 3, "reviewer-x", "next", at="2026-10-21T10:00:00Z")
     assert watch_pr(pack).endswith("1")
     treated_first = treat_pr(pack, "TASK-100", "api", 3, "look once")
     assert "next" in treated_first["out"]
-    fakegh.comment("acme/api", 3, "reviewer-x", "please", at="2026-10-21T11:00:00Z")
+    fake_gh.comment("acme/api", 3, "reviewer-x", "please", at="2026-10-21T11:00:00Z")
     watch_pr(pack)
     assert mark_pr_seen("TASK-100", "api", 3)["out"] == "seen"
     with pytest.raises(CockpitError, match="bad ticket"):

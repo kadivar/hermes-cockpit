@@ -11,7 +11,7 @@ import pytest
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.both_packs import PACKS, _client, _other, _parents
+from tests.support.both_packs import PACKS, _client, _other, _parents
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

@@ -13,7 +13,7 @@ import pytest
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.both_packs import PACKS, ROOT, _client, _other, _plugged
+from tests.support.both_packs import PACKS, ROOT, _client, _other, _plugged
 
 
 @pytest.mark.parametrize(

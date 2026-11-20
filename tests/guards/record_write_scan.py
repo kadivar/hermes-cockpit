@@ -9,7 +9,7 @@ import ast
 import glob
 import os
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TREES = (os.path.join(ROOT, "kernel", "cockpitlib"), os.path.join(ROOT, "dashboard", "cockpit"))
 # store's writers: the one atomic path (and its exclusive-create and append forms).
 HELPERS = ("write_json", "dump_json", "write_text", "write_bytes", "copy_file", "append_line", "log")

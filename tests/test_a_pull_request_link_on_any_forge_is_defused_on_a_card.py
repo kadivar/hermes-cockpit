@@ -8,7 +8,7 @@ import pytest
 
 from cockpitlib import kanban
 from cockpitlib.pack import load
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

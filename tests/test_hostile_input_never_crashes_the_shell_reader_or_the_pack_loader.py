@@ -18,7 +18,7 @@ import yaml
 from cockpitlib import egress
 from cockpitlib import pack as packs
 from cockpitlib.errors import PackError
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 CASES = int(os.environ.get("FUZZ_CASES") or 2000)
 SEED = int(os.environ.get("FUZZ_SEED") or 20240229)

@@ -12,7 +12,7 @@ import pytest
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.both_packs import PACKS, ROOT, _client
+from tests.support.both_packs import PACKS, ROOT, _client
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -21,7 +21,7 @@ def test_a_hermes_login_block_is_answered_once_per_block(env, pack_file):
     from cockpitlib.housekeeping import unblock_logins
     from cockpitlib.kanban import BoardWrites, block_reason, board_cards, place_card
     from cockpitlib.paths import watch_dir
-    from tests.boards import raw
+    from tests.support.boards import raw
 
     pack = load(pack_file)
     board = pack["board"]
@@ -97,7 +97,7 @@ def test_a_login_block_is_answered_once_per_block(env, pack_file):
     cards = {card["id"]: card["status"] for card in board_cards(pack["board"])}
     assert cards[waiting] == "ready"
     assert cards[other_card] == "blocked"
-    from tests.boards import raw
+    from tests.support.boards import raw
 
     connection = raw(pack["board"])
     connection.execute("update tasks set status = 'blocked' where id = ?", (waiting,))
@@ -114,7 +114,7 @@ def test_a_login_block_is_answered_once_per_block(env, pack_file):
     cards = {card["id"]: card["status"] for card in board_cards(pack["board"])}
     assert cards[waiting] == "ready"
     assert cards[other_card] == "blocked"
-    from tests.boards import raw
+    from tests.support.boards import raw
 
     connection = raw(pack["board"])
     connection.execute("update tasks set status = 'blocked' where id = ?", (waiting,))
@@ -241,7 +241,7 @@ def test_a_tool_result_does_not_contain_the_code(env, pack_file, monkeypatch):
     seed = "JBSWY3DPEHPK3PXP"
     assert pack["privileged"]["label"] != other["privileged"]["label"]
     assert store_login(origin, email, secret, otp=seed, lane="tester-1") == "vault stored"
-    from tests.hermes_contract import as_hermes_process
+    from tests.support.hermes_contract import as_hermes_process
 
     as_hermes_process(monkeypatch)
     monkeypatch.setattr("time.time", lambda: 1_700_000_000)
@@ -266,7 +266,7 @@ def test_a_tool_result_does_not_contain_the_code(env, pack_file, monkeypatch):
 
     ctx = Ctx()
     module.register(ctx)
-    from tests.hermes_contract import call
+    from tests.support.hermes_contract import call
 
     assert call(ctx.hooks["transform_tool_result"], "transform_tool_result", result=f"page {code}") is not None
     assert code not in call(ctx.hooks["transform_tool_result"], "transform_tool_result", result=f"page {code}")
@@ -354,7 +354,7 @@ def test_lifted_rule_and_two_factor_stay_out_of_the_tool(env, monkeypatch):
     code = current_code(origin, email, moment=1_700_000_000)
     assert code.isdigit() and len(code) == 6
     live = current_code(origin, email)
-    from tests.hermes_contract import as_hermes_process
+    from tests.support.hermes_contract import as_hermes_process
 
     as_hermes_process(monkeypatch)  # the result hook runs inside Hermes, where the seat store's seeds are read
     assert live not in scrub_result(f"tool said {live}") and "pw-lane-77" not in scrub_result("tool said pw-lane-77")
@@ -517,7 +517,7 @@ def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, mo
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.paths import watch_dir
     from cockpitlib.vault import store_login
-    from tests.boards import set_body
+    from tests.support.boards import set_body
     from tests.test_vault import seal_ephemeral
 
     seal_ephemeral(monkeypatch, str(env["home"]))
@@ -556,7 +556,7 @@ def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, mo
     comment(named, f"already in another session {own}")
     assert clear_own_session(pack) == "1"
     assert status_of(named) == "ready"
-    from tests.boards import raw
+    from tests.support.boards import raw
 
     connection = raw(pack["board"])
     connection.execute("update tasks set status = 'blocked' where id = ?", (named,))
@@ -602,7 +602,7 @@ def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, mo
     time.sleep(0.01)
     connection.close()
     reported = place_card(pack["board"], f"{project}-446: test", "tester-1", "blocked")
-    from tests.boards import raw
+    from tests.support.boards import raw
 
     connection = raw(pack["board"])
     connection.execute(
@@ -637,7 +637,7 @@ def test_approve_lends_the_pack_label_not_another_privileged_login(env, pack_fil
     assert approve("card-label", "tester-1") == "lent"
     from cockpitlib.lane_vault import items
     from cockpitlib.lanes import profile_dir
-    from tests.hermes_contract import seat_secret
+    from tests.support.hermes_contract import seat_secret
 
     assert [item["label"] for item in items("tester-1")] == [f"cockpit lent card-label {pack['privileged']['label']}"]
     lent = seat_secret(profile_dir("tester-1"), f"cockpit lent card-label {pack['privileged']['label']}")
@@ -999,7 +999,7 @@ def test_a_new_block_takes_the_lend_back(env, pack_file):
     _comment(connection, card, "human", f"waiting {pack['privileged']['label']}")
     connection.commit()
     connection.close()
-    from tests.boards import raw
+    from tests.support.boards import raw
 
     connection = raw(pack["board"])
     connection.execute("update task_comments set created_at = ? where task_id = ?", (moment - 50, card))
@@ -1014,7 +1014,7 @@ def test_a_new_block_takes_the_lend_back(env, pack_file):
     _comment(connection, card, "human", "blocked again")
     connection.commit()
     connection.close()
-    from tests.boards import raw
+    from tests.support.boards import raw
 
     connection = raw(pack["board"])
     connection.execute(
@@ -1308,7 +1308,7 @@ def test_a_seat_login_lives_in_its_hermes_store_and_never_leaves_in_a_tool_call(
     from cockpitlib.lanes import profile_dir
     from cockpitlib.scrub import index_path, scrub
     from cockpitlib.vault import lane_logins, scrub_result, store_login
-    from tests.hermes_contract import as_hermes_process
+    from tests.support.hermes_contract import as_hermes_process
     from tests.test_vault import seal_ephemeral
 
     seal_ephemeral(monkeypatch, str(env["home"]))
@@ -1368,7 +1368,7 @@ def test_the_vault_audit_finds_and_fixes_what_cockpit_did_not_place(env, pack_fi
     from cockpitlib.lane_vault import audit, items, label
     from cockpitlib.lanes import profile_dir
     from cockpitlib.vault import store_login
-    from tests.hermes_contract import as_hermes_process
+    from tests.support.hermes_contract import as_hermes_process
     from tests.test_vault import seal_ephemeral
 
     seal_ephemeral(monkeypatch, str(env["home"]))
@@ -1437,7 +1437,7 @@ def test_staging_accounts_are_created_placed_verified_and_renewed(env, pack_file
     from cockpitlib import accounts
     from cockpitlib.lane_vault import items, place
     from cockpitlib.lanes import profile_dir
-    from tests.hermes_contract import seat_secret
+    from tests.support.hermes_contract import seat_secret
     from tests.test_vault import seal_ephemeral
 
     seal_ephemeral(monkeypatch, str(env["home"]))

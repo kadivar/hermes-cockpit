@@ -4,10 +4,10 @@
 
 # Outside pytest: a real setup of a pack on a fresh home, then, in each seat, the hooks cockpit registers and the
 # pre-tool decisions Hermes's own dispatch makes (seat-hooks.py, seat-pretool.py), under Hermes's interpreter.
-# Usage: real-seat-hooks.sh <plugin-root> <pack-name> <out-dir>
+# Usage: seat-hooks.sh <plugin-root> <pack-name> <out-dir>
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-"$here/real-home.sh" "$@" > /dev/null
+"$here/home.sh" "$@" > /dev/null
 home=$(ls -d "$3"/run.*/hermes); base=$(dirname "$home")
 export COCKPIT_HERMES_HOME=$home COCKPIT_WORKSPACE=$base/ws COCKPIT_ROOT=$base/root COCKPIT_PACK=$1/packs/$2/pack.yaml
 export COCKPIT_WT=$base/root/wt COCKPIT_VOLUMES=$base/root/volumes

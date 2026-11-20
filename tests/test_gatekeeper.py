@@ -11,7 +11,7 @@ import pytest
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.both_packs import PACKS, ROOT, _client, _notified, _other
+from tests.support.both_packs import PACKS, ROOT, _client, _notified, _other
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -25,7 +25,7 @@ def test_one_gatekeeper_card_sweeps_and_holds_on_the_lanes_come_back(env, pack_f
     from cockpitlib.kanban import BoardWrites, board_cards, db_path, place_card
     from cockpitlib.outbox import create, hold
     from cockpitlib.paths import outbox
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -81,7 +81,7 @@ def test_one_gatekeeper_card_sweeps_and_holds_on_the_lanes_come_back(env, pack_f
     assert resweep_held(pack) == "0" and load_intent(lonely["id"])["hold"]["waits"] == "human"
     # A rework with no question goes straight back to the lane; a push also gets a tester and a reviewer behind it.
     branch = f"work/{ticket}"
-    fakegh.commit(repo, branch)
+    fake_gh.commit(repo, branch)
     push = create(pack, ticket, "push-branch", "c", "push", {"repo": repo, "branch": branch}, created_by="worker-1")
     sent = hold(push["id"], f"the diff misses {pack['name']} tests", rework="add the tests", chain=True, pack=pack)
     assert (
@@ -156,7 +156,7 @@ def test_the_human_answers_the_digest_by_number(env, pack_file, monkeypatch, cap
     from cockpitlib.intents import load as load_intent
     from cockpitlib.intents import save
     from cockpitlib.outbox import create, endorse
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -166,8 +166,8 @@ def test_the_human_answers_the_digest_by_number(env, pack_file, monkeypatch, cap
     ticket = f"{pack['jira_project']}-1202"
     with pytest.raises(CockpitError, match="no digest numbering yet"):
         reply(pack, "publish all")
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
-    fakegh.pull(full, 1, "work/x", "a" * 40)
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fake_gh.pull(full, 1, "work/x", "a" * 40)
     rows = []
     for run in (21, 22, 23, 24):
         rows.append(
@@ -224,7 +224,7 @@ def test_the_human_answers_the_digest_by_number(env, pack_file, monkeypatch, cap
     stop["payload"]["run_id"] = 0
     save(stop)
     digest()
-    fakegh.fail("POST runs/0/", f"no run for {pack['name']}")
+    fake_gh.fail("POST runs/0/", f"no run for {pack['name']}")
     stopped = reply(pack, "publish all")
     assert any("stopped here" in line and f"no run for {pack['name']}" in line for line in stopped)
     for bad, message in (
@@ -262,7 +262,7 @@ def test_reconcile_records_what_the_forge_already_has_and_ready_prs_are_announce
     from cockpitlib.outbox import create, endorse
     from cockpitlib.paths import qa
     from cockpitlib.publish import execute
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -270,23 +270,23 @@ def test_reconcile_records_what_the_forge_already_has_and_ready_prs_are_announce
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
     ticket = f"{pack['jira_project']}-1203"
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     branch = f"work/{ticket}"
-    sha = fakegh.commit(repo, branch)
+    sha = fake_gh.commit(repo, branch)
     push = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": branch})
     import subprocess
 
     subprocess.run(
         ["git", "-C", str(env["root"] / "repos" / repo), "push", "-q", "origin", f"{branch}:{branch}"], check=True
     )
-    fakegh.pull(full, 3, branch, sha)
+    fake_gh.pull(full, 3, branch, sha)
     opened = create(pack, ticket, "open-pr", "c", "o", {"repo": repo, "branch": branch, "title": "t", "body": "b"})
     posted = create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 3, "sha": sha})
     posted = endorse(posted["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     execute(posted, pack=pack)
-    data = fakegh.state()
+    data = fake_gh.state()
     next(iter(data["repos"][full]["pulls"]["3"]["reviews"].values()))["state"] = "COMMENTED"
-    fakegh.save(data)
+    fake_gh.save(data)
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
     lines = reconcile(pack, ticket)
     assert lines == [
@@ -327,7 +327,7 @@ def test_reconcile_records_what_the_forge_already_has_and_ready_prs_are_announce
     ]
     assert "no published PR yet" in announce(pack, f"{ticket}7")
     # A patch apply that pushed tells the reviewers once per commit; it waits while the PR has comments newer than the plan.
-    fakegh.thread(full, 3, 6001, "reviewer-x")
+    fake_gh.thread(full, 3, 6001, "reviewer-x")
     plan = env["workspace"] / "plan.json"
     plan.write_text(json.dumps([{"comment_id": 6001, "thread": "PRRT_6001", "type": "Code"}]), encoding="utf-8")
     folder = os.path.join(qa(), ticket, "pr")
@@ -336,7 +336,7 @@ def test_reconcile_records_what_the_forge_already_has_and_ready_prs_are_announce
     open(state, "w", encoding="utf-8").write(
         json.dumps({"role": "author", "state": "open", "new": [{"id": 1}, {"id": 2}]})
     )
-    fakegh.commit(repo, branch, name="fix.txt")
+    fake_gh.commit(repo, branch, name="fix.txt")
     apply = create(
         pack,
         ticket,
@@ -364,7 +364,7 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
     from cockpitlib.outbox import create, endorse
     from cockpitlib.paths import outbox, qa, workspace
     from cockpitlib.publish import execute
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -372,7 +372,7 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
     ticket = f"{pack['jira_project']}-1204"
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     row = create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 31})
     assert main(["outbox", "hold", row["id"]]) == 2 and "hold needs --reason" in capsys.readouterr().err
     assert main(["outbox", "hold", row["id"], "--reason", "x", "--waits", "never"]) == 2
@@ -433,7 +433,7 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
         "fixture-a",
         "fixture-large",
     )
-    fakegh.fail("POST runs/43/", "nope")
+    fake_gh.fail("POST runs/43/", "nope")
     assert main(["publish", "--all"]) == 1 and "refused: " in capsys.readouterr().out
     assert main(["publish", "--all", "--id", refused["id"]]) == 2 and main(["publish", "--all", "--all"]) == 2
     assert all(load_intent(item["id"])["status"] == "published" for item in ready)
@@ -453,7 +453,7 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
     )
     # A return whose tester card cannot be made keeps the rework card; a posted review goes back only by the human, discarded first.
     branch = f"work/{ticket}"
-    fakegh.commit(repo, branch)
+    fake_gh.commit(repo, branch)
     push = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": branch})
     calls = {"n": 0}
 
@@ -467,7 +467,7 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
     returned = gate.return_intent(pack, push["id"], "rebase first")
     assert returned["returned"]["card"] and returned["returned"]["chain"] == []
     monkeypatch.setattr(kanban, "place_card", real)
-    fakegh.pull(full, 2, branch, "b" * 40)
+    fake_gh.pull(full, 2, branch, "b" * 40)
     review = endorse(
         create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 2, "sha": "b" * 40})["id"],
         "low",
@@ -481,13 +481,13 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
         gate.return_intent(pack, review["id"], "x", actor="gatekeeper")
     back = gate.return_intent(pack, review["id"], f"re-review for {pack['name']}")
     assert back["status"] == "returned" and back["history"][-1]["event"] == "discarded pending review"
-    assert fakegh.state()["repos"][full]["pulls"]["2"]["reviews"] == {}
+    assert fake_gh.state()["repos"][full]["pulls"]["2"]["reviews"] == {}
     # recard: a return with no body file left is skipped; one with a body gets its card and, for a push, its chain.
     lost = create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 45})
     lost["status"] = "returned"
     lost["returned"] = {"card": "", "body_file": "nowhere.md", "lane": "worker-1"}
     save(lost)
-    fakegh.commit(repo, f"{branch}-z")
+    fake_gh.commit(repo, f"{branch}-z")
     later = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": f"{branch}-z"})
     body = os.path.join(outbox(), ticket, "later-return.md")
     open(body, "w", encoding="utf-8").write("rework\n")
@@ -501,7 +501,7 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
     save(later)
     assert gate.recard(pack) == "1" and len(load_intent(later["id"])["returned"]["chain"]) == 2
     # The digest's publish backfills the sibling links of the PRs it opened.
-    fakegh.head(full, branch, fakegh.remote(repo, branch) or "c" * 40)
+    fake_gh.head(full, branch, fake_gh.remote(repo, branch) or "c" * 40)
     opened = endorse(
         create(pack, ticket, "open-pr", "c", "o", {"repo": repo, "branch": f"{branch}-z", "title": "t", "body": "b"})[
             "id"
@@ -593,7 +593,7 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
     from cockpitlib.intents import load as load_intent
     from cockpitlib.kanban import card_scope, place_card
     from cockpitlib.outbox import create
-    from tests import fakegh
+    from tests.support import fake_gh
 
     name = os.path.basename(os.path.dirname(pack_file))
     copied = tmp_path / "packs" / name
@@ -607,13 +607,13 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
     assert auto_publish(load(pack_file)) == "0"  # the fixtures do not opt in; only this copy does
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     ticket = f"{pack['jira_project']}-1301"
     jira.issue(ticket)
     started = plugin_api.start_card("rework", ticket, policy="release", pack=pack)
     assert card_scope(pack["board"], started["card_id"]) == "release"
     branch = f"work/{ticket}"
-    sha = fakegh.commit(repo, branch)
+    sha = fake_gh.commit(repo, branch)
     push = create(
         pack,
         ticket,
@@ -636,11 +636,11 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
         created_by=started["lane"],
     )
     elsewhere = place_card(pack["board"], f"{pack['jira_project']}-1302: work", "worker-1", "ready", kind="work")
-    fakegh.commit(repo, f"{branch}-x")
+    fake_gh.commit(repo, f"{branch}-x")
     waits = create(
         pack, f"{pack['jira_project']}-1302", "push-branch", elsewhere, "push", {"repo": repo, "branch": f"{branch}-x"}
     )
-    fakegh.pull(full, 4, branch, sha)
+    fake_gh.pull(full, 4, branch, sha)
     approve = create(
         pack,
         ticket,
@@ -656,7 +656,7 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
     assert auto_publish(pack) == "2", [
         load_intent(row["id"]).get("auto") or load_intent(row["id"])["status"] for row in (push, move)
     ]
-    assert load_intent(push["id"])["status"] == "published" and fakegh.remote(repo, branch) == sha
+    assert load_intent(push["id"])["status"] == "published" and fake_gh.remote(repo, branch) == sha
     assert (
         load_intent(push["id"])["endorsement"]["by"] == "auto-publish"
         and load_intent(push["id"])["auto"]["scope"] == "release"
@@ -688,7 +688,7 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
         load_intent(leaked["id"])["auto"]["waits"] == "it holds a secret"
         and load_intent(leaked["id"])["status"] == "pending"
     )
-    fakegh.commit(repo, f"{branch}-y")
+    fake_gh.commit(repo, f"{branch}-y")
     broken = create(pack, ticket, "push-branch", started["card_id"], "push", {"repo": repo, "branch": f"{branch}-y"})
     hook = env["root"] / "remotes" / f"{repo}.git" / "hooks" / "pre-receive"
     hook.write_text("#!/bin/sh\necho 'protected' >&2\nexit 1\n", encoding="utf-8")
@@ -719,15 +719,15 @@ def test_a_sequence_offers_and_publishes_one_stage_at_a_time(env, pack_file, mon
     from cockpitlib.outbox import amend, create, drop, endorse, relink
     from cockpitlib.publish import execute
     from cockpitlib.sequence import waits
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     org, repo = pack["github_org"], pack["repos"]["repos"][0]["name"]
     ticket = f"{pack['jira_project']}-1201"
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[f"{org}/{repo}"])
-    fakegh.pull(f"{org}/{repo}", 5, f"bump/{pack['name']}", "a" * 40, title=f"bump {pack['name']}")
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[f"{org}/{repo}"])
+    fake_gh.pull(f"{org}/{repo}", 5, f"bump/{pack['name']}", "a" * 40, title=f"bump {pack['name']}")
 
     def ready(kind, payload):
         return endorse(
@@ -765,7 +765,7 @@ def test_a_sequence_offers_and_publishes_one_stage_at_a_time(env, pack_file, mon
     assert waits(load_intent(labels["id"]), pack) == {"id": retarget["id"], "type": "pr-edit", "status": "endorsed"}
     assert execute(load_intent(retarget["id"]), pack=pack)["ok"]
     key = load_intent(made["id"])["receipt_steps"]["key"]["value"]
-    assert fakegh.state()["repos"][f"{org}/{repo}"]["pulls"]["5"]["title"] == f"bump {pack['name']} [{key}]"
+    assert fake_gh.state()["repos"][f"{org}/{repo}"]["pulls"]["5"]["title"] == f"bump {pack['name']} [{key}]"
     assert execute(load_intent(labels["id"]), pack=pack)["ok"] and not digest()
     # Relink: an open intent joins a sequence after the fact; the endorsement stays and a pairing goes.
     first = ready("pr-edit", {"repo": repo, "number": 5, "add_labels": ["one"]})
@@ -1027,15 +1027,15 @@ def test_a_hold_on_another_authors_commits_is_confirmed_by_the_human_then_publis
     from cockpitlib.gate import auto_publish
     from cockpitlib.outbox import OWNER, confirm, create
     from cockpitlib.outbox import load as load_intent
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     name = pack["repos"]["repos"][0]["name"]
     ticket = f"{pack['jira_project']}-1110"
     shared = f"work/{ticket}"
-    fakegh.commit(name, shared, name="mine.txt")
-    fakegh.commit(name, shared, name="theirs.txt", email=f"me-at-work@{pack['name']}.test")
+    fake_gh.commit(name, shared, name="mine.txt")
+    fake_gh.commit(name, shared, name="theirs.txt", email=f"me-at-work@{pack['name']}.test")
     held = create(pack, ticket, "push-branch", "c", "push", {"repo": name, "branch": shared})
     assert held["status"] == "held" and not held["hold"].get("ask")
     with pytest.raises(CockpitError, match="only a hold that waits for you"):
@@ -1064,8 +1064,8 @@ def test_a_hold_on_another_authors_commits_is_confirmed_by_the_human_then_publis
     # the human's other address is theirs: nothing to confirm
     mine = {**pack, "forge": {**(pack.get("forge") or {}), "human_emails": [f"me-at-work@{pack['name']}.test"]}}
     other = f"{pack['jira_project']}-1112"
-    fakegh.commit(name, f"work/{other}", name="a.txt")
-    fakegh.commit(name, f"work/{other}", name="b.txt", email=f"me-at-work@{pack['name']}.test")
+    fake_gh.commit(name, f"work/{other}", name="a.txt")
+    fake_gh.commit(name, f"work/{other}", name="b.txt", email=f"me-at-work@{pack['name']}.test")
     clean = create(mine, other, "push-branch", "c", "push", {"repo": name, "branch": f"work/{other}"})
     assert clean["payload"]["foreign"] == [] and clean["status"] == "pending"
 
@@ -1085,7 +1085,7 @@ def test_a_lane_never_asks_to_push_a_protected_branch_and_a_rerun_the_forge_call
     from cockpitlib.gate import auto_publish
     from cockpitlib.intents import load as load_intent
     from cockpitlib.outbox import create
-    from tests import fakegh
+    from tests.support import fake_gh
 
     name = os.path.basename(os.path.dirname(pack_file))
     copied = tmp_path / "packs" / name
@@ -1097,7 +1097,7 @@ def test_a_lane_never_asks_to_push_a_protected_branch_and_a_rerun_the_forge_call
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(str(copied / "pack.yaml"))
     repo = pack["repos"]["repos"][0]["name"]
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[f"{pack['github_org']}/{repo}"])
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[f"{pack['github_org']}/{repo}"])
     ticket = f"{pack['jira_project']}-1351"
     jira.issue(ticket)
     started = plugin_api.start_card("rework", ticket, policy="release", pack=pack)

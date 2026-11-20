@@ -118,7 +118,7 @@ def _bytes(*folders) -> dict:
 
 
 def _tokens() -> list:
-    """The words tests/grep_tokens.py refuses in the product tree: a written pack holds none of them either."""
+    """The words tests/guards/grep_tokens.py refuses in the product tree: a written pack holds none of them either."""
     words = []
     for name in ("forbidden-tokens.txt", "ui-vendor-names.txt"):
         words += [

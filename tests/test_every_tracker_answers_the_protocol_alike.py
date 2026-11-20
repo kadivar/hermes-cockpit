@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Every built-in tracker passes the one conformance suite (tests/tracker_conformance.py): Jira's REST API through the
+"""Every built-in tracker passes the one conformance suite (tests/support/tracker_conformance.py): Jira's REST API through the
 stand-in on a local port, the pack's command through the starter pack's example, the local tracker over its files, and
 the issues of the pack's forge twice: over the GitHub stand-in and over the forge kept in files."""
 
@@ -11,14 +11,14 @@ import pytest
 
 from cockpitlib import trackers
 from tests.conftest import PACK, ROOT
-from tests.tracker_conformance import CHECKS, World
+from tests.support.tracker_conformance import CHECKS, World
 
 
 class JiraWorld(World):
     first, then = "Backlog", "In Progress"
 
     def __init__(self, tmp_path, monkeypatch, request):
-        from tests.fakejira import Jira, serve
+        from tests.support.fake_jira import Jira, serve
 
         self.jira = Jira()
         self.jira.stamps = True
@@ -92,7 +92,7 @@ class IssuesWorld(World):
     def __init__(self, tmp_path, monkeypatch, request):
         from cockpitlib import tracker
         from cockpitlib.pack import load
-        from tests import fakegh
+        from tests.support import fake_gh
 
         pack = load(PACK)
         self.pack = {
@@ -104,7 +104,7 @@ class IssuesWorld(World):
         self.config = tracker._config(self.pack)
         self.tracker = trackers.make(self.config, pack=self.pack)
         if self.forge_kind == "github":
-            fakegh.setup(me=self.tracker.forge.me(), repos=[self.tracker.forge.repo(self.tracker.repo)])
+            fake_gh.setup(me=self.tracker.forge.me(), repos=[self.tracker.forge.repo(self.tracker.repo)])
 
     def dry(self):
         return trackers.make(self.config, dry_run=True, pack=self.pack)

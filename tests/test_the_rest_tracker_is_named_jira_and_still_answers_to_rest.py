@@ -12,7 +12,7 @@ import yaml
 from cockpitlib import pack_keys, tracker
 from cockpitlib.pack import TRACKER_KINDS, load
 from cockpitlib.pack_effective import effective
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 
 def _with_kind(pack_file, tmp_path, kind) -> str:

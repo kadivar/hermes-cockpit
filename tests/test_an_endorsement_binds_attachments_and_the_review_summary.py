@@ -18,7 +18,7 @@ from cockpitlib.intents import save
 from cockpitlib.outbox import attachment_digests, changed_attachments, create, endorse, relink
 from cockpitlib.pack import load
 from cockpitlib.paths import workspace
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 
 def _sha(data: bytes) -> str:
@@ -145,14 +145,14 @@ def test_an_intent_with_no_attachment_keeps_no_attachment_digests(env, pack_file
 
 def _review(pack, env, number=6):
     """A review with a drafted summary, endorsed and posted as a pending review (stage one)."""
-    from tests import fakegh
+    from tests.support import fake_gh
 
     org, repo = pack["github_org"], pack["repos"]["repos"][0]["name"]
     full = f"{org}/{repo}"
     ticket = f"{pack['jira_project']}-4103"
     head = "9" * 40
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
-    fakegh.pull(full, number, f"work/{ticket}", head)
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fake_gh.pull(full, number, f"work/{ticket}", head)
     threads = env["workspace"] / "threads.json"
     threads.write_text(json.dumps([{"path": "a.py", "line": 2, "body": "one"}]), encoding="utf-8")
     summary = env["workspace"] / "summary.md"
@@ -175,7 +175,7 @@ def _review(pack, env, number=6):
     assert posted["status"] == "posted"
 
     def shown() -> dict:
-        return fakegh.state()["repos"][full]["pulls"][str(number)]["reviews"][str(posted["review"]["id"])]
+        return fake_gh.state()["repos"][full]["pulls"][str(number)]["reviews"][str(posted["review"]["id"])]
 
     return posted, os.path.join(workspace(), posted["payload"]["body_file"]), shown
 
@@ -238,15 +238,15 @@ def test_a_review_posted_before_its_summary_was_digested_is_submitted_as_before(
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_review_with_an_inline_summary_keeps_no_digest_and_is_submitted(env, pack_file, monkeypatch):
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     org, repo = pack["github_org"], pack["repos"]["repos"][0]["name"]
     ticket = f"{pack['jira_project']}-4104"
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[f"{org}/{repo}"])
-    fakegh.pull(f"{org}/{repo}", 8, f"work/{ticket}", "7" * 40)
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[f"{org}/{repo}"])
+    fake_gh.pull(f"{org}/{repo}", 8, f"work/{ticket}", "7" * 40)
     row = _ready(
         pack,
         ticket,

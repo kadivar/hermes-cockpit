@@ -117,13 +117,13 @@ def plain_git(monkeypatch, tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def forge_transcript(request, monkeypatch):
-    """With FORGE_TRANSCRIPT_DIR set, each test's forge calls, tracker requests and watcher records are kept there (tests/forge_transcript.py)."""
+    """With FORGE_TRANSCRIPT_DIR set, each test's forge calls, tracker requests and watcher records are kept there (tests/support/forge_transcript.py)."""
     if not os.environ.get(
         "FORGE_TRANSCRIPT_DIR"
     ):  # not recording: nothing to load, in this suite or in a copy of this file
         yield
         return
-    from tests import forge_transcript as recorder
+    from tests.support import forge_transcript as recorder
 
     started = __import__("time").time()
     stem = recorder.begin(request.node.nodeid, monkeypatch.setenv)
@@ -184,7 +184,7 @@ def bare(tmp_path, monkeypatch):
 @pytest.fixture
 def jira(monkeypatch):
     """The tracker stand-in on a local port; the pack's tracker reads it with credentials from this shell."""
-    from tests.fakejira import Jira, serve
+    from tests.support.fake_jira import Jira, serve
 
     found = Jira()
     url, stop = serve(found)

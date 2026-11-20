@@ -14,7 +14,7 @@ from cockpitlib import pack as packs
 from cockpitlib.cli import main
 from cockpitlib.errors import PackError
 from cockpitlib.pack import load, problems
-from tests import broken_packs
+from tests.support import broken_packs
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))

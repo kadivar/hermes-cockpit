@@ -371,7 +371,7 @@ def test_a_waiting_card_is_still_open_so_no_twin_starts_beside_it(env, pack_file
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.kanban import BoardWrites, open_card_rows, open_cards
-    from tests.boards import put_card
+    from tests.support.boards import put_card
 
     card = put_card(pack["board"], "TASK-12: worker", "worker-1", "ready")
     writes = BoardWrites(pack["board"])
@@ -391,7 +391,7 @@ def test_at_the_ceiling_a_running_card_finishes_but_retries_and_follow_ups_wait_
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.quota import step
-    from tests.boards import put_card
+    from tests.support.boards import put_card
 
     judged, worked = _providers(pack)
     ceiling = pack["budget"]["plan_window_max_pct"]
@@ -435,7 +435,7 @@ def test_a_spend_cap_reached_holds_every_provider_and_a_card_scheduled_by_someon
     pack = load(pack_file)
     from cockpitlib.kanban import BoardWrites
     from cockpitlib.quota import step
-    from tests.boards import put_card
+    from tests.support.boards import put_card
 
     if not pack["budget"]["monthly_usd"]:
         pytest.skip("this pack sets no spend cap")
@@ -498,7 +498,7 @@ def test_schedule_refuses_a_card_that_was_claimed_or_started_since_it_was_read(e
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.kanban import BoardWrites
-    from tests.boards import put_card, raw
+    from tests.support.boards import put_card, raw
 
     claimed = put_card(pack["board"], "TASK-20: worker", "worker-1", "ready")
     running = put_card(pack["board"], "TASK-21: worker", "worker-1", "running")
@@ -529,7 +529,7 @@ def test_a_card_claimed_between_the_read_and_the_write_keeps_running_and_is_not_
     pack = load(pack_file)
     from cockpitlib import kanban
     from cockpitlib.quota import step
-    from tests.boards import put_card, raw
+    from tests.support.boards import put_card, raw
 
     judged, worked = _providers(pack)
     card = put_card(pack["board"], "TASK-22: worker", "worker-1", "ready")
@@ -565,7 +565,7 @@ def test_a_helper_that_dies_mid_flush_leaves_no_parked_card_behind(env, pack_fil
     from cockpitlib import hermes_runtime
     from cockpitlib.errors import CockpitError
     from cockpitlib.quota import step
-    from tests.boards import put_card
+    from tests.support.boards import put_card
 
     judged, worked = _providers(pack)
     card = put_card(pack["board"], "TASK-23: worker", "worker-1", "ready")
@@ -598,7 +598,7 @@ def test_a_card_cockpit_parked_without_a_record_is_adopted_and_released_but_neve
     pack = load(pack_file)
     from cockpitlib.kanban import BoardWrites
     from cockpitlib.quota import step
-    from tests.boards import put_card
+    from tests.support.boards import put_card
 
     judged, worked = _providers(pack)
     mine = put_card(pack["board"], "TASK-24: worker", "worker-1", "ready")
@@ -629,7 +629,7 @@ def test_a_run_ending_fails_a_waiting_test_card_too(env, pack_file, monkeypatch)
     pack = load(pack_file)
     from cockpitlib.acts import finish_open_runs
     from cockpitlib.kanban import BoardWrites, block_reason
-    from tests.boards import put_card, raw
+    from tests.support.boards import put_card, raw
 
     card = put_card(pack["board"], "TASK-27: test", "tester-1", "ready")
     writes = BoardWrites(pack["board"])
@@ -758,7 +758,7 @@ def test_failing_a_waiting_test_card_never_blocks_one_a_worker_claimed_in_betwee
     pack = load(pack_file)
     from cockpitlib import kanban
     from cockpitlib.acts import finish_open_runs
-    from tests.boards import put_card, raw
+    from tests.support.boards import put_card, raw
 
     card = put_card(pack["board"], "TASK-29: test", "tester-1", "ready")
     writes = kanban.BoardWrites(pack["board"])
@@ -797,7 +797,7 @@ def test_a_card_cockpit_parked_whose_lane_lost_its_provider_is_still_released(en
     pack = load(pack_file)
     from cockpitlib.kanban import BoardWrites
     from cockpitlib.quota import MARK, step
-    from tests.boards import put_card
+    from tests.support.boards import put_card
 
     judged, worked = _providers(pack)
     card = put_card(pack["board"], "TASK-30: gone", "no-such-lane", "ready")

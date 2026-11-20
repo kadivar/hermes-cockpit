@@ -38,8 +38,8 @@ from cockpitlib.store import log, read_json, write_json
 from cockpitlib.test_flow import banner, unfinished
 from cockpitlib.time_util import iso, quiet
 from cockpitlib.worktree import add, list_worktrees, mode
-from tests import fakegh
-from tests.boards import init_db, insert_card
+from tests.support import fake_gh
+from tests.support.boards import init_db, insert_card
 
 
 def test_pack_and_relative_skills(tmp_path, env):
@@ -152,7 +152,7 @@ def test_outbox_publish_and_walk(env):
     pack = load(os.environ["COCKPIT_PACK"])
     with pytest.raises(Exception, match="local reference"):
         create(pack, "TASK-100", "jira-comment", "c1", "note", {"body": "see qa/TASK-100/a"})
-    sha = fakegh.commit("api", "work/TASK-100")
+    sha = fake_gh.commit("api", "work/TASK-100")
     intent = create(
         pack, "TASK-100", "push-branch", "c1", "push", {"repo": "api", "branch": "work/TASK-100"}, "worker-1"
     )
@@ -171,8 +171,8 @@ def test_outbox_publish_and_walk(env):
         execute(row, pack=pack)
     del os.environ["COCKPIT_LANE"]
     good = execute(row, pack=pack)
-    assert good["ok"] and good["sha"] == sha and fakegh.remote("api", "work/TASK-100") == sha
-    fakegh.pull("acme/api", 1, "work/TASK-100", sha)
+    assert good["ok"] and good["sha"] == sha and fake_gh.remote("api", "work/TASK-100") == sha
+    fake_gh.pull("acme/api", 1, "work/TASK-100", sha)
     review = create(
         pack,
         "TASK-100",
@@ -208,8 +208,8 @@ def test_outbox_publish_and_walk(env):
 
 def test_publish_commands_and_chain(env, jira):
     pack = load(os.environ["COCKPIT_PACK"])
-    sha = fakegh.commit("api", "work/TASK-300")
-    fakegh.head("acme/api", "work/TASK-300", sha)
+    sha = fake_gh.commit("api", "work/TASK-300")
+    fake_gh.head("acme/api", "work/TASK-300", sha)
     first = create(pack, "TASK-300", "push-branch", "c", "push", {"repo": "api", "branch": "work/TASK-300"})
     second = create(
         pack,
@@ -227,7 +227,7 @@ def test_publish_commands_and_chain(env, jira):
 
     by_id = {item["id"]: item for item in all_intents("TASK-300")}
     receipt = execute(by_id[second["id"]], by_id=by_id, pack=pack)
-    assert receipt["ok"] and receipt["url"].endswith("/pull/1") and fakegh.remote("api", "work/TASK-300") == sha
+    assert receipt["ok"] and receipt["url"].endswith("/pull/1") and fake_gh.remote("api", "work/TASK-300") == sha
     save(by_id[first["id"]])
     save(by_id[second["id"]])
     assert main(["publish", "--id", second["id"], "--dry-run"]) == 1
@@ -240,7 +240,7 @@ def test_publish_commands_and_chain(env, jira):
     rerun = create(pack, "TASK-300", "ci-rerun", "c", "rerun", {"repo": "api", "run_id": "1"})
     endorse(rerun["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     assert execute(load_intent(rerun["id"]), pack=pack)["ok"]
-    assert fakegh.state()["repos"]["acme/api"]["runs"]["1"]["reruns"] == 1
+    assert fake_gh.state()["repos"]["acme/api"]["runs"]["1"]["reruns"] == 1
     ticket = create(pack, "TASK-300", "jira-create", "c", "ticket", {"summary": "hello"})
     endorse(ticket["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     assert execute(load_intent(ticket["id"]), pack=pack)["ok"] and list(jira.issues) == ["TASK-101"]
@@ -410,7 +410,7 @@ def test_plugin_register(env):  # the hook resolves the workspace: without the f
     from cockpitlib.pack import BUNDLED
 
     assert sorted(ctx.skills) == sorted(BUNDLED)
-    from tests.hermes_contract import block_message, call
+    from tests.support.hermes_contract import block_message, call
 
     pushed = call(ctx.hooks["pre_tool_call"], "pre_tool_call", tool_name="terminal", args={"command": "git push"})
     assert block_message(pushed)

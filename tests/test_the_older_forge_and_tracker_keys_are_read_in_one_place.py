@@ -11,7 +11,7 @@ import os
 import pytest
 
 from cockpitlib import pack as packs
-from tests.pack_default_scan import _functions, _own
+from tests.guards.pack_default_scan import _functions, _own
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TREES = (os.path.join(ROOT, "kernel", "cockpitlib"), os.path.join(ROOT, "dashboard", "cockpit"))

@@ -9,7 +9,9 @@ import os
 import subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-spec = importlib.util.spec_from_file_location("grep_tokens_by_git", os.path.join(ROOT, "tests", "grep_tokens.py"))
+spec = importlib.util.spec_from_file_location(
+    "grep_tokens_by_git", os.path.join(ROOT, "tests", "guards", "grep_tokens.py")
+)
 guard = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guard)
 
@@ -29,10 +31,10 @@ def _git(root, *argv):
 def _checkout(tmp_path, files: dict, ignore: str = "") -> str:
     root = str(tmp_path)
     for name, text in {
-        "tests/forbidden-tokens.txt": "fixturename\n",
-        "tests/ui-vendor-names.txt": VENDOR + "\n",
-        "tests/process-words.txt": "widgetry\n",
-        "tests/token-allow.txt": "",
+        "tests/guards/forbidden-tokens.txt": "fixturename\n",
+        "tests/guards/ui-vendor-names.txt": VENDOR + "\n",
+        "tests/guards/process-words.txt": "widgetry\n",
+        "tests/guards/token-allow.txt": "",
         ".gitignore": ignore,
         **files,
     }.items():
@@ -115,8 +117,8 @@ def test_a_folder_that_is_no_checkout_is_walked_whole(tmp_path, monkeypatch):
     monkeypatch.delenv("COCKPIT_EXTRA_TOKENS", raising=False)
     root = str(tmp_path)
     for name, text in {
-        "tests/forbidden-tokens.txt": "fixturename\n",
-        "tests/ui-vendor-names.txt": VENDOR + "\n",
+        "tests/guards/forbidden-tokens.txt": "fixturename\n",
+        "tests/guards/ui-vendor-names.txt": VENDOR + "\n",
         "docs/a.md": f"{VENDOR}\n",
     }.items():
         os.makedirs(os.path.dirname(os.path.join(root, name)), exist_ok=True)
@@ -128,5 +130,5 @@ def test_a_folder_that_is_no_checkout_is_walked_whole(tmp_path, monkeypatch):
 
 def test_this_tree_is_read_from_gits_list_and_passes():
     known = guard.checkout(ROOT)
-    assert "tests/grep_tokens.py" in known and not any(name.startswith((".venv/", ".tmp/")) for name in known)
+    assert "tests/guards/grep_tokens.py" in known and not any(name.startswith((".venv/", ".tmp/")) for name in known)
     assert all(os.path.relpath(path, ROOT) in known for path in guard.files())

@@ -49,7 +49,7 @@ def _notify_all(data, _copied):
 
 def _reviewed_pr(pack_file, monkeypatch, tmp_path, change=None):
     """A PR of a colleague that the human reviewed (CHANGES_REQUESTED) with one thread; returns the pieces the tests share."""
-    from tests import fakegh
+    from tests.support import fake_gh
 
     path = _copy_pack(pack_file, tmp_path, change) if change else pack_file
     monkeypatch.setenv("COCKPIT_PACK", path)
@@ -59,10 +59,10 @@ def _reviewed_pr(pack_file, monkeypatch, tmp_path, change=None):
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
     ticket = f"{pack['jira_project']}-1601"
-    fakegh.setup(me=me, repos=[full])
-    fakegh.pull(full, 5, "their-branch", "b" * 40, author="colleague")
-    fakegh.review(full, 5, me, "CHANGES_REQUESTED", body="needs work", commit="b" * 40, at="2026-10-21T08:00:00Z")
-    fakegh.thread(full, 5, 6100, me, "guard this")
+    fake_gh.setup(me=me, repos=[full])
+    fake_gh.pull(full, 5, "their-branch", "b" * 40, author="colleague")
+    fake_gh.review(full, 5, me, "CHANGES_REQUESTED", body="needs work", commit="b" * 40, at="2026-10-21T08:00:00Z")
+    fake_gh.thread(full, 5, 6100, me, "guard this")
     from cockpitlib.outbox import create
 
     create(
@@ -75,13 +75,13 @@ def _reviewed_pr(pack_file, monkeypatch, tmp_path, change=None):
 
 
 def _resolve(full, number=5, outdated=False):
-    from tests import fakegh
+    from tests.support import fake_gh
 
-    data = fakegh.state()
+    data = fake_gh.state()
     thread = data["repos"][full]["pulls"][str(number)]["threads"][0]
     thread["isResolved"] = not outdated
     thread["isOutdated"] = outdated
-    fakegh.save(data)
+    fake_gh.save(data)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -126,7 +126,7 @@ def test_a_rereview_starts_at_once_when_the_pack_says_so_and_stops_for_approved_
 ):
     from cockpitlib import halt, pr_watch
     from cockpitlib.outbox import create
-    from tests import fakegh
+    from tests.support import fake_gh
 
     pack, ticket, repo, full, now = _reviewed_pr(
         pack_file, monkeypatch, tmp_path, lambda data, _c: data["forge"].update(rereview_at_once=True)
@@ -139,9 +139,9 @@ def test_a_rereview_starts_at_once_when_the_pack_says_so_and_stops_for_approved_
         held["cards"] == [] and json.load(open(pr_watch.record_path(ticket, repo, 5)))["rereview_ready"] is False
     )  # halted
     halt.clear(ticket)
-    data = fakegh.state()
+    data = fake_gh.state()
     data["repos"][full]["pulls"]["5"]["head"]["sha"] = "c" * 40
-    fakegh.save(data)
+    fake_gh.save(data)
     live = create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 5, "sha": "c" * 40})
     assert (
         pr_watch.watch(pack, now=now + 80)["cards"] == [] and live["id"]
@@ -151,10 +151,10 @@ def test_a_rereview_starts_at_once_when_the_pack_says_so_and_stops_for_approved_
 
     save(live)
     assert len(pr_watch.watch(pack, now=now + 90)["cards"]) == 1  # no quiet time: every thread is resolved
-    data = fakegh.state()
+    data = fake_gh.state()
     data["repos"][full]["pulls"]["5"]["head"]["sha"] = "d" * 40
-    fakegh.save(data)
-    fakegh.review(
+    fake_gh.save(data)
+    fake_gh.review(
         full, 5, pack["forge"]["human_login"], "APPROVED", body="", commit="d" * 40, at="2026-10-22T08:00:00Z"
     )
     assert pr_watch.watch(pack, now=now + 100)["cards"] == []  # I approved it: nothing to re-review
@@ -163,13 +163,13 @@ def test_a_rereview_starts_at_once_when_the_pack_says_so_and_stops_for_approved_
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_an_outdated_thread_is_no_open_question_when_the_pack_asks(env, pack_file, monkeypatch, tmp_path):
     from cockpitlib import pr_watch
-    from tests import fakegh
+    from tests.support import fake_gh
 
     pack, ticket, repo, full, _now = _reviewed_pr(
         pack_file, monkeypatch, tmp_path, lambda data, _c: data["forge"].update(skip_outdated=True)
     )
     me = pack["forge"]["human_login"]
-    fakegh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
+    fake_gh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
 
@@ -180,11 +180,11 @@ def test_an_outdated_thread_is_no_open_question_when_the_pack_asks(env, pack_fil
     opened["payload"]["number"] = 3
     save(opened)
     pr_watch.watch(pack, now=1_800_000_000)
-    fakegh.thread(full, 3, 7100, "reviewer-x", "rename this", replies=())
-    fakegh.thread(full, 3, 7200, "reviewer-x", "and this one")
-    data = fakegh.state()
+    fake_gh.thread(full, 3, 7100, "reviewer-x", "rename this", replies=())
+    fake_gh.thread(full, 3, 7200, "reviewer-x", "and this one")
+    data = fake_gh.state()
     data["repos"][full]["pulls"]["3"]["threads"][0]["isOutdated"] = True
-    fakegh.save(data)
+    fake_gh.save(data)
     pr_watch.watch(pack, now=1_800_000_100)
     record = json.load(open(pr_watch.record_path(ticket, repo, 3)))
     assert [row["id"] for row in record["new"]] == ["inline:7200"]
@@ -204,7 +204,7 @@ def test_a_pr_the_human_opened_by_hand_on_a_pushed_branch_is_watched_when_the_pa
     from cockpitlib import pr_watch
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
-    from tests import fakegh
+    from tests.support import fake_gh
 
     path = _copy_pack(pack_file, tmp_path, lambda data, _c: data["forge"].update(discover_prs=True))
     monkeypatch.setenv("COCKPIT_PACK", path)
@@ -213,8 +213,8 @@ def test_a_pr_the_human_opened_by_hand_on_a_pushed_branch_is_watched_when_the_pa
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
     ticket = f"{pack['jira_project']}-1602"
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
-    fakegh.pull(full, 21, f"work/{ticket}", "a" * 40, title="by hand")
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fake_gh.pull(full, 21, f"work/{ticket}", "a" * 40, title="by hand")
     pushed = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": f"work/{ticket}"})
     pushed["status"] = "published"
     save(pushed)
@@ -243,7 +243,7 @@ def test_the_treat_card_names_each_comment_and_the_pack_can_leave_endorsements(e
     from cockpitlib.intents import load as load_intent
     from cockpitlib.kanban import board_cards
     from cockpitlib.outbox import create, endorse
-    from tests import fakegh
+    from tests.support import fake_gh
 
     path = _copy_pack(pack_file, tmp_path, lambda data, _c: data.setdefault("outbox", {}).update(amend_on_treat=False))
     monkeypatch.setenv("COCKPIT_PACK", path)
@@ -253,8 +253,8 @@ def test_the_treat_card_names_each_comment_and_the_pack_can_leave_endorsements(e
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
     ticket = f"{pack['jira_project']}-1603"
-    fakegh.setup(me=me, repos=[full])
-    fakegh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
+    fake_gh.setup(me=me, repos=[full])
+    fake_gh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
     opened = create(
         pack, ticket, "open-pr", "c", "o", {"repo": repo, "branch": f"work/{ticket}", "title": "mine", "body": "b"}
     )
@@ -272,7 +272,9 @@ def test_the_treat_card_names_each_comment_and_the_pack_can_leave_endorsements(e
         "fixture-large",
     )
     pr_watch.watch(pack, now=1_800_000_000)
-    fakegh.comment(full, 3, "reviewer-x", f"please rename this, {pack['name']}", at="2026-10-21T09:00:00Z", inline=True)
+    fake_gh.comment(
+        full, 3, "reviewer-x", f"please rename this, {pack['name']}", at="2026-10-21T09:00:00Z", inline=True
+    )
     pr_watch.watch(pack, now=1_800_000_100)
     treated = treat_pr(pack, ticket, repo, 3)
     assert load_intent(edit["id"])["status"] == "endorsed" and treated["amended"] == [edit["id"]]
@@ -445,7 +447,7 @@ def test_a_ticket_done_row_announces_itself_when_the_pack_has_the_event(env, pac
     from cockpitlib import pr_watch
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
-    from tests import fakegh
+    from tests.support import fake_gh
 
     path = _copy_pack(pack_file, tmp_path, _notify_all)
     monkeypatch.setenv("COCKPIT_PACK", path)
@@ -454,8 +456,8 @@ def test_a_ticket_done_row_announces_itself_when_the_pack_has_the_event(env, pac
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
     ticket = f"{pack['jira_project']}-1607"
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
-    fakegh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fake_gh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
     opened = create(
         pack, ticket, "open-pr", "c", "o", {"repo": repo, "branch": f"work/{ticket}", "title": "mine", "body": "b"}
     )
@@ -463,9 +465,9 @@ def test_a_ticket_done_row_announces_itself_when_the_pack_has_the_event(env, pac
     opened["payload"]["number"] = 3
     save(opened)
     pr_watch.watch(pack, now=1_800_000_000)
-    data = fakegh.state()
+    data = fake_gh.state()
     data["repos"][full]["pulls"]["3"].update(merged=True, state="closed")
-    fakegh.save(data)
+    fake_gh.save(data)
     assert len(pr_watch.watch(pack, now=1_800_000_100)["done"]) == 1
     assert "|ticket_done|" in _notified()
 
@@ -544,7 +546,7 @@ def test_a_breakdown_row_can_come_after_another_and_waits_for_its_last_card(env,
     from cockpitlib.decompose import check, decompose
     from cockpitlib.kanban import place_card
     from cockpitlib.plan import init
-    from tests.both_packs import _parents
+    from tests.support.both_packs import _parents
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -573,7 +575,7 @@ def test_a_breakdown_row_can_come_after_another_and_waits_for_its_last_card(env,
 def test_the_scans_retry_after_the_packs_delay_and_a_staging_run_warms_no_slot(env, pack_file, monkeypatch, tmp_path):
     from cockpitlib import ops
     from cockpitlib.housekeeping import slot_assign, warm_waiting
-    from tests.boards import put_card
+    from tests.support.boards import put_card
 
     path = _copy_pack(pack_file, tmp_path, lambda data, _c: data["hours"].update(retry_seconds=7))
     monkeypatch.setenv("COCKPIT_PACK", path)
@@ -903,7 +905,7 @@ def test_a_demo_start_runs_the_packs_command_for_the_one_app_it_names(env, pack_
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_reply_whose_draft_changed_after_it_went_is_sent_again(env, pack_file, monkeypatch):
     from cockpitlib import publish
-    from tests.both_packs import _LyingForge, _thread_nodes
+    from tests.support.both_packs import _LyingForge, _thread_nodes
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

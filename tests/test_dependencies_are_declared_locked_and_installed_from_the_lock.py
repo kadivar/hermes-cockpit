@@ -292,7 +292,7 @@ def test_the_check_says_how_far_the_environment_is_from_the_lock_without_failing
 
 def _beside(name):
     spec = importlib.util.spec_from_file_location(
-        f"cockpit_tests_{name}", os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py")
+        f"cockpit_tests_{name}", os.path.join(os.path.dirname(os.path.abspath(__file__)), "support", f"{name}.py")
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -301,7 +301,7 @@ def _beside(name):
 
 @pytest.fixture
 def made(tmp_path, monkeypatch):
-    found = _beside("updatekit").install(tmp_path)
+    found = _beside("update_kit").install(tmp_path)
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", found["plugin"])
     monkeypatch.setattr(self_update, "_record_hermes_revision", lambda name, revision: "")
     log = tmp_path / "pip.log"

@@ -227,7 +227,7 @@ def test_two_packs_resolve_identity(env, monkeypatch):
 
 
 def test_token_scan_and_desktop_toolbar():
-    from tests.grep_tokens import main as grep_main
+    from tests.guards.grep_tokens import main as grep_main
 
     assert grep_main() == 0
     page = open(os.path.join(ROOT, "dashboard", "src", "page.js"), encoding="utf-8").read()

@@ -28,8 +28,8 @@ from cockpitlib.slots import NoneProvider, provider_for, write_owner
 from cockpitlib.test_flow import row_state
 from cockpitlib.worktree import add, list_worktrees, repo_source
 from dashboard.cockpit.router import router
-from tests import fakegh
-from tests.boards import init_db
+from tests.support import fake_gh
+from tests.support.boards import init_db
 
 
 def test_discovered_provider_and_context(bare, tmp_path):
@@ -164,7 +164,7 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     assert verify(jira["id"])
     with pytest.raises(CockpitError, match="ticket-done"):
         ack(intent["id"])
-    fakegh.pull("acme/api", 1, "work/TASK-700", "a" * 40)
+    fake_gh.pull("acme/api", 1, "work/TASK-700", "a" * 40)
     review = create(
         pack,
         "TASK-700",
@@ -285,7 +285,7 @@ def test_cover_rest(env, monkeypatch, tmp_path):
         "COCKPIT_PACK", os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme", "pack.yaml")
     )
     monkeypatch.setenv("COCKPIT_HUMAN", "1")
-    from tests.boards import insert_card
+    from tests.support.boards import insert_card
 
     insert_card("acme", "busy", "x", "intake", "running")
     insert_card("acme", "busy2", "x", "reviewer", "running")

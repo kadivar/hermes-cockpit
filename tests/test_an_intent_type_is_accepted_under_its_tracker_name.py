@@ -17,7 +17,7 @@ from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.pack import load
 from cockpitlib.store import scratch
-from tests.both_packs import PACKS, _client
+from tests.support.both_packs import PACKS, _client
 
 OTHER = {"jira-comment": "tracker-comment", "jira-create": "tracker-create", "jira-transition": "tracker-transition"}
 STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T[0-9:.]+(?:Z|[+-]\d{2}:\d{2})?")

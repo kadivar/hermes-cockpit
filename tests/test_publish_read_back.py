@@ -11,14 +11,14 @@ import pytest
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.both_packs import PACKS, _LyingForge, _other, _thread_nodes
+from tests.support.both_packs import PACKS, _LyingForge, _other, _thread_nodes
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_an_intent_takes_typed_flags_and_keeps_its_own_copy_of_each_draft(env, pack_file, monkeypatch, capsys):
     from cockpitlib.intents import load as load_intent
     from cockpitlib.paths import workspace
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
@@ -27,7 +27,7 @@ def test_an_intent_takes_typed_flags_and_keeps_its_own_copy_of_each_draft(env, p
     repo = pack["repos"]["repos"][0]["name"]
     ticket = f"{pack['jira_project']}-1101"
     branch = f"work/{ticket}"
-    sha = fakegh.commit(repo, branch, name=f"{pack['name']}.txt")
+    sha = fake_gh.commit(repo, branch, name=f"{pack['name']}.txt")
     draft = env["workspace"] / "pr.md"
     draft.write_text(f"Body {pack['name']}\n", encoding="utf-8")
     base = ["outbox", "new", ticket]
@@ -148,7 +148,7 @@ def test_an_intent_takes_typed_flags_and_keeps_its_own_copy_of_each_draft(env, p
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_push_intent_records_what_it_sends_and_waits_when_someone_else_wrote_part_of_it(env, pack_file, monkeypatch):
     from cockpitlib.outbox import amend, create, endorse, verify
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -157,8 +157,8 @@ def test_a_push_intent_records_what_it_sends_and_waits_when_someone_else_wrote_p
     ticket = f"{pack['jira_project']}-1102"
     branch = f"work/{ticket}{repo['branch_suffix_when_held']}"
     published = f"work/{ticket}"
-    first = fakegh.commit(name, branch, name="one.txt", text="one\n")
-    sha = fakegh.commit(name, branch, name="two.txt", text="two\n")
+    first = fake_gh.commit(name, branch, name="one.txt", text="one\n")
+    sha = fake_gh.commit(name, branch, name="two.txt", text="two\n")
     made = create(pack, ticket, "push-branch", "c", "push", {"repo": name, "branch": branch})
     payload = made["payload"]
     assert (
@@ -174,8 +174,8 @@ def test_a_push_intent_records_what_it_sends_and_waits_when_someone_else_wrote_p
         create(pack, ticket, "push-branch", "c", "again", {"repo": name, "branch": branch})
     other_ticket = f"{pack['jira_project']}-1103"
     shared = f"work/{other_ticket}"
-    fakegh.commit(name, shared, name="mine.txt")
-    fakegh.commit(name, shared, name="theirs.txt", email=f"someone@{pack['name']}.test")
+    fake_gh.commit(name, shared, name="mine.txt")
+    fake_gh.commit(name, shared, name="theirs.txt", email=f"someone@{pack['name']}.test")
     held = create(pack, other_ticket, "push-branch", "c", "push", {"repo": name, "branch": shared})
     assert held["status"] == "held" and held["hold"]["waits"] == "human"
     assert f"commits by someone@{pack['name']}.test" in held["hold"]["reason"]
@@ -202,14 +202,14 @@ def test_a_push_intent_records_what_it_sends_and_waits_when_someone_else_wrote_p
         )
     # The repo's verify command runs on the pushed range: a failure keeps the gatekeeper from endorsing.
     bad = "TABS-HERE\n" if pack["name"] == "acme" else "spaced line \n"
-    fakegh.commit(name, branch, name="three.txt", text=bad)
+    fake_gh.commit(name, branch, name="three.txt", text=bad)
     amended = amend(made["id"], summary="one more", pack=pack)
     assert amended["payload"]["sha"] != sha and amended["status"] == "pending"
     problems = verify(made["id"], pack=pack)
     assert any(item.startswith("verify ") and "failed on the pushed range" in item for item in problems), problems
     with pytest.raises(CockpitError, match="failed on the pushed range"):
         endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
-    fakegh.commit(name, branch, name="three.txt", text="clean\n")
+    fake_gh.commit(name, branch, name="three.txt", text="clean\n")
     amend(made["id"], pack=pack)
     assert verify(made["id"], pack=pack) == []
     assert endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)["status"] == "endorsed"
@@ -222,7 +222,7 @@ def test_a_push_intent_records_what_it_sends_and_waits_when_someone_else_wrote_p
     subprocess.run(["git", "clone", "-q", str(env["root"] / "remotes" / f"{name}.git"), str(clone)], check=True)
     subprocess.run(["git", "-C", str(clone), "push", "-q", "origin", f"HEAD:refs/heads/{published}"], check=True)
     assert any("the remote moved since the intent was written" in item for item in verify(made["id"], pack=pack))
-    assert amend(made["id"], pack=pack)["payload"]["remote_sha"] == fakegh.remote(name, published)
+    assert amend(made["id"], pack=pack)["payload"]["remote_sha"] == fake_gh.remote(name, published)
     assert _other(pack)["name"] not in json.dumps(load_intent_of(made["id"]))
 
 
@@ -238,7 +238,7 @@ def test_a_push_leaves_from_the_main_checkout_against_its_lease(env, pack_file, 
 
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -256,9 +256,9 @@ def test_a_push_leaves_from_the_main_checkout_against_its_lease(env, pack_file, 
         made = endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
         return made, execute(made, pack=pack)
 
-    first_sha = fakegh.commit(name, branch, name=f"{pack['name']}.txt")
+    first_sha = fake_gh.commit(name, branch, name=f"{pack['name']}.txt")
     row, receipt = publish({"repo": name, "branch": branch})
-    assert receipt["ok"] and "fast-forward" in receipt["output"] and fakegh.remote(name, branch) == first_sha
+    assert receipt["ok"] and "fast-forward" in receipt["output"] and fake_gh.remote(name, branch) == first_sha
     again, receipt = publish({"repo": name, "branch": branch}, "same again")
     assert receipt["ok"] and receipt["output"] == "already on the remote (nothing pushed)"
     # The base moves on the remote; the branch is rebased onto it. A rebase-only push proves the patches are the same.
@@ -280,7 +280,7 @@ def test_a_push_leaves_from_the_main_checkout_against_its_lease(env, pack_file, 
     assert (
         receipt["ok"]
         and f"force-with-lease on {first_sha[:10]}" in receipt["output"]
-        and fakegh.remote(name, branch) == rebased
+        and fake_gh.remote(name, branch) == rebased
     )
     # A rebase that also changes content is refused, and so is a branch with an unsquashed fixup.
     git("checkout", "-q", branch)
@@ -309,10 +309,10 @@ def test_a_push_leaves_from_the_main_checkout_against_its_lease(env, pack_file, 
     with pytest.raises(CockpitError, match="rebase-only: "):
         create(pack, ticket, "push-branch", "c", "rebase", {"repo": name, "branch": branch, "rebase_only": True})
     row, receipt = publish({"repo": name, "branch": branch}, "with a fixup")
-    assert not receipt["ok"] and "unsquashed fixups" in receipt["error"] and fakegh.remote(name, branch) == rebased
+    assert not receipt["ok"] and "unsquashed fixups" in receipt["error"] and fake_gh.remote(name, branch) == rebased
     # The remote branch moves after the intent is written: the lease refuses the push.
     other = f"{branch}-two"
-    two = fakegh.commit(name, other, name="two.txt")
+    two = fake_gh.commit(name, other, name="two.txt")
     made = endorse(
         create(pack, ticket, "push-branch", "c", "two", {"repo": name, "branch": other})["id"],
         "low",
@@ -327,7 +327,7 @@ def test_a_push_leaves_from_the_main_checkout_against_its_lease(env, pack_file, 
     assert (
         not receipt["ok"]
         and "moved since the intent was written" in receipt["error"]
-        and fakegh.remote(name, other) != two
+        and fake_gh.remote(name, other) != two
     )
     git("branch", "-f", branch, "main")
     stale = endorse(
@@ -346,7 +346,7 @@ def test_a_pull_request_is_opened_once_its_siblings_are_linked_and_each_edit_is_
     from cockpitlib.intents import load as load_intent
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute, forge_for, publish_all
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -355,13 +355,13 @@ def test_a_pull_request_is_opened_once_its_siblings_are_linked_and_each_edit_is_
     first, second = (repo["name"] for repo in pack["repos"]["repos"][:2])
     ticket = f"{pack['jira_project']}-1106"
     branch = f"work/{ticket}"
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[f"{org}/{first}", f"{org}/{second}"])
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[f"{org}/{first}", f"{org}/{second}"])
     drafts = {}
     for name, sibling in ((first, second), (second, first)):
         drafts[name] = env["workspace"] / f"{name}.md"
         drafts[name].write_text(f"Ticket {ticket}\n\nRelated:\n- ({sibling}) TBD\n", encoding="utf-8")
     # The first repo already has a PR open for the branch: it is edited, not opened a second time.
-    fakegh.pull(f"{org}/{first}", 4, branch, "a" * 40, title="old title")
+    fake_gh.pull(f"{org}/{first}", 4, branch, "a" * 40, title="old title")
     rows = []
     for name in (first, second):
         made = create(
@@ -382,7 +382,7 @@ def test_a_pull_request_is_opened_once_its_siblings_are_linked_and_each_edit_is_
     receipts = publish_all(rows, forge_for(pack), {row["id"]: row["id"] for row in rows}, pack=pack)
     assert [receipt["ok"] for receipt in receipts] == [True, True]
     assert "already open" in receipts[0]["output"] and receipts[1]["url"].endswith(f"{org}/{second}/pull/1")
-    state = fakegh.state()["repos"]
+    state = fake_gh.state()["repos"]
     edited, opened = state[f"{org}/{first}"]["pulls"]["4"], state[f"{org}/{second}"]["pulls"]["1"]
     assert (
         edited["title"] == opened["title"] == f"{ticket}: {pack['name']}" and len(state[f"{org}/{first}"]["pulls"]) == 1
@@ -392,10 +392,10 @@ def test_a_pull_request_is_opened_once_its_siblings_are_linked_and_each_edit_is_
     assert f"- ({first}) https://github.com/{org}/{first}/pull/4" in opened["body"]
     assert load_intent(rows[1]["id"])["payload"]["number"] == 1
     # Every field of an edit is read back after it is sent.
-    fakegh.pull(f"{org}/{first}", 9, f"{branch}-b", "b" * 40, title=f"{ticket} bump", draft=True)
-    data = fakegh.state()
+    fake_gh.pull(f"{org}/{first}", 9, f"{branch}-b", "b" * 40, title=f"{ticket} bump", draft=True)
+    data = fake_gh.state()
     data["repos"][f"{org}/{first}"]["pulls"]["9"]["labels"] = ["stale", "keep"]
-    fakegh.save(data)
+    fake_gh.save(data)
     body = env["workspace"] / "edit.md"
     body.write_text(f"new body {pack['name']}\n", encoding="utf-8")
     edit = create(
@@ -419,7 +419,7 @@ def test_a_pull_request_is_opened_once_its_siblings_are_linked_and_each_edit_is_
     edit = endorse(edit["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     receipt = execute(edit, pack=pack)
     assert receipt["ok"], receipt
-    shown = fakegh.state()["repos"][f"{org}/{first}"]["pulls"]["9"]
+    shown = fake_gh.state()["repos"][f"{org}/{first}"]["pulls"]["9"]
     assert (
         shown["title"] == f"{ticket} bump [{ticket}]"
         and shown["body"] == f"new body {pack['name']}\n"
@@ -442,7 +442,7 @@ def test_a_pull_request_is_opened_once_its_siblings_are_linked_and_each_edit_is_
         "fixture-large",
     )
     assert execute(again, pack=pack)["ok"]
-    shown = fakegh.state()["repos"][f"{org}/{first}"]["pulls"]["9"]
+    shown = fake_gh.state()["repos"][f"{org}/{first}"]["pulls"]["9"]
     assert shown["title"] == f"{ticket} bump [{ticket}]" and shown["labels"] == ["also", "only"]
     # A forge that does not keep what it was sent fails the read-back.
     lost = endorse(
@@ -469,7 +469,7 @@ def test_a_pull_request_is_opened_once_its_siblings_are_linked_and_each_edit_is_
     monkeypatch.setattr(Forge, "write", forgetful)
     refused = execute(lost, pack=pack)
     assert not refused["ok"] and f"not assigned to {pack['name']}-friend" in refused["error"]
-    assert _other(pack)["forge"]["human_login"] not in json.dumps(fakegh.calls())
+    assert _other(pack)["forge"]["human_login"] not in json.dumps(fake_gh.calls())
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -478,7 +478,7 @@ def test_a_patch_apply_pushes_then_answers_each_thread_and_resumes_where_it_stop
     from cockpitlib.outbox import create, endorse
     from cockpitlib.paths import qa
     from cockpitlib.publish import execute
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -490,13 +490,13 @@ def test_a_patch_apply_pushes_then_answers_each_thread_and_resumes_where_it_stop
     reviewer = f"{pack['name']}-reviewer"
     ticket = f"{pack['jira_project']}-1107"
     branch = f"work/{ticket}"
-    fakegh.setup(me=me, repos=[full])
-    sha = fakegh.commit(repo, branch, name="fix.txt")
-    fakegh.pull(full, 5, branch, sha)
-    fakegh.thread(full, 5, 4001, reviewer, "rename this")
-    fakegh.thread(full, 5, 4010, reviewer, "unused import")
-    fakegh.thread(full, 5, 4020, reviewer, "why not cache it?")
-    fakegh.thread(full, 5, 4030, reviewer, "typo", replies=[(reviewer, "and one more thing")])
+    fake_gh.setup(me=me, repos=[full])
+    sha = fake_gh.commit(repo, branch, name="fix.txt")
+    fake_gh.pull(full, 5, branch, sha)
+    fake_gh.thread(full, 5, 4001, reviewer, "rename this")
+    fake_gh.thread(full, 5, 4010, reviewer, "unused import")
+    fake_gh.thread(full, 5, 4020, reviewer, "why not cache it?")
+    fake_gh.thread(full, 5, 4030, reviewer, "typo", replies=[(reviewer, "and one more thing")])
     plan = env["workspace"] / "plan.json"
     plan.write_text(
         json.dumps(
@@ -568,28 +568,28 @@ def test_a_patch_apply_pushes_then_answers_each_thread_and_resumes_where_it_stop
         and "(new branch)" in body
     )
     made = endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    fakegh.fail("POST comments/4020/replies", f"forge hiccup {pack['name']}")
+    fake_gh.fail("POST comments/4020/replies", f"forge hiccup {pack['name']}")
     stopped = execute(made, pack=pack)
     assert (
-        not stopped["ok"] and f"forge hiccup {pack['name']}" in stopped["error"] and fakegh.remote(repo, branch) == sha
+        not stopped["ok"] and f"forge hiccup {pack['name']}" in stopped["error"] and fake_gh.remote(repo, branch) == sha
     )
     kept = load_intent(made["id"])
     assert f"push:{sha[:12]}" in kept["receipt_steps"] and "4001:resolve" in kept["receipt_steps"]
-    data = fakegh.state()
+    data = fake_gh.state()
     data["fail"] = {}
-    fakegh.save(data)
+    fake_gh.save(data)
     kept["status"] = "endorsed"
     receipt = execute(kept, pack=pack)
     assert receipt["ok"], receipt
     assert "push: already done" in receipt["output"] and "left open" in receipt["output"]
-    pull = fakegh.state()["repos"][full]["pulls"]["5"]
+    pull = fake_gh.state()["repos"][full]["pulls"]["5"]
     threads = {thread["id"]: thread for thread in pull["threads"]}
     assert threads["PRRT_4001"]["isResolved"] and threads["PRRT_4010"]["isResolved"]
     assert not threads["PRRT_4020"]["isResolved"] and not threads["PRRT_4030"]["isResolved"]
     replies = [row for row in pull["review_comments"].values() if row.get("in_reply_to") == 4020]
     assert [row["body"] for row in replies] == [f"later, in {pack['name']}"]
     assert pull["review_comments"]["4001"]["reactions"] == [{"content": "+1", "user": {"login": me}}]
-    pushes = [call for call in fakegh.calls() if call["path"].endswith("/replies")]
+    pushes = [call for call in fake_gh.calls() if call["path"].endswith("/replies")]
     assert len(pushes) == 2  # the failed one and the one that went through; nothing posted twice
     # A reply on a PR the human reviews is its own intent; the human's own open PR answers in its patch apply.
     folder = os.path.join(qa(), ticket, "pr")
@@ -655,7 +655,7 @@ def test_a_patch_apply_pushes_then_answers_each_thread_and_resumes_where_it_stop
     )
     assert execute(reply, pack=pack)["ok"]
     assert (
-        fakegh.state()["repos"][full]["pulls"]["5"]["threads"][3]["isResolved"] is False
+        fake_gh.state()["repos"][full]["pulls"]["5"]["threads"][3]["isResolved"] is False
     )  # someone wrote after the plan
     wrong_thread = endorse(
         create(
@@ -701,7 +701,7 @@ def test_a_patch_apply_pushes_then_answers_each_thread_and_resumes_where_it_stop
 def test_more_threads_join_the_humans_own_pending_review_and_it_stays_pending(env, pack_file, monkeypatch):
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -710,8 +710,8 @@ def test_more_threads_join_the_humans_own_pending_review_and_it_stays_pending(en
     full = f"{org}/{repo}"
     ticket = f"{pack['jira_project']}-1108"
     head = "9" * 40
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
-    fakegh.pull(full, 6, f"work/{ticket}", head)
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fake_gh.pull(full, 6, f"work/{ticket}", head)
     first = env["workspace"] / "first.json"
     first.write_text(json.dumps([{"path": "a.py", "line": 2, "body": "one", "start_line": 1}]), encoding="utf-8")
     posted = endorse(
@@ -731,7 +731,7 @@ def test_more_threads_join_the_humans_own_pending_review_and_it_stays_pending(en
     )
     assert execute(posted, pack=pack)["stage"] == "pending"
     review = posted["review"]["id"]
-    existing = fakegh.state()["repos"][full]["pulls"]["6"]["reviews"][str(review)]["comments"][0]
+    existing = fake_gh.state()["repos"][full]["pulls"]["6"]["reviews"][str(review)]["comments"][0]
     more = env["workspace"] / "more.json"
     more.write_text(
         json.dumps(
@@ -786,7 +786,7 @@ def test_more_threads_join_the_humans_own_pending_review_and_it_stays_pending(en
     )
     receipt = execute(append, pack=pack)
     assert receipt["ok"] and f"pending review {review}: +2 thread(s), 1 patched" in receipt["output"]
-    pending = fakegh.state()["repos"][full]["pulls"]["6"]
+    pending = fake_gh.state()["repos"][full]["pulls"]["6"]
     shown = pending["reviews"][str(review)]
     assert shown["state"] == "PENDING" and shown["body"] == f"summary {pack['name']}\n" and len(shown["comments"]) == 3
     assert pending["review_comments"][str(existing)]["body"] == f"one, sharper ({pack['name']})"
@@ -1438,7 +1438,7 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
     from cockpitlib import tracker as trackers
     from cockpitlib.intents import save
     from cockpitlib.outbox import amend, create, hold, verify
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -1473,7 +1473,7 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
             create(pack, ticket, "jira-create", "c", "x", {"summary": "s" * (pack["tracker"]["summary_max"] + 1)})
     updates = create(pack, ticket, "jira-comment", "c", "x", {"body": "x", "comment_id": "5", "probe_title": "Run"})
     assert "probe_title" not in updates["payload"]
-    fakegh.commit(repo, "work/later", name="later.txt")
+    fake_gh.commit(repo, "work/later", name="later.txt")
     pushed = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": "work/later"})
     after = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": "work/after", "after": pushed["id"]})
     assert after["payload"]["remote_sha"] == pushed["payload"]["sha"]
@@ -1511,7 +1511,7 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
     returned["status"] = "returned"
     save(returned)
     assert "resolved" in amend(returned["id"], payload={"title": "u"}, pack=pack)["returned"]
-    fakegh.commit(repo, "work/shared", email=f"other@{pack['name']}.test")
+    fake_gh.commit(repo, "work/shared", email=f"other@{pack['name']}.test")
     shared = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": "work/shared"})
     assert amend(shared["id"], pack=pack)["status"] == "held"
     # Verify names what is missing or broken in the intent's own files.
@@ -1681,7 +1681,7 @@ def test_a_push_refuses_a_branch_or_remote_it_cannot_trust(env, pack_file, monke
     from cockpitlib.intents import check_payload
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -1693,7 +1693,7 @@ def test_a_push_refuses_a_branch_or_remote_it_cannot_trust(env, pack_file, monke
     with pytest.raises(CockpitError, match="nothing to rebase"):
         create(pack, ticket, "push-branch", "c", "p", {"repo": first, "branch": "work/new", "rebase_only": True})
     branch = f"work/{ticket}"
-    fakegh.commit(first, branch)
+    fake_gh.commit(first, branch)
     pushed = endorse(
         create(pack, ticket, "push-branch", "c", "p", {"repo": first, "branch": branch})["id"],
         "low",
@@ -1713,7 +1713,7 @@ def test_a_push_refuses_a_branch_or_remote_it_cannot_trust(env, pack_file, monke
         "fixture-a",
         "fixture-large",
     )
-    fakegh.commit(first, f"{branch}-b", name="moved.txt")
+    fake_gh.commit(first, f"{branch}-b", name="moved.txt")
     assert "not the intent's" in execute(later, pack=pack)["error"]
     rewritten = {
         "id": f"{ticket}/090-push-branch",
@@ -1721,7 +1721,7 @@ def test_a_push_refuses_a_branch_or_remote_it_cannot_trust(env, pack_file, monke
         "payload": {
             "repo": first,
             "branch": branch,
-            "sha": fakegh.commit(first, f"{branch}-c", start="main", name="x.txt"),
+            "sha": fake_gh.commit(first, f"{branch}-c", start="main", name="x.txt"),
         },
     }
     rewritten["payload"]["branch"] = f"{branch}-c"
@@ -1759,9 +1759,9 @@ def test_a_push_refuses_a_branch_or_remote_it_cannot_trust(env, pack_file, monke
     )
     # A patch apply with nothing to push answers its threads only; a dry run of an edit to an open PR changes nothing.
     full = f"{pack['github_org']}/{first}"
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
-    fakegh.pull(full, 3, branch, fakegh.remote(first, branch), draft=True)
-    fakegh.thread(full, 3, 5001, "someone")
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fake_gh.pull(full, 3, branch, fake_gh.remote(first, branch), draft=True)
+    fake_gh.thread(full, 3, 5001, "someone")
     plan = env["workspace"] / "plan.json"
     plan.write_text(
         json.dumps([{"comment_id": 5001, "thread": "PRRT_5001", "type": "GitHub housekeeping"}]), encoding="utf-8"
@@ -1780,7 +1780,7 @@ def test_a_push_refuses_a_branch_or_remote_it_cannot_trust(env, pack_file, monke
     )
     apply = endorse(apply["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     dry = execute(dict(apply), pack=pack, dry_run=True)
-    assert dry["ok"] and dry["output"].startswith("push: nothing") and fakegh.writes() == []
+    assert dry["ok"] and dry["output"].startswith("push: nothing") and fake_gh.writes() == []
     assert execute(apply, pack=pack)["ok"]
     reopen = endorse(
         create(
@@ -1798,9 +1798,9 @@ def test_a_push_refuses_a_branch_or_remote_it_cannot_trust(env, pack_file, monke
         "fixture-large",
     )
     assert (
-        execute(reopen, pack=pack, dry_run=True)["ok"] and fakegh.state()["repos"][full]["pulls"]["3"]["draft"] is True
+        execute(reopen, pack=pack, dry_run=True)["ok"] and fake_gh.state()["repos"][full]["pulls"]["3"]["draft"] is True
     )
-    assert execute(reopen, pack=pack)["ok"] and fakegh.state()["repos"][full]["pulls"]["3"]["draft"] is False
+    assert execute(reopen, pack=pack)["ok"] and fake_gh.state()["repos"][full]["pulls"]["3"]["draft"] is False
     from cockpitlib.publish import backfill_related, forge_for
 
     assert backfill_related(forge_for(pack), f"{ticket}0") == []

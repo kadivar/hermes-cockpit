@@ -13,8 +13,8 @@ import pytest
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.boards import put_card
-from tests.both_packs import PACKS, _client, _other
+from tests.support.boards import put_card
+from tests.support.both_packs import PACKS, _client, _other
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

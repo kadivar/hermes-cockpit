@@ -14,7 +14,7 @@ import yaml
 
 from cockpitlib.errors import PackError
 from cockpitlib.pack import compiles, load
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 NESTED = "^advice: [[A-Z]+ (OK|FIX)$"
 

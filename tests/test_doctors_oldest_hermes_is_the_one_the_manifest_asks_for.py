@@ -9,7 +9,7 @@ import yaml
 from cockpitlib import doctor
 from cockpitlib.pack import load
 from cockpitlib.setup import setup
-from tests.both_packs import PACKS, ROOT
+from tests.support.both_packs import PACKS, ROOT
 
 MANIFEST = yaml.safe_load(open(f"{ROOT}/plugin.yaml", encoding="utf-8"))
 

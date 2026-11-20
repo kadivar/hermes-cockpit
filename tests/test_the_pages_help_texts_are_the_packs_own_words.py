@@ -14,7 +14,7 @@ import yaml
 from cockpitlib import pack_keys
 from cockpitlib.errors import PackError
 from cockpitlib.pack import DESKTOP_HINTS, desktop_hints, load
-from tests.both_packs import _client
+from tests.support.both_packs import _client
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))

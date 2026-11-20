@@ -118,7 +118,7 @@ def test_the_starter_texts_cite_commands_and_the_guard_scans_the_starter():
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "grep_tokens_for_starter", os.path.join(ROOT, "tests", "grep_tokens.py")
+        "grep_tokens_for_starter", os.path.join(ROOT, "tests", "guards", "grep_tokens.py")
     )
     guard = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(guard)

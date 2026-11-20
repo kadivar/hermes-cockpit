@@ -10,7 +10,7 @@ import pytest
 
 from cockpitlib.cli import main
 from cockpitlib.pack import load
-from tests.both_packs import PACKS, _client, _other
+from tests.support.both_packs import PACKS, _client, _other
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -382,7 +382,7 @@ def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
     from cockpitlib.pack import _grooming
     from cockpitlib.paths import platform_dir
     from cockpitlib.pr_watch import record_path, watch
-    from tests import fakegh
+    from tests.support import fake_gh
 
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     checks = list(pack["grooming"])
@@ -450,13 +450,13 @@ def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
     _write(os.path.join(platform_dir(), "graduated-prs.json"), graduated)
 
     full = f"{pack['github_org']}/{repo}"
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
-    fakegh.pull(full, 7, "dependabot/npm", "a" * 40, author="dependabot")
-    first = fakegh.comment(full, 7, "reviewer-x", "hi")
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fake_gh.pull(full, 7, "dependabot/npm", "a" * 40, author="dependabot")
+    first = fake_gh.comment(full, 7, "reviewer-x", "hi")
     assert watch(pack, now=100)["rows"] == []
     watched = json.load(open(record_path("", repo, 7), encoding="utf-8"))
     assert watched["ids"] == [f"issue:{first}"] and watched["role"] == "reviewer"
-    fakegh.comment(full, 7, "reviewer-x", "more", at="2026-10-21T10:00:00Z")
+    fake_gh.comment(full, 7, "reviewer-x", "more", at="2026-10-21T10:00:00Z")
     watch(pack, now=200)
     assert json.load(open(record_path("", repo, 7), encoding="utf-8"))["new_count"] == 1
     _write(bumps_path(), {"started": {f"{repo}#nope": {"acts": checks}}, "repos": {repo: [{"number": 9}]}})
@@ -779,7 +779,7 @@ def test_the_stack_watch_raises_one_row_per_uncovered_production_alert(env, pack
     from cockpitlib.advisories.scan import state
     from cockpitlib.ops import advisories_scan
     from cockpitlib.paths import watch_dir
-    from tests.advisory_feeds import feeds, stack
+    from tests.support.advisory_feeds import feeds, stack
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)

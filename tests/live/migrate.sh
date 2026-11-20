@@ -4,10 +4,10 @@
 
 # Outside pytest: a real setup of a pack on a fresh Hermes home, then the migrator's plan, apply, verify and rollback
 # against that home (the fixture's migrate.yaml names an invented legacy pipeline, so plan and apply find little).
-# Usage: real-migrate.sh <plugin-root> <pack-name> <out-dir>
+# Usage: migrate.sh <plugin-root> <pack-name> <out-dir>
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-"$here/real-home.sh" "$@" > /dev/null
+"$here/home.sh" "$@" > /dev/null
 home=$(ls -d "$3"/run.*/hermes); base=$(dirname "$home")
 export COCKPIT_WORKSPACE=$base/ws COCKPIT_ROOT=$base/root COCKPIT_HERMES_HOME=$home COCKPIT_PACK=$1/packs/$2/pack.yaml
 export COCKPIT_WT=$base/root/wt COCKPIT_VOLUMES=$base/root/volumes COCKPIT_HUMAN=1

@@ -15,7 +15,7 @@ import yaml
 
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.boards import raw
+from tests.support.boards import raw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
@@ -138,7 +138,7 @@ def test_a_done_card_shows_the_summary_of_its_complete_call_when_result_is_empty
 def test_an_older_board_without_the_events_table_reads_result_only(bare, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     from cockpitlib.kanban import completion_summary, db_path
-    from tests.boards import init_db
+    from tests.support.boards import init_db
 
     pack = load(pack_file)
     init_db(pack["board"])
@@ -479,7 +479,7 @@ def test_answer_rows_read_the_pack_s_question_modes_and_tolerate_an_older_board(
     from cockpitlib import answers
     from cockpitlib.kanban import place_card
     from cockpitlib.paths import qa
-    from tests.boards import insert_card
+    from tests.support.boards import insert_card
 
     ticket = f"{pack['jira_project']}-7108"
     # a done card of another kind is no answer; a card cockpit did not make (no index entry) is none either

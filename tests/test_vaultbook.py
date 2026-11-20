@@ -198,7 +198,7 @@ def test_vaults_are_created_renamed_moved_between_and_deleted_but_the_pack_ones_
 def test_a_lane_login_is_placed_on_its_seat_moved_off_it_and_removed_with_it(book):
     from cockpitlib.lane_vault import items
     from cockpitlib.lanes import profile_dir
-    from tests.hermes_contract import as_hermes_process, seat_secret
+    from tests.support.hermes_contract import as_hermes_process, seat_secret
 
     as_hermes_process(pytest.MonkeyPatch())
     pack = book.pack
@@ -406,7 +406,7 @@ def test_the_record_object_round_trips_and_reads_older_entries():
 def test_the_command_line_lists_vaults_removes_a_login_and_reindexes(book, capsys, monkeypatch):
     from cockpitlib.cli import main
     from cockpitlib.vault import store_login
-    from tests.hermes_contract import as_hermes_process
+    from tests.support.hermes_contract import as_hermes_process
 
     as_hermes_process(monkeypatch)
     origin = staging(book.pack)
@@ -450,7 +450,7 @@ def test_the_edges_a_damaged_store_or_a_foreign_seat_item_reach(book, monkeypatc
     from cockpitlib.lane_vault import label
     from cockpitlib.lanes import profile_dir
     from cockpitlib.vault import _encrypt, sealed_to
-    from tests.hermes_contract import as_hermes_process
+    from tests.support.hermes_contract import as_hermes_process
 
     # _forget on a missing, unreadable or non-list index
     vault_mod._forget("https://x.test", "a@x.test")

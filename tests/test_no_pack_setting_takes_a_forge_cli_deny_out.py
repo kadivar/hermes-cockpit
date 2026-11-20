@@ -7,7 +7,7 @@ import pytest
 
 from cockpitlib import egress, forges
 from cockpitlib.forges.github import CLI_DENY
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 WRITES = (
     'gh pr create --title "TASK-100: the fix" --body done',

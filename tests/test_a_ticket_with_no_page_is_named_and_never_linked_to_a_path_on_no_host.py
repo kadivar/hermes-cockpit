@@ -10,7 +10,7 @@ from cockpitlib import gate, notify, standup_note, tracker, trackers
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
 from cockpitlib.trackers import base
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 NO_ADDRESS = {"tracker": {"kind": "command", "command": "bin/tracker"}}
 

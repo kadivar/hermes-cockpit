@@ -9,7 +9,7 @@ import pytest
 
 from cockpitlib import doctor, egress
 from cockpitlib.pack import load, policy
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 SEATS = ("worker-1", "reviewer", "")  # a seat that writes, a seat that only reads, the human
 KERNEL_REFUSED = (

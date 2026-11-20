@@ -8,7 +8,7 @@ import pytest
 from cockpitlib import pack as packs
 from cockpitlib import tracker
 from cockpitlib.pack import load
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 
 @pytest.mark.parametrize("empty", (None, ""))

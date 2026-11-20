@@ -12,7 +12,7 @@ import pytest
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.both_packs import PACKS, ROOT, _client
+from tests.support.both_packs import PACKS, ROOT, _client
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -57,7 +57,7 @@ def test_the_egress_hook_refuses_a_write_outside_the_lane_tree(env, pack_file, m
 
     ctx = Ctx()
     module.register(ctx)
-    from tests.hermes_contract import call
+    from tests.support.hermes_contract import call
 
     def hook(name, args):
         return call(ctx.hooks["pre_tool_call"], "pre_tool_call", tool_name=name, args=args)
@@ -92,7 +92,7 @@ def test_the_browser_stays_closed_until_the_card_says_so(env, pack_file, monkeyp
     from cockpitlib.kanban import place_card
     from cockpitlib.paths import watch_dir
     from cockpitlib.settings import lend_chrome
-    from tests.boards import set_body
+    from tests.support.boards import set_body
 
     port = pack["human_browser_port"]
     command = f"curl http://127.0.0.1:{port}"
@@ -229,7 +229,7 @@ def test_a_lane_closes_only_a_tab_it_opened(env, pack_file, monkeypatch):
     from cockpitlib.egress import check_bound
     from cockpitlib.kanban import place_card
     from cockpitlib.paths import watch_dir
-    from tests.boards import set_body
+    from tests.support.boards import set_body
 
     ticket = "TASK-9966"
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
@@ -259,7 +259,7 @@ def test_only_read_only_seats_delegate_and_at_most_three_at_once(env, pack_file,
 
     from cockpitlib.egress import check_delegate, delegate_tasks
     from cockpitlib.setup import _profile
-    from tests.hermes_contract import block_message, call
+    from tests.support.hermes_contract import block_message, call
 
     pack = load(pack_file)
     intake = yaml.safe_load(open(os.path.join(_profile(pack, "intake", "intake"), "config.yaml"), encoding="utf-8"))
@@ -651,7 +651,7 @@ def test_a_refusal_keeps_its_verdict_and_tells_the_lane_the_rule(env, pack_file,
 
     from cockpitlib.egress import check_tool, explained
     from cockpitlib.paths import qa
-    from tests.hermes_contract import block_message, call
+    from tests.support.hermes_contract import block_message, call
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "gatekeeper")
@@ -785,7 +785,7 @@ def _plugin_hooks(name):
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_plugin_hooks_follow_the_recorded_hermes_contract(env, pack_file, monkeypatch):
-    from tests.hermes_contract import CONTRACT, block_message, call
+    from tests.support.hermes_contract import CONTRACT, block_message, call
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -812,7 +812,7 @@ def test_plugin_hooks_follow_the_recorded_hermes_contract(env, pack_file, monkey
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_each_pack_refuses_its_own_infra_commands(env, pack_file, monkeypatch):
-    from tests.hermes_contract import block_message, call
+    from tests.support.hermes_contract import block_message, call
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -833,7 +833,7 @@ def test_each_pack_refuses_its_own_infra_commands(env, pack_file, monkeypatch):
 def test_the_hook_still_answers_when_the_bound_pack_is_missing(env, pack_file, monkeypatch):
     import subprocess
 
-    from tests.hermes_contract import block_message, call
+    from tests.support.hermes_contract import block_message, call
 
     monkeypatch.setenv(
         "COCKPIT_PACK",

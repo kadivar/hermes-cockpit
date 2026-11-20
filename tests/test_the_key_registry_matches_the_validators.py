@@ -17,7 +17,7 @@ from cockpitlib import pack_keys
 from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.pack import load
 from cockpitlib.pack_effective import _Dump, rows_of
-from tests.pack_default_scan import KERNEL, functions_of, scan
+from tests.guards.pack_default_scan import KERNEL, functions_of, scan
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))

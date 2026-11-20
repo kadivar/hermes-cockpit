@@ -7,7 +7,7 @@ what is the store's own is store.scratch, read in one place; a run recorded befo
 import json
 
 from cockpitlib import store
-from tests import forge_transcript as recorder
+from tests.support import forge_transcript as recorder
 
 
 def _workspace(tmp_path, pid: str):

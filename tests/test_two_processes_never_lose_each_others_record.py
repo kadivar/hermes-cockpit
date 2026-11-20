@@ -19,7 +19,7 @@ from cockpitlib.intents import all_intents, load
 from cockpitlib.outbox import create
 from cockpitlib.pack import load as load_pack
 from cockpitlib.paths import outbox, receipt_log
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TICKET = "TASK-100"

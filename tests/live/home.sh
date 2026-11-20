@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Outside pytest: one setup of a fixture pack on a fresh real Hermes home, then doctor, then a second setup.
-# Usage: real-home.sh <plugin-root> <pack-name> <out-dir>
+# Usage: home.sh <plugin-root> <pack-name> <out-dir>
 set -u
 plugin=$1; name=$2; out=$3
 rm -rf "$out"; mkdir -p "$out"

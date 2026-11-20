@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.boards import put_card
-from tests.both_packs import PACKS, _client, _notified, _other
+from tests.support.boards import put_card
+from tests.support.both_packs import PACKS, _client, _notified, _other
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -725,7 +725,7 @@ def test_a_forge_read_error_turns_ci_watch_red(env, pack_file, monkeypatch):
     from cockpitlib.ops import watch_ci
     from cockpitlib.outbox import create
     from cockpitlib.paths import watch_dir
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -734,13 +734,13 @@ def test_a_forge_read_error_turns_ci_watch_red(env, pack_file, monkeypatch):
     row = create(pack, f"{pack['jira_project']}-1402", "push-branch", "c", "ship", {"repo": name, "branch": "main"})
     row["status"] = "published"
     save(row)
-    fakegh.fail("GET actions/runs", f"{pack['name']} forge unavailable")
+    fake_gh.fail("GET actions/runs", f"{pack['name']} forge unavailable")
     message = watch_ci(pack)
     assert message.startswith(f"forge {org}/{name}: ") and f"{pack['name']} forge unavailable" in message
     assert load_health(watch_dir(), "ci-watch")["ok"] is False
-    data = fakegh.state()
+    data = fake_gh.state()
     data["fail"] = {}
-    fakegh.save(data)
+    fake_gh.save(data)
     assert watch_ci(pack) == "ci-watch 0" and load_health(watch_dir(), "ci-watch")["ok"] is True
 
 
@@ -774,20 +774,20 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
     from cockpitlib.outbox import create, endorse
     from cockpitlib.paths import qa
     from cockpitlib.publish import execute
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     ticket = f"{pack['jira_project']}-1401"
     settle, quiet = pack["hours"]["ci_settle_minutes"] * 60, pack["hours"]["no_ci_minutes"] * 60
     extra = pack["watchers"]["ci"]["failed_states"][0]
 
     def published(branch):
-        fakegh.commit(repo, branch, name=f"{branch.replace('/', '-')}.txt")
+        fake_gh.commit(repo, branch, name=f"{branch.replace('/', '-')}.txt")
         row = endorse(
             create(pack, ticket, "push-branch", "c", "push", {"repo": repo, "branch": branch})["id"],
             "low",
@@ -812,9 +812,9 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
             "log": "\n".join(f"line {n}" for n in range(60)) + f"\nFAIL {pack['name']}",
         }
     ]
-    fakegh.run(full, 7001, sha, "tests", conclusion="failure", jobs=jobs)
-    fakegh.run(full, 7002, sha, "build", status="in_progress")
-    fakegh.run(full, 7003, sha, "deploy-preview", conclusion=extra)
+    fake_gh.run(full, 7001, sha, "tests", conclusion="failure", jobs=jobs)
+    fake_gh.run(full, 7002, sha, "build", status="in_progress")
+    fake_gh.run(full, 7003, sha, "deploy-preview", conclusion=extra)
     done = ci_watch.watch(pack, now=2000)
     assert len(done["cards"]) == 2 and done["failed"] == [{"ticket": ticket, "sha": sha}]
     cards = {card["id"]: card for card in board_cards(pack["board"], pack)}
@@ -826,7 +826,7 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
     )
     assert "line 59" in first["body"] and "line 5\n" not in first["body"] and "--run-id 7001" in first["body"]
     assert ci_watch.watch(pack, now=2100)["cards"] == []  # the same attempts make no second card
-    fakegh.run(full, 7001, sha, "tests", conclusion="failure", attempt=2, jobs=jobs)
+    fake_gh.run(full, 7001, sha, "tests", conclusion="failure", attempt=2, jobs=jobs)
     assert len(ci_watch.watch(pack, now=2200)["cards"]) == 1
     shown = ci_watch.state_for(ticket, repo, sha, pack)
     assert shown["state"] == "failed" and shown["analysing"] and not shown["handled"] and "tests" in shown["summary"]
@@ -836,18 +836,18 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
     writes.flush()
     assert ci_watch.state_for(ticket, repo, sha, pack)["handled"]
     # The runs pass on a rerun: green waits for the runs to settle, is announced once, and the commit is not read again.
-    fakegh.run(full, 7001, sha, "tests", conclusion="success", attempt=3)
-    fakegh.run(full, 7002, sha, "build", conclusion="success")
-    fakegh.run(full, 7003, sha, "deploy-preview", conclusion="success")
+    fake_gh.run(full, 7001, sha, "tests", conclusion="success", attempt=3)
+    fake_gh.run(full, 7002, sha, "build", conclusion="success")
+    fake_gh.run(full, 7003, sha, "deploy-preview", conclusion="success")
     assert ci_watch.watch(pack, now=3000)["green"] == [] and ci_watch.watch(pack, now=3000 + settle - 1)["green"] == []
     assert ci_watch.watch(pack, now=3000 + settle)["green"] == [sha]
     record = json.load(open(ci_watch.record_path(ticket, repo, sha), encoding="utf-8"))
     assert record["settled"] and [run["passed_after_rerun"] for run in record["runs"] if run["name"] == "tests"] == [
         True
     ]
-    before = len(fakegh.calls())
+    before = len(fake_gh.calls())
     ci_watch.watch(pack, now=9999)
-    assert not [call for call in fakegh.calls()[before:] if f"head_sha={sha}" in call["path"]]
+    assert not [call for call in fake_gh.calls()[before:] if f"head_sha={sha}" in call["path"]]
     assert _notified().count("|ci_green|") == 1
     # A rerun published for a run of the commit reads it again; a dismissed commit is not read.
     rerun = endorse(
@@ -862,7 +862,7 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
     assert "reads the commit again" in receipt.get("output", ""), receipt
     assert not json.load(open(ci_watch.record_path(ticket, repo, sha), encoding="utf-8"))["settled"]
     other = published(f"work/{ticket}-other")
-    fakegh.run(
+    fake_gh.run(
         full, 7101, other, "tests", conclusion="failure", jobs=[{"id": 81, "name": "unit", "conclusion": "failure"}]
     )
     assert ci_watch.dismiss(pack, ticket, repo, other)["ok"]
@@ -882,7 +882,7 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
     assert "8" * 40 in shas and "9" * 40 not in shas
     assert ci_watch.forget(ticket, silent)["removed"] and not os.path.exists(ci_watch.record_path(ticket, repo, silent))
     # the whole sha: `head_sha=8` alone also fails the read of any real commit whose sha happens to start with 8
-    fakegh.fail("GET actions/runs\\?head_sha=8{40}", f"forge down {pack['name']}")
+    fake_gh.fail("GET actions/runs\\?head_sha=8{40}", f"forge down {pack['name']}")
     assert any(f"forge down {pack['name']}" in error for error in ci_watch.watch(pack, now=5000)["errors"])
     assert os.path.exists(ci_watch.record_path(ticket, repo, silent)), (
         "the forgotten commit is read again: only the failing read is lost"
@@ -907,7 +907,7 @@ def test_a_ci_card_counts_the_runs_flaky_history_and_a_dismissed_commit_stays_qu
     from cockpitlib.intents import save
     from cockpitlib.kanban import board_cards
     from cockpitlib.outbox import create
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -916,24 +916,24 @@ def test_a_ci_card_counts_the_runs_flaky_history_and_a_dismissed_commit_stays_qu
     ticket = f"{pack['jira_project']}-1403"
 
     def watched(branch):
-        sha = fakegh.commit(repo, branch, name=f"{branch.replace('/', '-')}.txt")
+        sha = fake_gh.commit(repo, branch, name=f"{branch.replace('/', '-')}.txt")
         row = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": branch})
         row["status"] = "published"
         save(row)
         return sha
 
     first = watched(f"work/{ticket}-a")
-    fakegh.run(full, 9001, first, "suite", conclusion="failure")
+    fake_gh.run(full, 9001, first, "suite", conclusion="failure")
     ci_watch.watch(pack, now=100)
-    fakegh.run(full, 9001, first, "suite", conclusion="success", attempt=2)
+    fake_gh.run(full, 9001, first, "suite", conclusion="success", attempt=2)
     ci_watch.watch(pack, now=200)
     second = watched(f"work/{ticket}-b")
     jobs = [
         {"id": 91, "name": "lint", "conclusion": "success"},
         {"id": 92, "name": f"{pack['name']}-unit", "conclusion": "failure"},
     ]
-    fakegh.run(full, 9002, second, "suite", conclusion="failure", jobs=jobs)
-    fakegh.run(full, 9003, second, "build", status="queued")
+    fake_gh.run(full, 9002, second, "suite", conclusion="failure", jobs=jobs)
+    fake_gh.run(full, 9003, second, "build", status="queued")
     done = ci_watch.watch(pack, now=300)
     body = {card["id"]: card for card in board_cards(pack["board"], pack)}[done["cards"][0]]["body"]
     assert (
@@ -942,7 +942,7 @@ def test_a_ci_card_counts_the_runs_flaky_history_and_a_dismissed_commit_stays_qu
         and "### lint" not in body
     )
     third = watched(f"work/{ticket}-c")
-    fakegh.run(full, 9004, third, "suite", status="in_progress")
+    fake_gh.run(full, 9004, third, "suite", status="in_progress")
     ci_watch.watch(pack, now=400)
     assert json.load(open(ci_watch.record_path(ticket, repo, third), encoding="utf-8"))["state"] == "running"
     assert ci_watch.dismiss(pack, ticket, repo, third)["records"] and ci_watch.state_for(ticket, repo, third)["handled"]
@@ -974,7 +974,7 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     from cockpitlib.ops import watch_pr
     from cockpitlib.outbox import create, endorse
     from cockpitlib.paths import platform_dir, watch_dir
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -984,10 +984,10 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
     ticket = f"{pack['jira_project']}-1501"
-    fakegh.setup(me=me, repos=[full])
-    fakegh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
-    fakegh.comment(full, 3, "reviewer-x", "an old remark", at="2026-10-01T09:00:00Z")
-    fakegh.pull(full, 8, f"work/{ticket}-other", "e" * 40, title="another")
+    fake_gh.setup(me=me, repos=[full])
+    fake_gh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
+    fake_gh.comment(full, 3, "reviewer-x", "an old remark", at="2026-10-01T09:00:00Z")
+    fake_gh.pull(full, 8, f"work/{ticket}-other", "e" * 40, title="another")
     opened = create(
         pack, ticket, "open-pr", "c", "o", {"repo": repo, "branch": f"work/{ticket}", "title": "mine", "body": "b"}
     )
@@ -1011,16 +1011,16 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
         "fixture-large",
     )
     assert watch_pr(pack, now=1_800_000_000) == "pr-watch 0"  # the first read is the baseline: nothing is new
-    fakegh.comment(full, 3, "reviewer-x", f"please rename this, {pack['name']}", at="2026-10-21T09:00:00Z")
-    fakegh.comment(full, 3, me, "my own note", at="2026-10-21T09:01:00Z")
-    fakegh.comment(full, 3, bot, "build finished", at="2026-10-21T09:02:00Z")
-    fakegh.comment(full, 3, bot, f"{tag} the deploy needs you", at="2026-10-21T09:03:00Z")
-    fakegh.comment(full, 3, "reviewer-y", "LGTM!", at="2026-10-21T09:04:00Z")
-    fakegh.comment(full, 3, "reviewer-y", "this branch looks off", at="2026-10-21T09:05:00Z", inline=True)
-    fakegh.review(
+    fake_gh.comment(full, 3, "reviewer-x", f"please rename this, {pack['name']}", at="2026-10-21T09:00:00Z")
+    fake_gh.comment(full, 3, me, "my own note", at="2026-10-21T09:01:00Z")
+    fake_gh.comment(full, 3, bot, "build finished", at="2026-10-21T09:02:00Z")
+    fake_gh.comment(full, 3, bot, f"{tag} the deploy needs you", at="2026-10-21T09:03:00Z")
+    fake_gh.comment(full, 3, "reviewer-y", "LGTM!", at="2026-10-21T09:04:00Z")
+    fake_gh.comment(full, 3, "reviewer-y", "this branch looks off", at="2026-10-21T09:05:00Z", inline=True)
+    fake_gh.review(
         full, 3, "reviewer-x", "COMMENTED", body="see the inline notes", commit="a" * 40, at="2026-10-21T09:06:00Z"
     )
-    fakegh.review(full, 3, "reviewer-z", "APPROVED", commit="a" * 40, at="2026-10-21T09:07:00Z")
+    fake_gh.review(full, 3, "reviewer-z", "APPROVED", commit="a" * 40, at="2026-10-21T09:07:00Z")
     assert watch_pr(pack, now=1_800_000_100) == "pr-watch 1"
     record = json.load(open(pr_watch.record_path(ticket, repo, 3), encoding="utf-8"))
     # work for the human: the remark, the bot's mention, the inline note. Not work: an approval (the merge row has it) and a
@@ -1042,27 +1042,27 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     rows = {row["id"]: row for row in _client().get("/list").json()["rows"]}
     assert rows[opened["id"]]["prs"][0]["number"] == 3 and rows[opened["id"]]["prs"][0]["role"] == "author"
     # A PR the human reviews: one re-review card per head, once the human's threads are answered and it has been quiet.
-    fakegh.pull(full, 5, "their-branch", "b" * 40, author="colleague")
+    fake_gh.pull(full, 5, "their-branch", "b" * 40, author="colleague")
     review_intent = create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 5, "sha": "b" * 40})
-    fakegh.review(full, 5, me, "CHANGES_REQUESTED", body="needs work", commit="b" * 40, at="2026-10-21T08:00:00Z")
-    fakegh.thread(full, 5, 6100, me, "guard this")
+    fake_gh.review(full, 5, me, "CHANGES_REQUESTED", body="needs work", commit="b" * 40, at="2026-10-21T08:00:00Z")
+    fake_gh.thread(full, 5, 6100, me, "guard this")
     now = pr_watch._stamp("2026-10-21T08:00:00Z")
     watch_pr(pack, now=now + 60)
     shown = json.load(open(pr_watch.record_path(ticket, repo, 5), encoding="utf-8"))
     assert (
         shown["role"] == "reviewer" and shown["my_review_state"] == "CHANGES_REQUESTED" and not shown["rereview_ready"]
     )
-    data = fakegh.state()
+    data = fake_gh.state()
     data["repos"][full]["pulls"]["5"]["threads"][0]["isResolved"] = True
-    fakegh.save(data)
+    fake_gh.save(data)
     assert pr_watch.watch(pack, now=now + 600)["cards"] == []  # answered, but not quiet yet
     first = pr_watch.watch(pack, now=now + 3 * 3600)["cards"]
     assert len(first) == 1 and pr_watch.watch(pack, now=now + 4 * 3600)["cards"] == []
     card = {row["id"]: row for row in board_cards(pack["board"], pack)}[first[0]]
     assert card["assignee"].startswith("reviewer") and card["flow"] == "review" and f"{repo}#5" in card["body"]
-    data = fakegh.state()
+    data = fake_gh.state()
     data["repos"][full]["pulls"]["5"]["head"]["sha"] = "c" * 40
-    fakegh.save(data)
+    fake_gh.save(data)
     pr_watch.watch(pack, now=now + 5 * 3600)
     assert len(pr_watch.watch(pack, now=now + 8 * 3600)["cards"]) == 1  # the new head is quiet again: its own card
     assert review_intent["id"]
@@ -1081,16 +1081,16 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
         if row["ticket"] == ticket and row["status"] not in ("done", "archived"):
             writes.complete(row["id"], result="done")
     writes.flush()
-    data = fakegh.state()
+    data = fake_gh.state()
     data["repos"][full]["pulls"]["3"].update(merged=True, state="closed")
     data["repos"][full]["pulls"]["8"].update(merged=True, state="closed")
     data["repos"][full]["pulls"]["5"].update(state="closed")
-    fakegh.save(data)
+    fake_gh.save(data)
     done = pr_watch.watch(pack, now=1_900_000_000)
     assert len(done["done"]) == 1 and load_intent(done["done"][0])["type"] == "ticket-done"
     assert pr_watch.watch(pack, now=1_900_000_100)["done"] == []
     # A graduated bump PR, in no ticket, is watched under the platform records; a forge error turns the watch red.
-    fakegh.pull(full, 9, "bump/parser", "d" * 40, author=bot)
+    fake_gh.pull(full, 9, "bump/parser", "d" * 40, author=bot)
     os.makedirs(platform_dir(), exist_ok=True)
     json.dump(
         {"prs": [{"repo": repo, "number": 9}]},
@@ -1098,10 +1098,10 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     )
     pr_watch.watch(pack, now=1_900_000_200)
     assert os.path.isfile(pr_watch.record_path("", repo, 9))
-    fakegh.comment(full, 9, "reviewer-x", "ready?", at="2026-10-22T09:00:00Z")
+    fake_gh.comment(full, 9, "reviewer-x", "ready?", at="2026-10-22T09:00:00Z")
     pr_watch.watch(pack, now=1_900_000_300)
     assert {(row["ticket"], row["number"]) for row in pr_watch.inbox_rows()} == {("", 9)}
-    fakegh.fail("GET pulls/9$", f"forge down {pack['name']}")
+    fake_gh.fail("GET pulls/9$", f"forge down {pack['name']}")
     assert (
         watch_pr(pack, now=1_900_000_400).startswith("forge ") and load_health(watch_dir(), "pr-watch")["ok"] is False
     )
@@ -1189,7 +1189,7 @@ def test_the_base_watch_reads_since_its_cursor_skips_the_packs_noise_and_cards_a
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_digest_lists_review_requests_and_replies_in_the_humans_threads(env, pack_file, monkeypatch):
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -1200,14 +1200,14 @@ def test_the_digest_lists_review_requests_and_replies_in_the_humans_threads(env,
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
     me = pack["forge"]["human_login"]
-    fakegh.setup(me=me, repos=[full, f"{other['github_org']}/{repo}"])
-    fakegh.pull(full, 31, "work/a", "a" * 40, title=f"asks {pack['name']}", author="someone")
-    fakegh.pull(full, 32, "work/b", "b" * 40, title="not asked", author="someone")
-    fakegh.pull(f"{other['github_org']}/{repo}", 33, "work/c", "c" * 40, title="other org", author="someone")
-    data = fakegh.state()
+    fake_gh.setup(me=me, repos=[full, f"{other['github_org']}/{repo}"])
+    fake_gh.pull(full, 31, "work/a", "a" * 40, title=f"asks {pack['name']}", author="someone")
+    fake_gh.pull(full, 32, "work/b", "b" * 40, title="not asked", author="someone")
+    fake_gh.pull(f"{other['github_org']}/{repo}", 33, "work/c", "c" * 40, title="other org", author="someone")
+    data = fake_gh.state()
     for full_name, number in ((full, "31"), (f"{other['github_org']}/{repo}", "33")):
         data["repos"][full_name]["pulls"][number]["requested_reviewers"] = [{"login": me}]
-    fakegh.save(data)
+    fake_gh.save(data)
     ticket = "TASK-8870"
     folder = os.path.join(qa(), ticket, "pr")
     os.makedirs(folder, exist_ok=True)
@@ -1224,9 +1224,9 @@ def test_the_digest_lists_review_requests_and_replies_in_the_humans_threads(env,
         and "#32" not in text
     )
     assert "Replies in your threads: 1" in text and f"{repo}#9 by peer-{pack['name']}: answered your thread" in text
-    query = next(call["path"] for call in fakegh.calls() if call["path"].startswith("search/issues"))
+    query = next(call["path"] for call in fake_gh.calls() if call["path"].startswith("search/issues"))
     assert me in query and other["forge"]["human_login"] not in query
-    fakegh.fail("GET search/issues", "HTTP 502")
+    fake_gh.fail("GET search/issues", "HTTP 502")
     assert morning_digest(pack) == "digest"
     text = open(os.path.join(platform_dir(), "digest.md"), encoding="utf-8").read()
     assert "Review requested" not in text and "Replies in your threads: 1" in text

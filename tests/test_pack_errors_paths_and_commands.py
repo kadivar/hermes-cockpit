@@ -160,7 +160,7 @@ def test_cli_and_api(env):
     from cockpitlib.halt import clear
 
     clear("TASK-100")
-    from tests.boards import insert_card
+    from tests.support.boards import insert_card
 
     insert_card("acme", "t9", "TASK-100: intake", "intake", "triage")
     assert client.post("/kickoff", json={"ticket": "TASK-100", "mode": "intake"}).status_code == 409

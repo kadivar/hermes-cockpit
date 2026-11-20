@@ -13,7 +13,7 @@ import pytest
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.both_packs import PACKS, _other
+from tests.support.both_packs import PACKS, _other
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -66,7 +66,7 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
     from cockpitlib.lane_vault import items
     from cockpitlib.paths import hermes_home, workspace
     from cockpitlib.slots import read_owner, read_ticket
-    from tests.legacy import build
+    from tests.support.earlier_install import build
     from tests.test_vault import seal_ephemeral
 
     seal_ephemeral(monkeypatch, str(env["home"]))

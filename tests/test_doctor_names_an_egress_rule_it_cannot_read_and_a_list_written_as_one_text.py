@@ -12,7 +12,7 @@ import pytest
 from cockpitlib import doctor, egress
 from cockpitlib.pack import load
 from cockpitlib.setup import setup
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 
 def _set_up(pack_file, monkeypatch) -> dict:

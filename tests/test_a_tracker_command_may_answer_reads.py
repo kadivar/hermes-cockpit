@@ -17,8 +17,8 @@ from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.pack import load
 from cockpitlib.trackers import base
 from cockpitlib.trackers.command import CommandTracker
-from tests.both_packs import PACKS
 from tests.conftest import ROOT
+from tests.support.both_packs import PACKS
 
 STARTER = os.path.join(ROOT, "starter", "bin", "tracker")
 

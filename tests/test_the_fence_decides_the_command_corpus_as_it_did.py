@@ -16,7 +16,7 @@ import sys
 
 import pytest
 
-from tests.both_packs import PACKS, ROOT
+from tests.support.both_packs import PACKS, ROOT
 
 SUPPORT = os.path.join(ROOT, "scripts", "replay_support")
 PINNED = os.path.join(ROOT, "tests", "contract", "fence-corpus.json")

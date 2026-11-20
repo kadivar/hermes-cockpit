@@ -7,7 +7,7 @@ It proves a change to the forge seam kept every call: record before, record afte
     FORGE_TRANSCRIPT_DIR=/some/folder/before TEST_WORKERS=1 scripts/test -p no:cacheprovider -q tests/test_watchers.py ...
     (change the kernel)
     FORGE_TRANSCRIPT_DIR=/some/folder/after  TEST_WORKERS=1 scripts/test -p no:cacheprovider -q tests/test_watchers.py ...
-    .venv/bin/python tests/forge_transcript.py compare /some/folder/before /some/folder/after
+    .venv/bin/python tests/support/forge_transcript.py compare /some/folder/before /some/folder/after
 
 Each test writes `<node id>.calls.jsonl` (one line per call the stand-in received: its argv and the body file's content)
 and `<node id>.records.json` (the watch folder, the platform folder and each ticket's pr/ and ci/ records, as text;
@@ -18,7 +18,7 @@ compares the calls alone, `--records` the records alone. Exit 0: identical. Exit
 Keep the folders outside the repository.
 
 The tracker has the same proof. While a run records, each test also writes `<node id>.tracker.jsonl`: one line per
-request the Jira stand-in (tests/fakejira.py) received (method, path, query, the credentials header, a canonical body:
+request the Jira stand-in (tests/support/fake_jira.py) received (method, path, query, the credentials header, a canonical body:
 an upload is its file name, size and digest, never its boundary) and one per run of a pack's tracker command (its argv,
 the action, what it was given on stdin). `compare` holds them to the same rule; `--tracker` compares them alone. The
 files a change to the tracker seam is proven on: tests/test_publish_read_back.py tests/test_tracker_connector.py
@@ -183,7 +183,7 @@ def end(stem: str, started: float) -> None:
         "root": root,
         "started": started,
         "ended": time.time(),
-        "plugin": os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "plugin": os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     }
     with open(stem + ".records.json", "w", encoding="utf-8") as handle:
         json.dump({"meta": meta, "records": kept}, handle, sort_keys=True, indent=1)

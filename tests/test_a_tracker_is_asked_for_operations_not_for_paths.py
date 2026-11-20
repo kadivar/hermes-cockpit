@@ -17,7 +17,7 @@ from cockpitlib.trackers import base
 from cockpitlib.trackers.command import CommandTracker
 from cockpitlib.trackers.jira import ConnectorTracker, JiraTracker
 from cockpitlib.trackers.local import LocalTracker
-from tests.both_packs import PACKS
+from tests.support.both_packs import PACKS
 
 
 def _pack_with(tmp_path, pack_file, **changes) -> str:

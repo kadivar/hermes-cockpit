@@ -105,7 +105,7 @@ def test_a_pr_you_asked_changes_on_that_goes_quiet_is_pinged_once_when_the_pack_
 ):
     from cockpitlib import pr_watch
     from cockpitlib.outbox import create
-    from tests import fakegh
+    from tests.support import fake_gh
 
     def change(data):
         data["notify"]["pr_stale_review"] = data["notify"]["ready_for_review"]
@@ -118,10 +118,10 @@ def test_a_pr_you_asked_changes_on_that_goes_quiet_is_pinged_once_when_the_pack_
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
     ticket = f"{pack['jira_project']}-2101"
-    fakegh.setup(me=me, repos=[full])
-    fakegh.pull(full, 5, "their-branch", "b" * 40, author="colleague")
+    fake_gh.setup(me=me, repos=[full])
+    fake_gh.pull(full, 5, "their-branch", "b" * 40, author="colleague")
     create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 5, "sha": "b" * 40})
-    fakegh.review(full, 5, me, "CHANGES_REQUESTED", body="needs work", commit="b" * 40, at="2026-10-21T08:00:00Z")
+    fake_gh.review(full, 5, me, "CHANGES_REQUESTED", body="needs work", commit="b" * 40, at="2026-10-21T08:00:00Z")
     now = pr_watch._stamp("2026-10-21T08:00:00Z")
     stale = (pack["hours"].get("pr_stale_hours") or pr_watch.STALE_HOURS) * 3600
     pr_watch.watch(pack, now=now + 60)
@@ -348,7 +348,7 @@ def test_a_failed_branch_head_is_asked_every_pass_for_free_and_a_rerun_by_hand_i
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute
     from cockpitlib.record_write import Checks
-    from tests import fakegh
+    from tests.support import fake_gh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -356,13 +356,13 @@ def test_a_failed_branch_head_is_asked_every_pass_for_free_and_a_rerun_by_hand_i
     assert "ci_reread_minutes" not in (pack.get("hours") or {})
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{pack['github_org']}/{repo}"
-    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     ticket = f"{pack['jira_project']}-1477"
     branch = f"work/{ticket}"
     settle = float((pack.get("hours") or {}).get("ci_settle_minutes") or ci_watch.SETTLE_MINUTES) * 60
 
     def published(name):
-        fakegh.commit(repo, branch, name=name)
+        fake_gh.commit(repo, branch, name=name)
         row = endorse(
             create(pack, ticket, "push-branch", "c", "push", {"repo": repo, "branch": branch})["id"],
             "low",
@@ -375,21 +375,21 @@ def test_a_failed_branch_head_is_asked_every_pass_for_free_and_a_rerun_by_hand_i
         return load_intent(row["id"])["payload"]["sha"]
 
     def asked(sha, since):
-        return [call for call in fakegh.calls()[since:] if f"head_sha={sha}" in call["path"]]
+        return [call for call in fake_gh.calls()[since:] if f"head_sha={sha}" in call["path"]]
 
     old = published("old.txt")
-    fakegh.run(full, 8101, old, "tests", conclusion="failure")
+    fake_gh.run(full, 8101, old, "tests", conclusion="failure")
     ci_watch.watch(pack, now=1000)
     ci_watch.watch(pack, now=1000 + settle)
     sha = published("new.txt")  # the branch moved on: the old failed commit is no longer its head
-    fakegh.run(full, 8102, sha, "tests", conclusion="failure")
+    fake_gh.run(full, 8102, sha, "tests", conclusion="failure")
     assert len(ci_watch.watch(pack, now=2000)["cards"]) == 1
     ci_watch.watch(pack, now=2000 + settle)  # the runs are unchanged (a 304): the settle clock still moves on
     path = ci_watch.record_path(ticket, repo, sha)
     record = json.load(open(path, encoding="utf-8"))
     assert record["settled"] and record["state"] == "failed"
     assert json.load(open(ci_watch.record_path(ticket, repo, old), encoding="utf-8"))["settled"]
-    mtime, before = os.path.getmtime(path), len(fakegh.calls())
+    mtime, before = os.path.getmtime(path), len(fake_gh.calls())
     for n in range(3):
         assert ci_watch.watch(pack, now=2000 + settle + 60 * (n + 1))["cards"] == []
     calls = asked(sha, before)
@@ -401,12 +401,12 @@ def test_a_failed_branch_head_is_asked_every_pass_for_free_and_a_rerun_by_hand_i
         seen["etag"] == calls[-1]["if_none_match"] and ci_watch.state_for(ticket, repo, sha)["last_check"] == seen["at"]
     )
     # A rerun started by hand on the forge is seen on the next pass; its green follows once it settles.
-    fakegh.run(full, 8102, sha, "tests", status="in_progress", attempt=2)
+    fake_gh.run(full, 8102, sha, "tests", status="in_progress", attempt=2)
     later = 2000 + settle + 600
     ci_watch.watch(pack, now=later)
     record = json.load(open(path, encoding="utf-8"))
     assert record["state"] == "running" and "settled" not in record
-    fakegh.run(full, 8102, sha, "tests", conclusion="success", attempt=2)
+    fake_gh.run(full, 8102, sha, "tests", conclusion="success", attempt=2)
     assert ci_watch.watch(pack, now=later + 60)["green"] == []
     assert ci_watch.watch(pack, now=later + 60 + settle)["green"] == [sha]
     record = json.load(open(path, encoding="utf-8"))
