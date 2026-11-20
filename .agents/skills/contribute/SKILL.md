@@ -213,7 +213,7 @@ signed in as the human.
 Do not open a pull request for a security problem. Follow `SECURITY.md`.
 Do not open an issue, on any repository, for this project.
 Do not claim the pull request exists until step 5 has shown it to you.
-Do not mark a tick box the human has not confirmed (the CLA is theirs to sign, see `CLA.md`).
+Do not mark a tick box the human has not confirmed (the licence grant is theirs to give, see `CONTRIBUTION-TERMS.md`).
 
 Required output: the address step 5 returned, the head commit it shows, the check result, and "Not verified".
 
@@ -362,7 +362,7 @@ The template is `.github/pull_request_template.md`. Every section is filled; "no
 - **Compatibility**: "Existing packs: unchanged because …" and "Nothing is looser: …".
 - **Check**: the last line of `scripts/check`, verbatim, and the command if it was not the whole check.
 - **Not verified**: everything you did not see with your own run. This section is never empty by default.
-- Two tick boxes, both the human's: the CLA (`CLA.md`) is signed, and edits by maintainers are allowed.
+- Two tick boxes, both the human's: the contribution is licensed to the Maintainer (`CONTRIBUTION-TERMS.md`; left open, the pull request is a report and is not merged), and edits by maintainers are allowed.
 
 `CONTRIBUTING.md` says the same for people.
 

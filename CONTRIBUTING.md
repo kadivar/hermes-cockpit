@@ -51,11 +51,18 @@ The template asks for it: a title that states the behaviour, the kind, the rung 
 evidence, a sentence on compatibility, the last line of `scripts/check`, and what you did not verify. Please keep
 "allow edits by maintainers" on.
 
-## The contributor agreement
+## How your contribution is licensed
 
 The project is published under AGPL-3.0-or-later (`LICENSE`) and is also offered under commercial licences
-(`COMMERCIAL.md`). So that both stay possible, every contributor signs the agreement in `CLA.md` once. You keep the
-copyright in your contribution. A pull request is merged only after its author has signed.
+(`COMMERCIAL.md`). A change can be part of both only when the maintainer may license it both ways, so the pull request
+template has one box (`CONTRIBUTION-TERMS.md`):
+
+- **Ticked:** you license the contribution to the maintainer under 0BSD. You keep the copyright. It can be merged, and
+  it may be published under AGPL-3.0-or-later and under other terms, a commercial licence included.
+- **Not ticked:** the pull request is a report. It is closed with thanks and not merged; the maintainer may write a
+  change of their own for the same problem.
+
+There is nothing to sign. A merged contribution gives no claim to payment or to a share of a licence fee.
 
 A new source file opens with the project's two header lines (copyright and licence): `scripts/headers --write` adds
 them, and `scripts/check` fails without them. A file that cannot carry a comment is covered by `REUSE.toml`. A new

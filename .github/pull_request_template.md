@@ -36,5 +36,5 @@ Nothing is looser: …
 
 ---
 
-- [ ] I have signed the contributor agreement (`CLA.md`).
+- [ ] I license this contribution to the Maintainer under 0BSD (`CONTRIBUTION-TERMS.md`), so that it can be merged. Not ticked: this is a report; it is closed, and the Maintainer may write the change anew.
 - [ ] "Allow edits by maintainers" is on for this pull request.

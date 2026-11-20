@@ -228,7 +228,11 @@ def test_the_pull_request_template_asks_for_what_the_skill_says_a_pull_request_c
     heads = re.findall(r"^## (.+)$", template, flags=re.MULTILINE)
     assert heads == ["Kind", "Rung of the ladder", "Evidence", "Compatibility", "Check", "Not verified"]
     assert "Existing packs: unchanged because" in template and "Nothing is looser:" in template
-    assert template.count("- [ ] ") == 2 and "CLA.md" in template and "Allow edits by maintainers" in template
+    assert (
+        template.count("- [ ] ") == 2
+        and "CONTRIBUTION-TERMS.md" in template
+        and "Allow edits by maintainers" in template
+    )
     standard = _sections(_read(SKILL))["The pull request standard"]
     assert [
         head

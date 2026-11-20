@@ -73,4 +73,4 @@ Desktop's packages itself.
 
 ## People
 
-`CONTRIBUTING.md` is the same story for humans; `CLA.md` is the contributor agreement the human signs.
+`CONTRIBUTING.md` is the same story for humans; `CONTRIBUTION-TERMS.md` says how a contribution is licensed: a box the human ticks, or the pull request is a report.

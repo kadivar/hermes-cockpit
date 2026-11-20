@@ -27,7 +27,7 @@ SCAN = (
     "AGENTS.md",
     ".agents",
     "CONTRIBUTING.md",
-    "CLA.md",
+    "CONTRIBUTION-TERMS.md",
     "evals",
     ".github",
     "starter",

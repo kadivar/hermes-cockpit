@@ -1,7 +1,7 @@
 # Licensing
 
 > **For the owner, before publication.** This page states the intent and contains no commercial terms: those are
-> agreed in writing, case by case. Have it read by a lawyer together with `CLA.md`, and fill in the contact address
+> agreed in writing, case by case. Have it read by a lawyer together with `CONTRIBUTION-TERMS.md`, and fill in the contact address
 > marked below.
 
 ## Open source
@@ -36,8 +36,8 @@ agreed with you.
 
 ## Contributions
 
-Contributions are accepted under the contributor agreement in [CLA.md](CLA.md). A contributor keeps the copyright in
+A contribution is merged only when its author licenses it to the maintainer under 0BSD, as [CONTRIBUTION-TERMS.md](CONTRIBUTION-TERMS.md) says. A contributor keeps the copyright in
 their work and grants the maintainer the right to license it under AGPL-3.0-or-later and under other terms. That
-agreement exists precisely so that both licences can be offered: the open-source licence to everyone, and a commercial
+grant exists precisely so that both licences can be offered: the open-source licence to everyone, and a commercial
 licence to those who ask for one. Every published version that includes a contribution stays available under
 AGPL-3.0-or-later.

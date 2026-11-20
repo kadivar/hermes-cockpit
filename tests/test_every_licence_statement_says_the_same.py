@@ -50,7 +50,7 @@ def test_every_page_that_speaks_of_the_licence_names_the_same_one():
     for name in (
         "README.md",
         "COMMERCIAL.md",
-        "CLA.md",
+        "CONTRIBUTION-TERMS.md",
         "CONTRIBUTING.md",
         "CHANGELOG.md",
         "THIRD-PARTY-NOTICES.md",
@@ -114,18 +114,23 @@ def test_no_file_names_the_licence_the_project_carried_before():
 
 def test_the_commercial_page_offers_both_licences_and_states_no_terms():
     page = _read("COMMERCIAL.md")
-    assert "open source" in page and "[LICENSE](LICENSE)" in page and "[CLA.md](CLA.md)" in page
+    assert (
+        "open source" in page
+        and "[LICENSE](LICENSE)" in page
+        and "[CONTRIBUTION-TERMS.md](CONTRIBUTION-TERMS.md)" in page
+    )
     assert "github.com/" in page and "TODO(owner)" in page
     assert not re.search(r"[$€£]|\b(fee|price|pricing)\b", page, re.I)
 
 
-def test_the_contributor_agreement_agrees_with_the_commercial_page():
-    cla = " ".join(_read("CLA.md").split())
+def test_the_contribution_terms_agree_with_the_commercial_page():
+    cla = " ".join(_read("CONTRIBUTION-TERMS.md").split())
     assert cla.startswith(
-        "# Individual Contributor Licence Agreement > **This text is a template.** It has not been reviewed by a lawyer."
+        "# How a contribution is licensed > **This text is a template.** It has not been reviewed by a lawyer."
     )
     assert "You retain all right, title and interest in your contribution." in cla
-    assert "- under AGPL-3.0-or-later, and - under any other terms the Maintainer chooses" in cla
+    assert "under AGPL-3.0-or-later and under any other terms the Maintainer chooses" in cla
+    assert "It is **not merged**." in cla and "under the BSD Zero Clause License (0BSD" in cla
     assert "named in `NOTICE`" in cla and "`COMMERCIAL.md`" in cla
     commercial = " ".join(_read("COMMERCIAL.md").split())
     assert (
