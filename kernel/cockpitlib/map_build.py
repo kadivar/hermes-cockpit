@@ -132,9 +132,9 @@ def load_document(pack):
     path = map_yaml_path(pack)
     if not os.path.isfile(path):
         return None
-    import yaml
+    from . import pack_local
 
-    return yaml.safe_load(open(path, encoding="utf-8")) or {}
+    return pack_local.read(path, pack["_dir"]) or {}
 
 
 def compiled_tree(pack):

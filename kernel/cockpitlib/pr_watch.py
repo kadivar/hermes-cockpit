@@ -15,7 +15,8 @@ import os
 import re
 import time
 
-from .errors import CockpitError
+from . import pack_local
+from .errors import CockpitError, PackError
 from .intents import OPEN_STATUSES, all_intents
 from .paths import qa_of
 from .record_write import Checks, write_record
@@ -67,16 +68,15 @@ def watch_id_prefixes(pack) -> tuple:
         raise SpecUnreadable(
             f"{path} cannot be read ({exc}), so the watch id prefixes it may give are unknown"
         ) from exc
-    stamp = (seen.st_mtime_ns, seen.st_size, seen.st_ino)
+    stamp = (seen.st_mtime_ns, seen.st_size, seen.st_ino, pack_local.stamp(folder))
     kept = _PREFIXES.get(path)
     if kept is not None and kept[0] == stamp:
         return kept[1]
     import yaml
 
     try:
-        with open(path, encoding="utf-8") as handle:
-            raw = yaml.safe_load(handle) or {}
-    except (OSError, yaml.YAMLError, UnicodeDecodeError) as exc:
+        raw = pack_local.read(path, fill_home=False) or {}
+    except (OSError, yaml.YAMLError, UnicodeDecodeError, PackError) as exc:
         raise SpecUnreadable(
             f"{path} cannot be read ({str(exc).splitlines()[0]}), so the watch id prefixes it may give are unknown"
         ) from exc

@@ -111,12 +111,12 @@ def seats(pack) -> list:
 
 def accepted_origins(pack) -> list:
     """The pack's staging origins (staging.yaml), each environment's origins, and any loopback slot origin."""
-    import yaml
+    from . import pack_local
 
     found = []
     path = os.path.join((pack or {}).get("_dir") or "", "staging.yaml")
     if os.path.isfile(path):
-        data = yaml.safe_load(open(path, encoding="utf-8")) or {}
+        data = pack_local.read(path) or {}
         found += [str(value) for value in (data.get("origins") or {}).values() if value]
     for environment in (pack or {}).get("environments") or []:
         found += [str(value) for value in (environment.get("origins") or {}).values() if value]

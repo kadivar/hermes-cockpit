@@ -684,12 +684,13 @@ def _soul(pack, lane, kind) -> str:
     if os.path.isfile(common):
         parts.append(open(common, encoding="utf-8").read())
     slot = lane.rsplit("-", 1)[1] if kind in ("worker", "tester") and "-" in lane else ""
+    from .pack_local import home
     from .paths import records_name
     from .prompts import resolve
     from .test_flow import evidence_dir
 
     text = "\n".join(parts).replace("{{LANE}}", lane).replace("{{SLOT}}", slot).replace("{{RECORDS}}", records_name())
-    return resolve(pack, text.replace("{{EVIDENCE}}", evidence_dir(pack)))
+    return resolve(pack, text.replace("{{EVIDENCE}}", evidence_dir(pack)).replace("{{HOME}}", home()))
 
 
 def _board_flags(pack) -> str:

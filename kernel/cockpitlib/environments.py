@@ -15,12 +15,12 @@ def environments(pack) -> list:
             {"name": item["name"], "origins": dict(item.get("origins") or {}), "slot": bool(item.get("slot", False))}
             for item in listed
         ]
-    import yaml
+    from . import pack_local
 
     path = os.path.join((pack or {}).get("_dir") or "", "staging.yaml")
     staging = {}
     if os.path.isfile(path):
-        staging = (yaml.safe_load(open(path, encoding="utf-8")) or {}).get("origins") or {}
+        staging = (pack_local.read(path) or {}).get("origins") or {}
     return [
         {"name": "local", "origins": {}, "slot": True},
         {"name": "staging", "origins": dict(staging), "slot": False},

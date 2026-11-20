@@ -20,6 +20,7 @@ import subprocess
 
 import yaml
 
+from . import pack_local
 from .errors import CockpitError, PackError
 from .paths import hermes_home, workspace
 
@@ -40,7 +41,7 @@ def load_spec(pack) -> dict:
     path = spec_path(pack)
     if not os.path.isfile(path):
         return {}
-    raw = yaml.safe_load(open(path, encoding="utf-8")) or {}
+    raw = pack_local.read(path, fill_home=False) or {}  # {home} is the runtime's home here (_command)
     if not isinstance(raw, dict) or set(raw) - SPEC_KEYS:
         raise PackError(f"migrate.yaml takes {', '.join(sorted(SPEC_KEYS))}")
     legacy = raw.get("legacy") or {}

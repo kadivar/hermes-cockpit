@@ -101,9 +101,9 @@ def _staging(pack):
     path = os.path.join(pack["_dir"], "staging.yaml")
     if not os.path.isfile(path):
         return {"origins": {"app": ""}}
-    import yaml
+    from cockpitlib import pack_local
 
-    data = yaml.safe_load(open(path, encoding="utf-8")) or {}
+    data = pack_local.read(path) or {}
     data.setdefault("origins", {})
     return data
 

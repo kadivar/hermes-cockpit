@@ -736,9 +736,9 @@ def _public_origin(pack) -> str:
     path = os.path.join(folder, "staging.yaml")
     if not os.path.isfile(path):
         return ""
-    import yaml
+    from . import pack_local
 
-    data = yaml.safe_load(open(path, encoding="utf-8")) or {}
+    data = pack_local.read(path) or {}
     if not isinstance(data, dict):
         return ""
     origins = data.get("origins") or {}

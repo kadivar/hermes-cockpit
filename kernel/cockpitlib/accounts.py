@@ -22,8 +22,7 @@ import os
 import subprocess
 import time
 
-import yaml
-
+from . import pack_local
 from .errors import CockpitError, PackError
 from .store import dump_json
 
@@ -47,7 +46,7 @@ def manifest(pack) -> dict:
     consulted(path)
     if not os.path.isfile(path):
         raise PackError(f"logins.accounts: missing {path}")
-    data = yaml.safe_load(open(path, encoding="utf-8")) or {}
+    data = pack_local.read(path, pack["_dir"]) or {}
     command = [] if data.get("command") is None else data["command"]
     rows = [] if data.get("accounts") is None else data["accounts"]
     if not isinstance(command, list) or not all(isinstance(word, str) and word for word in command):

@@ -568,17 +568,28 @@ def literal_host(pattern: str) -> str:
     return re.sub(r"\\(.)", r"\1", text)
 
 
+def pack_file(path: str):
+    """One YAML file of the pack as this kernel reads it: personal values filled in where the kernel knows them, a name
+    that is not set left as written. An older kernel reads the file as it is."""
+    import yaml
+
+    try:
+        return lookup("cockpitlib.pack_local", "read")(path, unset=[])
+    except Skip:
+        with open(path, encoding="utf-8") as handle:
+            return yaml.safe_load(handle)
+
+
 def corpus(job: dict) -> list:
     """The fixed command corpus with its places filled in: (key, command). A line that names a production host is asked
     once for each host the pack's own egress.yaml lists."""
-    import yaml
 
     folder = os.path.dirname(job["pack"])
 
     def read(name: str) -> dict:
         try:
-            data = yaml.safe_load(open(os.path.join(folder, name), encoding="utf-8")) or {}
-        except (OSError, yaml.YAMLError):
+            data = pack_file(os.path.join(folder, name)) or {}
+        except Exception:  # noqa: BLE001 - a pack file this kernel cannot read names no host of its own
             return {}
         return data if isinstance(data, dict) else {}
 

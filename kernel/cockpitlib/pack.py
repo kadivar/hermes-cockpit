@@ -312,14 +312,28 @@ def _refusal(exc: Exception) -> Exception:
     )
 
 
-def _read_raw(path: str) -> dict:
-    """pack.yaml as written: a mapping, or the error that says it is not one."""
+def _read_raw(path: str, unset=None) -> dict:
+    """pack.yaml as written, with the personal values of the file beside it filled in (pack_local): a mapping, or the
+    error that says it is not one. The local file is checked whether or not the pack uses it."""
     if not _isfile(path):
         raise PackError(f"missing pack {path}")
-    raw = yaml.safe_load(_open(path, encoding="utf-8"))
+    from . import pack_local
+
+    pack_local.values(os.path.dirname(path))
+    raw = pack_local.read(path, unset=unset)
     if not isinstance(raw, dict):
         raise PackError("pack.yaml must be a mapping")
     return raw
+
+
+def _raw_report(path: str) -> tuple:
+    """(lines, pack.yaml) for the report of every problem: a name the local file does not set is a line and its token
+    stays as written, so the checks still run; a file that cannot be read at all is its one line and no pack."""
+    lines: list = []
+    try:
+        return lines, _read_raw(path, lines)
+    except Exception as exc:  # noqa: BLE001 - the report starts with what a load raises, whatever shape the damage has
+        return [str(_refusal(exc))], None
 
 
 def _begin(raw, path: str) -> dict:
@@ -348,11 +362,10 @@ def problems(path: str) -> list:
     file that is not YAML and a value whose shape no check expected are lines of the report in the words a load refuses
     them with (_refusal): the report never crashes on a pack either."""
     path = os.path.realpath(path)
-    try:
-        raw = _read_raw(path)
-    except Exception as exc:  # noqa: BLE001 - the report starts with what a load raises, whatever shape the damage has
-        return [str(_refusal(exc))]
-    found = [f"unknown key {key}" for key in raw if key not in KNOWN]
+    found, raw = _raw_report(path)
+    if raw is None:
+        return found
+    found += [f"unknown key {key}" for key in raw if key not in KNOWN]
     data = _begin({key: value for key, value in raw.items() if key in KNOWN}, path)
     failed = []
     for name, step in STEPS:
@@ -364,7 +377,7 @@ def problems(path: str) -> list:
         try:
             step(data)
         except PackError as exc:
-            found.append(str(exc))
+            found += getattr(exc, "lines", [str(exc)])
             failed.append(name)
         except Exception as exc:  # noqa: BLE001 - as a load refuses it
             if failed and isinstance(exc, (TypeError, KeyError, AttributeError, ValueError, IndexError)):
@@ -439,6 +452,15 @@ def _plugin_pages(data) -> None:
     plugin_pages(data)
 
 
+def _personal(data) -> None:
+    """The files of the pack this load does not read ask for no personal value the local file does not set."""
+    from . import pack_local
+
+    lines = pack_local.unset_late(data["_dir"])
+    if lines:
+        raise pack_local.Unset(lines)
+
+
 def _steps() -> tuple:
     """The checks of a load, in the order a load runs them: (name, check). A check raises PackError and may settle a
     value in the pack it is given, which later checks read."""
@@ -489,6 +511,7 @@ def _steps() -> tuple:
         ("kickoff", _kickoff),
         ("kickoff_modes", _kickoff_modes),
         ("plugin_pages", _plugin_pages),
+        ("personal", _personal),
     )
 
 
@@ -1538,15 +1561,27 @@ def _seats(data) -> None:
     data.setdefault("slot_provider", "none" if seats["slots"] == 0 else "pack")
 
 
+def _companion_files(folder: str, names) -> list:
+    """Each of those files of the pack's folder, personal values filled in; every name the local file does not set, in
+    any of them, in the one error."""
+    from . import pack_local
+
+    lines: list = []
+    found = [pack_local.read(os.path.join(folder, name), unset=lines) for name in names]
+    if lines:
+        raise pack_local.Unset(lines)
+    return found
+
+
 def _companions(data) -> None:
     folder = data["_dir"]
     for name in ("repos.yaml", "skills.yaml", "egress.yaml"):
         path = os.path.join(folder, name)
         if not _isfile(path):
             raise PackError(f"missing {name}")
-    data["repos"] = yaml.safe_load(_open(os.path.join(folder, "repos.yaml"), encoding="utf-8")) or {}
-    data["skills"] = yaml.safe_load(_open(os.path.join(folder, "skills.yaml"), encoding="utf-8")) or {}
-    egress = yaml.safe_load(_open(os.path.join(folder, "egress.yaml"), encoding="utf-8"))
+    repos, skills, egress = _companion_files(folder, ("repos.yaml", "skills.yaml", "egress.yaml"))
+    data["repos"] = repos or {}
+    data["skills"] = skills or {}
     data["egress"] = {} if egress is None else egress
     _egress(data["egress"])
     _agent(data)

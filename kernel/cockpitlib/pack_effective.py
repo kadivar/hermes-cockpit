@@ -4,7 +4,8 @@
 
 It only observes. The pack is loaded first (so a pack that does not load has no dump), then each file is read as the
 pack wrote it and every key is resolved by the registry's own rule for it. Two kernels that print the same dump for a
-pack give that pack the same settings; the values are the pack's own words, so two machines print the same too.
+pack give that pack the same settings; the values are the pack's own words, so two machines print the same too, save
+where the pack asks for a personal value (`{home}`, `{local.<name>}`: pack_local), which is printed filled in.
 """
 
 import json
@@ -128,18 +129,18 @@ class _Dump:
             self.walk(file, children["*"], below("*"), False, None)
 
 
-def _read(path: str):
-    import yaml
+def _read(path: str, folder: str = "", fill_home: bool = True):
+    from . import pack_local
 
     if not path or not os.path.isfile(path):
         return {}
-    with open(path, encoding="utf-8") as handle:
-        data = yaml.safe_load(handle)
+    data = pack_local.read(path, folder, fill_home)
     return data if isinstance(data, dict) else {}
 
 
 def _files(pack) -> dict:
-    """Each pack file as the pack wrote it: the three it must have, and the others where it names or has them."""
+    """Each pack file as the pack wrote it, personal values filled in (pack_local): the three it must have, and the
+    others where it names or has them."""
     from .accounts import manifest_path
 
     folder = pack["_dir"]
@@ -152,8 +153,8 @@ def _files(pack) -> dict:
         pack_keys.EGRESS: _read(beside("egress.yaml")),
         pack_keys.STAGING: _read(beside("staging.yaml")),
         pack_keys.HELPERS: _read(beside(helpers)) if isinstance(helpers, str) else {},
-        pack_keys.ACCOUNTS: _read(manifest_path(pack)),
-        pack_keys.MIGRATE: _read(beside("migrate.yaml")),
+        pack_keys.ACCOUNTS: _read(manifest_path(pack), folder),
+        pack_keys.MIGRATE: _read(beside("migrate.yaml"), fill_home=False),
     }
 
 

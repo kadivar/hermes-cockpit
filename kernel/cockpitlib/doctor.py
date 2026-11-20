@@ -888,9 +888,9 @@ def _collect(pack, online: bool) -> tuple:
     if not os.path.isfile(staging):
         add("staging.missing", "staging.yaml missing", staging)
     if os.path.isfile(staging):
-        import yaml
+        from . import pack_local
 
-        origins = (yaml.safe_load(open(staging, encoding="utf-8")) or {}).get("origins") or {}
+        origins = (pack_local.read(staging) or {}).get("origins") or {}
         if not origins_named(origins):
             add("staging.origins-empty", "staging origins empty", staging)
     repos = (pack.get("repos") or {}).get("repos") or []

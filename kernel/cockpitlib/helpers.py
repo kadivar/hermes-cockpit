@@ -120,9 +120,9 @@ def check(data) -> None:
     consulted(path)
     if not os.path.isfile(path):
         raise PackError(f"helpers: missing {name}")
-    import yaml
+    from . import pack_local
 
-    raw = yaml.safe_load(open(path, encoding="utf-8")) or {}
+    raw = pack_local.read(path, data["_dir"]) or {}
     if not isinstance(raw, dict) or set(raw) - {"groups", "helpers"}:
         raise PackError(f"{name} takes groups and helpers")
     groups = {}
