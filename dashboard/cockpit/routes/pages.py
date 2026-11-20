@@ -1583,7 +1583,7 @@ def mount(router):
     @router.post("/refusal-send-back")
     def refusal_send_back(body: dict):
         pack = _guard()
-        from cockpitlib.kanban import card_title, open_cards, place_card
+        from cockpitlib.kanban import open_cards
         from cockpitlib.lanes import free_lane
         from cockpitlib.refusals import dismiss, find
 
@@ -1620,28 +1620,14 @@ def mount(router):
             why + (f"Human: {note}\n" if note else "") + "Fix what the refusal names, then write the intent again."
         )
         # an open card already carrying the refused intent (its return's rework card) gets the instruction, not a twin owner
-        from cockpitlib.gate import add_to_holder
+        from cockpitlib.gate import send_back
 
         iid = str(row.get("intent") or "") if row else ""
-        holder = add_to_holder(pack["board"], iid, "human", body_text) if iid else ""
-        if holder:
-            if row:
-                dismiss(row["key"])
-            return {"ok": True, "card_id": holder, "out": f"{holder} already carries {iid}: instruction added"}
-        card_id = place_card(
-            pack["board"],
-            card_title(kind, ticket, pack=pack),
-            lane,
-            "ready",
-            body=body_text,
-            kind=kind,
-            ticket=ticket,
-            pack=pack,
-            intent=iid,
-        )
+        card_id, there = send_back(pack, kind, ticket, lane, body_text, iid, str(row.get("key") or "") if row else "")
         if row:
             dismiss(row["key"])
-        return {"ok": True, "card_id": card_id, "out": f"{card_id} for {lane}"}
+        said = f"{card_id} already carries {iid}: instruction added" if there else f"{card_id} for {lane}"
+        return {"ok": True, "card_id": card_id, "out": said}
 
     @router.post("/watcher-run")
     def watcher_run(body: dict):

@@ -26,7 +26,7 @@
   },
   "dashboard/cockpit/routes/pages.py::mount": {
    "complexity": 1,
-   "lines": 1716
+   "lines": 1702
   },
   "dashboard/cockpit/routes/pages.py::mount.demo": {
    "complexity": 34,
@@ -70,7 +70,7 @@
   },
   "kernel/cockpitlib/acts.py::continue_ticket": {
    "complexity": 21,
-   "lines": 104
+   "lines": 102
   },
   "kernel/cockpitlib/acts.py::derive_grooming": {
    "complexity": 24,

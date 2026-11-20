@@ -465,6 +465,33 @@ def _rework_card(pack, intent, lane: str, body: str, extra_skills=(), stamp: str
     return card, ""
 
 
+@one_at_a_time
+def send_back(pack, kind: str, ticket: str, lane: str, text: str, iid: str = "", refusal: str = "") -> tuple:
+    """The card a refused intent goes back on, and whether it was there already: the open card that carries the intent
+    gets the instruction; else a new card is made. Asked twice for one refusal, the second gets the first one's card."""
+    import hashlib
+
+    from .kanban import card_title, place_card
+
+    holder = add_to_holder(pack["board"], iid, "human", text) if iid else ""
+    if holder:
+        return holder, True
+    key = f"send-back-{hashlib.sha256(refusal.encode()).hexdigest()[:16]}" if refusal else ""
+    card = place_card(
+        pack["board"],
+        card_title(kind, ticket, pack=pack),
+        lane,
+        "ready",
+        body=text,
+        kind=kind,
+        ticket=ticket,
+        pack=pack,
+        intent=iid,
+        idempotency_key=key,
+    )
+    return card, False
+
+
 def add_to_holder(board: str, iid: str, author: str, body: str) -> str:
     """The open card already carrying this intent, with the new instruction commented on it (and unblocked when it was
     waiting), or empty when no card holds it."""

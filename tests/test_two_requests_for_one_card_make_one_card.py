@@ -119,3 +119,23 @@ def test_a_reopen_sent_twice_makes_one_card(bare):
     with pytest.raises(Conflict, match=f"already open: card {card}"):
         acts._reopen_card(pack, "TASK-644", "TASK-644: reopened", "intake", "ready", "what changed")
     assert [c["id"] for c in kanban.board_cards(pack["board"]) if c["ticket"] == "TASK-644"] == [card]
+
+
+def test_a_refusal_sent_back_twice_goes_back_on_one_card(bare):
+    from cockpitlib import gate
+
+    pack = _pack()
+    card, there = gate.send_back(
+        pack, "rework", "TASK-645", "worker-1", "fix what it names", refusal="TASK-645|push-branch|t_1|"
+    )
+    again, there_again = gate.send_back(
+        pack, "rework", "TASK-645", "worker-1", "fix what it names", refusal="TASK-645|push-branch|t_1|"
+    )
+    assert (there, there_again) == (False, False) and again == card
+    assert [c["id"] for c in kanban.board_cards(pack["board"]) if c["ticket"] == "TASK-645"] == [card]
+    other, _ = gate.send_back(
+        pack, "rework", "TASK-645", "worker-1", "another refusal", refusal="TASK-645|open-pr|t_2|"
+    )
+    assert other != card
+    plain, _ = gate.send_back(pack, "tester", "TASK-646", "tester-1", "no refusal row behind it")
+    assert plain not in (card, other)
