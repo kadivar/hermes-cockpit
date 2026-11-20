@@ -18,6 +18,7 @@ import time
 from . import pack_local
 from .errors import CockpitError, PackError
 from .intents import OPEN_STATUSES, all_intents
+from .kanban import one_at_a_time
 from .paths import qa_of
 from .record_write import Checks, write_record
 from .time_util import iso
@@ -653,6 +654,7 @@ REREVIEW_JOB = (
 )
 
 
+@one_at_a_time
 def _rereview(pack, record, now: float, force: bool = False, note: str = "") -> str:
     """One re-review card per head, to a reviewer, once the human's part is answered and the PR has been quiet. `force`:
     the human asked for it now (the Inbox's Re-review), quiet or not. Not while the PR is approved, merged or closed, the ticket

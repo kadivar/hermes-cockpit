@@ -189,6 +189,26 @@ def _created_at(slug: str, card: str):
             connection.close()
 
 
+PLACE_WAIT = 120.0  # seconds a second caller waits for the first to finish looking and making its card
+
+
+def one_at_a_time(run):
+    """A function that looks for an open card and makes one when there is none runs alone on this installation. Two
+    callers at once would both find none and both make it: a request that arrived twice then starts the same work twice,
+    on one checkout. The second caller waits, then finds the first one's card."""
+    import functools
+
+    @functools.wraps(run)
+    def alone(*args, **kwargs):
+        from .paths import watch_dir
+        from .store import locked_file
+
+        with locked_file(os.path.join(watch_dir(), "card-making"), wait=PLACE_WAIT):
+            return run(*args, **kwargs)
+
+    return alone
+
+
 def open_twin(slug: str, kind: str, ticket: str = "", key: str = "", title: str = "") -> str:
     """The open card already made for this ticket, kind, and key. A card made before the index is matched by title."""
     statuses = {card["id"]: card["status"] for card in board_cards(slug)}

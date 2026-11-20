@@ -5,6 +5,7 @@
 import re
 
 from ..errors import CockpitError, Conflict
+from ..kanban import one_at_a_time
 from .scan import find
 
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,120}$")
@@ -65,6 +66,7 @@ def text(advisory) -> str:
     return "\n".join(lines) + "\n"
 
 
+@one_at_a_time
 def make(pack, advisory_id: str) -> dict:
     """An analyst card for this advisory, with the pack's advisory skills; refused while one is open."""
     from ..acts import open_analyst

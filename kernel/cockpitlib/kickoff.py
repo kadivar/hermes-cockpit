@@ -12,6 +12,7 @@ intake: no plan file at all) records that on a new plan instead of waiting for a
 import os
 
 from .errors import CockpitError, Conflict
+from .kanban import one_at_a_time
 from .paths import qa_of
 from .store import write_text
 
@@ -205,6 +206,7 @@ def _bumps_batch(pack, mode, named, body, prompt) -> dict:
     }
 
 
+@one_at_a_time
 def start(
     pack,
     mode: str,

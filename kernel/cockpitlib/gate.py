@@ -10,6 +10,7 @@ import re
 
 from .errors import CockpitError
 from .intents import OPEN_STATUSES, ORDER, PUSHES, advance, all_intents, load, save
+from .kanban import one_at_a_time
 from .paths import outbox_of, qa_of
 from .store import append_line, dump_json, log, read_db, write_text
 from .time_util import iso
@@ -52,6 +53,7 @@ def _card_status(pack, card: str) -> str:
     return next((row["status"] for row in board_cards(pack["board"], pack) if row["id"] == card), "")
 
 
+@one_at_a_time
 def sweep(pack) -> str:
     """One gatekeeper card at a time serves the sweep requests. A request it did not serve (the card did not finish)
     comes back for the next card."""

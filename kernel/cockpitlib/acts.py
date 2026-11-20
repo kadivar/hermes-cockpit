@@ -26,6 +26,7 @@ from .kanban import (
     card_title,
     db_path,
     delete_ticket_cards,
+    one_at_a_time,
     open_twin,
     ticket_of,
 )
@@ -1111,13 +1112,14 @@ def resume_ticket(ticket) -> str:
     return f"{ticket} was not halted"
 
 
+@one_at_a_time
 def continue_ticket(
     pack, ticket: str, prompt: str, evidence=None, kind: str = "reopen", repos=None, chain: bool = True
 ) -> dict:
     """A new Reopen card, or Rework cards: one per repo (the named ones, else those the ticket has a checkout of), each
     with a tester and a reviewer behind it. It does not reopen a card that already closed."""
     from .halt import describe, halted
-    from .kanban import board_cards, open_cards, place_card
+    from .kanban import board_cards, open_cards
     from .lanes import free_lane
 
     ticket = (ticket or "").strip()
@@ -1194,9 +1196,7 @@ def continue_ticket(
             }
         card_id, lane = made[0]["card"], made[0]["lane"]
     else:
-        card_id = place_card(
-            pack["board"], title, lane, status, body=card_body, kind="reopened", ticket=ticket, pack=pack
-        )
+        card_id = _reopen_card(pack, ticket, title, lane, status, card_body)
     stayed = [
         card["id"]
         for card in board_cards(pack["board"])
@@ -1296,10 +1296,25 @@ def _ticket_repos(pack, ticket: str) -> list:
     return [repo["name"] for repo in pack["repos"]["repos"] if repo.get("name") in present]
 
 
+def _reopen_card(pack, ticket: str, title: str, lane: str, status: str, body: str) -> str:
+    """The card a reopened ticket starts on. One still open is the answer: a reopen sent twice makes one card."""
+    from .kanban import open_twin, place_card
+
+    twin = open_twin(pack["board"], "reopened", ticket, title=title)
+    if twin:
+        raise Conflict(f"already open: card {twin}")
+    return place_card(pack["board"], title, lane, status, body=body, kind="reopened", ticket=ticket, pack=pack)
+
+
+@one_at_a_time
 def _rework_per_repo(
     pack, ticket: str, title: str, body: str, instruction: str, repos=None, chain: bool = True
 ) -> list:
-    """One worker card per repo with the pack's rework skills and the repo's, then its tester and reviewer."""
+    """One worker card per repo with the pack's rework skills and the repo's, then its tester and reviewer. The same
+    instruction for the same repo, asked again while its card is open, gets that card and its chain back: a request sent
+    twice starts the work once. Another instruction is another card, as a lane's own rework beside a CI rework is."""
+    import hashlib
+
     from .gate import _chain
     from .kanban import card_skills, open_cards, place_card
     from .lanes import free_lane
@@ -1310,6 +1325,7 @@ def _rework_per_repo(
     if unknown:
         raise CockpitError(f"{unknown[0]} is not a repo of this pack")
     chosen = named or _ticket_repos(pack, ticket) or [""]
+    asked = hashlib.sha256(f"{instruction}\0{body}".encode()).hexdigest()[:16]
     made = []
     for repo in chosen:
         lane = free_lane("worker", pack, open_cards(pack["board"]), ticket=ticket)
@@ -1325,6 +1341,7 @@ def _rework_per_repo(
             ticket=ticket,
             pack=pack,
             repos=[repo] if repo else [],
+            idempotency_key=f"rework-{ticket}-{repo}-{asked}",
         )
         behind = _chain(pack, {"ticket": ticket, "payload": {"repo": repo}}, card, instruction) if chain else []
         made.append({"repo": repo, "card": card, "lane": lane, "chain": behind})
@@ -2387,6 +2404,7 @@ def mark_pr_seen(ticket, repo, number) -> dict:
     return {"ok": True, "ticket": ticket, "repo": repo, "number": number, "out": "seen"}
 
 
+@one_at_a_time
 def treat_pr(pack, ticket, repo, number, note="") -> dict:
     from .kanban import open_cards, place_card
     from .lanes import free_lane
@@ -2572,6 +2590,7 @@ def dismiss_ci(pack, ticket, repo, sha) -> dict:
     return dismiss(pack, ticket, repo, sha)
 
 
+@one_at_a_time
 def open_analyst(pack, kind, ticket="", repos=(), body="", **fields) -> str:
     """One analyst card per ticket, kind, and change. A second call returns the card already open."""
     from .halt import halted
@@ -2752,6 +2771,7 @@ def _diagnosis_of(pack, ticket: str, sha: str) -> str:
     return f"\n\nThe analyst's diagnosis (card {row[0]}):\n\n{row[1].strip()[:6000]}\n"
 
 
+@one_at_a_time
 def _mark_real(pack, ticket: str, sha: str = "", repo: str = "") -> dict:
     """Intake gets the failure as a ready card: it proposes the fix, then blocks for go. An intake card already open
     hears about it in a comment and keeps its state."""
@@ -2998,6 +3018,7 @@ def session_close(pack, slot) -> str:
     return f"closed {number} was {previous} owner {read_owner(number)} stopped {int(bool(stopped.get('browser'))) + len(stopped.get('servers') or [])}"
 
 
+@one_at_a_time
 def session_handoff(pack, slot, lane) -> str:
     """The human hands a slot to the lanes: its browser stops, a worker card takes the ticket, and a tester and a
     reviewer card wait on it. A slot that is not the human's is refused."""
