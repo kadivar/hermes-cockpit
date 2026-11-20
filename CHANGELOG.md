@@ -7,6 +7,11 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- **Personal values.** In any value of a pack's YAML files `{home}` is the reader's home folder and `{local.<name>}`
+  is the value an optional `pack.local.yaml` beside `pack.yaml` gives that name, so one pack is shared unchanged and
+  each person keeps their login, branch prefix and folders in a file of their own; a soul takes `{{HOME}}`.
+  `cockpit init` writes `pack.local.example.yaml` and a `.gitignore` for the real file. A pack that uses neither token
+  and has no such file behaves as before. See `docs/customize/personal-values.md`.
 - **`cockpit demo gate`** plays one ticket through the outbox gate in a sandbox under the temp folder, with no Hermes,
   no code-host account and no tracker: a lane's own `git push` is refused, then intent, verify, endorse and the human's
   send. See `docs/demo.md`.

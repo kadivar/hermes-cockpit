@@ -52,6 +52,7 @@ script for five of these contracts (`bin/notify`, `bin/tracker`, `bin/verify`, `
 | [Kickoff preflight and lanes](kickoff-preflight-and-lanes.md) | a mode started on another seat, or with other checks | `registry.py` |
 | [Plugin card kinds and kickoff modes](plugin-card-kinds.md) | a plugin's own cards and modes | `registry.py`, `api.py` |
 | [Egress rules](egress-rules.md) | your production hosts and paths refused to every lane | `egress.py` |
+| [Personal values](personal-values.md) | one pack shared unchanged, with each person's home folder, login and addresses in a file of their own | `pack_local.py` |
 
 ## The shared exit-code convention
 

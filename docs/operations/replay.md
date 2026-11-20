@@ -35,6 +35,8 @@ Both kernels are run over the same snapshot, at the same frozen moment, with no 
 
 A file larger than 16 MB that is not a record (a video, an archive) is copied as an empty file of the same size and time. The views list such files; they do not read them. A pack may name absolute folders (its skills folder); those are read where they are.
 
+The pack folder is copied whole, so a `pack.local.yaml` in it is in the snapshot. It holds one person's values (a login, an address, folders under their home): one more reason a snapshot never leaves the machine. In the sandbox `{home}` is the sandbox's own home folder, the same for both kernels. A kernel from before [personal values](../customize/personal-values.md) reads the two tokens as plain text, so on a pack that uses them its answers differ from a newer kernel's.
+
 ## The commands
 
 Run them on the installation's machine, with an interpreter that has the kernel's dependencies (a kernel's own `.venv` is used when it has one; `--python` names another). Write the snapshot and the captures outside the workspace and outside `~/.hermes`; the tool refuses otherwise.

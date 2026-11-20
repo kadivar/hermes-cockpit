@@ -4,6 +4,8 @@
 
 Every key a pack may set, by file and by block. `*` stands for a name the pack chooses and `[]` for each item of a list. *Notes* says when a key is required, the values or range it takes, and `security` for a key the fence, the gate or the vault reads. *Default* is the value in force when the pack leaves the key out; a blank cell means there is none (the feature is off, or the key is required). `cockpit pack explain <key>` prints the same for one key of the bound pack, with the value in force.
 
+In any string value of these files `{home}` is the reader's home folder and `{local.<name>}` is the value the optional `pack.local.yaml` beside `pack.yaml` gives that name; they are tokens of every file, not keys, and [customize/personal-values.md](../customize/personal-values.md) is their recipe.
+
 ## pack.yaml
 
 ### Single keys

@@ -53,8 +53,9 @@ There is no script here: the contract is how setup assembles a seat (`kernel/coc
   4. the kernel's `souls/_common.md`, the rules every lane keeps.
 - **Placeholders** filled in the assembled text: `{{LANE}}` (the seat's name, such as `reviewer` or `worker-1`), `{{SLOT}}` (the
   slot number of a worker or tester seat), `{{RECORDS}}` (the records folder's name), `{{EVIDENCE}}` (the folder of a
-  test run its screenshots and videos go in, the pack's `testflow.evidence_dir`) and `{{prompt:name}}` (a named
-  prompt, see [prompt-overrides.md](prompt-overrides.md)).
+  test run its screenshots and videos go in, the pack's `testflow.evidence_dir`), `{{HOME}}` (the home folder of whoever
+  runs setup, see [personal-values.md](personal-values.md)) and `{{prompt:name}}` (a named prompt, see
+  [prompt-overrides.md](prompt-overrides.md)).
 - **The root soul** is written between two marker lines in `~/.hermes/SOUL.md`; the rest of that file is yours.
 - **The memory** starts from the kind's `memory_seed`, else `_common`'s, else the kernel's. A memory the lane has
   edited is kept.
