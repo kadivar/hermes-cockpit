@@ -1458,7 +1458,7 @@ def test_a_pack_that_still_names_more_worker_branch_prefixes_is_refused(pack_fil
         handle.write(f"\n{key}: [agent]\n")
     with pytest.raises(
         PackError,
-        match=f"^unknown key {key}: it was removed; a ticket's code lives only in its worktree, on branch_prefix/<ticket>$",
+        match=f"^unknown key {key}$",
     ):
         load(str(copied / "pack.yaml"))
 

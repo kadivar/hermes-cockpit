@@ -364,7 +364,7 @@ def test_worktree_add_checks_the_ticket_branch_out_beside_the_repo(env, pack_fil
     assert pack["runtime"] == "worktree"
     with pytest.raises(PackError, match="^runtime$"):
         _runtime({"runtime": "side"})
-    with pytest.raises(PackError, match="^runtime: the mounted runtime was removed; use worktree$"):
+    with pytest.raises(PackError, match="^runtime$"):
         _runtime({"runtime": "mounted"})
     for accepted in ({}, {"runtime": ""}, {"runtime": None}):  # absent means worktree and is left absent
         _runtime(accepted)

@@ -5,8 +5,7 @@
 `cockpit worktree add <ticket> [repo] [--from <ref>]` makes the ticket's checkout of a repo, `wt/<ticket>/<repo>`, on the
 branch `<branch_prefix>/<ticket>`. The repo's own checkout is never switched.
 
-`runtime` in `pack.yaml` is `worktree` or absent, which means the same. `cockpit pack check` refuses a pack that still
-names the runtime that was removed, the `worker_branch_prefixes` key, or `egress.yaml` `card_repos_only`.
+`runtime` in `pack.yaml` is `worktree` or absent, which means the same; any other value is refused.
 
 What a new worktree gets from `repos.yaml`: the paths listed under `copy`, the files under `worktree_files`, the hooks
 folder under `hooks_path`, and then each command under `after_add`. See

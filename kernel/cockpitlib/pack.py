@@ -322,9 +322,6 @@ def _read_raw(path: str) -> dict:
     return raw
 
 
-REMOVED_KEY = "unknown key worker_branch_prefixes: it was removed; a ticket's code lives only in its worktree, on branch_prefix/<ticket>"
-
-
 def _begin(raw, path: str) -> dict:
     """The pack a load works on: what the file says, with where it is."""
     data = dict(raw)
@@ -335,8 +332,6 @@ def _begin(raw, path: str) -> dict:
 
 def _load(path: str) -> dict:
     raw = _read_raw(path)
-    if "worker_branch_prefixes" in raw:
-        raise PackError(REMOVED_KEY)
     unknown = [key for key in raw if key not in KNOWN]
     if unknown:
         raise PackError(f"unknown key {unknown[0]}")
@@ -357,8 +352,7 @@ def problems(path: str) -> list:
         raw = _read_raw(path)
     except Exception as exc:  # noqa: BLE001 - the report starts with what a load raises, whatever shape the damage has
         return [str(_refusal(exc))]
-    found = [REMOVED_KEY] if "worker_branch_prefixes" in raw else []
-    found += [f"unknown key {key}" for key in raw if key not in KNOWN and key != "worker_branch_prefixes"]
+    found = [f"unknown key {key}" for key in raw if key not in KNOWN]
     data = _begin({key: value for key, value in raw.items() if key in KNOWN}, path)
     failed = []
     for name, step in STEPS:
@@ -580,7 +574,7 @@ def _runtime(data) -> None:
     """runtime: worktree, or absent, which means the same: a ticket's code is checked out under wt/<ticket>/<repo>."""
     raw = data.get("runtime") or ""
     if raw not in ("", "worktree"):
-        raise PackError("runtime: the mounted runtime was removed; use worktree" if raw == "mounted" else "runtime")
+        raise PackError("runtime")
     if raw:
         data["runtime"] = raw
 

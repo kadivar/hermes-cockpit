@@ -96,7 +96,7 @@ def test_a_check_that_waits_for_a_failed_one_is_not_run_and_says_which(pack_file
     )
     assert "working_days" in late, "a check that does not wait for the failed one is still run"
     removed = problems(broken_packs.make(pack_file, tmp_path, "removed-key"))
-    assert removed == [packs.REMOVED_KEY]
+    assert removed == ["unknown key worker_branch_prefixes"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
