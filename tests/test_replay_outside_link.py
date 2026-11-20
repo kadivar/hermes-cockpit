@@ -31,4 +31,4 @@ def test_a_linked_folder_outside_the_tree_is_copied_as_a_folder_with_its_top_fil
     assert copied.is_dir() and not copied.is_symlink()
     assert (copied / "plugin.yaml").read_text() == "name: extra\n"
     assert not (copied / "deep").exists()
-    assert counts["links_skipped"] == 1 and counts["links_flattened"] == 1
+    assert counts["links_skipped"] == 1

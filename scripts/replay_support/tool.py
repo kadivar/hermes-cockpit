@@ -136,7 +136,6 @@ def copy_tree(source: str, target: str, limit: int, skip=()) -> dict:
                             given = os.path.join(path, inner)
                             if os.path.isfile(given) and not os.path.islink(given) and os.path.getsize(given) <= 1 << 20:
                                 shutil.copyfile(given, os.path.join(copy, inner))
-                        counts["links_flattened"] = counts.get("links_flattened", 0) + 1
                     continue
                 if not os.path.lexists(copy):
                     os.symlink(aim, copy)
