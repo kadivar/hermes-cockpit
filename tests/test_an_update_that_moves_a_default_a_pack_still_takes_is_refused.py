@@ -1,8 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""An update whose kernel gives a pack key another default is refused while the live pack still takes that key from the
-default, and lands once the pack wrote the value out (`cockpit pack pin`). Both kernels are real ones: this repository's
-own, and a copy of it with one default moved. A different list of pending defaults alone changes nothing."""
+"""An update whose kernel gives a pack key another default is refused, with the key named, while the live pack still
+takes that key from the default, and lands once the pack wrote the value out (`cockpit pack pin --all`). Both kernels
+are real ones: this repository's own, and a copy of it with one default moved and nothing declared. A different list of
+pending defaults alone changes nothing."""
 
 import importlib.util
 import json
@@ -20,7 +21,7 @@ from cockpitlib.pack import load
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
-KEY = "testflow.review_mark"
+KEY = "testflow.results_file"
 
 
 def _beside(name):
@@ -62,15 +63,15 @@ def made(tmp_path, monkeypatch):
 
 
 def _moved(made, extra=None) -> str:
-    """A next commit whose kernel asks for other words where a pack names no review mark."""
+    """A next commit whose kernel names another results file where a pack names none, and declares no change."""
     path = os.path.join(made["seed"], "kernel", "cockpitlib", "test_flow.py")
     text = open(path, encoding="utf-8").read()
-    assert text.count('REVIEW_MARK = "ready for your review"') == 1
+    assert text.count('RESULTS_FILE = "test-results.md"') == 1
     return made["commit"](
         "moves a default",
         {
             "kernel/cockpitlib/test_flow.py": text.replace(
-                'REVIEW_MARK = "ready for your review"', 'REVIEW_MARK = "ready for review"'
+                'RESULTS_FILE = "test-results.md"', 'RESULTS_FILE = "results.md"'
             ),
             **(extra or {}),
         },
@@ -78,12 +79,12 @@ def _moved(made, extra=None) -> str:
 
 
 def _pinned(pack_file, tmp_path, monkeypatch, capsys) -> str:
-    """A copy of the pack with the lines `cockpit pack pin` prints for it added."""
+    """A copy of the pack with the lines `cockpit pack pin --all` prints for it added."""
     folder = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
     shutil.copytree(os.path.dirname(pack_file), folder)
     monkeypatch.setenv("COCKPIT_PACK", str(folder / "pack.yaml"))
     capsys.readouterr()
-    assert main(["pack", "pin"]) == 0
+    assert main(["pack", "pin", "--all"]) == 0
     text = capsys.readouterr().out
     files = [
         line[2:].split(":")[0]
@@ -101,6 +102,8 @@ def _pinned(pack_file, tmp_path, monkeypatch, capsys) -> str:
                 into[key] = value
 
     for name, document in zip(files, documents):  # each document goes into the file its first line names
+        if not document:
+            continue  # nothing printed as a line for that file
         data = yaml.safe_load((folder / name).read_text(encoding="utf-8"))
         merge(data, document)
         (folder / name).write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
@@ -113,9 +116,10 @@ def test_a_moved_default_is_refused_for_a_pack_that_takes_it_and_lands_for_one_t
 ):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     assert KEY.split(".")[1] not in (load(pack_file).get("testflow") or {}), (
-        "the fixture takes the review mark from the default"
+        "the fixture takes the results file from the default"
     )
-    assert pack_keys.default_of(pack_keys.find(KEY)) == "ready for your review"
+    assert pack_keys.default_of(pack_keys.find(KEY)) == "test-results.md"
+    assert not os.path.exists(os.path.join(made["seed"], self_update.CHANGES_FILE)), "the next commit declares nothing"
     here = git(made["plugin"], "rev-parse", "HEAD")
     newest = _moved(made)
     with pytest.raises(CockpitError) as refused:
@@ -138,7 +142,8 @@ def test_another_list_of_pending_defaults_alone_changes_no_value_and_lands(env, 
     monkeypatch.setenv("COCKPIT_PACK", PACKS[0])
     path = os.path.join(made["seed"], "kernel", "cockpitlib", "pending_defaults.json")
     listed = json.load(open(path, encoding="utf-8"))
-    listed["pending"] = [row for row in listed["pending"] if row["key"] != KEY]
+    assert listed == {"pending": []}
+    listed["pending"] = [{"key": KEY, "planned": "results.md", "reason": "a shorter name"}]
     newest = made["commit"]("lists other defaults", {"kernel/cockpitlib/pending_defaults.json": json.dumps(listed)})
     done = self_update.apply(made["plugin"], restart=False)
     assert done["changed"] is True and git(made["plugin"], "rev-parse", "HEAD") == newest
