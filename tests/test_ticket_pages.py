@@ -439,6 +439,31 @@ def test_the_inbox_asks_for_a_dashboard_restart_when_cockpits_code_changed(env, 
     assert all(row["name"] != "dashboard" for row in _client().get("/needs-you").json()["watchers"])
     monkeypatch.setitem(endpoint.__globals__, "LOADED", api.code_stamp() - 1)
     shown = [row for row in _client().get("/needs-you").json()["watchers"] if row["name"] == "dashboard"]
-    assert len(shown) == 1 and "hermes dashboard --stop" in shown[0]["reason"]
+    assert (
+        len(shown) == 1 and "hermes dashboard --stop" in shown[0]["reason"] and "this dashboard" in shown[0]["reason"]
+    )
+    # the gateway serves the pages when its state file names this process: the row says so and names its restart
+    import json
+
+    from cockpitlib.paths import hermes_home
+
+    state = os.path.join(hermes_home(), "gateway_state.json")
+    os.makedirs(os.path.dirname(state), exist_ok=True)
+    for written, name in (
+        ('{"pid": %d}' % os.getpid(), "gateway"),
+        ('{"pid": 1}', "dashboard"),
+        ("not json", "dashboard"),
+        ("[]", "dashboard"),
+    ):
+        with open(state, "w", encoding="utf-8") as handle:
+            handle.write(written)
+        rows = [row for row in _client().get("/needs-you").json()["watchers"] if row.get("restart")]
+        assert [row["name"] for row in rows] == [name], written
+        if name == "gateway":
+            assert (
+                rows[0]["restart"] == "hermes gateway restart" and "the gateway serves these pages" in rows[0]["reason"]
+            )
+            assert json.loads(written)["pid"] == os.getpid()
+    os.remove(state)
     monkeypatch.setattr("cockpitlib.paths.PLUGIN_ROOT", os.path.join(os.environ["COCKPIT_ROOT"], "no-tree"))
     assert api.code_stamp() == 0.0

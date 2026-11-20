@@ -88,10 +88,14 @@ def code_row() -> dict:
     if code_stamp() <= LOADED:
         return {}
     restart = restart_command()
-    text = f"cockpit's code changed on disk since this dashboard started: restart it ({restart})"
+    served = "the gateway serves these pages and" if served_by_gateway() else "this dashboard"
+    text = (
+        f"cockpit's code changed on disk since these pages started: {served} still runs the code loaded before. "
+        f"Restart it when no lane is running ({restart})"
+    )
     # not a watcher: there is nothing to Run now, only the restart that loads the new code
     return {
-        "name": "dashboard",
+        "name": "gateway" if served_by_gateway() else "dashboard",
         "ok": False,
         "reason": text,
         "summary": text,
@@ -103,8 +107,23 @@ def code_row() -> dict:
     }
 
 
+def served_by_gateway() -> bool:
+    """Whether the process answering is Hermes's gateway: its state file names this very process."""
+    import json
+
+    from cockpitlib.paths import hermes_home
+
+    try:
+        with open(os.path.join(hermes_home(), "gateway_state.json"), encoding="utf-8") as handle:
+            state = json.load(handle)
+    except (OSError, ValueError):
+        return False
+    return isinstance(state, dict) and state.get("pid") == os.getpid()
+
+
 def restart_command() -> str:
-    """How this dashboard is restarted: Hermes's systemd gateway service when that is what serves it."""
+    """How what serves these pages is restarted: Hermes's systemd service, the gateway itself, or a dashboard started
+    by hand."""
     try:
         cgroup = open("/proc/self/cgroup", encoding="utf-8").read()
     except OSError:
@@ -112,6 +131,8 @@ def restart_command() -> str:
     if "hermes-gateway.service" in cgroup:
         # not `hermes gateway restart`: it counts the gateway's own worker pool as a live session and refuses
         return "systemctl --user restart hermes-gateway.service"
+    if served_by_gateway():
+        return "hermes gateway restart"
     return "hermes dashboard --stop, then hermes dashboard"
 
 

@@ -4552,7 +4552,7 @@ function WatcherPanel({ w }) {
       h("code", { className: "rounded px-1.5 py-0.5", style: { ...mono, background: "rgba(127,127,127,.12)" } }, w.restart),
       copyBtn(w.restart, "restart command")
     ),
-    h("div", { style: sub }, "Nothing is broken: the running dashboard still serves the code it loaded. The row leaves once the restart loads the new code.")
+    h("div", { style: sub }, "These pages are answered by code loaded before the change, so they may disagree with the files on disk (a pack written for the new code can fail to load here). The row leaves once the restart loads the new code.")
   );
   return h(
     "div",
