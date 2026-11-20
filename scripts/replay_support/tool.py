@@ -128,6 +128,15 @@ def copy_tree(source: str, target: str, limit: int, skip=()) -> dict:
                 aim = os.readlink(path)
                 if os.path.isabs(aim) or not inside(os.path.join(os.path.realpath(folder), aim), top):
                     counts["links_skipped"] += 1
+                    if os.path.isdir(path) and not inside(top, path):  # never a folder the tree itself lies in
+                        # a pack may link a folder that lives elsewhere (a plugin): the loader asks that it is there and
+                        # reads its top files, so the copy is a real folder with those files and nothing below them
+                        os.makedirs(copy, exist_ok=True)
+                        for inner in sorted(os.listdir(path)):
+                            given = os.path.join(path, inner)
+                            if os.path.isfile(given) and not os.path.islink(given) and os.path.getsize(given) <= 1 << 20:
+                                shutil.copyfile(given, os.path.join(copy, inner))
+                        counts["links_flattened"] = counts.get("links_flattened", 0) + 1
                     continue
                 if not os.path.lexists(copy):
                     os.symlink(aim, copy)
