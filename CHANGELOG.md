@@ -163,6 +163,16 @@ means is refused or announced by its pre-flight (`docs/operations/update.md`).
   names it; setup no longer removes the cron jobs and scripts `rc-watch` and `state-commit`; and the doctor check
   `pack.spelling-conflict` is gone with the second spelling it compared.
 
+
+### Updating an installation from before this release
+
+- **Convert the records first.** An intent stored as `jira-comment`, `jira-create` or `jira-transition` is not listed
+  until it is renamed to its `tracker-*` name, in the file, its name and every record that quotes its id.
+- **The update ends with a traceback, once.** The kernel that applies the update was started before the modules were
+  renamed, and its last step looks up a module by the earlier name (`No module named 'cockpitlib.afterupdate'`). The
+  checkout, the dependencies and the gateway restart are done by then. Run `cockpit setup --rerender` and
+  `cockpit doctor` yourself, and restart the Desktop.
+
 ### Fixed
 
 - **The standup note knows a pack's own bump batch.** A batch ticket was recognised only by the prefix `BUMPS-`, so a
