@@ -61,7 +61,7 @@ def _block(pack, card: str, reason: str) -> None:
 def test_a_fail_row_needs_a_playable_video_before_the_run_card_closes(env, pack_file, monkeypatch):
     from cockpitlib.acts import answer_card
     from cockpitlib.egress import check_tool
-    from cockpitlib.testflow import run_not_ready
+    from cockpitlib.test_flow import run_not_ready
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -116,7 +116,7 @@ def test_a_run_without_a_fail_needs_no_video(env, pack_file, monkeypatch):
 def test_the_video_gate_leaves_a_dev_tester_and_a_supervisor_card_alone(env, pack_file, monkeypatch):
     from cockpitlib.egress import check_tool
     from cockpitlib.kanban import place_card
-    from cockpitlib.testflow import run_not_ready
+    from cockpitlib.test_flow import run_not_ready
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -149,7 +149,7 @@ def test_the_video_gate_leaves_a_dev_tester_and_a_supervisor_card_alone(env, pac
 def test_video_not_possible_closes_only_after_the_human_saw_why(env, pack_file, monkeypatch):
     from cockpitlib.acts import answer_card
     from cockpitlib.egress import check_tool
-    from cockpitlib.testflow import NO_VIDEO_MARK, run_not_ready
+    from cockpitlib.test_flow import NO_VIDEO_MARK, run_not_ready
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

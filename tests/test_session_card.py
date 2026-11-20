@@ -33,7 +33,7 @@ def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -148,7 +148,7 @@ def test_the_login_the_packs_login_command_kept_in_its_state_folder_is_the_slots
 
 
 def test_the_tickets_list_is_newest_activity_first(bare, monkeypatch):
-    from dashboard.cockpit import routes
+    from dashboard.cockpit.routes import pages as routes
 
     monkeypatch.setenv("COCKPIT_PACK", PACKS[0])
     monkeypatch.setattr(
@@ -201,7 +201,7 @@ def _lane_db(path, rows):
 
 
 def test_a_cards_stream_carries_the_lanes_own_conversation_whatever_tool_it_drives(env, monkeypatch):
-    from cockpitlib.lanefeed import lane_messages
+    from cockpitlib.lane_feed import lane_messages
     from cockpitlib.paths import hermes_home
 
     monkeypatch.setenv("COCKPIT_PACK", PACKS[0])
@@ -243,7 +243,7 @@ def test_a_cards_stream_carries_the_lanes_own_conversation_whatever_tool_it_driv
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_jobs_are_newest_first_and_all_streams_the_packs_newest_jobs(env, pack_file, monkeypatch, tmp_path):
-    from cockpitlib import lanefeed
+    from cockpitlib import lane_feed
     from cockpitlib.kanban import place_card
 
     path = _copy_pack(pack_file, tmp_path, lambda data: data.setdefault("desktop", {}).update(live_jobs=1))
@@ -251,8 +251,8 @@ def test_jobs_are_newest_first_and_all_streams_the_packs_newest_jobs(env, pack_f
     pack = load(path)
     place_card(pack["board"], f"{pack['jira_project']}-1901: work", "worker-1", "ready")
     place_card(pack["board"], f"{pack['jira_project']}-1902: work", "worker-1", "ready")
-    listed = [row["ticket"] for row in lanefeed.jobs(pack)]
-    lasts = [row["last"] for row in lanefeed.jobs(pack)]
+    listed = [row["ticket"] for row in lane_feed.jobs(pack)]
+    lasts = [row["last"] for row in lane_feed.jobs(pack)]
     assert set(listed) >= {f"{pack['jira_project']}-1901", f"{pack['jira_project']}-1902"} and lasts == sorted(
         lasts, reverse=True
     )
@@ -261,7 +261,7 @@ def test_jobs_are_newest_first_and_all_streams_the_packs_newest_jobs(env, pack_f
         "cockpitlib.activity.ticket_activity",
         lambda _p, name, _s="": [{"ts": "2026-10-27T10:00:00Z", "kind": "created", "text": name}],
     )
-    streamed = {row["ticket"] for row in lanefeed.job_stream(pack, "all")["entries"]}
+    streamed = {row["ticket"] for row in lane_feed.job_stream(pack, "all")["entries"]}
     assert streamed == {listed[0]}
     assert _client().get("/repos").json()["mermaid_url"] == ""
     for number, bad in enumerate(
@@ -378,7 +378,7 @@ def test_the_human_may_approve_despite_ci_unless_the_pack_forbids_it_for_that_co
     assert given["ci_override"]["reason"] == "the e2e job is flaky today" and ci_overridden(given, pack)
     assert not ci_overridden(given, forbidden)  # switched off: a given override no longer counts
     staged = {**given, "payload": {**given["payload"], "waits_for": "X/001-push-branch"}}
-    monkeypatch.setattr("cockpitlib.ciwatch.state_for", lambda *_a, **_k: {"state": "failure"})
+    monkeypatch.setattr("cockpitlib.ci_watch.state_for", lambda *_a, **_k: {"state": "failure"})
     assert sequence._ci(staged, pack) == {}  # the sequence wait is skipped
     assert sequence._ci({**staged, "ci_override": None}, pack)["id"] == "CI"
     moved = {**given, "payload": {**given["payload"], "sha": "c" * 40}}

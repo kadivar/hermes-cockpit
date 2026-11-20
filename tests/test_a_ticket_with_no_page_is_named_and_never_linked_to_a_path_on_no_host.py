@@ -6,7 +6,7 @@ link, and the two review messages leave the line out."""
 
 import pytest
 
-from cockpitlib import gate, notify, standupnote, tracker, trackers
+from cockpitlib import gate, notify, standup_note, tracker, trackers
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
 from cockpitlib.trackers import base
@@ -69,10 +69,10 @@ def test_the_standup_note_links_a_ticket_that_has_a_page_and_names_one_that_has_
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     key = f"{pack['jira_project']}-100"
-    link, _plink, _head = standupnote._fmt(pack, fmt)
+    link, _plink, _head = standup_note._fmt(pack, fmt)
     assert link(key) == linked.format(page=tracker.browse(pack, key), key=key) and "://" in link(key)
     monkeypatch.setattr(tracker, "browse", lambda pack, issue: "")
-    link, _plink, _head = standupnote._fmt(pack, fmt)
+    link, _plink, _head = standup_note._fmt(pack, fmt)
     assert link(key) == key
 
 

@@ -52,7 +52,7 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
   const info = useRepoInfo(); const REPOS = info.repos || []; const PROJECT = info.project
   const [ticket, setTicket] = useState(''); const [prompt, setPrompt] = useState(''); const [files, setFiles] = useState([]); const [busy, setBusy] = useState(false); const [mode, setMode] = useState(initialMode)
   const [pickedEnv, setEnv] = useState('')   // Test only: where it runs, from the pack's environments (GET /capacity)
-  const [chrome, setChrome] = useState(false)   // Test only: the external browser (the human's or the agents' own-CDP Chrome) for this test kickoff (cockpitlib.browsercard)
+  const [chrome, setChrome] = useState(false)   // Test only: the external browser (the human's or the agents' own-CDP Chrome) for this test kickoff (cockpitlib.browser_card)
   const scq = useQuery({ queryKey: ['cockpit', 'shared-chrome'], queryFn: () => CTX.rest('/shared-chrome'), refetchInterval: POLL_MS * 2, retry: 0 }); const lent = (scq.data && scq.data.ticket) ? scq.data : null
   const [repos, setRepos] = useState([])      // Bumps only: one card per repo, under the week's batch key
   const qc = useQueryClient(); const key = ticket.trim().toUpperCase()

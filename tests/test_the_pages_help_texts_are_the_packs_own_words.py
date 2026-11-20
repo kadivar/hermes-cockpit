@@ -11,7 +11,7 @@ import shutil
 import pytest
 import yaml
 
-from cockpitlib import packkeys
+from cockpitlib import pack_keys
 from cockpitlib.errors import PackError
 from cockpitlib.pack import DESKTOP_HINTS, desktop_hints, load
 from tests.both_packs import _client
@@ -34,12 +34,14 @@ def _with(pack_file, tmp_path, monkeypatch, hints) -> dict:
 def test_the_page_keeps_the_same_words_for_a_kernel_that_sends_none():
     for name, text in DESKTOP_HINTS.items():
         assert f"{json.dumps(name)}: {json.dumps(text, ensure_ascii=False)}" in PAGE, name
-        assert "\n" not in text and packkeys.default_of(packkeys.find(f"desktop.hints.{name}")) is text
+        assert "\n" not in text and pack_keys.default_of(pack_keys.find(f"desktop.hints.{name}")) is text
     listed = {
-        packkeys.segments(entry["path"])[-1] for entry in packkeys.ENTRIES if entry["path"].startswith("desktop.hints.")
+        pack_keys.segments(entry["path"])[-1]
+        for entry in pack_keys.ENTRIES
+        if entry["path"].startswith("desktop.hints.")
     }
     assert listed == set(DESKTOP_HINTS)
-    assert repr(packkeys.find("desktop.hints.review")["default"]) == "Ref('pack:DESKTOP_HINTS', item='review')"
+    assert repr(pack_keys.find("desktop.hints.review")["default"]) == "Ref('pack:DESKTOP_HINTS', item='review')"
     # the words the page printed before the keys existed, as its source had them
     assert DESKTOP_HINTS["bumps_tab"] == "Bumps → reviewer (organize-bumps on a repo)"
     assert DESKTOP_HINTS["review"].startswith(
@@ -73,9 +75,9 @@ def test_a_packs_own_text_replaces_one_hint_and_leaves_the_others(env, pack_file
     )
     assert _client().get("/repos").json()["hints"] == wanted
     for name in DESKTOP_HINTS:  # the registry's rule for an unset key is the reader's
-        entry = packkeys.find(f"desktop.hints.{name}")
+        entry = pack_keys.find(f"desktop.hints.{name}")
         for value in (None, "", "Mine."):
-            resolved = packkeys.default_of(entry) if packkeys.defaulted(entry, True, value) else value
+            resolved = pack_keys.default_of(entry) if pack_keys.defaulted(entry, True, value) else value
             assert desktop_hints({"desktop": {"hints": {name: value}}})[name] == resolved
 
 

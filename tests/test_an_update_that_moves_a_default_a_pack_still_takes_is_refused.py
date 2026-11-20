@@ -13,7 +13,7 @@ import sys
 import pytest
 import yaml
 
-from cockpitlib import packkeys, selfupdate
+from cockpitlib import pack_keys, self_update
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
@@ -40,8 +40,8 @@ def made(tmp_path, monkeypatch):
     """An installation whose checkout runs this repository's own kernel, and a way to give its origin a next commit."""
     found = install(tmp_path)
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", found["plugin"])
-    monkeypatch.setattr(selfupdate, "_record_hermes_revision", lambda name, revision: "")
-    monkeypatch.setattr(selfupdate, "_python", lambda root: sys.executable)
+    monkeypatch.setattr(self_update, "_record_hermes_revision", lambda name, revision: "")
+    monkeypatch.setattr(self_update, "_python", lambda root: sys.executable)
     for name in [name for name in os.environ if name.startswith(("COVERAGE_", "COV_CORE_"))]:
         monkeypatch.delenv(name)  # the copies are not the code under test: a coverage run must not measure them
     seed = found["seed"]
@@ -55,7 +55,7 @@ def made(tmp_path, monkeypatch):
         )
     ours = found["commit"]("this repository's kernel")
     assert (
-        selfupdate.apply(found["plugin"], restart=False)["changed"] is True
+        self_update.apply(found["plugin"], restart=False)["changed"] is True
     )  # the stand-in before it prints no values: not compared
     assert git(found["plugin"], "rev-parse", "HEAD") == ours
     return found
@@ -63,13 +63,13 @@ def made(tmp_path, monkeypatch):
 
 def _moved(made, extra=None) -> str:
     """A next commit whose kernel asks for other words where a pack names no review mark."""
-    path = os.path.join(made["seed"], "kernel", "cockpitlib", "testflow.py")
+    path = os.path.join(made["seed"], "kernel", "cockpitlib", "test_flow.py")
     text = open(path, encoding="utf-8").read()
     assert text.count('REVIEW_MARK = "ready for your review"') == 1
     return made["commit"](
         "moves a default",
         {
-            "kernel/cockpitlib/testflow.py": text.replace(
+            "kernel/cockpitlib/test_flow.py": text.replace(
                 'REVIEW_MARK = "ready for your review"', 'REVIEW_MARK = "ready for review"'
             ),
             **(extra or {}),
@@ -115,16 +115,16 @@ def test_a_moved_default_is_refused_for_a_pack_that_takes_it_and_lands_for_one_t
     assert KEY.split(".")[1] not in (load(pack_file).get("testflow") or {}), (
         "the fixture takes the review mark from the default"
     )
-    assert packkeys.default_of(packkeys.find(KEY)) == "ready for your review"
+    assert pack_keys.default_of(pack_keys.find(KEY)) == "ready for your review"
     here = git(made["plugin"], "rev-parse", "HEAD")
     newest = _moved(made)
     with pytest.raises(CockpitError) as refused:
-        selfupdate.apply(made["plugin"], restart=False)
+        self_update.apply(made["plugin"], restart=False)
     assert f"changes what the live pack means without declaring it ({KEY})" in str(refused.value)
     assert git(made["plugin"], "rev-parse", "HEAD") == here and not git(made["plugin"], "status", "--porcelain")
     # the same pack with its defaults written out: the new kernel means the same to it
     monkeypatch.setenv("COCKPIT_PACK", _pinned(pack_file, tmp_path, monkeypatch, capsys))
-    done = selfupdate.apply(made["plugin"], restart=False)
+    done = self_update.apply(made["plugin"], restart=False)
     assert done["changed"] is True and git(made["plugin"], "rev-parse", "HEAD") == newest
     assert done["preflight"] == {
         "ran": True,
@@ -140,7 +140,7 @@ def test_another_list_of_pending_defaults_alone_changes_no_value_and_lands(env, 
     listed = json.load(open(path, encoding="utf-8"))
     listed["pending"] = [row for row in listed["pending"] if row["key"] != KEY]
     newest = made["commit"]("lists other defaults", {"kernel/cockpitlib/pending_defaults.json": json.dumps(listed)})
-    done = selfupdate.apply(made["plugin"], restart=False)
+    done = self_update.apply(made["plugin"], restart=False)
     assert done["changed"] is True and git(made["plugin"], "rev-parse", "HEAD") == newest
     assert (
         done["preflight"]["checks"] == ["pack check", "pack effective"] and done["preflight"]["effective_changes"] == []

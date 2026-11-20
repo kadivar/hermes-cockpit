@@ -98,7 +98,7 @@ function LaneLog({ path }) {
       btn('Reveal', () => CTX.os.revealPath(path))),
     h('pre', { ref: (el) => { boxRef.current = el }, className: 'flex-1 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs', style: { ...mono, borderColor: stroke, minHeight: 0 }, onScroll: (e) => { const el = e.target; if (el.scrollHeight - el.scrollTop - el.clientHeight > 40 && follow) setFollow(false) } }, text || 'waiting'))
 }
-// the newest `n` rows of each lane, in order: one busy lane never pushes the others out of the stream (lanefeed.per_lane)
+// the newest `n` rows of each lane, in order: one busy lane never pushes the others out of the stream (lane_feed.per_lane)
 const perLane = (entries, n) => { const seen = {}; const kept = []; for (let i = entries.length - 1; i >= 0; i--) { const w = entries[i].who || ''; seen[w] = (seen[w] || 0) + 1; if (seen[w] <= n) kept.push(entries[i]) } return kept.reverse() }
 function JobStream({ ticket }) {
   const [err, setErr] = useState('')

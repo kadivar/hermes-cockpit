@@ -78,7 +78,7 @@ def manifest(pack) -> dict:
 
 def readers(pack, origin: str, identifier: str) -> list:
     """The reader names a manifest account gives, for placement."""
-    from .lanevault import _origin_of
+    from .lane_vault import _origin_of
 
     for row in manifest(pack)["accounts"]:
         if _origin_of(row["origin"]) == _origin_of(origin) and row["identifier"] == identifier:
@@ -110,8 +110,8 @@ def _key(row) -> str:
 
 
 def _expected_seats(pack, row) -> list:
+    from .lane_vault import seats
     from .lanes import seats_from
-    from .lanevault import seats
 
     if row.get("owner"):
         return [row["owner"]]
@@ -126,7 +126,7 @@ def _expected_seats(pack, row) -> list:
 
 def _held(pack) -> dict:
     """(origin, identifier) -> the seats whose store holds a cockpit placement of it."""
-    from .lanevault import MARK, _origin_of, items_of, seats
+    from .lane_vault import MARK, _origin_of, items_of, seats
 
     held = {}
     for lane, listed in items_of(seats(pack)).items():
@@ -138,7 +138,7 @@ def _held(pack) -> dict:
 
 def rows(pack, now=None) -> list:
     """Each manifest account with what is true now: stored, where it is placed, and whether renewal is due."""
-    from .lanevault import _origin_of
+    from .lane_vault import _origin_of
 
     moment = int(now or time.time())
     state = _state()
@@ -231,7 +231,7 @@ def apply(pack, now=None) -> list:
             done.append(f"added {row['identifier']}")
             continue
         if row["seats"] != row["expected"]:
-            from .lanevault import audit
+            from .lane_vault import audit
 
             audit(pack, fix=True)
             done.append(f"placed {row['identifier']}")

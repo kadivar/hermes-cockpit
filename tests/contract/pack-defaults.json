@@ -41,7 +41,7 @@
    "key": "advisor.max_calls"
   },
   {
-   "file": "boardview.py",
+   "file": "board_view.py",
    "key": "desktop.done_recent_hours"
   },
   {
@@ -49,7 +49,7 @@
    "key": "capacity.test_needs_slot"
   },
   {
-   "file": "ciwatch.py",
+   "file": "ci_watch.py",
    "key": "hours.ci_reread_minutes"
   },
   {
@@ -93,11 +93,11 @@
    "key": "outbox.sweep_passes"
   },
   {
-   "file": "gitpush.py",
+   "file": "git_push.py",
    "key": "base_branch"
   },
   {
-   "file": "gitpush.py",
+   "file": "git_push.py",
    "key": "repos.yaml:repos[].base"
   },
   {
@@ -137,7 +137,7 @@
    "key": "privileged.on_deny"
   },
   {
-   "file": "livecli.py",
+   "file": "live_cli.py",
    "key": "board"
   },
   {
@@ -201,15 +201,15 @@
    "key": "tracker.kind"
   },
   {
-   "file": "prwatch.py",
+   "file": "pr_watch.py",
    "key": "forge.rereview_job"
   },
   {
-   "file": "prwatch.py",
+   "file": "pr_watch.py",
    "key": "hours.pr_stale_hours"
   },
   {
-   "file": "prwatch.py",
+   "file": "pr_watch.py",
    "key": "hours.rereview_quiet_minutes"
   },
   {
@@ -277,47 +277,47 @@
    "key": "stores[].name"
   },
   {
-   "file": "standupnote.py",
+   "file": "standup_note.py",
    "key": "standup.chat_file"
   },
   {
-   "file": "standupnote.py",
+   "file": "standup_note.py",
    "key": "standup.order"
   },
   {
-   "file": "testflow.py",
+   "file": "test_flow.py",
    "key": "testflow.banners.in_progress"
   },
   {
-   "file": "testflow.py",
+   "file": "test_flow.py",
    "key": "testflow.banners.not_ok"
   },
   {
-   "file": "testflow.py",
+   "file": "test_flow.py",
    "key": "testflow.banners.ok"
   },
   {
-   "file": "testflow.py",
+   "file": "test_flow.py",
    "key": "testflow.evidence_dir"
   },
   {
-   "file": "testflow.py",
+   "file": "test_flow.py",
    "key": "testflow.plan_file"
   },
   {
-   "file": "testflow.py",
+   "file": "test_flow.py",
    "key": "testflow.results_file"
   },
   {
-   "file": "testflow.py",
+   "file": "test_flow.py",
    "key": "testflow.review_mark"
   },
   {
-   "file": "testflow.py",
+   "file": "test_flow.py",
    "key": "testflow.run_dir"
   },
   {
-   "file": "testflow.py",
+   "file": "test_flow.py",
    "key": "testflow.title"
   },
   {

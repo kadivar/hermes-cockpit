@@ -163,8 +163,8 @@ def test_a_pack_that_names_its_types_the_other_way_loads_to_the_same_pack(env, p
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_type_named_the_other_way_in_skills_yaml_requires_the_same_skills(env, pack_file, tmp_path, monkeypatch):
     from cockpitlib.gate import _required_skills
-    from cockpitlib.skilllog import missing
-    from dashboard.cockpit.api import _skills
+    from cockpitlib.skill_log import missing
+    from dashboard.cockpit.router import _skills
 
     older = load(_copy(pack_file, tmp_path, "older", {}))
     newer = load(_copy(pack_file, tmp_path, "newer", OTHER))
@@ -231,11 +231,11 @@ def test_a_name_that_is_no_type_is_still_refused_in_a_pack(tmp_path, key, value,
 def test_a_plugin_and_the_pages_take_either_name_and_an_unknown_one_is_refused(env, pack_file, monkeypatch, jira):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.describe import describe
     from cockpitlib.intents import check_payload
 
-    made = api.outbox_create(
+    made = plugin_api.outbox_create(
         "TASK-100", "tracker-create", "c", "ticket", {"summary": "Bump the parser"}, pack=load(pack_file)
     )
     assert made["type"] == "jira-create" and made["id"] == "TASK-100/001-jira-create"
@@ -243,7 +243,7 @@ def test_a_plugin_and_the_pages_take_either_name_and_an_unknown_one_is_refused(e
         "jira-transition", {"to": "Done", "issue": "TASK-1"}
     )
     with pytest.raises(CockpitError, match="unknown type tracker-moved"):
-        api.outbox_create("TASK-100", "tracker-moved", "c", "ticket", {}, pack=load(pack_file))
+        plugin_api.outbox_create("TASK-100", "tracker-moved", "c", "ticket", {}, pack=load(pack_file))
     with pytest.raises(CockpitError, match="unknown type tracker-moved"):
         check_payload("tracker-moved", {})
     answer = _client().get("/intent-types").json()

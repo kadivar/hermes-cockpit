@@ -22,7 +22,7 @@ PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "p
 
 
 def _client():
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -43,7 +43,7 @@ def _unreadable(monkeypatch, pack_file, number):
         def locked(*_args, **_kwargs):
             raise CockpitError("index.lock exists")
 
-        patched.setattr("cockpitlib.gitpush.probe", locked)
+        patched.setattr("cockpitlib.git_push.probe", locked)
         row = create(pack, ticket, "push-branch", "c", "ship", {"repo": name, "branch": branch})
     assert (
         row["status"] == "pending"
@@ -66,7 +66,7 @@ def test_re_probe_reads_git_again_and_the_intent_goes_back_to_the_gatekeeper(env
         def locked(*_args, **_kwargs):
             raise CockpitError("index.lock exists")
 
-        patched.setattr("cockpitlib.gitpush.probe", locked)
+        patched.setattr("cockpitlib.git_push.probe", locked)
         refused = client.post("/reprobe", json={"id": iid})
         assert refused.status_code == 400 and "still cannot be read: index.lock exists" in refused.json()["detail"]
     assert load_intent(iid)["status"] == "held" and load_intent(iid)["payload"]["probe_error"]
@@ -121,7 +121,7 @@ def test_a_hold_over_a_probe_error_is_tried_again_by_the_re_check(env, pack_file
         def locked(*_args, **_kwargs):
             raise CockpitError("index.lock exists")
 
-        patched.setattr("cockpitlib.gitpush.probe", locked)
+        patched.setattr("cockpitlib.git_push.probe", locked)
         assert gate.resweep_held(pack) == "0"
         assert load_intent(iid)["hold"]["probe_retry"] == {"n": 1, "at": int(clock[0])}
         assert (

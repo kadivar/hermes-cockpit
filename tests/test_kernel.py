@@ -17,16 +17,16 @@ from cockpitlib.doctor import run as doctor_run
 from cockpitlib.egress import check
 from cockpitlib.errors import PackError
 from cockpitlib.fence import outside
-from cockpitlib.gh import ForgeError, run_json
+from cockpitlib.gh_cli import ForgeError, run_json
 from cockpitlib.halt import clear, describe, halted, write
 from cockpitlib.health import reason, should_retry
 from cockpitlib.intents import advance, can_move
 from cockpitlib.kanban import card_flow, mentions, open_cards, open_same, ticket_of
-from cockpitlib.localrefs import find_local_refs
+from cockpitlib.local_refs import find_local_refs
 from cockpitlib.migrate import discover, draft, rollback, secrets_scan
 from cockpitlib.outbox import create, endorse, hold, verify
 from cockpitlib.pack import load
-from cockpitlib.patchapply import actions, leave_open
+from cockpitlib.patch_apply import actions, leave_open
 from cockpitlib.plan import append, init, sections
 from cockpitlib.publish import execute, forge_for, submit_review
 from cockpitlib.refusals import record
@@ -35,8 +35,8 @@ from cockpitlib.settings import over_budget
 from cockpitlib.setup import setup
 from cockpitlib.slots import check_access, free_slots, provider_for, write_owner
 from cockpitlib.store import log, read_json, write_json
-from cockpitlib.testflow import banner, unfinished
-from cockpitlib.timeutil import iso, quiet
+from cockpitlib.test_flow import banner, unfinished
+from cockpitlib.time_util import iso, quiet
 from cockpitlib.worktree import add, list_worktrees, mode
 from tests import fakegh
 from tests.boards import init_db, insert_card
@@ -187,7 +187,7 @@ def test_outbox_publish_and_walk(env):
     with pytest.raises(Exception, match="APPROVE waits for green checks"):
         submit_review(posted, forge_for(pack), pack=pack)
     assert advise(pack, "C0", "matches the outline", ticket="TASK-100")["verdict"] == "APPROVED"
-    from cockpitlib.skilllog import names_in
+    from cockpitlib.skill_log import names_in
 
     assert names_in(None) == [] and names_in("nothing\nskill: \nskill:a\nskill:a\n") == ["a"]
     held = create(pack, "TASK-100", "pr-comment", "c3", "comment", {"repo": "api", "number": 1, "body": "hi"})
@@ -324,7 +324,7 @@ def test_migrate_worktree_and_page(env):
     assert isinstance(list_worktrees(), list)
     from fastapi import FastAPI
 
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -656,7 +656,7 @@ def test_screen_panes(env):
     from cockpitlib.outbox import create, endorse
     from cockpitlib.paths import watch_dir
     from cockpitlib.plan import init
-    from dashboard.cockpit.screen import _chat_sessions, _platform, _qa_files, _watcher_rows
+    from dashboard.cockpit.payload import _chat_sessions, _platform, _qa_files, _watcher_rows
 
     assert _platform()["hidden"] is True
     assert _watcher_rows(pack) == []
@@ -707,7 +707,7 @@ def test_screen_panes(env):
     (env["workspace"] / "hermes" / "qa" / "TASK-100" / "chat.json").write_text("{}\n", encoding="utf-8")
     from fastapi import FastAPI
 
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -744,7 +744,7 @@ def test_screen_panes(env):
     assert place_card("fresh", "TASK-8: intake", "intake")
     assert body["need_you"] == len(body["inbox"])
     assert client.post("/setup").status_code == 200
-    from dashboard.cockpit.screen import _cards, _qa_files
+    from dashboard.cockpit.payload import _cards, _qa_files
 
     bulk = env["workspace"] / "hermes" / "qa" / "bulk"
     bulk.mkdir()
@@ -788,11 +788,11 @@ def test_loader_serves_screen_without_preset_path(env):
 def test_a_helper_runs_inside_hermes_and_answers_json(env, monkeypatch):
     import sqlite3
 
-    from cockpitlib import hermesrt
+    from cockpitlib import hermes_runtime
     from cockpitlib.errors import CockpitError
 
-    monkeypatch.setattr(hermesrt, "_published", {})
-    out = hermesrt.run_helper(
+    monkeypatch.setattr(hermes_runtime, "_published", {})
+    out = hermes_runtime.run_helper(
         "board",
         {
             "board": "acme",
@@ -804,7 +804,7 @@ def test_a_helper_runs_inside_hermes_and_answers_json(env, monkeypatch):
     )
     first, second = out["results"]
     assert first.startswith("t_") and second.startswith("t_")
-    done = hermesrt.run_helper(
+    done = hermes_runtime.run_helper(
         "board",
         {
             "board": "acme",
@@ -824,8 +824,8 @@ def test_a_helper_runs_inside_hermes_and_answers_json(env, monkeypatch):
     assert statuses == {first: "done", second: "todo"}
     db.close()
     with pytest.raises(CockpitError, match="helper failed"):
-        hermesrt.run_helper("board", {"board": "acme", "ops": [{"op": "nope"}]})
-    real_run = hermesrt.subprocess.run
+        hermes_runtime.run_helper("board", {"board": "acme", "ops": [{"op": "nope"}]})
+    real_run = hermes_runtime.subprocess.run
 
     def no_json(argv, **kwargs):
         if kwargs.get("input") is not None:
@@ -838,18 +838,18 @@ def test_a_helper_runs_inside_hermes_and_answers_json(env, monkeypatch):
             return Answer()
         return real_run(argv, **kwargs)
 
-    monkeypatch.setattr(hermesrt.subprocess, "run", no_json)
+    monkeypatch.setattr(hermes_runtime.subprocess, "run", no_json)
     with pytest.raises(CockpitError, match="answered no JSON"):
-        hermesrt.run_helper("board", {"board": "acme", "ops": []})
-    monkeypatch.setattr(hermesrt.subprocess, "run", real_run)
-    monkeypatch.setattr(hermesrt, "_published", {})
+        hermes_runtime.run_helper("board", {"board": "acme", "ops": []})
+    monkeypatch.setattr(hermes_runtime.subprocess, "run", real_run)
+    monkeypatch.setattr(hermes_runtime, "_published", {})
     monkeypatch.setenv("COCKPIT_STUB_NO_RUNTIME", "1")
     with pytest.raises(CockpitError, match="did not publish a runtime command"):
-        hermesrt.run_helper("board", {"board": "acme", "ops": []})
+        hermes_runtime.run_helper("board", {"board": "acme", "ops": []})
     monkeypatch.delenv("COCKPIT_STUB_NO_RUNTIME")
     monkeypatch.setenv("PATH", "/nonexistent")
     with pytest.raises(CockpitError, match="hermes not found"):
-        hermesrt.runtime_argv("x.py")
+        hermes_runtime.runtime_argv("x.py")
 
 
 def test_older_board_shapes_and_every_board_write(env):
@@ -980,7 +980,7 @@ def test_records_live_where_the_pack_says(env, monkeypatch, tmp_path):
 
 
 def test_only_paths_under_the_records_folder_are_a_concern(env):
-    from cockpitlib.statecommit import _concern
+    from cockpitlib.state_commit import _concern
 
     assert _concern("elsewhere/qa/TASK-1/plan.md") == ""
     assert _concern("hermes/qa") == ""
@@ -1088,7 +1088,7 @@ def test_a_skill_list_holds_names_and_a_card_skill_column_may_be_junk(env, tmp_p
 
     from cockpitlib.errors import PackError
     from cockpitlib.kanban import skills_of
-    from cockpitlib.skilllog import current_ticket
+    from cockpitlib.skill_log import current_ticket
 
     assert skills_of("not json") == [] and skills_of('{"a": 1}') == [] and skills_of('["a", 2]') == ["a", "2"]
     assert current_ticket({"COCKPIT_TICKET": "TASK-7"}) == "TASK-7"
@@ -1263,7 +1263,7 @@ def test_staging_write_parsing_and_testflow_shape(env, tmp_path, monkeypatch):
 
     from cockpitlib import egress
     from cockpitlib.errors import PackError
-    from cockpitlib.localrefs import find_local_refs
+    from cockpitlib.local_refs import find_local_refs
 
     assert egress.http_writes("; wget --method=patch https://s.test/a") == [("PATCH", "https://s.test/a")]
     assert egress.http_writes("wget --post-file=x https://s.test/a") == [("POST", "https://s.test/a")]
@@ -1291,7 +1291,7 @@ def test_staging_write_parsing_and_testflow_shape(env, tmp_path, monkeypatch):
 
 
 def test_seat_vault_edges(env, monkeypatch, capsys, tmp_path):
-    from cockpitlib import lanevault, lend, scrub, vault
+    from cockpitlib import lane_vault, lend, scrub, vault
     from cockpitlib.cli import main
     from cockpitlib.errors import CockpitError
     from cockpitlib.lanes import profile_dir
@@ -1308,14 +1308,14 @@ def test_seat_vault_edges(env, monkeypatch, capsys, tmp_path):
     monkeypatch.setenv("COCKPIT_PACK", pack["_path"])
     seal_ephemeral(monkeypatch, str(env["home"]))
     with pytest.raises(CockpitError, match="vault: "):
-        lanevault.place("tester-1", "nope", "a@b.test", "pw-123456")
+        lane_vault.place("tester-1", "nope", "a@b.test", "pw-123456")
     with pytest.raises(CockpitError, match="needs its password"):
-        lanevault.place("tester-1", "https://app.acme.test", "a@b.test", "")
-    assert lanevault.identifier_type("+1 555 0100") == "phone" and lanevault.identifier_type("qa") == "username"
-    assert "https://env.acme.test" in lanevault.accepted_origins(
+        lane_vault.place("tester-1", "https://app.acme.test", "a@b.test", "")
+    assert lane_vault.identifier_type("+1 555 0100") == "phone" and lane_vault.identifier_type("qa") == "username"
+    assert "https://env.acme.test" in lane_vault.accepted_origins(
         {**pack, "environments": [{"name": "e", "origins": {"x": "https://env.acme.test"}}]}
     )
-    assert lanevault._origin_of("not a url") == "" and lanevault.origin_accepted(pack, "not a url") is False
+    assert lane_vault._origin_of("not a url") == "" and lane_vault.origin_accepted(pack, "not a url") is False
     # The command line.
     assert (
         main(["vault", "audit", "--nope"]) == 2
@@ -1339,25 +1339,25 @@ def test_seat_vault_edges(env, monkeypatch, capsys, tmp_path):
     vault.store_login("https://app.acme.test", "qa@acme.test", "pw-qa-123", lane="tester-1", pack=pack)
     assert main(["vault", "index"]) == 0 and "scrub index: " in capsys.readouterr().out
     # A lend cockpit no longer records, and a placed login that went missing: the audit names and fixes both.
-    lanevault.place("tester-1", "https://app.acme.test", "root@acme.test", "pw-root-1", kind="lent", card="gone-card")
-    placed = next(item for item in lanevault.items("tester-1") if item["identifier"] == "qa@acme.test")
-    lanevault.remove("tester-1", placed["id"])
-    found = lanevault.audit(pack)
+    lane_vault.place("tester-1", "https://app.acme.test", "root@acme.test", "pw-root-1", kind="lent", card="gone-card")
+    placed = next(item for item in lane_vault.items("tester-1") if item["identifier"] == "qa@acme.test")
+    lane_vault.remove("tester-1", placed["id"])
+    found = lane_vault.audit(pack)
     assert "lend with no record: tester-1 https://app.acme.test root@acme.test" in found
     assert "missing: tester-1 https://app.acme.test qa@acme.test" in found
-    assert lanevault.audit(pack, fix=True) == []
-    assert [item["identifier"] for item in lanevault.items("tester-1")] == ["qa@acme.test"]
+    assert lane_vault.audit(pack, fix=True) == []
+    assert [item["identifier"] for item in lane_vault.items("tester-1")] == ["qa@acme.test"]
     # Legacy lent copies in cockpit's own vault go with their lend.
     vault.store_login(
         "https://app.acme.test", "root@acme.test", "pw-root-1", lane="tester-1", lent="old-card", pack=pack
     )
-    lanevault.place("tester-1", "https://app.acme.test", "root@acme.test", "pw-root-1", kind="lent", card="old-card")
+    lane_vault.place("tester-1", "https://app.acme.test", "root@acme.test", "pw-root-1", kind="lent", card="old-card")
     lend._drop_previous_lend("old-card")
     assert not any(item.get("lent") == "old-card" for item, _path in vault.entry_records())
     vault.store_login(
         "https://app.acme.test", "root@acme.test", "pw-root-1", lane="tester-1", lent="old-card", pack=pack
     )
-    lanevault.place("tester-1", "https://app.acme.test", "root@acme.test", "pw-root-1", kind="lent", card="stray-card")
+    lane_vault.place("tester-1", "https://app.acme.test", "root@acme.test", "pw-root-1", kind="lent", card="stray-card")
     returned = lend.take_back(status_of=lambda _card: ("ready", 0))
     assert ("stray-card", "tester-1", "no lend record") in returned
     assert not any(item.get("lent") for item, _path in vault.entry_records())
@@ -1611,7 +1611,7 @@ def test_gate_scan_finds_a_running_gate_without_proc(env, monkeypatch, tmp_path)
     import subprocess
     import time
 
-    from cockpitlib import gates
+    from cockpitlib import repo_gates
 
     inside = tmp_path / "inside"
     inside.mkdir()
@@ -1621,65 +1621,67 @@ def test_gate_scan_finds_a_running_gate_without_proc(env, monkeypatch, tmp_path)
     held = subprocess.Popen(["bash", "-c", script], cwd=str(inside))
     try:
         deadline = time.time() + 3
-        while time.time() < deadline and not any(pid == held.pid for pid, _argv in gates._ps_processes()):
+        while time.time() < deadline and not any(pid == held.pid for pid, _argv in repo_gates._ps_processes()):
             time.sleep(0.05)
-        rows = dict(gates._ps_processes())
+        rows = dict(repo_gates._ps_processes())
         assert rows[held.pid] == ["bash", "-c", script]  # the script stays one argv word
-        assert os.path.realpath(gates._cwd_of(held.pid)) == os.path.realpath(str(inside))
+        assert os.path.realpath(repo_gates._cwd_of(held.pid)) == os.path.realpath(str(inside))
         real_isdir = os.path.isdir  # gates.os.path is os.path: a stand-in that asked os.path.isdir would ask itself
-        monkeypatch.setattr(gates.os.path, "isdir", lambda path: False if path == "/proc" else real_isdir(path))
+        monkeypatch.setattr(repo_gates.os.path, "isdir", lambda path: False if path == "/proc" else real_isdir(path))
         assert os.path.isdir(str(inside)) and not os.path.isdir("/proc")  # any other folder is still answered
-        assert gates._outside(script, [str(inside)]) is True
-        assert gates._outside(script, [str(elsewhere)]) is False  # the same command elsewhere does not count
-        assert gates._outside("", [str(inside)]) is False
+        assert repo_gates._outside(script, [str(inside)]) is True
+        assert repo_gates._outside(script, [str(elsewhere)]) is False  # the same command elsewhere does not count
+        assert repo_gates._outside("", [str(inside)]) is False
     finally:
         held.kill()
         held.wait()
-    assert gates._cwd_of(2**22 + 1) == ""  # no such process: lsof answers nothing
-    monkeypatch.setattr(gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no ps")))
-    assert gates._ps_processes() == [] and gates._cwd_of(1) == ""
+    assert repo_gates._cwd_of(2**22 + 1) == ""  # no such process: lsof answers nothing
+    monkeypatch.setattr(repo_gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no ps")))
+    assert repo_gates._ps_processes() == [] and repo_gates._cwd_of(1) == ""
     monkeypatch.setattr(
-        gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(subprocess.TimeoutExpired("ps", 5))
+        repo_gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(subprocess.TimeoutExpired("ps", 5))
     )
-    assert gates._ps_processes() == [] and gates._cwd_of(1) == ""
+    assert repo_gates._ps_processes() == [] and repo_gates._cwd_of(1) == ""
 
 
 def test_gate_runner_edges(env, monkeypatch):
     import subprocess
 
-    from cockpitlib import gates
+    from cockpitlib import repo_gates
 
-    assert gates._alive(0) is False
-    assert gates._is_gate([], "x") is False and gates._is_gate(["make", "check"], "make check") is True
-    assert gates._is_gate(["make"], "make") is True and gates._is_gate(["sh", "-c", "other"], "make") is False
-    assert gates._outside("", ["/tmp"]) is False
+    assert repo_gates._alive(0) is False
+    assert repo_gates._is_gate([], "x") is False and repo_gates._is_gate(["make", "check"], "make check") is True
+    assert repo_gates._is_gate(["make"], "make") is True and repo_gates._is_gate(["sh", "-c", "other"], "make") is False
+    assert repo_gates._outside("", ["/tmp"]) is False
     pack = load(os.environ["COCKPIT_PACK"])
     source = env["root"] / "repos" / "api"
     subprocess.run(["git", "-C", str(source), "checkout", "-qb", f"{pack['branch_prefix']}/TASK-90"], check=True)
     # a ticket branch in the repo's own checkout is not the ticket's checkout: the gate runs in the worktree or the workspace
-    assert gates._gate_folder(pack, {"name": "api", "path": "repos/api"}, "TASK-90") == gates.workspace()
+    assert repo_gates._gate_folder(pack, {"name": "api", "path": "repos/api"}, "TASK-90") == repo_gates.workspace()
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("COCKPIT_PACK", pack["_path"])
         mp.setenv("COCKPIT_TICKET", "TASK-91")
-        mp.setattr(gates, "_run", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
+        mp.setattr(repo_gates, "_run", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
         with pytest.raises(KeyboardInterrupt):
-            gates.run_gates({"repos": {"repos": [{"name": "api", "gates": ["true"]}]}})
+            repo_gates.run_gates({"repos": {"repos": [{"name": "api", "gates": ["true"]}]}})
         assert all(
-            gates._read(os.path.join(gates.gates_dir("TASK-91"), name)).get("status") == "done"
-            for name in os.listdir(gates.gates_dir("TASK-91"))
+            repo_gates._read(os.path.join(repo_gates.gates_dir("TASK-91"), name)).get("status") == "done"
+            for name in os.listdir(repo_gates.gates_dir("TASK-91"))
             if name.endswith(".json")
         )
     monkeypatch.setenv("COCKPIT_PACK", pack["_path"])
     monkeypatch.setenv("COCKPIT_TICKET", "TASK-92")
     started = []
     monkeypatch.setattr(
-        gates.subprocess, "Popen", lambda argv, **k: started.append(argv) or type("P", (), {"pid": 999999})()
+        repo_gates.subprocess, "Popen", lambda argv, **k: started.append(argv) or type("P", (), {"pid": 999999})()
     )
-    run_id = gates.start_background(pack, "api", True)
+    run_id = repo_gates.start_background(pack, "api", True)
     assert started[0][-3:] == ["--repo", "api", "--baseline"]
-    assert gates.wait(run_id) == (1, [f"gate run {run_id} ended without a result"])
-    gates._write(gates._record_path("TASK-92", "slow"), {"id": "slow", "status": "running", "pid": os.getpid()})
-    assert gates.wait("slow", timeout=0) == (2, ["gate run slow still running"])
+    assert repo_gates.wait(run_id) == (1, [f"gate run {run_id} ended without a result"])
+    repo_gates._write(
+        repo_gates._record_path("TASK-92", "slow"), {"id": "slow", "status": "running", "pid": os.getpid()}
+    )
+    assert repo_gates.wait("slow", timeout=0) == (2, ["gate run slow still running"])
 
 
 def test_a_bad_skills_group_names_the_file_read(env, tmp_path):

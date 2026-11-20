@@ -91,8 +91,8 @@ def test_slot_warm_holds_the_lock_and_stores_must_be_present(bare):
 def test_gate_refuses_a_second_run_and_hides_known_failures(env, monkeypatch):
     import subprocess
 
-    from cockpitlib import gates as gate_mod
-    from cockpitlib.gates import gates_dir, run_gates
+    from cockpitlib import repo_gates as gate_mod
+    from cockpitlib.repo_gates import gates_dir, run_gates
 
     monkeypatch.setenv("COCKPIT_TICKET", "TASK-80")
     pack = {
@@ -156,7 +156,7 @@ def test_privileged_lend_and_authenticator_seed(env, monkeypatch):
     assert _items()[-1]["otp"] == "SEED" or any(item.get("otp") == "SEED" for item in _items())
     assert approve("card-1", "tester-1") == "lent"
     assert inbox_rows() == []
-    from cockpitlib.lanevault import items
+    from cockpitlib.lane_vault import items
 
     assert [item["label"] for item in items("tester-1")] == ["cockpit lent card-1 root@acme.test"]
     returned = take_back(status_of=lambda _card: ("ready", 0))
@@ -244,7 +244,7 @@ def test_pack_policy_plan_once_and_write_fence(env, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)

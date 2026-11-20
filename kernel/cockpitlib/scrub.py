@@ -50,7 +50,7 @@ def _entry(salt: str, value: str) -> dict:
     return {"len": len(value), "hash": _hash(salt, value), "prefix": _hash(salt, value[:MIN_LEN])}
 
 
-def _hermes_side():
+def _hermes_bridge():
     """Hermes's own vault functions when this process is Hermes's (the plugin's hooks); else None."""
     try:
         import agent.vault_store  # noqa: F401
@@ -61,7 +61,7 @@ def _hermes_side():
     from .paths import PLUGIN_ROOT
 
     spec = importlib.util.spec_from_file_location(
-        "cockpit_hermes_vault", os.path.join(PLUGIN_ROOT, "hermes_side", "vault.py")
+        "cockpit_hermes_vault", os.path.join(PLUGIN_ROOT, "hermes_bridge", "vault.py")
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -72,10 +72,10 @@ def _seat_sources(salt: str) -> list:
     homes = [home for home in seat_homes() if os.path.isfile(os.path.join(home, "vault", "vault.json.enc"))]
     if not homes:
         return []
-    side = _hermes_side()
+    side = _hermes_bridge()
     if side is not None:
         return side.fingerprints(homes, salt, MIN_LEN)
-    from .hermesrt import run_helper
+    from .hermes_runtime import run_helper
 
     return run_helper("vault", {"ops": [{"op": "fingerprints", "homes": homes, "salt": salt, "min_len": MIN_LEN}]})[
         "results"
@@ -218,7 +218,7 @@ def holds_secret(texts) -> bool:
 
 
 def _codes() -> list:
-    side = _hermes_side()
+    side = _hermes_bridge()
     if side is None:
         return []
     homes = [home for home in seat_homes() if os.path.isfile(os.path.join(home, "vault", "vault.json.enc"))]

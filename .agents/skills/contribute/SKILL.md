@@ -39,7 +39,7 @@ your change can break. A rung is skipped only with a written reason why it canno
    the recipe of each extension point, `starter/` for a working script per command contract, and the two fixture
    packs under `packs/` for a working example. If yes: answer with the pack lines and the script.
    **No pull request**, or a docs pull request when the recipe was written nowhere.
-2. **PLUGIN: can another Hermes plugin do it?** Through `cockpitlib.api` (its functions and signatures are in
+2. **PLUGIN: can another Hermes plugin do it?** Through `cockpitlib.plugin_api` (its functions and signatures are in
    `tests/contract/cockpit-api.json`), a card kind, a kickoff mode, a page of its own, or its own `plugins.<name>`
    block in the pack. If yes: it lives **outside this repository**. A pull request here only when the API lacks one
    function, and then it adds that function and nothing else.
@@ -73,13 +73,13 @@ that never asks for work), that is rung 3: a new key, absent meaning today's beh
 the kernel.
 
 **Someone wants another code host.** The kernel reaches the forge through one module
-(`kernel/cockpitlib/forge.py`, reads in `kernel/cockpitlib/gh.py`). Which host an organisation uses differs between
+(`kernel/cockpitlib/forge.py`, reads in `kernel/cockpitlib/gh_cli.py`). Which host an organisation uses differs between
 organisations, so this is rung 3, the way the key `tracker.kind` already chooses how the tracker is reached. But it
 is large: **proposal first** (`docs/proposals/<slug>.md`), naming the functions the interface needs and how every
 read-back stays a read-back. No host name appears outside the one adapter and its tests.
 
 **The standup note crashes on a day without records.** Rung 1 to 3 cannot fix a crash. Rung 4, with the quote:
-`kernel/cockpitlib/standupnote.py` says the note is "what the platform did since the window opened, read from the
+`kernel/cockpitlib/standup_note.py` says the note is "what the platform did since the window opened, read from the
 records that already exist". A day with no records is still a day: the documented intent is an empty note, and the
 code raises. First the failing test (mode `report` or step 3 of `fix`), then the smallest change that makes it pass.
 
@@ -145,14 +145,14 @@ Required output: the test's name, its failing output before the change, `CHECK p
    yes on a proposal.
 2. Follow the recipe of the rung:
    - **A pack key.** `KNOWN` and a `_<key>(data)` validator in `kernel/cockpitlib/pack.py` (its `PackError` states
-     the valid shape), called from `_load`; an entry in `kernel/cockpitlib/packkeys.py` (path, type, default, one
+     the valid shape), called from `_load`; an entry in `kernel/cockpitlib/pack_keys.py` (path, type, default, one
      sentence, an example); a default applied where the key is read goes on `tests/contract/pack-defaults.json`.
    - **A CLI verb.** `cmd_<verb>(argv) -> int` in `kernel/cockpitlib/cli.py`, an entry in `EXAMPLES` and in `FLAGS`
      (or `SELF_PARSED` / `ZERO_ARGS`), registration in `COMMANDS`. Every example must parse and every verb must
      refuse an unknown flag with exit 2; `tests/contract/describe.json` pins the list.
-   - **A route.** A nested `@router.get/post` inside `mount()` in `dashboard/cockpit/routes.py`, also listed in
+   - **A route.** A nested `@router.get/post` inside `mount()` in `dashboard/cockpit/routes/pages.py`, also listed in
      `dashboard/routes.contract.json`. An act goes through the same human gate as its verb.
-   - **A plugin API function.** In `kernel/cockpitlib/api.py`, additive only, with `tests/contract/cockpit-api.json`
+   - **A plugin API function.** In `kernel/cockpitlib/plugin_api.py`, additive only, with `tests/contract/cockpit-api.json`
      updated in the same commit. A changed signature is not additive: stop and propose.
    - **A page change.** Under `desktop/src`; then rebuild (see "Regenerate").
 3. Write the tests of "The test recipe". For a pack key: absent on both fixture packs (today's behaviour, asserted),
@@ -221,7 +221,7 @@ Required output: the address step 5 returned, the head commit it shows, the chec
 
 | You are changing | Look in | Its tests |
 |---|---|---|
-| a pack key, how a pack loads | `kernel/cockpitlib/pack.py`, `kernel/cockpitlib/packkeys.py`, `kernel/cockpitlib/packeffective.py` | `tests/test_the_key_registry_matches_the_validators.py`, `tests/test_no_default_hides_from_the_registry.py`, `tests/test_a_pack_prints_its_effective_settings.py` |
+| a pack key, how a pack loads | `kernel/cockpitlib/pack.py`, `kernel/cockpitlib/pack_keys.py`, `kernel/cockpitlib/pack_effective.py` | `tests/test_the_key_registry_matches_the_validators.py`, `tests/test_no_default_hides_from_the_registry.py`, `tests/test_a_pack_prints_its_effective_settings.py` |
 | a CLI verb | `kernel/cockpitlib/cli.py`, `kernel/cockpitlib/describe.py` | `tests/test_both_packs.py`, `tests/test_the_kernel_describes_itself_as_data.py` |
 | intents, the outbox, the gate | `kernel/cockpitlib/intents.py`, `kernel/cockpitlib/outbox.py`, `kernel/cockpitlib/gate.py` | `tests/test_outbox_rules.py`, `tests/test_gatekeeper.py` |
 | publishing and its read-back | `kernel/cockpitlib/publish.py`, `kernel/cockpitlib/forge.py`, `kernel/cockpitlib/tracker.py` | `tests/test_publish_read_back.py`, `tests/test_what_was_endorsed_is_what_is_published.py` |
@@ -230,14 +230,14 @@ Required output: the address step 5 returned, the head commit it shows, the chec
 | a first pack (`cockpit init`), the starter pack | `kernel/cockpitlib/scaffold.py`, `starter/` | `tests/test_init_writes_a_pack_only_when_asked.py`, `tests/test_init_scaffold_loads.py`, `tests/test_starter_pack.py` |
 | the documentation, the generated references | `docs/`, `scripts/gen` | `tests/test_every_link_in_the_docs_points_at_a_file.py`, `tests/test_generated_docs_are_current.py` |
 | cards, kickoff, the board | `kernel/cockpitlib/kickoff.py`, `kernel/cockpitlib/registry.py`, `kernel/cockpitlib/kanban.py` | `tests/test_card_lifecycle.py`, `tests/test_lane_card.py` |
-| watchers (CI, pull requests, tracker) | `kernel/cockpitlib/ciwatch.py`, `kernel/cockpitlib/prwatch.py`, `kernel/cockpitlib/housekeeping.py` | `tests/test_watchers.py`, `tests/test_watch_rules.py` |
-| notifications, the standup note | `kernel/cockpitlib/notify.py`, `kernel/cockpitlib/standupnote.py`, `kernel/cockpitlib/window.py` | `tests/test_effects.py`, `tests/test_panes.py` |
-| the vault, logins, secrets | `kernel/cockpitlib/vault.py`, `kernel/cockpitlib/vaultbook.py`, `kernel/cockpitlib/scrub.py` | `tests/test_vault.py`, `tests/test_vaultbook.py`, `tests/test_logins_and_lends.py` |
+| watchers (CI, pull requests, tracker) | `kernel/cockpitlib/ci_watch.py`, `kernel/cockpitlib/pr_watch.py`, `kernel/cockpitlib/housekeeping.py` | `tests/test_watchers.py`, `tests/test_watch_rules.py` |
+| notifications, the standup note | `kernel/cockpitlib/notify.py`, `kernel/cockpitlib/standup_note.py`, `kernel/cockpitlib/window.py` | `tests/test_effects.py`, `tests/test_panes.py` |
+| the vault, logins, secrets | `kernel/cockpitlib/vault.py`, `kernel/cockpitlib/vault_book.py`, `kernel/cockpitlib/scrub.py` | `tests/test_vault.py`, `tests/test_vaultbook.py`, `tests/test_logins_and_lends.py` |
 | slots and worktrees | `kernel/cockpitlib/slots.py`, `kernel/cockpitlib/worktree.py` | `tests/test_slot_runtime.py`, `tests/test_worktree_checkouts.py` |
-| the plugin API | `kernel/cockpitlib/api.py`, `tests/contract/cockpit-api.json` | `tests/test_plugin_api.py`, `tests/test_a_plugin_built_for_an_older_api_still_loads.py` |
-| an HTTP route | `dashboard/cockpit/routes.py`, `dashboard/routes.contract.json` | `tests/test_routes.py`, `tests/test_views.py` |
+| the plugin API | `kernel/cockpitlib/plugin_api.py`, `tests/contract/cockpit-api.json` | `tests/test_plugin_api.py`, `tests/test_a_plugin_built_for_an_older_api_still_loads.py` |
+| an HTTP route | `dashboard/cockpit/routes/pages.py`, `dashboard/routes.contract.json` | `tests/test_routes.py`, `tests/test_views.py` |
 | the Desktop page | `desktop/src`, the committed `desktop/plugin.js` | `desktop/test/rules.mjs`, `tests/test_bundle.py` |
-| updating an installation | `kernel/cockpitlib/selfupdate.py` | `tests/test_selfupdate.py`, `tests/test_an_installation_can_be_rolled_back.py` |
+| updating an installation | `kernel/cockpitlib/self_update.py` | `tests/test_selfupdate.py`, `tests/test_an_installation_can_be_rolled_back.py` |
 | records on disk | `kernel/cockpitlib/store.py`, `kernel/cockpitlib/paths.py`, `scripts/replay` | `tests/test_a_replay_proves_two_kernels_read_the_same_records.py`, `tests/test_a_ticket_key_never_names_a_path.py` |
 | what lanes are told | `skills/`, `souls/`, `prompts/` | `tests/test_foundations.py` |
 | a fixture pack | `packs/` | every test that takes `PACKS` from `tests/both_packs.py` |
@@ -293,7 +293,7 @@ Two rules: a pack that loads today loads tomorrow and does the same, and a recor
   `open(path, "w")`), and take its lock for read-modify-write, never across the network.
   `docs/contributing/architecture.md` ("Writing a record") has the rules; `tests/contract/record-writes.json` lists
   the writes that are not records.
-- **The registry and the defaults list move with the code**: `kernel/cockpitlib/packkeys.py` and
+- **The registry and the defaults list move with the code**: `kernel/cockpitlib/pack_keys.py` and
   `tests/contract/pack-defaults.json`, in the same commit as the key.
 - In the pull request, write: "Existing packs: unchanged because …". If you cannot finish that sentence, stop.
 

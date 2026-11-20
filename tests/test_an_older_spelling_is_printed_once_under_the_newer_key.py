@@ -9,9 +9,9 @@ import json
 import pytest
 
 from cockpitlib import pack as packs
-from cockpitlib import packkeys
+from cockpitlib import pack_keys
 from cockpitlib.pack import load
-from cockpitlib.packeffective import _Dump, _files, effective, explain, render, render_explain
+from cockpitlib.pack_effective import _Dump, _files, effective, explain, render, render_explain
 from tests.both_packs import PACKS
 from tests.test_a_pack_may_name_its_forge_and_tracker_in_either_spelling import _copy, _newer
 
@@ -20,18 +20,18 @@ PAIRS = tuple((old, f"{block}.{field}") for old, block, field in packs.SPELLINGS
 
 def test_the_registry_names_each_older_spelling_on_the_key_it_stands_for():
     for old, newer in PAIRS:
-        assert packkeys.find(newer)["aliases"] == (old,) and packkeys.spelling_of(old) is packkeys.find(newer)
-        assert packkeys.find(old)["aliases"] == () and packkeys.spelling_of(newer) is None
+        assert pack_keys.find(newer)["aliases"] == (old,) and pack_keys.spelling_of(old) is pack_keys.find(newer)
+        assert pack_keys.find(old)["aliases"] == () and pack_keys.spelling_of(newer) is None
         assert (
-            packkeys.find(old)["doc"].startswith(f"An accepted older spelling of {newer}: ")
-            and old in packkeys.find(newer)["doc"]
+            pack_keys.find(old)["doc"].startswith(f"An accepted older spelling of {newer}: ")
+            and old in pack_keys.find(newer)["doc"]
         )
-    assert [packkeys.label(entry) for entry in packkeys.ENTRIES if entry["aliases"]] == [
+    assert [pack_keys.label(entry) for entry in pack_keys.ENTRIES if entry["aliases"]] == [
         "tracker.url",
         "tracker.project",
         "forge.org",
     ]
-    assert packkeys.spelling_of("repos.yaml:repos[].base") is None and packkeys.spelling_of("no.such.key") is None
+    assert pack_keys.spelling_of("repos.yaml:repos[].base") is None and pack_keys.spelling_of("no.such.key") is None
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

@@ -37,7 +37,7 @@ def _done(code=0, out="", err=""):
 
 def _legacy_run(ticket: str, number: str = "001") -> str:
     from cockpitlib.paths import qa
-    from cockpitlib.testflow import LEGACY_RUN_PREFIX
+    from cockpitlib.test_flow import LEGACY_RUN_PREFIX
 
     folder = os.path.join(qa(), ticket, LEGACY_RUN_PREFIX + number)
     os.makedirs(folder)
@@ -373,7 +373,7 @@ JPEG = base64.b64encode(b"\xff\xd8 a frame \xff\xd9").decode()
 
 def _recorder(monkeypatch, tmp_path, failing=(), polls=(), started=None, max_seconds=60):
     """run_recorder against a scripted socket; returns (the socket, frames.json, the frames folder)."""
-    from cockpitlib import cdpws, record
+    from cockpitlib import cdp_ws, record
 
     frames = tmp_path / "frames"
     frames.mkdir()
@@ -417,7 +417,7 @@ def _recorder(monkeypatch, tmp_path, failing=(), polls=(), started=None, max_sec
         def close(self):
             self.closed = True
 
-    monkeypatch.setattr(cdpws, "Socket", Scripted)
+    monkeypatch.setattr(cdp_ws, "Socket", Scripted)
     record.run_recorder(str(state))
     return made[0], json.loads((frames / "frames.json").read_text(encoding="utf-8")), frames
 
@@ -441,12 +441,12 @@ def test_the_recorder_keeps_frames_fills_idle_time_with_screenshots_and_ends_on_
 
 
 def test_the_recorder_stops_at_its_time_cap_and_a_browser_that_left_costs_only_the_last_frame(monkeypatch, tmp_path):
-    from cockpitlib import cdpws
+    from cockpitlib import cdp_ws
 
     wire, listed, frames = _recorder(
         monkeypatch,
         tmp_path,
-        failing={"Page.stopScreencast": cdpws.Closed("the target closed the connection")},
+        failing={"Page.stopScreencast": cdp_ws.Closed("the target closed the connection")},
         started=time.time() - 100,
         max_seconds=5,
     )
@@ -627,25 +627,25 @@ def test_the_gates_verdict_is_not_cached_when_the_tools_are_missing_and_survives
     assert not os.path.exists(cache)
 
 
-# ---------- cdpws: frames ----------
+# ---------- cdp_ws: frames ----------
 
 
 def test_a_large_frame_carries_its_size_in_eight_bytes_and_a_partial_frame_waits():
-    from cockpitlib import cdpws
+    from cockpitlib import cdp_ws
 
     payload = os.urandom(70000)
-    frame = cdpws.encode_frame(payload, mask=False)
-    assert frame[1] == 127 and cdpws.decode_frame(frame) == (True, 1, payload, len(frame))
-    masked = cdpws.encode_frame(payload)
-    assert cdpws.decode_frame(masked) == (True, 1, payload, len(masked))
-    assert cdpws.decode_frame(frame[:9]) is None  # the eight size bytes are not all there
+    frame = cdp_ws.encode_frame(payload, mask=False)
+    assert frame[1] == 127 and cdp_ws.decode_frame(frame) == (True, 1, payload, len(frame))
+    masked = cdp_ws.encode_frame(payload)
+    assert cdp_ws.decode_frame(masked) == (True, 1, payload, len(masked))
+    assert cdp_ws.decode_frame(frame[:9]) is None  # the eight size bytes are not all there
     assert (
-        cdpws.decode_frame(cdpws.encode_frame(b"x" * 300, mask=False)[:3]) is None
+        cdp_ws.decode_frame(cdp_ws.encode_frame(b"x" * 300, mask=False)[:3]) is None
     )  # nor the two of a middle-sized one
-    assert cdpws.decode_frame(cdpws.encode_frame(b"hi")[:4]) is None  # nor the mask key
+    assert cdp_ws.decode_frame(cdp_ws.encode_frame(b"hi")[:4]) is None  # nor the mask key
 
 
-# ---------- cdpws: the connection ----------
+# ---------- cdp_ws: the connection ----------
 
 
 class _Wire:
@@ -691,7 +691,7 @@ class _Wire:
             raise OSError("already closed")
 
     def says(self, *messages):
-        from cockpitlib.cdpws import encode_frame
+        from cockpitlib.cdp_ws import encode_frame
 
         for message in messages:
             self.incoming.append(
@@ -702,31 +702,31 @@ class _Wire:
 
 
 def _connect(monkeypatch, wire, url="ws://127.0.0.1:9333/devtools/page/A?x=1"):
-    from cockpitlib import cdpws
+    from cockpitlib import cdp_ws
 
-    monkeypatch.setattr(cdpws.socket, "create_connection", lambda address, timeout=None: wire)
-    return cdpws.Socket(url)
+    monkeypatch.setattr(cdp_ws.socket, "create_connection", lambda address, timeout=None: wire)
+    return cdp_ws.Socket(url)
 
 
 def test_only_a_loopback_devtools_socket_is_opened(monkeypatch):
-    from cockpitlib import cdpws
+    from cockpitlib import cdp_ws
 
     monkeypatch.setattr(
-        cdpws.socket, "create_connection", lambda address, timeout=None: pytest.fail("no connection is made")
+        cdp_ws.socket, "create_connection", lambda address, timeout=None: pytest.fail("no connection is made")
     )
     for url in ("ws://browser.example.test:9222/devtools/page/A", "http://127.0.0.1:9222/devtools/page/A"):
         with pytest.raises(ValueError, match="not a loopback DevTools socket"):
-            cdpws.Socket(url)
+            cdp_ws.Socket(url)
 
 
 def test_a_handshake_the_target_drops_refuses_or_answers_with_a_wrong_key_is_closed(monkeypatch):
-    from cockpitlib import cdpws
+    from cockpitlib import cdp_ws
 
-    with pytest.raises(cdpws.Closed, match="closed the handshake"):
+    with pytest.raises(cdp_ws.Closed, match="closed the handshake"):
         _connect(monkeypatch, _Wire(answer=False))
-    with pytest.raises(cdpws.Closed, match="refused the WebSocket: HTTP/1.1 403 Forbidden"):
+    with pytest.raises(cdp_ws.Closed, match="refused the WebSocket: HTTP/1.1 403 Forbidden"):
         _connect(monkeypatch, _Wire(status="HTTP/1.1 403 Forbidden"))
-    with pytest.raises(cdpws.Closed, match="wrong key"):
+    with pytest.raises(cdp_ws.Closed, match="wrong key"):
         _connect(monkeypatch, _Wire(accept="bm90IHRoZSBrZXk="))
     wire = _Wire()
     _connect(monkeypatch, wire)
@@ -734,22 +734,22 @@ def test_a_handshake_the_target_drops_refuses_or_answers_with_a_wrong_key_is_clo
 
 
 def test_a_call_answers_pings_joins_fragments_and_skips_what_is_not_json_until_its_answer_comes(monkeypatch):
-    from cockpitlib import cdpws
+    from cockpitlib import cdp_ws
 
     wire = _Wire()
     link = _connect(monkeypatch, wire)
     event = json.dumps({"method": "Page.loadEventFired", "params": {}}).encode()
     wire.says(
-        cdpws.encode_frame(b"hb", opcode=9, mask=False),  # a ping: answered with a pong
-        cdpws.encode_frame(b"", opcode=10, mask=False),  # a pong nobody asked for
+        cdp_ws.encode_frame(b"hb", opcode=9, mask=False),  # a ping: answered with a pong
+        cdp_ws.encode_frame(b"", opcode=10, mask=False),  # a pong nobody asked for
         bytes([0x01, 10]) + event[:10],  # an event in two fragments
         bytes([0x80, len(event) - 10]) + event[10:],
-        cdpws.encode_frame(b"\xff\xfe not json", mask=False),
+        cdp_ws.encode_frame(b"\xff\xfe not json", mask=False),
         TimeoutError("timed out"),
         {"id": 1, "result": {"frameId": "F"}},
     )
     assert link.call("Page.enable") == {"frameId": "F"}
-    sent = [cdpws.decode_frame(data) for data in wire.sent]
+    sent = [cdp_ws.decode_frame(data) for data in wire.sent]
     assert json.loads(sent[0][2]) == {"id": 1, "method": "Page.enable", "params": {}}
     assert sent[1][1:3] == (10, b"hb")
     assert link.poll() == {"method": "Page.loadEventFired", "params": {}}  # read during the call, kept for poll
@@ -761,23 +761,23 @@ def test_a_call_answers_pings_joins_fragments_and_skips_what_is_not_json_until_i
 
 
 def test_a_target_that_closes_ends_the_read_and_closing_twice_is_harmless(monkeypatch):
-    from cockpitlib import cdpws
+    from cockpitlib import cdp_ws
 
     wire = _Wire()
     link = _connect(monkeypatch, wire)
-    wire.says(cdpws.encode_frame(b"", opcode=8, mask=False))
-    with pytest.raises(cdpws.Closed, match="closed the connection"):
+    wire.says(cdp_ws.encode_frame(b"", opcode=8, mask=False))
+    with pytest.raises(cdp_ws.Closed, match="closed the connection"):
         link.poll()
-    with pytest.raises(cdpws.Closed, match="closed the connection"):
+    with pytest.raises(cdp_ws.Closed, match="closed the connection"):
         link.poll()  # nothing more comes: the peer hung up
     link.close()
-    assert wire.closed and cdpws.decode_frame(wire.sent[-1])[1] == 8
+    assert wire.closed and cdp_ws.decode_frame(wire.sent[-1])[1] == 8
     gone = _Wire(broken=True)
     _connect(monkeypatch, gone).close()  # a socket already gone: no error
     assert gone.closed and gone.sent == []
 
 
-# ---------- standupnote ----------
+# ---------- standup_note ----------
 
 DAY = 1_800_000_000.0
 
@@ -803,17 +803,17 @@ def _records(monkeypatch, intents: dict) -> None:
 
 
 def test_a_stamp_that_is_no_time_and_a_record_that_is_no_json_read_as_nothing(tmp_path):
-    from cockpitlib import standupnote
+    from cockpitlib import standup_note
 
-    assert standupnote._epoch("last tuesday") == 0.0
-    assert standupnote._epoch("2027-01-15T08:00:00Z") == 1800000000.0
+    assert standup_note._epoch("last tuesday") == 0.0
+    assert standup_note._epoch("2027-01-15T08:00:00Z") == 1800000000.0
     (tmp_path / "torn.json").write_text("{", encoding="utf-8")
-    assert standupnote._read_json(str(tmp_path / "torn.json")) is None
-    assert standupnote._read_json(str(tmp_path / "absent.json")) is None
+    assert standup_note._read_json(str(tmp_path / "torn.json")) is None
+    assert standup_note._read_json(str(tmp_path / "absent.json")) is None
 
 
 def test_the_window_collects_bumps_tests_created_tickets_and_the_small_acts(env, monkeypatch):
-    from cockpitlib import standupnote
+    from cockpitlib import standup_note
     from cockpitlib.paths import qa
 
     pull = "https://forge.example.test/acme/api/pull/7"
@@ -854,7 +854,7 @@ def test_the_window_collects_bumps_tests_created_tickets_and_the_small_acts(env,
     )
     open(os.path.join(qa(), "ACME-1", "pr", "list.json"), "w", encoding="utf-8").write("[1, 2]")
     open(os.path.join(qa(), "ACME-1", "pr", "torn.json"), "w", encoding="utf-8").write("{")
-    acts = standupnote.collect(DAY, DAY + 3600, _pack())
+    acts = standup_note.collect(DAY, DAY + 3600, _pack())
     assert [(act["what"], act["url"]) for act in acts["BUMPS-2026W42"]["bumps"]] == [
         ("api#7", pull),
         ("jira-transition", ""),
@@ -874,7 +874,7 @@ def test_the_window_collects_bumps_tests_created_tickets_and_the_small_acts(env,
 
 
 def test_open_work_leaves_bumps_batches_and_ticketless_cards_out(env, monkeypatch):
-    from cockpitlib import kanban, prwatch, standupnote
+    from cockpitlib import kanban, pr_watch, standup_note
 
     _records(monkeypatch, {"BUMPS-2026W42": [], "ACME-1": [], "ACME-4": []})
     cards = [
@@ -886,21 +886,21 @@ def test_open_work_leaves_bumps_batches_and_ticketless_cards_out(env, monkeypatc
     monkeypatch.setattr(kanban, "board_cards", lambda slug, pack=None: cards)
     asked = []
     monkeypatch.setattr(
-        prwatch,
+        pr_watch,
         "prs_of",
         lambda ticket: asked.append(ticket) or ([{"repo": "api", "number": 4}] if ticket == "ACME-4" else []),
     )
-    found = standupnote.open_work(_pack())
+    found = standup_note.open_work(_pack())
     assert found == [
         {"ticket": "ACME-1", "flows": ["dev"], "prs": [], "last_card": "2027-01-15T09:00:00"},
         {"ticket": "ACME-4", "flows": [], "prs": [{"repo": "api", "number": 4}], "last_card": ""},
     ]
     assert asked == ["ACME-1", "ACME-4"]
-    assert standupnote.open_work({}) == []
+    assert standup_note.open_work({}) == []
 
 
 def test_only_touched_unfinished_tickets_with_an_open_pr_wait_on_a_colleague():
-    from cockpitlib import standupnote
+    from cockpitlib import standup_note
 
     open_ = [
         {
@@ -914,7 +914,7 @@ def test_only_touched_unfinished_tickets_with_an_open_pr_wait_on_a_colleague():
         {"ticket": "ACME-2", "flows": ["dev"], "prs": [{"repo": "api", "number": 3}]},
         {"ticket": "ACME-3", "flows": ["dev"], "prs": [{"repo": "api", "number": 4}]},
     ]
-    waits = standupnote.waiting(open_, {"ACME-3": " Done "}, touched={"ACME-1", "ACME-3"})
+    waits = standup_note.waiting(open_, {"ACME-3": " Done "}, touched={"ACME-1", "ACME-3"})
     assert waits == {
         "ACME-1": [
             {"kind": "Review", "what": "api#2 waiting for a review approval", "url": "https://forge.example.test/2"}
@@ -923,15 +923,15 @@ def test_only_touched_unfinished_tickets_with_an_open_pr_wait_on_a_colleague():
 
 
 def test_statuses_come_from_a_tracker_that_answers_and_are_empty_from_one_that_cannot(monkeypatch):
-    from cockpitlib import standupnote, tracker
+    from cockpitlib import standup_note, tracker
 
     def down(pack, dry_run=False):
         raise RuntimeError("no credentials")
 
     monkeypatch.setattr(tracker, "tracker_for", down)
-    assert standupnote._statuses({}, ["ACME-1"]) == {}
+    assert standup_note._statuses({}, ["ACME-1"]) == {}
     monkeypatch.setattr(tracker, "tracker_for", lambda pack, dry_run=False: object())
-    assert standupnote._statuses({}, ["ACME-1"]) == {}
+    assert standup_note._statuses({}, ["ACME-1"]) == {}
 
     class Reader:
         asked = []
@@ -943,12 +943,12 @@ def test_statuses_come_from_a_tracker_that_answers_and_are_empty_from_one_that_c
             return "In Review"
 
     monkeypatch.setattr(tracker, "tracker_for", lambda pack, dry_run=False: Reader())
-    assert standupnote._statuses({}, ["ACME-1", "ACME-2", "BUMPS-2026W42"]) == {"ACME-1": "In Review"}
+    assert standup_note._statuses({}, ["ACME-1", "ACME-2", "BUMPS-2026W42"]) == {"ACME-1": "In Review"}
     assert Reader.asked == ["ACME-1", "ACME-2"]
 
 
 def test_the_draft_falls_back_to_the_titles_it_already_has_when_the_tracker_is_down(env, monkeypatch):
-    from cockpitlib import kanban, standupnote, tracker
+    from cockpitlib import kanban, standup_note, tracker
 
     _records(
         monkeypatch,
@@ -969,7 +969,7 @@ def test_the_draft_falls_back_to_the_titles_it_already_has_when_the_tracker_is_d
 
     monkeypatch.setattr(tracker, "titles", titles)
     monkeypatch.setattr(tracker, "tracker_for", lambda pack, dry_run=False: object())
-    made = standupnote.draft(_pack(), DAY, DAY + 3600)
+    made = standup_note.draft(_pack(), DAY, DAY + 3600)
     assert asked == [True, False] and made["titles"] == {"ACME-1": "Contact is saved blank"} and made["statuses"] == {}
     assert (
         '"Contact is saved blank"' in made["markdown"] and "PR opened (api#5)" in made["slack"] and made["items"] == 1
@@ -1112,87 +1112,87 @@ def test_a_folder_that_will_not_go_is_kept_with_the_reason(env, monkeypatch):
     )
 
 
-# ---------- selfupdate ----------
+# ---------- self_update ----------
 
 
 def test_a_git_that_hangs_or_fails_is_a_cockpit_error_in_its_own_words(monkeypatch):
-    from cockpitlib import selfupdate
+    from cockpitlib import self_update
 
     def hangs(argv, **kwargs):
         raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
 
-    monkeypatch.setattr(selfupdate.subprocess, "run", hangs)
+    monkeypatch.setattr(self_update.subprocess, "run", hangs)
     with pytest.raises(CockpitError, match="git fetch timed out"):
-        selfupdate._git("/plugin", "fetch", "-q", "origin")
+        self_update._git("/plugin", "fetch", "-q", "origin")
     monkeypatch.setattr(
-        selfupdate, "_git", lambda root, *args, **kwargs: _done(128, err="fatal: bad revision 'HEAD'\n")
+        self_update, "_git", lambda root, *args, **kwargs: _done(128, err="fatal: bad revision 'HEAD'\n")
     )
     with pytest.raises(CockpitError, match="fatal: bad revision 'HEAD'"):
-        selfupdate._out("/plugin", "rev-parse", "HEAD")
-    monkeypatch.setattr(selfupdate, "_git", lambda root, *args, **kwargs: _done(1))
+        self_update._out("/plugin", "rev-parse", "HEAD")
+    monkeypatch.setattr(self_update, "_git", lambda root, *args, **kwargs: _done(1))
     with pytest.raises(CockpitError, match="git rev-parse failed"):
-        selfupdate._out("/plugin", "rev-parse", "HEAD")
+        self_update._out("/plugin", "rev-parse", "HEAD")
 
 
 def test_the_branch_to_follow_is_origins_default_when_the_checkout_has_no_upstream(monkeypatch):
-    from cockpitlib import selfupdate
+    from cockpitlib import self_update
 
     answers = {}
-    monkeypatch.setattr(selfupdate, "_git", lambda root, *args, **kwargs: answers.get(args[0], _done(1)))
+    monkeypatch.setattr(self_update, "_git", lambda root, *args, **kwargs: answers.get(args[0], _done(1)))
     answers["symbolic-ref"] = _done(0, "refs/remotes/origin/main\n")
-    assert selfupdate.remote_branch("/plugin") == "main"
+    assert self_update.remote_branch("/plugin") == "main"
     answers["symbolic-ref"] = _done(1)
     answers["ls-remote"] = _done(0, "0a1b2c3\tHEAD\n")
-    assert selfupdate.remote_branch("/plugin") == "master"
+    assert self_update.remote_branch("/plugin") == "master"
 
 
 def test_the_branch_to_follow_is_read_from_the_remote_when_no_local_ref_names_it(monkeypatch):
-    from cockpitlib import selfupdate
+    from cockpitlib import self_update
 
     answers = {"ls-remote": _done(0, "ref: refs/heads/trunk\tHEAD\n0a1b2c3\tHEAD\n")}
-    monkeypatch.setattr(selfupdate, "_git", lambda root, *args, **kwargs: answers.get(args[0], _done(1)))
-    assert selfupdate.remote_branch("/plugin") == "trunk"
+    monkeypatch.setattr(self_update, "_git", lambda root, *args, **kwargs: answers.get(args[0], _done(1)))
+    assert self_update.remote_branch("/plugin") == "trunk"
 
 
 def test_a_folder_that_is_no_checkout_has_a_status_that_says_so_and_cannot_be_updated(env, tmp_path):
-    from cockpitlib import selfupdate
+    from cockpitlib import self_update
 
-    seen = selfupdate.status(str(tmp_path))
+    seen = self_update.status(str(tmp_path))
     assert seen["installed"] is None and seen["error"] == f"{tmp_path} is not a git checkout"
     with pytest.raises(CockpitError, match="is not a git checkout"):
-        selfupdate.apply(str(tmp_path))
+        self_update.apply(str(tmp_path))
 
 
 def test_the_hourly_check_and_the_inbox_row_never_fail_on_a_checkout_git_cannot_read(env, monkeypatch):
-    from cockpitlib import selfupdate
+    from cockpitlib import self_update
 
     def broken(root="", now=None):
         raise CockpitError("fatal: not a git repository")
 
-    monkeypatch.setattr(selfupdate, "check", broken)
-    assert selfupdate.check_if_due("/plugin", now=1000.0) == "check skipped: fatal: not a git repository"
-    selfupdate._write_check({"behind": 2, "short": "0a1b2c3", "checked_at": 1000.0})
+    monkeypatch.setattr(self_update, "check", broken)
+    assert self_update.check_if_due("/plugin", now=1000.0) == "check skipped: fatal: not a git repository"
+    self_update._write_check({"behind": 2, "short": "0a1b2c3", "checked_at": 1000.0})
 
     def unreadable(root, *args):
         raise CockpitError("fatal: not a git repository")
 
-    monkeypatch.setattr(selfupdate, "_out", unreadable)
-    assert selfupdate.inbox_row() == {}
+    monkeypatch.setattr(self_update, "_out", unreadable)
+    assert self_update.inbox_row() == {}
 
 
 def test_the_gateway_restart_is_started_detached(monkeypatch):
-    from cockpitlib import selfupdate
+    from cockpitlib import self_update
 
     started = []
-    monkeypatch.setattr(selfupdate.subprocess, "Popen", lambda argv, **kwargs: started.append((argv, kwargs)))
-    selfupdate._spawn(["/usr/bin/hermes", "gateway", "restart"])
+    monkeypatch.setattr(self_update.subprocess, "Popen", lambda argv, **kwargs: started.append((argv, kwargs)))
+    self_update._spawn(["/usr/bin/hermes", "gateway", "restart"])
     argv, kwargs = started[0]
     assert argv == ["/usr/bin/hermes", "gateway", "restart"] and kwargs["start_new_session"] is True
     assert kwargs["stdin"] == kwargs["stdout"] == kwargs["stderr"] == subprocess.DEVNULL
 
 
 def test_hermes_install_record_is_best_effort(monkeypatch):
-    from cockpitlib import hermesrt, selfupdate
+    from cockpitlib import hermes_runtime, self_update
 
     answer = {}
 
@@ -1201,26 +1201,26 @@ def test_hermes_install_record_is_best_effort(monkeypatch):
             raise answer["results"]
         return answer
 
-    monkeypatch.setattr(hermesrt, "run_helper", helper)
+    monkeypatch.setattr(hermes_runtime, "run_helper", helper)
     answer["results"] = RuntimeError("the helper did not start")
-    assert selfupdate._record_hermes_revision("cockpit", "0a1b2c3") == "the helper did not start"
+    assert self_update._record_hermes_revision("cockpit", "0a1b2c3") == "the helper did not start"
     answer["results"] = [True]
-    assert selfupdate._record_hermes_revision("cockpit", "0a1b2c3") == ""
+    assert self_update._record_hermes_revision("cockpit", "0a1b2c3") == ""
     answer["results"] = [{"error": "unknown plugin"}]
-    assert selfupdate._record_hermes_revision("cockpit", "0a1b2c3") == "unknown plugin"
+    assert self_update._record_hermes_revision("cockpit", "0a1b2c3") == "unknown plugin"
 
 
 def test_an_update_stops_at_a_fetch_that_fails_and_at_a_history_that_diverged(env, tmp_path, monkeypatch):
-    from cockpitlib import selfupdate
+    from cockpitlib import self_update
     from tests.test_selfupdate import _git, _plugin_pair
 
     plugin, advance = _plugin_pair(tmp_path)
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", plugin)
-    monkeypatch.setattr(selfupdate, "_record_hermes_revision", lambda name, revision: "")
+    monkeypatch.setattr(self_update, "_record_hermes_revision", lambda name, revision: "")
     # the update lands, but no hermes is on the path to restart the gateway with
-    monkeypatch.setattr(selfupdate.shutil, "which", lambda name: None)
+    monkeypatch.setattr(self_update.shutil, "which", lambda name: None)
     newest = advance()
-    done = selfupdate.apply(plugin, restart=True)
+    done = self_update.apply(plugin, restart=True)
     assert done["changed"] is True and done["to"] == newest[:7] and done["restart"] == "hermes not found"
     assert "gateway restart requested" not in done["out"]
     # a local commit origin does not have, then origin moves on: not a fast-forward
@@ -1230,11 +1230,11 @@ def test_an_update_stops_at_a_fetch_that_fails_and_at_a_history_that_diverged(en
     head = _git(plugin, "rev-parse", "HEAD")
     advance(message="third")
     with pytest.raises(CockpitError, match="not a fast-forward"):
-        selfupdate.apply(plugin, restart=False)
+        self_update.apply(plugin, restart=False)
     assert _git(plugin, "rev-parse", "HEAD") == head
     _git(plugin, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
     with pytest.raises(CockpitError, match="gone.git"):
-        selfupdate.apply(plugin, restart=False)
+        self_update.apply(plugin, restart=False)
     assert _git(plugin, "rev-parse", "HEAD") == head
 
 
@@ -1385,11 +1385,11 @@ def test_who_parked_a_card_is_read_from_its_run_when_its_event_is_torn_or_absent
 
 
 def test_plan_windows_skip_an_answer_that_names_no_provider(env, monkeypatch):
-    from cockpitlib import hermesrt, usage
+    from cockpitlib import hermes_runtime, usage
 
     monkeypatch.setattr(usage, "providers_in_use", lambda pack: {"fixture-a"})
     monkeypatch.setattr(
-        hermesrt,
+        hermes_runtime,
         "run_helper",
         lambda name, request: {
             "results": [
@@ -1478,14 +1478,14 @@ def test_the_vault_list_falls_back_to_its_default_names_when_the_pack_cannot_be_
 
 
 def test_the_human_page_gets_no_secret_when_neither_the_pack_nor_a_seat_store_answers(env, monkeypatch):
-    from cockpitlib import lanevault, pack, vault
+    from cockpitlib import lane_vault, pack, vault
 
     monkeypatch.setattr(vault, "_previous", lambda origin, email, scope="": None)
 
     def closed(pack, origin, email):
         raise CockpitError("no seat store holds that login")
 
-    monkeypatch.setattr(lanevault, "secret_for", closed)
+    monkeypatch.setattr(lane_vault, "secret_for", closed)
     assert vault.human_secret("https://app.example.test", "qa@example.test") == ""
     assert vault.human_secret("https://app.example.test", "qa@example.test", pack=_pack()) == ""
 
@@ -1494,7 +1494,7 @@ def test_the_human_page_gets_no_secret_when_neither_the_pack_nor_a_seat_store_an
 
     monkeypatch.setattr(pack, "load", unreadable)
     monkeypatch.setattr(
-        lanevault, "secret_for", lambda pack, origin, email: pytest.fail("no pack, no seat store to ask")
+        lane_vault, "secret_for", lambda pack, origin, email: pytest.fail("no pack, no seat store to ask")
     )
     assert vault.human_secret("https://app.example.test", "qa@example.test") == ""
 
@@ -1503,11 +1503,11 @@ def test_the_human_page_gets_no_secret_when_neither_the_pack_nor_a_seat_store_an
 
 
 def test_a_login_file_without_an_access_token_is_no_login(monkeypatch, tmp_path):
-    from cockpitlib import planwindows
+    from cockpitlib import plan_windows
 
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     (tmp_path / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"expiresAt": 1}}), encoding="utf-8")
-    read = planwindows.read(fetch=lambda url, headers, timeout: pytest.fail("nothing is asked without a login"))
+    read = plan_windows.read(fetch=lambda url, headers, timeout: pytest.fail("nothing is asked without a login"))
     assert read == {"windows": [], "error": "no subscription login on this machine (no access token)"}
 
 
@@ -1515,7 +1515,7 @@ def test_the_fetch_answers_json_and_names_what_went_wrong_without_the_request(mo
     import urllib.error
     import urllib.request
 
-    from cockpitlib import planwindows
+    from cockpitlib import plan_windows
 
     answer = {}
 
@@ -1537,29 +1537,31 @@ def test_the_fetch_answers_json_and_names_what_went_wrong_without_the_request(mo
 
     monkeypatch.setattr(urllib.request, "urlopen", opened)
     answer["body"] = b'{"five_hour": {"utilization": 12}}'
-    assert planwindows._fetch(planwindows.URL, {"Accept": "application/json"}, 5) == {"five_hour": {"utilization": 12}}
-    assert answer["request"].get_method() == "GET" and answer["request"].full_url == planwindows.URL
-    answer["body"] = urllib.error.HTTPError(planwindows.URL, 401, "Unauthorized", {}, None)
-    with pytest.raises(planwindows.ReadError, match="^HTTP 401$"):
-        planwindows._fetch(planwindows.URL, {}, 5)
+    assert plan_windows._fetch(plan_windows.URL, {"Accept": "application/json"}, 5) == {
+        "five_hour": {"utilization": 12}
+    }
+    assert answer["request"].get_method() == "GET" and answer["request"].full_url == plan_windows.URL
+    answer["body"] = urllib.error.HTTPError(plan_windows.URL, 401, "Unauthorized", {}, None)
+    with pytest.raises(plan_windows.ReadError, match="^HTTP 401$"):
+        plan_windows._fetch(plan_windows.URL, {}, 5)
     answer["body"] = urllib.error.URLError("connection refused")
-    with pytest.raises(planwindows.ReadError, match="^URLError: connection refused$"):
-        planwindows._fetch(planwindows.URL, {}, 5)
+    with pytest.raises(plan_windows.ReadError, match="^URLError: connection refused$"):
+        plan_windows._fetch(plan_windows.URL, {}, 5)
     answer["body"] = b"<html>busy</html>"
-    with pytest.raises(planwindows.ReadError, match="^JSONDecodeError$"):
-        planwindows._fetch(planwindows.URL, {}, 5)
+    with pytest.raises(plan_windows.ReadError, match="^JSONDecodeError$"):
+        plan_windows._fetch(plan_windows.URL, {}, 5)
 
 
 def test_a_limit_without_a_number_is_left_out_and_a_reset_that_is_no_time_reads_as_none():
-    from cockpitlib import planwindows
+    from cockpitlib import plan_windows
 
     assert (
-        planwindows._percent(True) is None
-        and planwindows._percent("12") is None
-        and planwindows._percent(float("nan")) is None
+        plan_windows._percent(True) is None
+        and plan_windows._percent("12") is None
+        and plan_windows._percent(float("nan")) is None
     )
-    assert planwindows._stamp("next week") is None and planwindows._stamp(1800000000) is None
-    found = planwindows.windows_of(
+    assert plan_windows._stamp("next week") is None and plan_windows._stamp(1800000000) is None
+    found = plan_windows.windows_of(
         {
             "limits": [
                 {"kind": "session", "percent": "n/a"},
@@ -1625,48 +1627,48 @@ def test_a_connector_child_that_fails_is_reported_in_its_own_words(monkeypatch):
     assert connector.call("jira", "GET_ISSUE", {}) == {"key": "ACME-1"}
 
 
-# ---------- browsercard ----------
+# ---------- browser_card ----------
 
 
 def test_the_test_kinds_are_the_standard_ones_when_the_packs_modes_cannot_be_read(monkeypatch):
-    from cockpitlib import browsercard, registry
+    from cockpitlib import browser_card, registry
 
     def unreadable(pack=None):
         raise RuntimeError("no kickoff modes")
 
     monkeypatch.setattr(registry, "kickoff_modes", unreadable)
-    assert browsercard._test_kinds({}) == ("test", "test-kickoff")
+    assert browser_card._test_kinds({}) == ("test", "test-kickoff")
 
 
 def test_a_plan_card_is_never_its_own_run_card():
-    from cockpitlib import browsercard
+    from cockpitlib import browser_card
 
-    assert browsercard._run_card_external({}, "board", "card-1", "ACME-1", "card-1") is False
-    assert browsercard._run_card_external({}, "board", "", "ACME-1", "card-1") is False
+    assert browser_card._run_card_external({}, "board", "card-1", "ACME-1", "card-1") is False
+    assert browser_card._run_card_external({}, "board", "", "ACME-1", "card-1") is False
 
 
 def test_a_process_whose_card_cannot_be_told_runs_no_card(monkeypatch):
-    from cockpitlib import browsercard, skilllog
+    from cockpitlib import browser_card, skill_log
 
     def unknown(env=None):
         raise RuntimeError("no pack to read the board from")
 
-    monkeypatch.setattr(skilllog, "current_card", unknown)
-    assert browsercard.current({}) == {}
-    assert browsercard.run_card_for_plan({}, "ACME-1") == ""
+    monkeypatch.setattr(skill_log, "current_card", unknown)
+    assert browser_card.current({}) == {}
+    assert browser_card.run_card_for_plan({}, "ACME-1") == ""
 
 
 def test_a_loan_to_another_ticket_is_not_this_tickets(env):
-    from cockpitlib import browsercard
+    from cockpitlib import browser_card
     from cockpitlib.paths import watch_dir
 
     os.makedirs(watch_dir(), exist_ok=True)
-    assert browsercard.loan_refusal(_pack(), "ACME-1") == "the external browser is not lent to a ticket"
+    assert browser_card.loan_refusal(_pack(), "ACME-1") == "the external browser is not lent to a ticket"
     json.dump(
         {"ticket": "ACME-2", "at": time.time(), "until": time.time() + 3600},
         open(os.path.join(watch_dir(), "shared-chrome.json"), "w", encoding="utf-8"),
     )
-    assert browsercard.loan_refusal(_pack(), "ACME-1") == "the external browser is lent to another ticket"
+    assert browser_card.loan_refusal(_pack(), "ACME-1") == "the external browser is lent to another ticket"
 
 
 def test_the_human_who_records_has_no_card_and_no_board_to_be_checked_against(monkeypatch):

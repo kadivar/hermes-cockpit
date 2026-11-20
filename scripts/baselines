@@ -30,8 +30,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COMPLEXITY, TYPES = "tests/contract/complexity.json", "tests/contract/type-errors.json"
 LIMITS = {"complexity": 15, "lines": 80}
 # the code that runs: the kernel, the routes, what runs inside Hermes, the hooks, the scripts and the entry points
-MEASURED = ("kernel/cockpitlib", "dashboard", "hermes_side", "hooks", "scripts", "bin", "__init__.py")
-TYPED = ("kernel/cockpitlib", "dashboard/cockpit", "hermes_side", "hooks", "scripts")
+MEASURED = ("kernel/cockpitlib", "dashboard", "hermes_bridge", "hooks", "scripts", "bin", "__init__.py")
+TYPED = ("kernel/cockpitlib", "dashboard/cockpit", "hermes_bridge", "hooks", "scripts")
 NO_MYPY = 3
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 SCOPES = (*FUNCTIONS, ast.ClassDef, ast.Lambda)

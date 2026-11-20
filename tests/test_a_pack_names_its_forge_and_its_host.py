@@ -9,7 +9,7 @@ import os
 import pytest
 import yaml
 
-from cockpitlib import egress, forges, packkeys
+from cockpitlib import egress, forges, pack_keys
 from cockpitlib.errors import PackError
 from cockpitlib.forges.github import GitHubForge
 from cockpitlib.pack import load
@@ -115,7 +115,7 @@ def test_the_fence_keeps_the_built_in_hosts_for_a_pack_whose_forge_it_cannot_mak
 
 
 def test_the_registry_knows_both_keys_and_their_defaults():
-    assert packkeys.default_of(packkeys.find("forge.kind")) == forges.DEFAULT == "github"
-    assert packkeys.default_of(packkeys.find("forge.host")) == "github.com"
-    assert set(packkeys.find("forge.kind")["enum"]) == set(forges.KINDS)
+    assert pack_keys.default_of(pack_keys.find("forge.kind")) == forges.DEFAULT == "github"
+    assert pack_keys.default_of(pack_keys.find("forge.host")) == "github.com"
+    assert set(pack_keys.find("forge.kind")["enum"]) == set(forges.KINDS)
     assert json.dumps(sorted(forges.KINDS))

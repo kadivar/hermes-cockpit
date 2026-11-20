@@ -4,7 +4,7 @@
 
 import pytest
 
-from cockpitlib import gate, gitpush
+from cockpitlib import gate, git_push
 from cockpitlib.errors import CockpitError
 
 PACK = {"base_branch": "rc", "repos": {"repos": [{"name": "api"}]}}
@@ -38,9 +38,9 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(gate, "all_intents", lambda ticket=None: state["rows"])
     monkeypatch.setattr(gate, "load", lambda iid: next(row for row in state["rows"] if row["id"] == iid))
     monkeypatch.setattr(gate, "log", state["lines"].append)
-    monkeypatch.setattr(gitpush, "checkout", lambda pack, ticket, repo: f"/wt/{ticket}/{repo}")
-    monkeypatch.setattr(gitpush, "remote_tip", lambda folder, branch: "a" * 40 if branch in state["remote"] else "")
-    monkeypatch.setattr(gitpush, "publish_name", lambda pack, repo, branch: branch)
+    monkeypatch.setattr(git_push, "checkout", lambda pack, ticket, repo: f"/wt/{ticket}/{repo}")
+    monkeypatch.setattr(git_push, "remote_tip", lambda folder, branch: "a" * 40 if branch in state["remote"] else "")
+    monkeypatch.setattr(git_push, "publish_name", lambda pack, repo, branch: branch)
 
     def returned(pack, iid, instruction, chain=True, actor="human", **_more):
         state["returned"].append((iid, chain, actor, instruction))

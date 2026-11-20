@@ -10,7 +10,7 @@ import time
 import pytest
 
 from cockpitlib import cli
-from cockpitlib import livecli as L
+from cockpitlib import live_cli as L
 
 
 @pytest.fixture

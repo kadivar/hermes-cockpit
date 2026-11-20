@@ -1048,7 +1048,7 @@ def test_a_test_results_comment_leaves_only_when_the_rows_agree_with_its_banner(
     from cockpitlib.outbox import create, endorse
     from cockpitlib.paths import qa
     from cockpitlib.publish import execute
-    from cockpitlib.testflow import next_run_dir, post_problems
+    from cockpitlib.test_flow import next_run_dir, post_problems
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -1677,7 +1677,7 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
 def test_a_push_refuses_a_branch_or_remote_it_cannot_trust(env, pack_file, monkeypatch, capsys):
     import subprocess
 
-    from cockpitlib.gitpush import push, rebase_proof, remote_tip
+    from cockpitlib.git_push import push, rebase_proof, remote_tip
     from cockpitlib.intents import check_payload
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute

@@ -9,18 +9,18 @@ import os
 
 import pytest
 
-from cockpitlib import packkeys, selfupdate
+from cockpitlib import pack_keys, self_update
 from cockpitlib.pack import load
-from cockpitlib.packeffective import rows_of
+from cockpitlib.pack_effective import rows_of
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
 
 
 def test_the_declared_keys_are_read_as_the_pre_flight_reads_them():
-    declared = selfupdate._declared(ROOT)
+    declared = self_update._declared(ROOT)
     assert declared == sorted(set(declared)) != []
-    assert json.load(open(os.path.join(ROOT, selfupdate.CHANGES_FILE), encoding="utf-8")) == {
+    assert json.load(open(os.path.join(ROOT, self_update.CHANGES_FILE), encoding="utf-8")) == {
         "effective_changes": declared
     }
 
@@ -28,13 +28,13 @@ def test_the_declared_keys_are_read_as_the_pre_flight_reads_them():
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_declared_key_is_a_new_row_that_a_default_fills(pack_file):
     rows = rows_of(load(pack_file))
-    for name in selfupdate._declared(ROOT):
-        assert packkeys.find(name) is not None, f"{name} is no registry key"
+    for name in self_update._declared(ROOT):
+        assert pack_keys.find(name) is not None, f"{name} is no registry key"
         under = {key: row for key, row in rows.items() if key == name or key.startswith(name + ".")}
         assert under, name
         for key, row in under.items():
-            entry = packkeys.find(key)
+            entry = pack_keys.find(key)
             assert row["source"] == "default" and row["registered"], (
                 f"{key}: a fixture pack sets it, so it is no new row"
             )
-            assert row["value"] == (packkeys.default_of(entry) if "default" in entry else None), key
+            assert row["value"] == (pack_keys.default_of(entry) if "default" in entry else None), key

@@ -16,7 +16,7 @@ import time
 
 from .chat import end_chat
 from .errors import CockpitError, Conflict
-from .gh import ForgeError
+from .gh_cli import ForgeError
 from .halt import clear, write
 from .intents import check_ticket, ticket_folder
 from .kanban import (
@@ -290,13 +290,13 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if text.lower().startswith("block") and (
             tester_card or ": test" in str(row["title"] if "title" in row.keys() else "")
         ):
-            from .testflow import accept_block
+            from .test_flow import accept_block
 
             accept_block(text)
             _logout_ticket(pack, row["title"] if "title" in row.keys() else "")
         # A go with changes on a tester's card lifts a test rule, and one that names a path reads it back: both restate
         # first. Any other go with changes (intake's plan, a patch plan) is the human's instruction, commented and resumed.
-        from .testflow import named_path
+        from .test_flow import named_path
 
         lifted = (
             text.lower().startswith("go with changes")
@@ -305,7 +305,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         )
         restated = False
         if lifted:
-            from .testflow import require_restatement
+            from .test_flow import require_restatement
 
             require_restatement(text, text)
         if text.lower().startswith("complete") and "title" in row.keys():
@@ -329,7 +329,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                 if str(assignee_now).startswith("worker"):
                     from .kanban import skills_of
                     from .outbox import extra_skills
-                    from .skilllog import loaded
+                    from .skill_log import loaded
 
                     carried = skills_of(row["skills"]) if "skills" in row.keys() else []
                     if len(extra_skills(pack, "worker", loaded(ticket, str(assignee_now)), carried)) > 1:
@@ -344,7 +344,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         ).startswith("tester"):
             # a plain go accepts a run: only a finished one ("go without screenshots" waives only the missing screenshots)
             from .kanban import block_reason, ticket_of
-            from .testflow import run_not_ready
+            from .test_flow import run_not_ready
 
             still = run_not_ready(
                 pack,
@@ -370,7 +370,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                     _release_waiting_reviewer(connection, finished)
         if lifted:
             from .lend import note_block, request_line
-            from .testflow import expected_read, lane_reaches, named_path
+            from .test_flow import expected_read, lane_reaches, named_path
 
             target = named_path(text)
             if not lane_reaches(pack, target):
@@ -426,7 +426,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         standalone = kind in ("test", "test-kickoff") if kind else (": test" in title and ": tester" not in title)
         if ticket and standalone and text.strip() == "go":
             from .kanban import block_reason
-            from .testflow import plain_go
+            from .test_flow import plain_go
 
             offered = "plan ready" in block_reason(connection, card_id).lower()  # the tester's "Test plan ready … go?"
             kickoff = kind == "test-kickoff" or "test kickoff" in title or offered
@@ -440,7 +440,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                 if not done_rows_developed(pack):
                     published = create(pack, ticket, "ticket-done", card_id, "test run finished", {})["id"]
         if ticket:
-            from .testflow import rerun_rows
+            from .test_flow import rerun_rows
 
             rerun = rerun_rows(text)
             assignee = row["assignee"] if "assignee" in row.keys() else ""
@@ -500,7 +500,7 @@ def fail_login(pack, card: str, reason: str) -> dict:
 
 def _results_path(ticket: str) -> str:
     """The ticket's own results file, by the bound pack's name for it."""
-    from .testflow import bound, results_file
+    from .test_flow import bound, results_file
 
     return qa_of(ticket, results_file(bound()))
 
@@ -627,7 +627,7 @@ def _require_test_table(ticket: str) -> None:
         raise CockpitError("missing plan row " + ",".join(missing))
     path = _results_path(ticket)
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
-    from .testflow import results_still_open
+    from .test_flow import results_still_open
 
     bare = [line for line in text.splitlines() if ("✅" in line or "❌" in line) and ".png" not in line]
     if bare or ".png" not in text or results_still_open(text):
@@ -645,7 +645,7 @@ def start_manual_plan(pack, ticket: str) -> dict:
 
     refuse(ticket)
     tester_slot(pack, ticket)
-    from .gates import run_gates
+    from .repo_gates import run_gates
 
     code, lines = run_gates(pack, ticket=ticket)
     if code != 0:
@@ -691,7 +691,7 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     from .halt import refuse
 
     refuse(ticket)
-    from .localrefs import find_local_refs
+    from .local_refs import find_local_refs
 
     hits = find_local_refs(body or "", pack)
     if hits:
@@ -703,7 +703,7 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     folder = qa_of(ticket)
     os.makedirs(folder, exist_ok=True)
     write_text(os.path.join(folder, "test-kickoff.md"), body or "")
-    from .testflow import rows_from_plan
+    from .test_flow import rows_from_plan
 
     rows = rows_from_plan(body or "")
     if any(row.get("human") for row in rows):
@@ -720,7 +720,7 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
         ticket=ticket,
         pack=pack,
     )
-    from .browsercard import run_card_for_plan
+    from .browser_card import run_card_for_plan
 
     run_card = run_card_for_plan(pack, ticket)
     if run_card:
@@ -781,11 +781,11 @@ def developed(pack, ticket: str) -> bool:
 def attach_evidence(pack, ticket: str) -> list:
     """Store public evidence links on the tracker comment. A local path is refused."""
     from .intents import all_intents, save
-    from .localrefs import find_local_refs
+    from .local_refs import find_local_refs
 
     origin = _public_origin(pack)
     links = []
-    from .testflow import evidence_dir
+    from .test_flow import evidence_dir
 
     shots = qa_of(ticket, evidence_dir(pack))
     if os.path.isdir(shots):
@@ -907,7 +907,7 @@ def _slots_holding(ticket: str) -> list:
 
 def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
     """Prepare human-only rows last, after the ticket's slot has logged out."""
-    from .testflow import order_human_rows
+    from .test_flow import order_human_rows
     from .vault import logout
 
     matched = _slots_holding(ticket)
@@ -925,7 +925,7 @@ def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
 
 def run_listed(ticket: str, request: str, pack=None) -> str:
     """A scripted write runs only when the accepted plan lists that one line."""
-    from .testflow import scripted_line
+    from .test_flow import scripted_line
 
     if not _plan_accepted(ticket):
         raise CockpitError("the plan is not accepted")
@@ -939,7 +939,7 @@ def open_test_rows(ticket: str) -> None:
     folder = qa_of(ticket)
     path = _results_path(ticket)
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
-    from .testflow import results_still_open
+    from .test_flow import results_still_open
 
     if results_still_open(text):
         raise CockpitError("review waits for open rows")
@@ -1093,7 +1093,7 @@ def halt_ticket(pack, ticket, note="") -> list:
         lines.append(f"held {intent['id']}")
     for slot in free_ticket_slots(pack, ticket):
         lines.append(f"reclaimed slot {slot}")
-    from .gates import stop_gate
+    from .repo_gates import stop_gate
 
     stopped = stop_gate(ticket)
     if stopped:
@@ -1222,10 +1222,10 @@ def _retire_done_rows(pack, ticket: str, card: str, kind: str) -> list:
     """A reopen or a rework ends the wait for the human's "done" ack: every ticket-done of the ticket still pending or
     acknowledged moves to `reopened` (the state the intents table already had for it, which nothing set), so its Inbox row
     leaves with the work that reopened it. The PR watch writes a fresh row once the reopened work is merged and nothing is
-    open (prwatch._covered reads a reopened row as covering nothing)."""
+    open (pr_watch._covered reads a reopened row as covering nothing)."""
     from .intents import advance, all_intents, save
     from .store import log
-    from .timeutil import iso
+    from .time_util import iso
 
     moved = []
     for intent in all_intents(ticket):
@@ -1531,7 +1531,7 @@ def describe_ticket(pack, ticket) -> dict:
     plan = os.path.join(folder, "plan.md")
     sections = []
     if os.path.isdir(folder):
-        from .testflow import run_folders
+        from .test_flow import run_folders
 
         runs = run_folders(pack, folder)
         for dirpath, _dirs, files in os.walk(folder):
@@ -1582,7 +1582,7 @@ def fetch_ref(pack, repo_name, branch, ticket="") -> dict:
             folder = candidate
     if not folder:
         folder = repo_source(pack, repo_name)
-    from .gitpush import repo_branch
+    from .git_push import repo_branch
 
     ref = branch or repo_branch(pack, repo_name)
     remotes = _git(folder, ["remote"]).stdout.split()
@@ -1981,7 +1981,7 @@ def _anchor_hit(pattern, filename) -> bool:
 
 
 def attribute(pack, repo_name, files) -> list:
-    from .mapbuild import compiled_tree
+    from .map_build import compiled_tree
 
     tree = compiled_tree(pack) or {"nodes": []}
     found = []
@@ -2261,7 +2261,7 @@ def diff_repo(source, paths) -> dict:
 
 
 def node_diff(pack, node_id, days=7) -> dict:
-    from .mapbuild import compiled_tree
+    from .map_build import compiled_tree
 
     tree = compiled_tree(pack) or {"nodes": []}
     node = next((item for item in tree.get("nodes") or [] if item["id"] == node_id), None)
@@ -2315,7 +2315,7 @@ def acknowledge_closed(pack) -> list:
 
 
 def pr_state(ticket, repo, number) -> dict:
-    from .recordwrite import with_checked
+    from .record_write import with_checked
 
     path = _pr_path(ticket, repo, number)
     return with_checked("pr", path, _read(path)) or {"ticket": ticket, "repo": repo, "number": number, "comments": []}
@@ -2366,7 +2366,7 @@ def checkout_diff(pack, ticket: str, repo: str) -> str:
         folder = _checkout(ticket, repo, pack)
     except CockpitError:
         return ""
-    from .gitpush import repo_branch
+    from .git_push import repo_branch
 
     base = repo_branch(pack, repo)
     probe = subprocess.run(
@@ -2382,7 +2382,7 @@ def checkout_diff(pack, ticket: str, repo: str) -> str:
 def mark_pr_seen(ticket, repo, number) -> dict:
     if not ticket or not repo or not number:
         raise CockpitError("bad ticket/repo/number")
-    from .prwatch import seen
+    from .pr_watch import seen
 
     seen(ticket, repo, number)
     return {"ok": True, "ticket": ticket, "repo": repo, "number": number, "out": "seen"}
@@ -2498,8 +2498,8 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
         pack=pack,
         repos=[repo],
     )
-    from .prwatch import seen, treated
-    from .timeutil import iso
+    from .pr_watch import seen, treated
+    from .time_util import iso
 
     if state.get("new"):
         seen(ticket, repo, number)
@@ -2534,7 +2534,7 @@ def _at_its_plan(pack, card: str) -> bool:
     """A treat card still at its plan: blocked for the human, nothing of it in the outbox, no plan ok said."""
     from .intents import all_intents
     from .kanban import board_cards
-    from .plangate import said_ok
+    from .plan_gate import said_ok
 
     if next((row["status"] for row in board_cards(pack["board"]) if row["id"] == card), "") != "blocked":
         return False
@@ -2546,7 +2546,7 @@ def _at_its_plan(pack, card: str) -> bool:
 def _fold_treat(pack, ticket, repo, number, card, comments) -> tuple:
     """Close the plan-stage treat card of this PR as superseded and bring its comments to the new one, so one plan reaches
     the human. (closed card, every comment)."""
-    from .prwatch import treatment_of
+    from .pr_watch import treatment_of
     from .store import log
 
     seen_ids = {comment.get("id") for comment in comments if isinstance(comment, dict)}
@@ -2568,7 +2568,7 @@ def _fold_treat(pack, ticket, repo, number, card, comments) -> tuple:
 
 
 def dismiss_ci(pack, ticket, repo, sha) -> dict:
-    from .ciwatch import dismiss
+    from .ci_watch import dismiss
 
     return dismiss(pack, ticket, repo, sha)
 
@@ -2786,7 +2786,7 @@ def _mark_real(pack, ticket: str, sha: str = "", repo: str = "") -> dict:
 def forget_ci(ticket, sha) -> dict:
     if not ticket or not sha:
         raise CockpitError("bad ticket/sha")
-    from .ciwatch import forget
+    from .ci_watch import forget
 
     return forget(ticket, sha)
 
@@ -3166,7 +3166,7 @@ def standup_send(pack, text) -> dict:
     body = (text or "").strip()
     folder = platform_dir()
     markdown = os.path.join(folder, "standup.md")
-    from .standupnote import chat_file
+    from .standup_note import chat_file
 
     slack = os.path.join(folder, chat_file(pack))
     drafted = open(markdown, encoding="utf-8").read().strip() if os.path.isfile(markdown) else ""

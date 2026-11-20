@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from cockpitlib import infranote
+from cockpitlib import infra_note
 from cockpitlib.errors import CockpitError
 
 
@@ -42,9 +42,9 @@ def note(tmp_path, monkeypatch):
     made = []
     from cockpitlib import outbox, paths, worktree
 
-    monkeypatch.setattr(infranote, "load", lambda _id: intent)
-    monkeypatch.setattr(infranote, "save", lambda _row: None)
-    monkeypatch.setattr(infranote, "log", lambda _line: None)
+    monkeypatch.setattr(infra_note, "load", lambda _id: intent)
+    monkeypatch.setattr(infra_note, "save", lambda _row: None)
+    monkeypatch.setattr(infra_note, "log", lambda _line: None)
     monkeypatch.setattr(paths, "workspace", lambda: str(tmp_path / "ws"))
     monkeypatch.setattr(worktree, "_checkout", lambda _ticket, _repo, _pack=None: str(repo))
     monkeypatch.setattr(
@@ -58,7 +58,7 @@ def note(tmp_path, monkeypatch):
 
 
 def test_the_human_applies_the_patch_as_their_commit_and_its_push_is_filed(note):
-    done = infranote.apply({}, "BATCH-1/009-infra-note")
+    done = infra_note.apply({}, "BATCH-1/009-infra-note")
     assert done["files"] == [".ci/run.yml"] and done["push"] == "BATCH-1/010-push-branch"
     assert (note["repo"] / ".ci" / "run.yml").read_text(encoding="utf-8") == "node: 22\n"
     assert _git(note["repo"], "log", "-1", "--format=%an|%s") == "Me|Run the e2e job on Node 22"
@@ -80,12 +80,12 @@ def test_the_human_applies_the_patch_as_their_commit_and_its_push_is_filed(note)
 def test_a_lane_never_applies_it_and_a_note_without_a_patch_is_not_applied(note, monkeypatch):
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     with pytest.raises(CockpitError, match="stay with the human"):
-        infranote.apply({}, "BATCH-1/009-infra-note")
+        infra_note.apply({}, "BATCH-1/009-infra-note")
     monkeypatch.delenv("COCKPIT_LANE")
     note["intent"]["payload"].pop("patch_file")
     with pytest.raises(CockpitError, match="carries no patch"):
-        infranote.apply({}, "BATCH-1/009-infra-note")
-    assert infranote.patch_of(note["intent"]) == {}
+        infra_note.apply({}, "BATCH-1/009-infra-note")
+    assert infra_note.patch_of(note["intent"]) == {}
 
 
 def test_a_patch_that_does_not_apply_or_a_dirty_checkout_leaves_the_checkout_as_it_was(note):
@@ -94,7 +94,7 @@ def test_a_patch_that_does_not_apply_or_a_dirty_checkout_leaves_the_checkout_as_
         "--- a/.ci/run.yml\n+++ b/.ci/run.yml\n@@ -1 +1 @@\n-node: 16\n+node: 22\n", encoding="utf-8"
     )
     with pytest.raises(CockpitError, match="does not apply"):
-        infranote.apply({}, "BATCH-1/009-infra-note")
+        infra_note.apply({}, "BATCH-1/009-infra-note")
     assert (
         _git(note["repo"], "rev-parse", "HEAD") == head
         and _git(note["repo"], "status", "--porcelain") == ""
@@ -102,12 +102,12 @@ def test_a_patch_that_does_not_apply_or_a_dirty_checkout_leaves_the_checkout_as_
     )
     (note["repo"] / "left.txt").write_text("someone's work\n", encoding="utf-8")
     with pytest.raises(CockpitError, match="not committed"):
-        infranote.apply({}, "BATCH-1/009-infra-note")
+        infra_note.apply({}, "BATCH-1/009-infra-note")
     assert os.path.isfile(note["repo"] / "left.txt")
     note["intent"]["status"] = "dropped"
     os.remove(note["repo"] / "left.txt")
     with pytest.raises(CockpitError, match="only an open note"):
-        infranote.apply({}, "BATCH-1/009-infra-note")
+        infra_note.apply({}, "BATCH-1/009-infra-note")
 
 
 def test_a_send_back_that_needs_code_goes_to_a_worker_with_its_own_instruction():

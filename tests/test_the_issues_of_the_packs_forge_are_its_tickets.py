@@ -403,7 +403,7 @@ def test_an_intent_that_needs_what_issues_do_not_have_is_refused_when_it_is_writ
 def test_the_comment_watch_notes_someone_elses_comment_on_an_issue_and_not_the_packs_own(
     bare, pack_file, forge_kind, tmp_path, monkeypatch
 ):
-    from cockpitlib import trackerwatch
+    from cockpitlib import tracker_watch
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import create
 
@@ -413,21 +413,21 @@ def test_the_comment_watch_notes_someone_elses_comment_on_an_issue_and_not_the_p
     _theirs(made, number, "Before the watch.")
     card = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready")
     create(pack, ticket, "ticket-done", card, "test run finished", {"numbers": ["3"]})
-    assert trackerwatch.watch(pack, now=1000.0)["read"] == [ticket] and trackerwatch.rows() == []
+    assert tracker_watch.watch(pack, now=1000.0)["read"] == [ticket] and tracker_watch.rows() == []
     ours = made.comment({"ticket": ticket, "payload": {"body": "A post of our own."}}, {})[2]["comment"]
     said = _theirs(made, number, "It still fails on the second page.")
-    out = trackerwatch.watch(pack, now=1400.0)
+    out = tracker_watch.watch(pack, now=1400.0)
     assert out["read"] == [ticket] and len(out["notes"]) == 1 and out["errors"] == []
-    row = trackerwatch.rows()[0]
+    row = tracker_watch.rows()[0]
     assert (row["comment"], row["kind"], row["author"], row["text"]) == (
         said,
         "new",
         "reporter",
         "It still fails on the second page.",
     )
-    assert row["url"] == f"{made.browse_url(ticket)}#issuecomment-{said}" and trackerwatch._state()["me"] == made.me()
+    assert row["url"] == f"{made.browse_url(ticket)}#issuecomment-{said}" and tracker_watch._state()["me"] == made.me()
     made.comment({"ticket": ticket, "payload": {"body": "A post of our own, corrected.", "comment_id": ours}}, {})
-    assert trackerwatch.watch(pack, now=1800.0)["notes"] == [], "an edit of our own is not news either"
+    assert tracker_watch.watch(pack, now=1800.0)["notes"] == [], "an edit of our own is not news either"
     rows = made.comments(ticket)
     assert [row["account"] for row in rows] == ["reporter", made.me(), "reporter"]
     assert sorted(row["id"] for row in made.comments(ticket, since=rows[2]["created"])) == sorted([said, ours]), (

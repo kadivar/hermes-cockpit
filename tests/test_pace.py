@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cockpitlib.pack import load
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (
@@ -158,7 +158,7 @@ LIVE_SHAPE = {
 def test_the_direct_reader_maps_the_subscriptions_windows_and_sends_the_token_only_as_a_header(
     bare, tmp_path, monkeypatch
 ):
-    from cockpitlib import planwindows
+    from cockpitlib import plan_windows
 
     _login(tmp_path, monkeypatch)
     seen = {}
@@ -167,7 +167,7 @@ def test_the_direct_reader_maps_the_subscriptions_windows_and_sends_the_token_on
         seen.update(url=url, headers=headers)
         return LIVE_SHAPE
 
-    read = planwindows.read(fetch=fetch)
+    read = plan_windows.read(fetch=fetch)
     assert seen["url"] == "https://api.anthropic.com/api/oauth/usage"
     assert (
         seen["headers"]["Authorization"] == "Bearer fake-access-token"
@@ -192,7 +192,7 @@ def test_the_direct_reader_maps_the_subscriptions_windows_and_sends_the_token_on
         "seven_day_sonnet": "odd",
     }
     labels = [
-        (w["label"], w["used_percent"], w["scope"]) for w in planwindows.read(fetch=lambda *a, **k: legacy)["windows"]
+        (w["label"], w["used_percent"], w["scope"]) for w in plan_windows.read(fetch=lambda *a, **k: legacy)["windows"]
     ]
     assert labels == [
         ("Current session", 40.0, "account"),
@@ -202,20 +202,20 @@ def test_the_direct_reader_maps_the_subscriptions_windows_and_sends_the_token_on
 
 
 def test_the_direct_reader_never_refreshes_and_says_why_it_could_not_read(bare, tmp_path, monkeypatch):
-    from cockpitlib import planwindows
+    from cockpitlib import plan_windows
 
     called = []
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "nowhere"))
-    assert planwindows.read(fetch=lambda *a, **k: called.append(1))["error"].startswith("no subscription login")
+    assert plan_windows.read(fetch=lambda *a, **k: called.append(1))["error"].startswith("no subscription login")
     _login(tmp_path, monkeypatch, expires_in=-60)
-    expired = planwindows.read(fetch=lambda *a, **k: called.append(1))
+    expired = plan_windows.read(fetch=lambda *a, **k: called.append(1))
     assert expired["windows"] == [] and "expired" in expired["error"] and not called  # no call, no refresh
     _login(tmp_path, monkeypatch)
 
     def refused(*_a, **_k):
-        raise planwindows.ReadError("HTTP 401")
+        raise plan_windows.ReadError("HTTP 401")
 
-    failed = planwindows.read(fetch=refused)
+    failed = plan_windows.read(fetch=refused)
     assert failed == {"windows": [], "error": "plan usage read failed: HTTP 401"}
     assert "fake-access-token" not in json.dumps(failed)
 
@@ -263,7 +263,7 @@ def _rows() -> dict:
 def test_when_hermes_cannot_read_the_subscription_the_direct_reader_answers_and_the_gate_and_inbox_follow(
     sub_pack, tmp_path, monkeypatch
 ):
-    from cockpitlib import planwindows
+    from cockpitlib import plan_windows
     from cockpitlib.quota import step
     from cockpitlib.settings import budget_state
 
@@ -272,7 +272,7 @@ def test_when_hermes_cannot_read_the_subscription_the_direct_reader_answers_and_
     _usage({SUB: {"unavailable": UNREADABLE}})
     start = time.time()
     answers = {"read": {"windows": [], "error": "plan usage read failed: HTTP 500"}}
-    monkeypatch.setattr(planwindows, "read", lambda fetch=None: answers["read"])
+    monkeypatch.setattr(plan_windows, "read", lambda fetch=None: answers["read"])
     blind = budget_state(pack, now=start)
     assert UNREADABLE in blind["error"] and "HTTP 500" in blind["error"] and blind["over"] is False
     _forget_cache()
@@ -304,13 +304,13 @@ def test_a_provider_hermes_reads_keeps_hermess_reader_and_others_never_reach_the
 ):
     """A cockpit-only pack's path: Hermes's reader answers (for a subscription provider too), so the direct reader is never asked; nor for a
     provider that is not a subscription, nor for one Hermes has no reader for (unmetered stays unmetered)."""
-    from cockpitlib import planwindows
+    from cockpitlib import plan_windows
     from cockpitlib.settings import budget_state
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     asked = []
-    monkeypatch.setattr(planwindows, "read", lambda fetch=None: asked.append(1) or {"windows": [], "error": "x"})
+    monkeypatch.setattr(plan_windows, "read", lambda fetch=None: asked.append(1) or {"windows": [], "error": "x"})
     _usage({"fixture-a": {"unavailable": UNREADABLE}})
     budget_state(pack, now=time.time())
     assert asked == []
@@ -364,14 +364,14 @@ WINDOW_KEYS = {"name", "used", "resets_at", "ideal", "verdict", "projected", "bu
 
 @pytest.mark.parametrize("sub_pack", PACKS, indirect=True)
 def test_cockpit_pace_json_keeps_its_contract(sub_pack, monkeypatch, capsys):
-    from cockpitlib import planwindows
+    from cockpitlib import plan_windows
     from cockpitlib.cli import main
 
     pack = load(sub_pack)
     _usage({SUB: {"unavailable": UNREADABLE}})
     now = time.time()
     monkeypatch.setattr(
-        planwindows,
+        plan_windows,
         "read",
         lambda fetch=None: {
             "windows": [
@@ -396,7 +396,7 @@ def test_cockpit_pace_json_keeps_its_contract(sub_pack, monkeypatch, capsys):
         out["efficiency"]
     )
     # the cache: without --fresh a second read inside five minutes asks no reader
-    monkeypatch.setattr(planwindows, "read", lambda fetch=None: pytest.fail("cached read asked the reader"))
+    monkeypatch.setattr(plan_windows, "read", lambda fetch=None: pytest.fail("cached read asked the reader"))
     assert main(["pace", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["windows"][0]["used"] == 21
 
@@ -466,7 +466,7 @@ def test_efficiency_reads_this_weeks_seat_sessions_and_card_runs(bare, monkeypat
 
 @pytest.mark.parametrize("sub_pack", PACKS, indirect=True)
 def test_the_pace_route_feeds_the_usage_page_with_the_inputs_and_recalculate_bypasses_the_cache(sub_pack, monkeypatch):
-    from cockpitlib import planwindows
+    from cockpitlib import plan_windows
 
     app = FastAPI()
     app.include_router(router)
@@ -489,7 +489,7 @@ def test_the_pace_route_feeds_the_usage_page_with_the_inputs_and_recalculate_byp
             "error": "",
         }
 
-    monkeypatch.setattr(planwindows, "read", read)
+    monkeypatch.setattr(plan_windows, "read", read)
     body = client.get("/pace").json()
     assert set(CONTRACT) <= set(body) and body["windows"][0]["used"] == 17
     assert (

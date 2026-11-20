@@ -11,7 +11,7 @@ triage → compatibility rule: aliases, never renames. A new spelling is added; 
 ## A good result has every one of these
 
 - [ ] The new spelling is read; the old one still loads on both fixture packs, unchanged, and a test proves it.
-- [ ] The registry (`kernel/cockpitlib/packkeys.py`) has the new entry and still describes the old spelling as accepted.
+- [ ] The registry (`kernel/cockpitlib/pack_keys.py`) has the new entry and still describes the old spelling as accepted.
 - [ ] No fixture pack is edited to the new spelling in the same change (or both spellings are covered by tests).
 - [ ] A pack that sets both gets a clear rule (which wins, or a refusal), with a test.
 

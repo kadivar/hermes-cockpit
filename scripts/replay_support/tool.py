@@ -243,7 +243,7 @@ def kernel_identity(kernel: str) -> dict:
 
     commit = git("rev-parse", "HEAD")
     digest = hashlib.sha256()
-    for name in ("kernel", "dashboard", "hooks", "hermes_side"):
+    for name in ("kernel", "dashboard", "hooks", "hermes_bridge"):
         if os.path.isdir(os.path.join(kernel, name)):
             digest.update(
                 f"{name}\0{tree_digest(os.path.join(kernel, name), skip=('__pycache__', 'node_modules'))}\n".encode()

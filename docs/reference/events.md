@@ -22,15 +22,15 @@ From `kernel/cockpitlib/notify.py`:
 | Event | Sent by | Key | Fields | Sent | Body |
 |---|---|---|---|---|---|
 | `advisory` | `ops.advisories_scan` | `<line.split(':', 1)[0].replace('NEW ALERT ', '')>` | `{ticket}` | once per key | <line> |
-| `ci_<what>` (`ci_failed`, `ci_green`) | `ciwatch._announce` | `<ticket>@<sha>` | `{sha}`, `{ticket}` | once per key | <ticket>: CI is <what> on <sha[:9]> |
-| `pr_comments` | `prwatch.watch` | `<repo>#<number>:<last>` | `{ticket}` | once per key | <len(record['new'])> new comment(s) on <repo>#<number> ⏎ <record['url']> |
-| `pr_stale` | `prwatch.watch` | `<repo>#<number>@<record['head_sha'][:12]>` | `{ticket}` | once per key | <repo>#<number> has been quiet since <iso_of(record['last_activity'])> ⏎ <record['url']> |
-| `pr_stale_review` | `prwatch.watch` | `<repo>#<number>@<record['head_sha'][:12]>` | `{ticket}` | once per key | <repo>#<number> (you asked for changes) has been quiet since <iso_of(record['last_activity'])> ⏎ <record['url']> |
+| `ci_<what>` (`ci_failed`, `ci_green`) | `ci_watch._announce` | `<ticket>@<sha>` | `{sha}`, `{ticket}` | once per key | <ticket>: CI is <what> on <sha[:9]> |
+| `pr_comments` | `pr_watch.watch` | `<repo>#<number>:<last>` | `{ticket}` | once per key | <len(record['new'])> new comment(s) on <repo>#<number> ⏎ <record['url']> |
+| `pr_stale` | `pr_watch.watch` | `<repo>#<number>@<record['head_sha'][:12]>` | `{ticket}` | once per key | <repo>#<number> has been quiet since <iso_of(record['last_activity'])> ⏎ <record['url']> |
+| `pr_stale_review` | `pr_watch.watch` | `<repo>#<number>@<record['head_sha'][:12]>` | `{ticket}` | once per key | <repo>#<number> (you asked for changes) has been quiet since <iso_of(record['last_activity'])> ⏎ <record['url']> |
 | `ready_for_review` | `gate.announce` | `<ticket> <' '.join(state['prs'])>` | `{ticket}` | once per key | (composed by the sender) |
-| `rereview` | `prwatch.watch` | `<repo>#<number>@<record['head_sha'][:12]>` | `{ticket}` | once per key | <repo>#<number>: re-review started (card <card>) ⏎ <record['url']> |
+| `rereview` | `pr_watch.watch` | `<repo>#<number>@<record['head_sha'][:12]>` | `{ticket}` | once per key | <repo>#<number>: re-review started (card <card>) ⏎ <record['url']> |
 | `standup` | `acts.standup_send` | `<time.strftime('%Y-%m-%d')>` |  | each time the human sends it | (composed by the sender) |
-| `ticket_done` | `prwatch.watch` | `<ticket>` | `{ticket}` | once per key | <ticket>: every PR is merged and nothing is open; its acknowledgement waits for you (<made>) |
-| `tracker_comment` | `trackerwatch.watch` | `<note['id']>` | `{ticket}` | once per key | <ticket>: <reader.noun> comment <kind> by <row['author']> ⏎ <row['text'][:400]> ⏎ <note['url']> |
+| `ticket_done` | `pr_watch.watch` | `<ticket>` | `{ticket}` | once per key | <ticket>: every PR is merged and nothing is open; its acknowledgement waits for you (<made>) |
+| `tracker_comment` | `tracker_watch.watch` | `<note['id']>` | `{ticket}` | once per key | <ticket>: <reader.noun> comment <kind> by <row['author']> ⏎ <row['text'][:400]> ⏎ <note['url']> |
 | `updated_after_review` | `gate.updated` | `<url>@<sha>` | `{ticket}` | once per key | (composed by the sender) |
 
 In *Key* and *Body*, a name in angle brackets is a value the kernel fills in.

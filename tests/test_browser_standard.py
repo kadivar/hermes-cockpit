@@ -162,7 +162,7 @@ def test_the_human_browser_port_answers_only_the_external_test_kickoff_card(env,
 
 
 def test_the_lane_rules_name_hermes_0_23s_browser_and_no_0_22_tool():
-    from cockpitlib.browsercard import chrome_mcp
+    from cockpitlib.browser_card import chrome_mcp
 
     gone = (
         "browser_navigate",
@@ -195,7 +195,7 @@ class FakeTarget:
     that answers captureScreenshot and pushes screencast frames until stopScreencast."""
 
     def __init__(self, frames):
-        from cockpitlib.cdpws import decode_frame, encode_frame
+        from cockpitlib.cdp_ws import decode_frame, encode_frame
 
         self.decode, self.encode = decode_frame, encode_frame
         self.frames = [base64.b64encode(frame).decode() for frame in frames]
@@ -348,7 +348,7 @@ def _session_browser(lane: str, session: str, port: int) -> None:
 
 def _run_dir(pack, ticket: str) -> str:
     from cockpitlib.paths import qa
-    from cockpitlib.testflow import next_run_dir
+    from cockpitlib.test_flow import next_run_dir
 
     folder = next_run_dir(pack, os.path.join(qa(), ticket))
     os.makedirs(folder)
@@ -548,7 +548,7 @@ def _set_status(pack, card: str, status: str) -> None:
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_comment_never_makes_a_card_external_and_record_needs_the_running_loan(env, pack_file, monkeypatch):
     from cockpitlib import record
-    from cockpitlib.browsercard import facts
+    from cockpitlib.browser_card import facts
     from cockpitlib.egress import check_tool
     from cockpitlib.paths import watch_dir, workspace
 
@@ -583,7 +583,7 @@ def test_a_comment_never_makes_a_card_external_and_record_needs_the_running_loan
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_plan_card_follows_only_its_own_open_run_card(env, pack_file, monkeypatch):
     from cockpitlib.acts import post_test_plan
-    from cockpitlib.browsercard import facts
+    from cockpitlib.browser_card import facts
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

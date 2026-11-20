@@ -12,8 +12,8 @@ import pytest
 
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from cockpitlib.vaultbook import VaultBook
-from cockpitlib.vaultkey import CODES, VaultKey, VaultLocked, _failure
+from cockpitlib.vault_book import VaultBook
+from cockpitlib.vault_key import CODES, VaultKey, VaultLocked, _failure
 from tests.test_vault import seal_ephemeral
 
 PASSPHRASE = "correct horse battery"
@@ -156,7 +156,7 @@ def test_a_security_key_is_never_used_in_the_background_but_a_human_act_may_wait
     key = VaultKey(fake_runner(CARD, "S KEYINFO GRIPENC T D2760001 OPENPGP.2 - - - - -\nOK\n", calls=calls))
     state = key.state()
     assert (state["secret"], state["quiet"], state["needs"], state["grip"]) == ("card", False, "card", "GRIPENC")
-    from cockpitlib.vaultbook import GpgSealer
+    from cockpitlib.vault_book import GpgSealer
 
     book = VaultBook(pack=load(os.environ["COCKPIT_PACK"]), sealer=GpgSealer(key))
     page = book.state()
@@ -205,7 +205,7 @@ def test_what_the_key_says_maps_to_what_the_human_reads(env, monkeypatch):
     assert disk.state()["quiet"] and disk.lock() == "vault key has no passphrase: it stays open on this machine"
     assert VaultKey(fake_runner("", "")).lock() == "nothing to lock: the private key is not on this machine"
     book = VaultBook(pack=load(os.environ["COCKPIT_PACK"]))
-    from cockpitlib.vaultbook import GpgSealer
+    from cockpitlib.vault_book import GpgSealer
 
     for runner, why in (
         (fake_runner("", ""), "not on this machine"),
@@ -223,7 +223,7 @@ def test_a_terminal_unlock_lets_gpg_agent_ask(env, monkeypatch, capsys):
     seal_ephemeral(monkeypatch, str(env["home"]))
     assert VaultKey().unlock_here() == "vault unlocked"
     with monkeypatch.context() as patched:
-        patched.setattr("cockpitlib.vaultkey.subprocess.run", lambda *a, **k: subprocess.CompletedProcess(a, 2))
+        patched.setattr("cockpitlib.vault_key.subprocess.run", lambda *a, **k: subprocess.CompletedProcess(a, 2))
         with pytest.raises(VaultLocked, match="did not open"):
             VaultKey().unlock_here()
     monkeypatch.setattr("sys.stdin", type("Tty", (io.StringIO,), {"isatty": lambda self: True})())
@@ -375,7 +375,7 @@ def test_unlock_and_lock_routes(env, monkeypatch):
 def test_the_edges_of_folding_and_moving_the_older_store(env, monkeypatch):
     seal_ephemeral(monkeypatch, str(env["home"]))
     from cockpitlib.vault import _blob_path, _encrypt, _index_path, _save, sealed_to
-    from cockpitlib.vaultkey import _text
+    from cockpitlib.vault_key import _text
 
     book = VaultBook(pack=load(os.environ["COCKPIT_PACK"]))
     assert _text("as is") == "as is" and _text(None) == ""

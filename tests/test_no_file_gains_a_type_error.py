@@ -40,7 +40,12 @@ def test_the_baseline_counts_errors_of_files_that_exist_in_the_code_that_is_chec
     assert list(BASELINE) == sorted(BASELINE)
     checked = set(baselines.sources(baselines.TYPED, ROOT))
     assert set(BASELINE) <= checked, sorted(set(BASELINE) - checked)
-    assert {"kernel/cockpitlib/egress.py", "dashboard/cockpit/routes.py", "hooks/egress.py", "scripts/check"} <= checked
+    assert {
+        "kernel/cockpitlib/egress.py",
+        "dashboard/cockpit/routes/pages.py",
+        "hooks/egress.py",
+        "scripts/check",
+    } <= checked
     assert not any(name.startswith("tests/") for name in checked)
 
 

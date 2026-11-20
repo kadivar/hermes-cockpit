@@ -49,7 +49,7 @@ def register(ctx):
         if tool_name == "skill_view":
             # Recording never changes or breaks the result the lane sees.
             try:
-                from cockpitlib.skilllog import record_view
+                from cockpitlib.skill_log import record_view
 
                 record_view(args, result)
             except Exception:  # noqa: BLE001, S110 - the view record is advisory: the tool's result is returned either way

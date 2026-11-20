@@ -36,7 +36,7 @@ def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -77,7 +77,7 @@ def test_one_repos_bumps_card_names_its_repo_and_a_second_repo_is_no_twin(env, p
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_conversation_comment_without_a_finding_tag_is_skipped_when_the_pack_asks(bare, pack_file, tmp_path):
-    from cockpitlib.prwatch import _skip
+    from cockpitlib.pr_watch import _skip
 
     plain = load(pack_file)
     strict = load(_copy_pack(pack_file, tmp_path, lambda data: data["forge"].update(tagged_comments_only=True)))
@@ -103,7 +103,7 @@ def test_a_conversation_comment_without_a_finding_tag_is_skipped_when_the_pack_a
 def test_a_pr_you_asked_changes_on_that_goes_quiet_is_pinged_once_when_the_pack_names_the_event(
     env, pack_file, monkeypatch, tmp_path
 ):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
     from cockpitlib.outbox import create
     from tests import fakegh
 
@@ -122,11 +122,11 @@ def test_a_pr_you_asked_changes_on_that_goes_quiet_is_pinged_once_when_the_pack_
     fakegh.pull(full, 5, "their-branch", "b" * 40, author="colleague")
     create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 5, "sha": "b" * 40})
     fakegh.review(full, 5, me, "CHANGES_REQUESTED", body="needs work", commit="b" * 40, at="2026-10-21T08:00:00Z")
-    now = prwatch._stamp("2026-10-21T08:00:00Z")
-    stale = (pack["hours"].get("pr_stale_hours") or prwatch.STALE_HOURS) * 3600
-    prwatch.watch(pack, now=now + 60)
-    prwatch.watch(pack, now=now + stale + 120)
-    prwatch.watch(pack, now=now + stale + 240)
+    now = pr_watch._stamp("2026-10-21T08:00:00Z")
+    stale = (pack["hours"].get("pr_stale_hours") or pr_watch.STALE_HOURS) * 3600
+    pr_watch.watch(pack, now=now + 60)
+    pr_watch.watch(pack, now=now + stale + 120)
+    pr_watch.watch(pack, now=now + stale + 240)
     assert _notified().count("|pr_stale_review|") == 1
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     assert "pr_stale_review" not in load(pack_file)["notify"]  # no entry: the event stays silent
@@ -136,7 +136,7 @@ def test_a_pr_you_asked_changes_on_that_goes_quiet_is_pinged_once_when_the_pack_
 def test_a_rerun_that_fails_after_a_finished_diagnosis_gets_its_own_card_when_the_pack_asks(
     env, pack_file, monkeypatch, tmp_path
 ):
-    from cockpitlib import ciwatch
+    from cockpitlib import ci_watch
     from cockpitlib.kanban import BoardWrites, board_cards
 
     path = _copy_pack(
@@ -147,18 +147,18 @@ def test_a_rerun_that_fails_after_a_finished_diagnosis_gets_its_own_card_when_th
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
     plain = load(pack_file)
-    monkeypatch.setattr(ciwatch, "_tail", lambda *_a, **_k: "the log")
+    monkeypatch.setattr(ci_watch, "_tail", lambda *_a, **_k: "the log")
     ticket = f"{pack['jira_project']}-2102"
     repo = pack["repos"]["repos"][0]["name"]
     run = {"id": 71, "name": "tests", "run_attempt": 1, "html_url": "https://forge.test/run/71"}
-    first = ciwatch._card(pack, ticket, repo, "c" * 40, "work/x", run, None)
+    first = ci_watch._card(pack, ticket, repo, "c" * 40, "work/x", run, None)
     writes = BoardWrites(pack["board"])
     writes.complete(first, result="flaky")
     writes.flush()
     assert (
-        ciwatch._card(plain, ticket, repo, "c" * 40, "work/x", {**run, "run_attempt": 2}, None) == first
+        ci_watch._card(plain, ticket, repo, "c" * 40, "work/x", {**run, "run_attempt": 2}, None) == first
     )  # default: the verdict stands
-    again = ciwatch._card(pack, ticket, repo, "c" * 40, "work/x", {**run, "run_attempt": 2}, None)
+    again = ci_watch._card(pack, ticket, repo, "c" * 40, "work/x", {**run, "run_attempt": 2}, None)
     assert again != first
     body = {card["id"]: card for card in board_cards(pack["board"], pack)}[again]["body"]
     assert "is not flaky twice" in body and "attempt 2" in body
@@ -171,7 +171,7 @@ def test_a_rerun_that_fails_after_a_finished_diagnosis_gets_its_own_card_when_th
 
 
 def test_the_ci_card_names_the_repos_flaky_history_on_other_tickets(bare):
-    from cockpitlib import ciwatch
+    from cockpitlib import ci_watch
     from cockpitlib.paths import qa
 
     for ticket, count in (("T-1", 2), ("T-2", 1), ("T-3", 0)):
@@ -183,12 +183,12 @@ def test_the_ci_card_names_the_repos_flaky_history_on_other_tickets(bare):
         {"repo": "web", "runs": [{"name": "tests", "passed_after_rerun": True}]},
         open(os.path.join(qa(), "T-3", "ci", "web-abc.json"), "w"),
     )
-    assert ciwatch._repo_flaky("api", "tests") == [("T-1", 2), ("T-2", 1)]
+    assert ci_watch._repo_flaky("api", "tests") == [("T-1", 2), ("T-2", 1)]
     assert (
-        ciwatch._repo_line("api", "tests", "T-1")
+        ci_watch._repo_line("api", "tests", "T-1")
         == "Flaky history of this run on the repo's other tickets: 1 time(s): T-2 (1)."
     )
-    assert ciwatch._repo_line("api", "deploy", "T-1").endswith("none.")
+    assert ci_watch._repo_line("api", "deploy", "T-1").endswith("none.")
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -320,7 +320,7 @@ def test_a_repo_can_be_bump_scanned_apart_from_the_watches(env, pack_file, tmp_p
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_boards_done_window_comes_from_the_pack(bare, pack_file, monkeypatch, tmp_path):
-    from cockpitlib.boardview import board
+    from cockpitlib.board_view import board
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     assert board(load(pack_file))["recent_hours"] == 24  # default, as before
@@ -343,11 +343,11 @@ def test_the_boards_done_window_comes_from_the_pack(bare, pack_file, monkeypatch
 def test_a_failed_branch_head_is_asked_every_pass_for_free_and_a_rerun_by_hand_is_seen_at_once(
     env, pack_file, monkeypatch
 ):
-    from cockpitlib import ciwatch
+    from cockpitlib import ci_watch
     from cockpitlib.intents import load as load_intent
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute
-    from cockpitlib.recordwrite import Checks
+    from cockpitlib.record_write import Checks
     from tests import fakegh
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -359,7 +359,7 @@ def test_a_failed_branch_head_is_asked_every_pass_for_free_and_a_rerun_by_hand_i
     fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
     ticket = f"{pack['jira_project']}-1477"
     branch = f"work/{ticket}"
-    settle = float((pack.get("hours") or {}).get("ci_settle_minutes") or ciwatch.SETTLE_MINUTES) * 60
+    settle = float((pack.get("hours") or {}).get("ci_settle_minutes") or ci_watch.SETTLE_MINUTES) * 60
 
     def published(name):
         fakegh.commit(repo, branch, name=name)
@@ -379,36 +379,36 @@ def test_a_failed_branch_head_is_asked_every_pass_for_free_and_a_rerun_by_hand_i
 
     old = published("old.txt")
     fakegh.run(full, 8101, old, "tests", conclusion="failure")
-    ciwatch.watch(pack, now=1000)
-    ciwatch.watch(pack, now=1000 + settle)
+    ci_watch.watch(pack, now=1000)
+    ci_watch.watch(pack, now=1000 + settle)
     sha = published("new.txt")  # the branch moved on: the old failed commit is no longer its head
     fakegh.run(full, 8102, sha, "tests", conclusion="failure")
-    assert len(ciwatch.watch(pack, now=2000)["cards"]) == 1
-    ciwatch.watch(pack, now=2000 + settle)  # the runs are unchanged (a 304): the settle clock still moves on
-    path = ciwatch.record_path(ticket, repo, sha)
+    assert len(ci_watch.watch(pack, now=2000)["cards"]) == 1
+    ci_watch.watch(pack, now=2000 + settle)  # the runs are unchanged (a 304): the settle clock still moves on
+    path = ci_watch.record_path(ticket, repo, sha)
     record = json.load(open(path, encoding="utf-8"))
     assert record["settled"] and record["state"] == "failed"
-    assert json.load(open(ciwatch.record_path(ticket, repo, old), encoding="utf-8"))["settled"]
+    assert json.load(open(ci_watch.record_path(ticket, repo, old), encoding="utf-8"))["settled"]
     mtime, before = os.path.getmtime(path), len(fakegh.calls())
     for n in range(3):
-        assert ciwatch.watch(pack, now=2000 + settle + 60 * (n + 1))["cards"] == []
+        assert ci_watch.watch(pack, now=2000 + settle + 60 * (n + 1))["cards"] == []
     calls = asked(sha, before)
     assert len(calls) == 3 and all(call.get("if_none_match") for call in calls)  # every pass, each a conditional read
     assert os.path.getmtime(path) == mtime  # nothing new: the record is not written
     assert not asked(old, before)  # an older push on the branch waits for the slow re-read
     seen = Checks("ci").get(path)
     assert (
-        seen["etag"] == calls[-1]["if_none_match"] and ciwatch.state_for(ticket, repo, sha)["last_check"] == seen["at"]
+        seen["etag"] == calls[-1]["if_none_match"] and ci_watch.state_for(ticket, repo, sha)["last_check"] == seen["at"]
     )
     # A rerun started by hand on the forge is seen on the next pass; its green follows once it settles.
     fakegh.run(full, 8102, sha, "tests", status="in_progress", attempt=2)
     later = 2000 + settle + 600
-    ciwatch.watch(pack, now=later)
+    ci_watch.watch(pack, now=later)
     record = json.load(open(path, encoding="utf-8"))
     assert record["state"] == "running" and "settled" not in record
     fakegh.run(full, 8102, sha, "tests", conclusion="success", attempt=2)
-    assert ciwatch.watch(pack, now=later + 60)["green"] == []
-    assert ciwatch.watch(pack, now=later + 60 + settle)["green"] == [sha]
+    assert ci_watch.watch(pack, now=later + 60)["green"] == []
+    assert ci_watch.watch(pack, now=later + 60 + settle)["green"] == [sha]
     record = json.load(open(path, encoding="utf-8"))
     assert record["settled"] and record["runs"][0]["passed_after_rerun"]
 
@@ -468,8 +468,8 @@ def test_the_pages_show_when_a_record_was_last_read_though_the_record_was_not_wr
     from cockpitlib.acts import pr_state
     from cockpitlib.outbox import _pr_state
     from cockpitlib.paths import qa, records, records_name
-    from cockpitlib.recordwrite import Checks, with_checked, write_record
-    from cockpitlib.statecommit import _concern
+    from cockpitlib.record_write import Checks, with_checked, write_record
+    from cockpitlib.state_commit import _concern
 
     path = os.path.join(qa(), "T-9", "pr", "api-5.json")
     write_record(path, {"ticket": "T-9", "repo": "api", "number": 5, "last_check": "2026-01-01T00:00:00Z"})

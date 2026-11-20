@@ -9,7 +9,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _tool():
-    spec = importlib.util.spec_from_file_location("replay_tool", os.path.join(ROOT, "scripts", "replay_support", "tool.py"))
+    spec = importlib.util.spec_from_file_location(
+        "replay_tool", os.path.join(ROOT, "scripts", "replay_support", "tool.py")
+    )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

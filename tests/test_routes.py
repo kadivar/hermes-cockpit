@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from cockpitlib.cli import main
 from cockpitlib.outbox import create
 from cockpitlib.pack import load
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONTRACT = json.load(open(os.path.join(ROOT, "dashboard", "routes.contract.json"), encoding="utf-8"))
@@ -304,7 +304,7 @@ def test_error_branches_and_command_usage(env, monkeypatch):
     assert main(["worktree", "list", "TASK-100"]) == 2
     assert main(["ide", "nope", "TASK-100"]) == 2 and main(["ide", "open", "TASK-100", "--line", "3"]) == 2
     assert main(["doctor"]) == 1
-    from dashboard.cockpit.routes import _staging
+    from dashboard.cockpit.routes.pages import _staging
 
     assert _staging({"_dir": workspace})["origins"]["app"] == ""
     assert client.get("/standup").json()["draft"]
@@ -426,7 +426,7 @@ def test_map_check_walks_local_clones(env, capsys):
 
 
 def test_map_rejects_duplicate_ids_and_a_missing_file(env, tmp_path, monkeypatch, capsys):
-    from cockpitlib.mapbuild import (
+    from cockpitlib.map_build import (
         MISSING,
         MapError,
         _matches,
@@ -511,20 +511,20 @@ def test_map_rejects_duplicate_ids_and_a_missing_file(env, tmp_path, monkeypatch
     gone = {"_dir": str(bare), "repos": {"repos": [{"name": "gone", "path": str(tmp_path / "missing-clone")}]}}
     assert any("no local clone" in line for line in map_check(gone))
     monkeypatch.setattr(
-        "cockpitlib.mapbuild.compiled_tree", lambda _pack: (_ for _ in ()).throw(MapError("duplicate ids: ['a']"))
+        "cockpitlib.map_build.compiled_tree", lambda _pack: (_ for _ in ()).throw(MapError("duplicate ids: ['a']"))
     )
     broken = _client().get("/platform").json()
     assert broken["map"]["nodes"] == []
     assert "duplicate" in broken["hint"]
-    monkeypatch.setattr("cockpitlib.mapbuild.load_document", lambda _pack: None)
-    monkeypatch.setattr("cockpitlib.mapbuild.compiled_tree", lambda _pack: None)
+    monkeypatch.setattr("cockpitlib.map_build.load_document", lambda _pack: None)
+    monkeypatch.setattr("cockpitlib.map_build.compiled_tree", lambda _pack: None)
     assert "platform-map" in _client().get("/platform").json()["hint"]
     from cockpitlib import cli
 
     monkeypatch.setattr(cli, "do_setup", lambda _pack, **_kwargs: None)
     monkeypatch.setattr(cli, "gateway_up", lambda: None)
     monkeypatch.setattr(cli, "doctor_report", lambda _pack: {"findings": []})
-    monkeypatch.setattr("cockpitlib.mapbuild.map_yaml_path", lambda _pack: str(tmp_path / "absent.yaml"))
+    monkeypatch.setattr("cockpitlib.map_build.map_yaml_path", lambda _pack: str(tmp_path / "absent.yaml"))
     assert cli.cmd_setup([]) == 0
     assert "platform-map" in capsys.readouterr().out
 
@@ -682,7 +682,7 @@ def test_egress_gates_and_usage_follow_the_pack(env, capsys, monkeypatch):
     thin["_dir"] = str(empty)
     assert "staging origins empty" in doctor_run(thin)
     assert main(["gate", "missing-repo"]) == 2
-    from cockpitlib.gates import run_gates
+    from cockpitlib.repo_gates import run_gates
 
     assert run_gates({"repos": {"repos": [{"name": "api", "gates": []}]}})[0] == 1
     failed = run_gates({"repos": {"repos": [{"name": "api", "gates": ["false"]}]}})

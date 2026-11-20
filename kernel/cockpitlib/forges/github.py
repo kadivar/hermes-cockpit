@@ -256,7 +256,7 @@ class GitHubForge(Forge):
         return self.get(f"repos/{self.repo(repo)}/pulls?state=open&head={owner}:{_ref(branch)}") or []
 
     def list_prs(self, repo: str, state: str, base: str = "", runner=None) -> list:
-        from ..gh import ForgeError, run_json
+        from ..gh_cli import ForgeError, run_json
 
         args = ["gh", "pr", "list", "--repo", self._cli_repo(repo), "--state", state, "--limit", "40", "--json", LISTED]
         if base:

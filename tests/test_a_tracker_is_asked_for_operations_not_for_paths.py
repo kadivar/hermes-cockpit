@@ -139,11 +139,11 @@ def test_the_browse_template_reaches_every_link_the_kernel_writes(env, pack_file
     assert tracker.browse(pack, ticket) == page
     made = tracker.tracker_for(pack)
     assert made.browse_url(ticket) == page and made.comment_url(ticket, 12) == page + "?focusedCommentId=12"
-    from cockpitlib import standupnote
+    from cockpitlib import standup_note
 
     assert (
-        standupnote._fmt(pack, "md")[0](ticket) == f"[{ticket}]({page})"
-        and standupnote._fmt(pack, "slack")[0](ticket) == f"<{page}|{ticket}>"
+        standup_note._fmt(pack, "md")[0](ticket) == f"[{ticket}]({page})"
+        and standup_note._fmt(pack, "slack")[0](ticket) == f"<{page}|{ticket}>"
     )
     for bad in ("{url}/issues", "{url}/{key}/{board}", 7, "{url}/{}/{key}"):
         with pytest.raises(PackError, match=r"tracker.browse_url is a ticket's page with \{key\} in it"):

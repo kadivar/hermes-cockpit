@@ -25,7 +25,7 @@ def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -154,15 +154,15 @@ def test_the_go_reads_the_proposal_where_the_intake_filed_it(env, pack_file, mon
 def test_the_inbox_go_is_the_plan_ok_and_an_in_tool_advisors_line_is_the_c0_answer(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     from cockpitlib import advise as advisor
-    from cockpitlib import plangate
+    from cockpitlib import plan_gate
 
     pack = load(pack_file)
     assert (
-        plangate.PLAN_OK.match("Human: go")
-        and plangate.PLAN_OK.match("Human: go with changes: x")
-        and plangate.PLAN_OK.match("Human: plan ok")
+        plan_gate.PLAN_OK.match("Human: go")
+        and plan_gate.PLAN_OK.match("Human: go with changes: x")
+        and plan_gate.PLAN_OK.match("Human: plan ok")
     )
-    assert not plangate.PLAN_OK.match("Human: gone fishing")
+    assert not plan_gate.PLAN_OK.match("Human: gone fishing")
     answers = ["APPROVED", "CHANGES", "DEVIATES"]
     assert advisor.parse_said(answers, "C0", "ADVISOR: C0=CHANGES the outline misses X. C2=CLEAN") == "CHANGES"
     assert (
@@ -181,9 +181,9 @@ def test_the_inbox_go_is_the_plan_ok_and_an_in_tool_advisors_line_is_the_c0_answ
         advisor.advise(pack, "C0", ticket=ticket, card=card)
     said = advisor.advise(pack, "C0", ticket=ticket, card=card, said="ADVISOR: C0=CHANGES small things C2=CLEAN")
     assert said["verdict"] == "CHANGES" and said["ok"]
-    assert plangate._deviated(pack, ticket, card) is False  # the pack holds the worker only on DEVIATES
+    assert plan_gate._deviated(pack, ticket, card) is False  # the pack holds the worker only on DEVIATES
     advisor.advise(pack, "C0", ticket=ticket, card=card, said="ADVISOR: C0=DEVIATES the plan differs")
-    assert plangate._deviated(pack, ticket, card) is True
+    assert plan_gate._deviated(pack, ticket, card) is True
     nothing = advisor.advise(pack, "C0", ticket=ticket, card="", said="no verdict here")
     assert nothing["verdict"] == "" and not nothing["ok"]
     from cockpitlib.cli import main
@@ -217,7 +217,7 @@ def test_a_privileged_request_is_an_inbox_row_from_the_board_and_approve_resumes
         "cockpitlib.vault._items",
         lambda: [{"privileged": True, "email": "a@b.test", "origin": "https://x", "secret": "s", "label": "x"}],
     )
-    monkeypatch.setattr("cockpitlib.lanevault.place", lambda *a, **k: "item-1")
+    monkeypatch.setattr("cockpitlib.lane_vault.place", lambda *a, **k: "item-1")
     monkeypatch.setattr("cockpitlib.scrub.rebuild", lambda *a, **k: None)
     monkeypatch.setattr(lend, "_drop_previous_lend", lambda card: None)
     assert lend.approve(card, "tester-1", 1, pack) == "lent"
@@ -250,7 +250,7 @@ def test_a_denied_privileged_request_blocks_or_resumes_as_the_pack_says(env, pac
 
 
 def test_human_rows_covered_rows_and_api_proofs_count_as_the_old_pipeline_counted_them():
-    from cockpitlib.testflow import results_still_open, unfinished
+    from cockpitlib.test_flow import results_still_open, unfinished
 
     rows = [
         {"n": "1", "result": "✅ Pass", "scenario": "login", "evidence": "evidences/1.png"},
@@ -272,7 +272,7 @@ def test_human_rows_covered_rows_and_api_proofs_count_as_the_old_pipeline_counte
 def test_an_unfinished_review_is_sent_back_when_the_pack_says_how_long_to_wait(env, pack_file, monkeypatch, tmp_path):
     from cockpitlib.housekeeping import _send_back_testers
     from cockpitlib.paths import qa
-    from cockpitlib.testflow import run_folders, run_pattern
+    from cockpitlib.test_flow import run_folders, run_pattern
 
     ticket = "TASK-56"
     base = load(pack_file)
@@ -305,7 +305,7 @@ def test_a_test_run_report_needs_a_test_kickoff_and_the_humans_go_when_the_pack_
     env, pack_file, monkeypatch, tmp_path
 ):
     from cockpitlib.kanban import BoardWrites
-    from cockpitlib.testflow import _test_cards, human_go_after_review, post_problems
+    from cockpitlib.test_flow import _test_cards, human_go_after_review, post_problems
 
     base = load(pack_file)
     ticket = f"{base['jira_project']}-57"
@@ -342,7 +342,7 @@ def test_a_test_run_report_needs_a_test_kickoff_and_the_humans_go_when_the_pack_
 def test_ci_announces_a_failure_comments_a_failing_rerun_and_rereads_a_settled_commit_when_asked(
     env, pack_file, monkeypatch, tmp_path
 ):
-    from cockpitlib import ciwatch
+    from cockpitlib import ci_watch
 
     base = load(pack_file)
     ticket = f"{base['jira_project']}-58"
@@ -351,10 +351,10 @@ def test_ci_announces_a_failure_comments_a_failing_rerun_and_rereads_a_settled_c
     )
     monkeypatch.setenv("COCKPIT_PACK", pack_path)
     pack = load(pack_path)
-    monkeypatch.setattr(ciwatch, "_tail", lambda *a: "")
+    monkeypatch.setattr(ci_watch, "_tail", lambda *a: "")
     run = {"id": 7, "name": "tests", "run_attempt": 1, "html_url": "https://ci/7"}
-    first = ciwatch._card(pack, ticket, "api", "abcdef1234567", "work", run, None)
-    again = ciwatch._card(
+    first = ci_watch._card(pack, ticket, "api", "abcdef1234567", "work", run, None)
+    again = ci_watch._card(
         pack,
         ticket,
         "api",
@@ -367,8 +367,8 @@ def test_ci_announces_a_failure_comments_a_failing_rerun_and_rereads_a_settled_c
         "failed again: attempt 2" in text and "https://ci/8" in text for text in _comments(pack["board"], first)
     )
     sent = []
-    monkeypatch.setattr(ciwatch, "_announce", lambda pack, ticket, sha, what: sent.append(what) or "ok")
-    monkeypatch.setattr(ciwatch, "commits", lambda pack: [(ticket, "api", "feedface12345", "work")])
+    monkeypatch.setattr(ci_watch, "_announce", lambda pack, ticket, sha, what: sent.append(what) or "ok")
+    monkeypatch.setattr(ci_watch, "commits", lambda pack: [(ticket, "api", "feedface12345", "work")])
 
     class Forge:
         runs = [
@@ -389,40 +389,40 @@ def test_ci_announces_a_failure_comments_a_failing_rerun_and_rereads_a_settled_c
             return {"workflow_runs": Forge.runs}
 
     monkeypatch.setattr("cockpitlib.publish.forge_for", lambda pack: Forge())
-    done = ciwatch.watch(pack, now=1000)
+    done = ci_watch.watch(pack, now=1000)
     assert len(done["cards"]) == 1 and sent == ["failed"]
-    path = ciwatch.record_path(ticket, "api", "feedface12345")
+    path = ci_watch.record_path(ticket, "api", "feedface12345")
     record = json.load(open(path))
     record["settled"] = True
     record["last_check"] = "2026-10-26T10:00:00Z"
     json.dump(record, open(path, "w"))
     Forge.runs = [{**Forge.runs[0], "id": 12, "run_attempt": 2}]
     assert (
-        len(ciwatch.watch(pack, now=1e12)["cards"]) == 1
+        len(ci_watch.watch(pack, now=1e12)["cards"]) == 1
     )  # settled and old enough: read again, the new attempt is seen
     record = json.load(open(path))
     record["settled"], record["last_check"] = True, "2026-10-26T10:00:00Z"
     json.dump(record, open(path, "w"))
     assert (
-        ciwatch.watch(load(pack_file), now=1e12)["cards"] == []
+        ci_watch.watch(load(pack_file), now=1e12)["cards"] == []
     )  # without the setting a settled commit is not read again
-    assert ciwatch._stamp("not a time") == 0.0
+    assert ci_watch._stamp("not a time") == 0.0
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_failed_commit_settles_and_is_not_read_every_pass_and_a_pack_without_the_setting_still_rereads_it(
     env, pack_file, monkeypatch
 ):
-    from cockpitlib import ciwatch
+    from cockpitlib import ci_watch
 
     base = load(pack_file)
     ticket = f"{base['jira_project']}-59"
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     assert "ci_reread_minutes" not in (pack.get("hours") or {})
-    monkeypatch.setattr(ciwatch, "_tail", lambda *a: "")
-    monkeypatch.setattr(ciwatch, "_announce", lambda pack, ticket, sha, what: "ok")
-    monkeypatch.setattr(ciwatch, "commits", lambda pack: [(ticket, "api", "deadbeef12345", "work")])
+    monkeypatch.setattr(ci_watch, "_tail", lambda *a: "")
+    monkeypatch.setattr(ci_watch, "_announce", lambda pack, ticket, sha, what: "ok")
+    monkeypatch.setattr(ci_watch, "commits", lambda pack: [(ticket, "api", "deadbeef12345", "work")])
     reads = []
 
     class Forge:
@@ -445,27 +445,27 @@ def test_a_failed_commit_settles_and_is_not_read_every_pass_and_a_pack_without_t
             return {"workflow_runs": Forge.runs}
 
     monkeypatch.setattr("cockpitlib.publish.forge_for", lambda pack: Forge())
-    path = ciwatch.record_path(ticket, "api", "deadbeef12345")
-    ciwatch.watch(pack, now=1000)
+    path = ci_watch.record_path(ticket, "api", "deadbeef12345")
+    ci_watch.watch(pack, now=1000)
     assert not json.load(open(path)).get("settled")  # just failed: the settle window has not passed
-    settle = float((pack.get("hours") or {}).get("ci_settle_minutes") or ciwatch.SETTLE_MINUTES) * 60
-    ciwatch.watch(pack, now=1000 + 60)  # completed_at is stamped on this pass
-    ciwatch.watch(pack, now=1000 + 60 + settle + 1)
+    settle = float((pack.get("hours") or {}).get("ci_settle_minutes") or ci_watch.SETTLE_MINUTES) * 60
+    ci_watch.watch(pack, now=1000 + 60)  # completed_at is stamped on this pass
+    ci_watch.watch(pack, now=1000 + 60 + settle + 1)
     assert json.load(open(path))["settled"] is True
     seen = len(reads)
-    ciwatch.watch(pack, now=1000 + 60 + settle + 120)
+    ci_watch.watch(pack, now=1000 + 60 + settle + 120)
     assert len(reads) == seen  # settled: the forge is not read again
     record = json.load(open(path))
     record["last_check"] = "2026-10-26T10:00:00Z"
     json.dump(record, open(path, "w"))
     Forge.runs = [{**Forge.runs[0], "id": 22, "run_attempt": 2}]
     assert (
-        len(ciwatch.watch(pack, now=1e12)["cards"]) == 1
+        len(ci_watch.watch(pack, now=1e12)["cards"]) == 1
     )  # no pack setting: the default re-read still sees a hand-run attempt
 
 
 def test_a_record_is_written_only_when_it_says_something_new(tmp_path):
-    from cockpitlib.recordwrite import write_record
+    from cockpitlib.record_write import write_record
 
     path = str(tmp_path / "qa" / "T-1" / "pr" / "r-1.json")
     assert write_record(path, {"state": "open", "last_check": "2026-10-27T10:00:00Z"})
@@ -485,14 +485,14 @@ def test_a_record_is_written_only_when_it_says_something_new(tmp_path):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_real_ci_verdict_gives_intake_the_diagnosis_and_a_rerun_names_its_card(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    from cockpitlib import acts, ciwatch
+    from cockpitlib import acts, ci_watch
     from cockpitlib.kanban import BoardWrites, board_cards
 
     pack = load(pack_file)
-    monkeypatch.setattr(ciwatch, "_tail", lambda *a: "")
+    monkeypatch.setattr(ci_watch, "_tail", lambda *a: "")
     ticket = f"{pack['jira_project']}-59"
     sha = "1234567890abcdef"
-    diag = ciwatch._card(
+    diag = ci_watch._card(
         pack, ticket, "api", sha, "work", {"id": 3, "name": "tests", "run_attempt": 1, "html_url": ""}, None
     )
     assert acts._diagnosis_card(pack, ticket, sha) == diag and acts._diagnosis_of(pack, ticket, sha) == ""
@@ -516,7 +516,7 @@ def test_a_real_ci_verdict_gives_intake_the_diagnosis_and_a_rerun_names_its_card
 def test_the_rework_cards_skills_count_for_the_gate(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     from cockpitlib.kanban import place_card
-    from cockpitlib.skilllog import missing
+    from cockpitlib.skill_log import missing
 
     pack = load(pack_file)
     kind = next((name for name, need in (pack.get("skills") or {}).get("intent", {}).items() if need), "")
@@ -604,14 +604,14 @@ def test_the_page_uploads_bytes_and_verify_says_what_it_found(env, pack_file, mo
         .status_code
         == 400
     )
-    monkeypatch.setattr("dashboard.cockpit.routes._secret", lambda text: "secret" in text)
+    monkeypatch.setattr("dashboard.cockpit.routes.pages._secret", lambda text: "secret" in text)
     assert (
         _client()
         .post("/upload", json={"ticket": ticket, "name": "s.txt", "b64": base64.b64encode(b"a secret").decode()})
         .status_code
         == 400
     )
-    monkeypatch.setattr("dashboard.cockpit.routes.MAX_BYTES", 3)
+    monkeypatch.setattr("dashboard.cockpit.routes.pages.MAX_BYTES", 3)
     assert (
         _client()
         .post("/upload", json={"ticket": ticket, "name": "big.bin", "b64": base64.b64encode(b"\xff" * 9).decode()})
@@ -650,7 +650,7 @@ def test_a_demo_login_without_a_password_stores_nothing_and_a_refusal_goes_back_
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_first_batchs_edges_fail_quietly_and_say_why(env, pack_file, monkeypatch, tmp_path):
-    from cockpitlib import lend, testflow
+    from cockpitlib import lend, test_flow
     from cockpitlib.acts import _diagnosis_of
     from cockpitlib.housekeeping import _send_back_testers
     from cockpitlib.slots import read_owner, write_owner
@@ -668,11 +668,11 @@ def test_the_first_batchs_edges_fail_quietly_and_say_why(env, pack_file, monkeyp
         patched.setattr("cockpitlib.kanban.db_path", lambda _board: str(tmp_path / "missing.db"))
         assert _diagnosis_of(pack, ticket, "abcdef1234567") == ""
         patched.setattr(
-            testflow, "_test_cards", lambda *_a, **_k: []
+            test_flow, "_test_cards", lambda *_a, **_k: []
         )  # a human's go after the review: no tester card, or no readable board
-        assert testflow.human_go_after_review(pack, ticket) is False
-        patched.setattr(testflow, "_test_cards", lambda *_a, **_k: [("t_x", "", "tester-1")])
-        assert testflow.human_go_after_review(pack, ticket) is False
+        assert test_flow.human_go_after_review(pack, ticket) is False
+        patched.setattr(test_flow, "_test_cards", lambda *_a, **_k: [("t_x", "", "tester-1")])
+        assert test_flow.human_go_after_review(pack, ticket) is False
     with monkeypatch.context() as patched:  # the privileged rows: no pack to read gives none
         patched.setenv("COCKPIT_PACK", "/nonexistent/pack.yaml")
         assert lend.inbox_rows() == []
@@ -688,7 +688,7 @@ def test_the_first_batchs_edges_fail_quietly_and_say_why(env, pack_file, monkeyp
             "cockpitlib.vault._items",
             lambda: [{"privileged": True, "email": "a@b.test", "origin": "https://x", "secret": "s", "label": "x"}],
         )
-        patched.setattr("cockpitlib.lanevault.place", lambda *a, **k: "item-1")
+        patched.setattr("cockpitlib.lane_vault.place", lambda *a, **k: "item-1")
         patched.setattr("cockpitlib.scrub.rebuild", lambda *a, **k: None)
         patched.setattr(lend, "_drop_previous_lend", lambda _card: None)
 
@@ -706,7 +706,7 @@ def test_the_first_batchs_edges_fail_quietly_and_say_why(env, pack_file, monkeyp
         patched.setenv("COCKPIT_PACK", sent)
         _block(sent_pack["board"], put_card(sent_pack["board"], f"{ticket}: work", "worker-1", "ready"), "a question")
         from cockpitlib.paths import qa
-        from cockpitlib.testflow import run_pattern
+        from cockpitlib.test_flow import run_pattern
 
         done = f"{sent_pack['jira_project']}-64"
         folder = os.path.join(qa(), done, run_pattern(sent_pack).format(n=1))

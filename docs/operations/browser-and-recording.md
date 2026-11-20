@@ -23,7 +23,7 @@ is not that card: a tester card inside a dev or another flow, any card of anothe
 `release`, or `policy: release` in its body) run on the built-in browser. The human's own sessions are not fenced. A pack
 with no such MCP server and no `human_browser_port` sees no change.
 
-What cockpit knows about a card (`cockpitlib.browsercard.facts`): the kind it recorded (`test`, `test-kickoff`, `tester`,
+What cockpit knows about a card (`cockpitlib.browser_card.facts`): the kind it recorded (`test`, `test-kickoff`, `tester`,
 a plugin's kind), the ticket, the scope (`release` for a supervisor card), and the browser choice: `browser: external` in
 `watch/cards.json`, or `browser lent for` / `browser: external` in the body the kickoff wrote. A comment never counts (a
 lane can write one). The plan card a test kickoff posts records the run card it was posted from (`run_card`) and is

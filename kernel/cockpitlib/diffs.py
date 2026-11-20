@@ -80,12 +80,12 @@ def held_suffix(pack) -> str:
 
 def remote_branch_of(local_branch: str, publish_as: str = "", pack=None, repo: str = "") -> str:
     """The remote branch a checkout's branch is compared with: the name it publishes as when the intent gives one, else
-    the branch without the repo's held-branch suffix (gitpush.publish_name), else, for a repo that names no suffix,
+    the branch without the repo's held-branch suffix (git_push.publish_name), else, for a repo that names no suffix,
     without the pack's desktop.diff_held_suffix."""
     if publish_as:
         return publish_as
     if pack is not None and repo:
-        from .gitpush import publish_name, repo_entry
+        from .git_push import publish_name, repo_entry
 
         try:
             named = repo_entry(pack, repo).get("branch_suffix_when_held")
@@ -217,7 +217,7 @@ def origin_diff_payload(
 
 
 def _base_name(pack, repo: str) -> str:
-    from .gitpush import repo_branch
+    from .git_push import repo_branch
 
     return repo_branch(pack, repo)
 

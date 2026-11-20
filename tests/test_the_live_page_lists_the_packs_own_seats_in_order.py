@@ -9,7 +9,7 @@ import os
 import pytest
 
 from cockpitlib import lanes
-from cockpitlib.lanefeed import job_stream
+from cockpitlib.lane_feed import job_stream
 from cockpitlib.pack import load
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

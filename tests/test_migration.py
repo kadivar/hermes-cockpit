@@ -60,18 +60,18 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = _other(pack)
-    from cockpitlib import migration
+    from cockpitlib import pack_migration
     from cockpitlib.intents import load as load_intent
     from cockpitlib.kanban import board_cards, db_path
-    from cockpitlib.lanevault import items
+    from cockpitlib.lane_vault import items
     from cockpitlib.paths import hermes_home, workspace
     from cockpitlib.slots import read_owner, read_ticket
     from tests.legacy import build
     from tests.test_vault import seal_ephemeral
 
     seal_ephemeral(monkeypatch, str(env["home"]))
-    spec = migration.load_spec(pack)
-    assert spec["legacy"]["crons"] != migration.load_spec(other)["legacy"]["crons"]
+    spec = pack_migration.load_spec(pack)
+    assert spec["legacy"]["crons"] != pack_migration.load_spec(other)["legacy"]["crons"]
     origin = yaml.safe_load(open(os.path.join(pack["_dir"], "staging.yaml"), encoding="utf-8"))["origins"]["app"]
     built = build(pack, spec, origin)
     home = hermes_home()
@@ -79,7 +79,7 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
         name: open(os.path.join(home, name), encoding="utf-8").read()
         for name in ("config.yaml", "SOUL.md", ".env", "cron/jobs.json")
     }
-    planned = migration.plan(pack)
+    planned = pack_migration.plan(pack)
     counts = planned["actions"]
     assert counts["profiles_remove"] == len(spec["legacy"]["profiles"]["remove"]) and counts["crons"] == len(
         spec["legacy"]["crons"]["retire"]
@@ -92,45 +92,47 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
     )
     assert counts["vault_logins"] == built["logins"] and planned["ready"] == []
     assert not any("pw-one" in json.dumps(value) for value in planned.values())  # the plan reads no secret
-    lines = {line: ok for ok, line, _evidence in migration.verify(pack, expected_logins=built["logins"])}
+    lines = {line: ok for ok, line, _evidence in pack_migration.verify(pack, expected_logins=built["logins"])}
     assert lines["no legacy cron is registered"] is False and lines["the old record locations are empty"] is False
     connection = sqlite3.connect(db_path(pack["board"]))
     connection.execute("update tasks set status = 'running' where id = ?", (built["card"],))
     connection.commit()
     with pytest.raises(CockpitError, match="still running"):
-        migration.apply(pack)
+        pack_migration.apply(pack)
     connection.execute("update tasks set status = 'ready' where id = ?", (built["card"],))
     connection.commit()
     connection.close()
     open(os.path.join(home, "gateway.state"), "w", encoding="utf-8").write(
         "running\n"
     )  # cockpit's switch, not the process
-    assert migration._gateway_running() is False
+    assert pack_migration._gateway_running() is False
     pidfile = os.path.join(home, "gateway.pid")
     json.dump({"pid": os.getpid(), "kind": "hermes-gateway", "hermes_home": home}, open(pidfile, "w", encoding="utf-8"))
     with pytest.raises(CockpitError, match="gateway is running"):
-        migration.apply(pack)  # Hermes's own pid file for this home, a live process
+        pack_migration.apply(pack)  # Hermes's own pid file for this home, a live process
     for stale in ({"pid": 2**22 + 12345}, {"pid": "x"}, "{bad"):
         open(pidfile, "w", encoding="utf-8").write(stale if isinstance(stale, str) else json.dumps(stale))
-        assert migration._gateway_running() is False
+        assert pack_migration._gateway_running() is False
     import errno
 
     real_kill = os.kill
     monkeypatch.setattr(
-        "cockpitlib.migration.os.kill", lambda *a: (_ for _ in ()).throw(PermissionError(errno.EPERM, "not ours"))
+        "cockpitlib.pack_migration.os.kill", lambda *a: (_ for _ in ()).throw(PermissionError(errno.EPERM, "not ours"))
     )
     open(pidfile, "w", encoding="utf-8").write(json.dumps({"pid": 1}))
-    assert migration._gateway_running() is True  # alive, owned by someone else
-    monkeypatch.setattr("cockpitlib.migration.os.kill", real_kill)
+    assert pack_migration._gateway_running() is True  # alive, owned by someone else
+    monkeypatch.setattr("cockpitlib.pack_migration.os.kill", real_kill)
     os.remove(pidfile)
-    applied = migration.apply(pack)
+    applied = pack_migration.apply(pack)
     assert (
         applied["vault"] == {"imported": 2, "kept": 0}
         and applied["replace_profiles"] == spec["legacy"]["profiles"]["replace"]
     )
     journal = open(applied["journal"], encoding="utf-8").read()
     assert "pw-one" not in journal and "pw-two" not in journal
-    lines = {line: (ok, evidence) for ok, line, evidence in migration.verify(pack, expected_logins=built["logins"])}
+    lines = {
+        line: (ok, evidence) for ok, line, evidence in pack_migration.verify(pack, expected_logins=built["logins"])
+    }
     for line in (
         "no legacy cron is registered",
         "no legacy plugin is enabled",
@@ -211,7 +213,7 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
     )
     if pack["name"] == "acme":
         assert os.path.isfile(os.path.join(os.environ["COCKPIT_ROOT"], "relay-archived"))
-    restored = migration.rollback(pack, applied["snapshot"])
+    restored = pack_migration.rollback(pack, applied["snapshot"])
     assert restored
     for name, text in before.items():
         assert open(os.path.join(home, name), encoding="utf-8").read() == text, name
@@ -219,7 +221,7 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
     assert all(os.path.isdir(os.path.join(home, "profiles", name)) for name in spec["legacy"]["profiles"]["remove"])
     body = next(card["body"] for card in board_cards(pack["board"]) if card["id"] == built["card"])
     assert re.search(spec["board"]["rewrite"][0]["pattern"], body)
-    again = migration.apply(pack)  # a second apply after the rollback succeeds
+    again = pack_migration.apply(pack)  # a second apply after the rollback succeeds
     assert again["vault"] == {"imported": 2, "kept": 0}  # the rollback took the seat stores back too
     from cockpitlib.vault import import_logins
 
@@ -231,7 +233,7 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
     ).read()
     assert import_logins(exported, pack) == {"imported": 0, "kept": 2}  # what the seat store holds is kept
     with pytest.raises(CockpitError, match="no snapshot nope"):
-        migration.rollback(pack, "nope")
+        pack_migration.rollback(pack, "nope")
     assert main(["migrate", "plan"]) == 0 and '"actions"' in capsys.readouterr().out
     assert main(["migrate", "verify"]) in (0, 1) and "no legacy cron is registered" in capsys.readouterr().out
     assert main(["migrate", "rollback", again["snapshot"]]) == 0
@@ -248,9 +250,9 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
     shutil.copytree(os.path.dirname(pack_file), copied)
     bare = load(str(copied / "pack.yaml"))
     (copied / "migrate.yaml").unlink()
-    assert migration.load_spec(load(str(copied / "pack.yaml"))) == {}
+    assert pack_migration.load_spec(load(str(copied / "pack.yaml"))) == {}
     with pytest.raises(CockpitError, match="nothing to migrate"):
-        migration.apply(load(str(copied / "pack.yaml")))
+        pack_migration.apply(load(str(copied / "pack.yaml")))
     raw = spec
     for change, message in (
         (("legacy", {"nope": 1}), "legacy takes"),
@@ -272,7 +274,7 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
             yaml.safe_dump({**raw, change[0]: change[1]}, sort_keys=False), encoding="utf-8"
         )
         with pytest.raises(PackError, match=re.escape(message)):
-            migration.load_spec(bare)
+            pack_migration.load_spec(bare)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -284,7 +286,7 @@ def test_migration_moves_tracked_records_with_git_and_stops_on_a_failed_exporter
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    from cockpitlib import migration
+    from cockpitlib import pack_migration
     from cockpitlib.paths import hermes_home, workspace
 
     name = os.path.basename(os.path.dirname(pack_file))
@@ -315,22 +317,22 @@ def test_migration_moves_tracked_records_with_git_and_stops_on_a_failed_exporter
     moved = load(str(copied / "pack.yaml"))
     monkeypatch.setenv("FAIL_COUNT", "1")
     with pytest.raises(CockpitError, match="vault exporter count failed"):
-        migration.plan(moved)
+        pack_migration.plan(moved)
     monkeypatch.delenv("FAIL_COUNT")
     monkeypatch.setenv("BAD_COUNT", "1")
     with pytest.raises(CockpitError, match="answered no number"):
-        migration.plan(moved)
+        pack_migration.plan(moved)
     monkeypatch.delenv("BAD_COUNT")
     open(os.path.join(hermes_home(), "config.yaml"), "w", encoding="utf-8").write("{ broken")
-    assert migration.plan(moved)["actions"]["records"] == 1  # an unreadable config is read as empty
+    assert pack_migration.plan(moved)["actions"]["records"] == 1  # an unreadable config is read as empty
     monkeypatch.setenv("FAIL_DUMP", "1")
     with pytest.raises(CockpitError, match="vault exporter failed"):
-        migration.apply(moved)
+        pack_migration.apply(moved)
     monkeypatch.delenv("FAIL_DUMP")
-    stamp = sorted(os.listdir(migration.snapshots_dir()))[-1]
-    migration.rollback(moved, stamp)
+    stamp = sorted(os.listdir(pack_migration.snapshots_dir()))[-1]
+    pack_migration.rollback(moved, stamp)
     assert os.path.isfile(os.path.join(repo, "old", "a.md"))
-    applied = migration.apply(moved)
+    applied = pack_migration.apply(moved)
     assert os.path.isfile(os.path.join(repo, "new", "a.md")) and os.path.isfile(
         os.path.join(repo, "new", "keep", "b.md")
     )
@@ -338,7 +340,7 @@ def test_migration_moves_tracked_records_with_git_and_stops_on_a_failed_exporter
         ["git", "-C", repo, "status", "--porcelain"], capture_output=True, text=True, check=True
     ).stdout
     assert "R  old/a.md -> new/a.md" in status  # moved inside one repository: a git mv
-    migration.rollback(moved, applied["snapshot"])
+    pack_migration.rollback(moved, applied["snapshot"])
     assert os.path.isfile(os.path.join(repo, "old", "a.md")) and not os.path.exists(os.path.join(repo, "new", "a.md"))
     assert (
         subprocess.run(["git", "-C", repo, "status", "--porcelain"], capture_output=True, text=True, check=True).stdout
@@ -349,4 +351,4 @@ def test_migration_moves_tracked_records_with_git_and_stops_on_a_failed_exporter
     ]  # macOS has no /bin/false
     (copied / "migrate.yaml").write_text(yaml.safe_dump(spec), encoding="utf-8")
     with pytest.raises(CockpitError, match="exporter last failed"):
-        migration.apply(load(str(copied / "pack.yaml")))
+        pack_migration.apply(load(str(copied / "pack.yaml")))

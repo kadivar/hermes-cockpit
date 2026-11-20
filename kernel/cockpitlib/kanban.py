@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The board. Reads are read-only SQL; writes go through Hermes's own kanban functions (cockpitlib.hermesrt).
+"""The board. Reads are read-only SQL; writes go through Hermes's own kanban functions (cockpitlib.hermes_runtime).
 
 A ticket token does not match a longer key.
 """
@@ -439,7 +439,7 @@ def open_card_rows(slug: str, pack=None) -> list:
                 # A tester asking for the review of a run that is not finished: the Inbox offers Send back, not go.
                 card["not_ready"] = []
                 if str(card["assignee"] or "").startswith("tester") and card["ticket"]:
-                    from .testflow import run_not_ready
+                    from .test_flow import run_not_ready
 
                     card["not_ready"] = run_not_ready(pack, card["ticket"], card["question"], card=row["id"])
                 if "task_events" in tables:
@@ -692,7 +692,7 @@ class BoardWrites:
 
     def flush(self) -> list:
         """One answer per queued write, in order. Nothing queued sends nothing."""
-        from .hermesrt import run_helper
+        from .hermes_runtime import run_helper
 
         if not self.ops:
             return []
@@ -744,7 +744,7 @@ def place_card(
     Given the pack, a card of a kind also carries the pack's skills for that kind and for its repos. `intent` names the
     intent the card carries back to its lane (open_holder).
     """
-    from .hermesrt import run_helper
+    from .hermes_runtime import run_helper
 
     if status not in ("ready", "blocked"):
         raise ValueError(f"a new card is ready or blocked, not {status}")

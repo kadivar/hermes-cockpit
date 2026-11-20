@@ -125,7 +125,7 @@ def test_tracker_intents_are_published_to_the_local_tracker_and_read_back(env, p
 def test_the_comment_watch_reads_the_local_tracker_and_skips_the_packs_own_comments(
     env, pack_file, tmp_path, monkeypatch
 ):
-    from cockpitlib import trackerwatch
+    from cockpitlib import tracker_watch
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import create
 
@@ -139,12 +139,12 @@ def test_the_comment_watch_reads_the_local_tracker_and_skips_the_packs_own_comme
     made.add_comment(ticket, "Before the watch.", "ann")
     card = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready")
     create(pack, ticket, "ticket-done", card, "test run finished", {"numbers": ["3"]})
-    assert trackerwatch.watch(pack, now=1000.0)["read"] == [ticket] and trackerwatch.rows() == []
+    assert tracker_watch.watch(pack, now=1000.0)["read"] == [ticket] and tracker_watch.rows() == []
     made.add_comment(ticket, "A post of our own.")
     said = made.add_comment(ticket, "It still fails on the second page.", "ann")
-    out = trackerwatch.watch(pack, now=1400.0)
+    out = tracker_watch.watch(pack, now=1400.0)
     assert out["read"] == [ticket] and len(out["notes"]) == 1
-    row = trackerwatch.rows()[0]
+    row = tracker_watch.rows()[0]
     assert (row["comment"], row["kind"], row["author"], row["text"]) == (
         said,
         "new",
@@ -152,7 +152,7 @@ def test_the_comment_watch_reads_the_local_tracker_and_skips_the_packs_own_comme
         "It still fails on the second page.",
     )
     assert row["url"] == f"file://{tmp_path / 'tickets' / (ticket + '.json')}#comment-{said}"
-    assert trackerwatch._state()["me"] == ME
+    assert tracker_watch._state()["me"] == ME
 
 
 def test_a_ticket_moves_only_where_the_packs_transitions_lead_and_goes_through_when_there_is_a_way(bare, tmp_path):

@@ -12,7 +12,7 @@ from .errors import CockpitError
 from .intents import OPEN_STATUSES, ORDER, PUSHES, advance, all_intents, load, save
 from .paths import outbox_of, qa_of
 from .store import append_line, dump_json, log, read_db, write_text
-from .timeutil import iso
+from .time_util import iso
 
 SWEEP_KIND = "sweep"
 SWEEP_BODY = """Sweep the outbox. For each pending intent below:
@@ -153,13 +153,13 @@ def _left_pending(pack, listed) -> None:
 def _stranded_rows(pack) -> None:
     """One Inbox row per intent that sweeps keep leaving pending: Sweep now, Send back or Drop. A ticket a plugin runs
     and a halted ticket are left alone; the row leaves once the intent is decided."""
-    from . import ownrows
+    from . import own_rows
     from .halt import halted
     from .inbox import row_id
     from .owners import owner_of
 
     state = _passes()
-    if not state and not ownrows.ids(STRANDED_ROW):
+    if not state and not own_rows.ids(STRANDED_ROW):
         return
     keep = set()
     for iid in sorted(state):
@@ -177,7 +177,7 @@ def _stranded_rows(pack) -> None:
         ident = STRANDED_ROW + row_id(iid)
         keep.add(ident)
         why = f"{count} gatekeeper sweep(s) ended without endorsing or holding it"
-        ownrows.raise_row(
+        own_rows.raise_row(
             {
                 "id": ident,
                 "icon": "⏳",
@@ -220,7 +220,7 @@ def _stranded_rows(pack) -> None:
             }
         )
     _save_passes(state)
-    ownrows.keep_only(STRANDED_ROW, keep)
+    own_rows.keep_only(STRANDED_ROW, keep)
 
 
 def sweep_again(iid: str) -> str:
@@ -623,7 +623,7 @@ def base_gone(pack) -> str:
     back to its writer with the rebase to do; once per intent and base.
 
     A base that an open push of the pack is still to send is not gone: it is not there yet."""
-    from .gitpush import checkout, publish_name, remote_tip, repo_branch
+    from .git_push import checkout, publish_name, remote_tip, repo_branch
     from .store import read_json, write_json
 
     rows = all_intents()
@@ -820,7 +820,7 @@ def _return_rows(pack) -> None:
     close-out card ended without an amend, the file that kept its instruction is gone (no rework card can be made), or
     its close-out card cannot be placed. A ticket a plugin runs and a halted ticket are left alone; the row leaves
     when the intent is amended, sent back again or dropped."""
-    from . import ownrows
+    from . import own_rows
     from .halt import halted
     from .inbox import row_id
     from .kanban import OPEN_STATUSES as OPEN_CARDS
@@ -852,7 +852,7 @@ def _return_rows(pack) -> None:
         ident = RETURN_ROW + row_id(iid)
         keep.add(ident)
         instruction = str(returned.get("instruction") or "")
-        ownrows.raise_row(
+        own_rows.raise_row(
             {
                 "id": ident,
                 "icon": "↩",
@@ -889,7 +889,7 @@ def _return_rows(pack) -> None:
                 },
             }
         )
-    ownrows.keep_only(RETURN_ROW, keep)
+    own_rows.keep_only(RETURN_ROW, keep)
 
 
 # ---- the digest the human answers by number ----
@@ -1018,7 +1018,7 @@ def _publish_numbers(pack, chosen) -> list:
 def reconcile(pack, ticket: str = "") -> list:
     """Intents whose act the forge already shows (done by hand, or a publish whose answer was lost) are recorded so."""
     from .forges import seam
-    from .gitpush import remote_tip, source
+    from .git_push import remote_tip, source
     from .publish import forge_for
 
     forge = seam(forge_for(pack))
@@ -1167,13 +1167,13 @@ def _auto_refusal(pack, intent) -> str:
     if wait:
         return said(intent, wait)
     if intent["type"] in PUSHES:
-        from .gitpush import protected
+        from .git_push import protected
 
         target = payload.get("publish_as") or payload.get("branch") or ""
         if target in protected(pack, payload["repo"]):
             return f"{target} is a protected branch: only the human pushes it"
     if intent["type"] in ("open-pr", "pr-edit") and payload.get("base"):
-        from .gitpush import repo_branch
+        from .git_push import repo_branch
 
         own = repo_branch(pack, payload.get("repo") or "")
         if payload["base"] != own:

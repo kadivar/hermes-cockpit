@@ -292,7 +292,7 @@ def _row(pack, card: str) -> dict:
 def dismiss(pack, card: str) -> dict:
     """The human read it: the row leaves. The card stays on the Board."""
     row = _row(pack, card)
-    from .timeutil import iso
+    from .time_util import iso
 
     state = _state()
     state[row["card"]] = {**(state.get(row["card"]) or {}), "dismissed": iso()}
@@ -306,7 +306,7 @@ def use(card: str, kind: str, by: str) -> bool:
     card = (card or "").strip()
     if not card:
         return False
-    from .timeutil import iso
+    from .time_util import iso
 
     state = _state()
     mark = state.get(card) if isinstance(state.get(card), dict) else {}

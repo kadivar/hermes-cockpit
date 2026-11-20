@@ -5,13 +5,13 @@
 `cockpit pack effective` can only say what a key comes to when the registry knows every place that fills an unset key
 in. The scan reads kernel/cockpitlib for `x.get("key") or DEFAULT` and `x.get("key", DEFAULT)` over the pack and its
 blocks; each (file, key) it finds must be in tests/contract/pack-defaults.json. The list only shrinks (a default that
-moved into pack.load) or changes with review (a new default, registered in packkeys with its reader and its rule).
+moved into pack.load) or changes with review (a new default, registered in pack_keys with its reader and its rule).
 """
 
 import json
 import os
 
-from cockpitlib import packkeys
+from cockpitlib import pack_keys
 from tests.pack_default_scan import scan, scan_source
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,7 +31,7 @@ def test_every_default_given_at_a_reading_place_is_on_the_reviewed_list():
         if (hit["file"], hit["key"]) not in _allowed()
     )
     assert new == [], (
-        "a pack key gets a default here that the list does not know: register the default in packkeys (default, when, "
+        "a pack key gets a default here that the list does not know: register the default in pack_keys (default, when, "
         "site) with its probe, then add the pair to tests/contract/pack-defaults.json"
     )
     assert sorted(_allowed() - found) == [], (
@@ -43,7 +43,9 @@ def test_the_reviewed_list_is_sorted_names_registry_keys_and_no_pair_twice():
     rows = json.load(open(ALLOWED, encoding="utf-8"))["defaults"]
     pairs = [(row["file"], row["key"]) for row in rows]
     assert pairs == sorted(set(pairs))
-    assert all(set(row) == {"file", "key"} and packkeys.label(packkeys.find(row["key"])) == row["key"] for row in rows)
+    assert all(
+        set(row) == {"file", "key"} and pack_keys.label(pack_keys.find(row["key"])) == row["key"] for row in rows
+    )
 
 
 SAMPLE = """

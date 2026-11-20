@@ -12,7 +12,7 @@ import yaml
 
 from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.gate import _auto_refusal
-from cockpitlib.gitpush import protected, repo_branch
+from cockpitlib.git_push import protected, repo_branch
 from cockpitlib.pack import load
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

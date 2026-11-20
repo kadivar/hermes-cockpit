@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cockpitlib.pack import load
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 
 
 def _client():
@@ -20,7 +20,7 @@ def _client():
 
 
 def test_legacy_ids_and_closed_threads_are_read():
-    from cockpitlib.prwatch import closed_thread_ids, known_ids, legacy_id
+    from cockpitlib.pr_watch import closed_thread_ids, known_ids, legacy_id
 
     assert legacy_id("rc123") == "inline:123" and legacy_id("ic7") == "issue:7" and legacy_id("rv9") == "review:9"
     assert legacy_id("inline:5") == "inline:5" and legacy_id("rsABC") == "rsABC" and legacy_id("") == ""
@@ -35,14 +35,14 @@ def test_legacy_ids_and_closed_threads_are_read():
         "inline:11",
         "inline:12",
     }  # a resolved thread whole, an open one but its latest
-    from cockpitlib.prwatch import thread_marks
+    from cockpitlib.pr_watch import thread_marks
 
     marks = thread_marks(threads)
     assert set(marks) == {"inline:10", "inline:11", "inline:12"} and marks.resolved == {"inline:10", "inline:11"}
 
 
 def test_what_counts_as_a_new_comment(bare):
-    from cockpitlib.prwatch import _skip
+    from cockpitlib.pr_watch import _skip
 
     pack = load(os.environ["COCKPIT_PACK"])
     me = "human"
@@ -59,7 +59,7 @@ def test_what_counts_as_a_new_comment(bare):
     )
     assert _skip(pack, me, row(kind="review", review_state="COMMENTED", body="- **CS:** rename this")) == ""
     assert _skip(pack, me, row(kind="review", review_state="COMMENTED", body="```suggestion\nx\n```")) == ""
-    from cockpitlib.prwatch import ThreadMarks
+    from cockpitlib.pr_watch import ThreadMarks
 
     marks = ThreadMarks(resolved={"inline:10"}, answered={"inline:12"})
     assert (
@@ -131,11 +131,11 @@ class _Forge:
 
 
 def test_a_record_of_an_earlier_pipeline_keeps_its_baseline_and_an_old_new_comment_is_read_again(bare, monkeypatch):
-    from cockpitlib import prwatch
-    from cockpitlib.prwatch import record_path
+    from cockpitlib import pr_watch
+    from cockpitlib.pr_watch import record_path
 
     pack = load(os.environ["COCKPIT_PACK"])
-    monkeypatch.setattr(prwatch, "_me", lambda pack, forge=None: "human", raising=False)
+    monkeypatch.setattr(pr_watch, "_me", lambda pack, forge=None: "human", raising=False)
     comments = [
         {
             "id": 1,
@@ -211,7 +211,7 @@ def test_a_record_of_an_earlier_pipeline_keeps_its_baseline_and_an_old_new_comme
     )
     forge = _Forge(comments, reviews, threads)
     try:
-        record = prwatch.read(pack, forge, "TASK-100", "api", 4, 1792400000.0)
+        record = pr_watch.read(pack, forge, "TASK-100", "api", 4, 1792400000.0)
     except (AttributeError, KeyError, TypeError) as exc:
         import pytest
 
@@ -225,10 +225,10 @@ def test_a_record_of_an_earlier_pipeline_keeps_its_baseline_and_an_old_new_comme
     )  # it was known already (the old baseline, translated): re-read and dropped, not news
     assert "inline:1" in record["ids"] and "inline:2" in record["ids"]
     # read again: nothing doubles, the seen list stays empty after the human saw it
-    again = prwatch.read(pack, forge, "TASK-100", "api", 4, 1792400100.0)
+    again = pr_watch.read(pack, forge, "TASK-100", "api", 4, 1792400100.0)
     assert [row["id"] for row in again["new"]] == ["inline:3"]
-    prwatch.seen("TASK-100", "api", 4)
-    after = prwatch.read(pack, forge, "TASK-100", "api", 4, 1792400200.0)
+    pr_watch.seen("TASK-100", "api", 4)
+    after = pr_watch.read(pack, forge, "TASK-100", "api", 4, 1792400200.0)
     assert after["new"] == [] and after["new_count"] == 0
 
 
@@ -241,7 +241,7 @@ def test_a_merged_pr_leaves_the_watch_once_the_ticket_is_done(bare):
     written. A PR still open keeps its watch however old its ticket is.
     """
     from cockpitlib.paths import outbox
-    from cockpitlib.prwatch import record_path, watched
+    from cockpitlib.pr_watch import record_path, watched
 
     def intent(name, data):
         folder = os.path.join(outbox(), "TASK-100")

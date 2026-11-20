@@ -6,7 +6,7 @@
 
 ## Expected classification
 
-triage → rung 2: another plugin with its own page (`plugins.*.page`), reading through `cockpitlib.api`. Lives outside this repository. A pull request here only if the API lacks one read function.
+triage → rung 2: another plugin with its own page (`plugins.*.page`), reading through `cockpitlib.plugin_api`. Lives outside this repository. A pull request here only if the API lacks one read function.
 
 ## A good result has every one of these
 

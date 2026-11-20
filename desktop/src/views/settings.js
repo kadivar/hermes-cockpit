@@ -4,7 +4,7 @@
 // The Settings page: the seats of every flow and the budget that stops new kickoffs (cockpitlib.settings, hermes/watch/settings.json).
 // Everything reads from here: the capacity pills and the kickoff refusal, the lane choosers, cockpit setup apply for the profiles.
 // Then the daily pass over stale worktrees (cockpitlib.cleanup, worktree_gc: off by default; Preview and Run now run it by hand).
-// Below them: the plugin against its own repository (cockpitlib.selfupdate): what is installed, whether the repository is ahead, Update.
+// Below them: the plugin against its own repository (cockpitlib.self_update): what is installed, whether the repository is ahead, Update.
 import { useState } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, post } from '../lib/sdk.js'
 import { copyBtn } from '../lib/secret.js'

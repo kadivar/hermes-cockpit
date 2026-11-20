@@ -13,11 +13,11 @@ from cockpitlib.cli import main
 from cockpitlib.egress import _wide_search
 from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.fence import outside
-from cockpitlib.gh import run_json
+from cockpitlib.gh_cli import run_json
 from cockpitlib.health import load as load_health
 from cockpitlib.intents import all_intents, check_ticket, next_seq
 from cockpitlib.kanban import open_same
-from cockpitlib.localrefs import find_local_refs
+from cockpitlib.local_refs import find_local_refs
 from cockpitlib.migrate import discover, draft, journal, rollback
 from cockpitlib.outbox import ack, create, verify
 from cockpitlib.pack import load as load_pack
@@ -25,9 +25,9 @@ from cockpitlib.paths import qa
 from cockpitlib.publish import execute
 from cockpitlib.setup import _bin_link, _board_flags, profile_dir, setup
 from cockpitlib.slots import NoneProvider, provider_for, write_owner
-from cockpitlib.testflow import row_state
+from cockpitlib.test_flow import row_state
 from cockpitlib.worktree import add, list_worktrees, repo_source
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 from tests import fakegh
 from tests.boards import init_db
 

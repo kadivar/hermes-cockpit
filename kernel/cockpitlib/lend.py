@@ -126,7 +126,7 @@ def inbox_rows(pack=None) -> list:
 
 def _lent_items(card: str = "") -> list:
     """(lane, item id, card) for every login cockpit lent into a seat's store; one card's when named."""
-    from .lanevault import MARK, items, seats
+    from .lane_vault import MARK, items, seats
     from .pack import load
     from .paths import pack_path
 
@@ -144,7 +144,7 @@ def _lent_items(card: str = "") -> list:
 
 def _drop_previous_lend(card: str) -> None:
     """One lend per card. The previous copy is removed before the next approval."""
-    from .lanevault import remove
+    from .lane_vault import remove
     from .vault import entry_records
 
     for lane, item, _owner in _lent_items(card):
@@ -157,7 +157,7 @@ def _drop_previous_lend(card: str) -> None:
 
 def _restore_own_login(row) -> None:
     """The privileged step is over. The lent login leaves the lane's store; the lane's own logins stay."""
-    from .lanevault import remove
+    from .lane_vault import remove
 
     if row.get("lane") and row.get("item"):
         remove(row["lane"], row["item"])
@@ -218,7 +218,7 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
     if not str(lane or "").strip():
         raise CockpitError("no lane holds this card")
     _drop_previous_lend(card)
-    from .lanevault import place
+    from .lane_vault import place
     from .scrub import rebuild
 
     number = int(slot or 1)
@@ -308,7 +308,7 @@ def use_step(card: str, step: str) -> str:
 
 def deny(card: str, pack=None) -> str:
     """Deny leaves the row blocked. Undoing that denial is a new request."""
-    from .testflow import accept_block
+    from .test_flow import accept_block
 
     asked = next((row.get("text") for row in _asks_on_the_board(pack) if row.get("card") == card), "") if card else ""
     _write("blocks.json", [row for row in _read("blocks.json") if row.get("card") != card])
@@ -373,7 +373,7 @@ def take_back(now=None, status_of=None) -> list:
     if returned:
         _write("admin-lends.json", keep)
     held = {row.get("card") for row in keep}
-    from .lanevault import remove
+    from .lane_vault import remove
 
     for lane, item, card in _lent_items():
         if card not in held:

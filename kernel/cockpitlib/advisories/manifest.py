@@ -12,7 +12,7 @@ import os
 import re
 
 from ..store import read_json, write_json
-from ..timeutil import iso
+from ..time_util import iso
 
 SKIP_DIRS = {".git", "node_modules", "vendor", "dist", "build", "storage", "coverage", ".venv", "__pycache__", "public"}
 MAX_DEPTH = 4

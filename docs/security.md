@@ -65,7 +65,7 @@ the refusal of a search over a home folder or the machine's root, and the fence 
 writes inside its roots. So list reads there, and nothing that writes. Review a pack as you would review a shell script
 you are about to run.
 
-**A plugin beside cockpit is trusted code too.** It runs in Hermes's process and calls `cockpitlib.api`.
+**A plugin beside cockpit is trusted code too.** It runs in Hermes's process and calls `cockpitlib.plugin_api`.
 
 **The dashboard routes have no authentication of their own.** They are mounted into the Hermes dashboard and rely on the
 Hermes host: by Hermes's behaviour, a loopback bind by default, a session token on every `/api/` path, and a host-header
@@ -171,10 +171,10 @@ nothing else:
 | Destination | When | What is sent | Code |
 |---|---|---|---|
 | The code host, through its command line (`gh api`) | the watchers read; a publish writes | the human's own login (held by that tool); repository, pull-request and review data | `forge.py`, `gh.py`, `publish.py` |
-| The git remotes of your repos (`git fetch`, `git push`) | worktrees and watchers fetch; a publish pushes | commits, with your git credentials | `gitpush.py`, `worktree.py` |
-| The plugin's own git remote (`git fetch origin`) | the hourly update check, `cockpit update` | nothing but the fetch | `selfupdate.py` |
+| The git remotes of your repos (`git fetch`, `git push`) | worktrees and watchers fetch; a publish pushes | commits, with your git credentials | `git_push.py`, `worktree.py` |
+| The plugin's own git remote (`git fetch origin`) | the hourly update check, `cockpit update` | nothing but the fetch | `self_update.py` |
 | A repository you name (`git ls-remote`, `git fetch`) | `cockpit update rehome <url>`, once, by your own hand | nothing but the fetch | `rehome.py` |
-| The Python package index (`pip install`) | `cockpit update apply`, only when `pyproject.toml` or `requirements.lock` changed and the plugin has a `.venv`. A tree with `requirements.lock` is installed from it with `--require-hashes` (every file is checked against its recorded hash), then the plugin itself with `--no-deps` | the names of the plugin's dependencies | `selfupdate.py` |
+| The Python package index (`pip install`) | `cockpit update apply`, only when `pyproject.toml` or `requirements.lock` changed and the plugin has a `.venv`. A tree with `requirements.lock` is installed from it with `--require-hashes` (every file is checked against its recorded hash), then the plugin itself with `--no-deps` | the names of the plugin's dependencies | `self_update.py` |
 | The tracker's URL (`tracker.url`) | tracker kind `jira`: the tracker watch reads; a publish writes | the email and API token from the two environment names in `tracker.auth_env`, as Basic auth; issue keys, comment and ticket bodies, attachments | `trackers/jira.py` |
 | Hermes's hosted connector | tracker kind `connector` (the default) | the same tracker calls, through Hermes; cockpit holds no credential | `connector.py`, `trackers/jira.py` |
 | The pack's tracker command | tracker kind `command` | the intent as JSON on standard input; for a read named in `tracker.reads`, the ticket key | `trackers/command.py` |
@@ -183,10 +183,10 @@ nothing else:
 | `api.osv.dev` | the advisory watch, only when the pack has an `advisories` block naming `osv` | the names and versions of the packages your shipped repos lock (Composer and npm) | `advisories/sources.py` |
 | `www.cisa.gov`, `www.php.net`, `nodejs.org`, `nginx.org` | the advisory watch, per source named | a plain `GET` of a public feed; nothing about you | `advisories/sources.py` |
 | `hn.algolia.com` | the advisory watch, source `hn` | a search for each watched product name (`php`, `nginx`, `node`, ...) | `advisories/sources.py` |
-| The coding tool's own usage endpoint | the budget gate and the Pace panel, only for a subscription provider whose Hermes reader cannot answer | a `GET` with that tool's local login token as the Authorization header; the token is read from the tool's own credentials file, never refreshed, logged or stored | `planwindows.py`, beside `pace.py` |
+| The coding tool's own usage endpoint | the budget gate and the Pace panel, only for a subscription provider whose Hermes reader cannot answer | a `GET` with that tool's local login token as the Authorization header; the token is read from the tool's own credentials file, never refreshed, logged or stored | `plan_windows.py`, beside `pace.py` |
 | The staging origins in `staging.yaml` | a slot handoff checks an origin is up | a TCP connection, no data | `acts.py` |
 | The pack's `notify` commands | each event | the message body on standard input, to wherever your command sends it | `notify.py` |
-| Loopback: the browser's DevTools port | `cockpit record` | DevTools commands to a local browser | `record.py`, `cdpws.py` |
+| Loopback: the browser's DevTools port | `cockpit record` | DevTools commands to a local browser | `record.py`, `cdp_ws.py` |
 
 Every advisory request carries the user agent `cockpit-advisories/1 (stack watch; read-only)`.
 

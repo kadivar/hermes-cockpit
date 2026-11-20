@@ -1,46 +1,46 @@
 {
  "functions": {
-  "dashboard/cockpit/api.py::_rows": {
+  "dashboard/cockpit/router.py::_rows": {
    "complexity": 21,
    "lines": 83
   },
-  "dashboard/cockpit/api.py::_with_chain": {
+  "dashboard/cockpit/router.py::_with_chain": {
    "complexity": 19,
    "lines": 27
   },
-  "dashboard/cockpit/api.py::_with_new_comments": {
+  "dashboard/cockpit/router.py::_with_new_comments": {
    "complexity": 22,
    "lines": 42
   },
-  "dashboard/cockpit/api.py::kickoff": {
+  "dashboard/cockpit/router.py::kickoff": {
    "complexity": 18,
    "lines": 33
   },
-  "dashboard/cockpit/routes.py::_card_detail": {
+  "dashboard/cockpit/routes/pages.py::_card_detail": {
    "complexity": 26,
    "lines": 97
   },
-  "dashboard/cockpit/routes.py::_ticket_row": {
+  "dashboard/cockpit/routes/pages.py::_ticket_row": {
    "complexity": 16,
    "lines": 44
   },
-  "dashboard/cockpit/routes.py::mount": {
+  "dashboard/cockpit/routes/pages.py::mount": {
    "complexity": 1,
    "lines": 1716
   },
-  "dashboard/cockpit/routes.py::mount.demo": {
+  "dashboard/cockpit/routes/pages.py::mount.demo": {
    "complexity": 34,
    "lines": 85
   },
-  "dashboard/cockpit/routes.py::mount.session_card": {
+  "dashboard/cockpit/routes/pages.py::mount.session_card": {
    "complexity": 17,
    "lines": 39
   },
-  "dashboard/cockpit/routes.py::mount.staging_credentials.go": {
+  "dashboard/cockpit/routes/pages.py::mount.staging_credentials.go": {
    "complexity": 24,
    "lines": 46
   },
-  "dashboard/cockpit/vault_routes.py::mount": {
+  "dashboard/cockpit/routes/vault.py::mount": {
    "complexity": 1,
    "lines": 99
   },
@@ -140,27 +140,23 @@
    "complexity": 17,
    "lines": 50
   },
-  "kernel/cockpitlib/api.py::_resolve_repos": {
-   "complexity": 18,
-   "lines": 26
-  },
   "kernel/cockpitlib/asks.py::approve": {
    "complexity": 19,
    "lines": 53
   },
-  "kernel/cockpitlib/boardview.py::attachments": {
+  "kernel/cockpitlib/board_view.py::attachments": {
    "complexity": 30,
    "lines": 75
   },
-  "kernel/cockpitlib/boardview.py::board": {
+  "kernel/cockpitlib/board_view.py::board": {
    "complexity": 35,
    "lines": 103
   },
-  "kernel/cockpitlib/boardview.py::waiting_cards": {
+  "kernel/cockpitlib/board_view.py::waiting_cards": {
    "complexity": 16,
    "lines": 64
   },
-  "kernel/cockpitlib/browsercard.py::facts": {
+  "kernel/cockpitlib/browser_card.py::facts": {
    "complexity": 24,
    "lines": 31
   },
@@ -172,15 +168,15 @@
    "complexity": 28,
    "lines": 60
   },
-  "kernel/cockpitlib/ciwatch.py::_card": {
+  "kernel/cockpitlib/ci_watch.py::_card": {
    "complexity": 26,
    "lines": 56
   },
-  "kernel/cockpitlib/ciwatch.py::commits": {
+  "kernel/cockpitlib/ci_watch.py::commits": {
    "complexity": 19,
    "lines": 37
   },
-  "kernel/cockpitlib/ciwatch.py::watch": {
+  "kernel/cockpitlib/ci_watch.py::watch": {
    "complexity": 46,
    "lines": 118
   },
@@ -348,19 +344,11 @@
    "complexity": 18,
    "lines": 79
   },
-  "kernel/cockpitlib/gates.py::_outside": {
-   "complexity": 16,
-   "lines": 31
-  },
-  "kernel/cockpitlib/gates.py::run_gates": {
-   "complexity": 18,
-   "lines": 45
-  },
-  "kernel/cockpitlib/gitpush.py::probe": {
+  "kernel/cockpitlib/git_push.py::probe": {
    "complexity": 17,
    "lines": 36
   },
-  "kernel/cockpitlib/gitpush.py::push": {
+  "kernel/cockpitlib/git_push.py::push": {
    "complexity": 23,
    "lines": 64
   },
@@ -412,25 +400,25 @@
    "complexity": 16,
    "lines": 39
   },
-  "kernel/cockpitlib/infranote.py::apply": {
+  "kernel/cockpitlib/infra_note.py::apply": {
    "complexity": 24,
    "lines": 85
+  },
+  "kernel/cockpitlib/intent_view.py::brief_fields": {
+   "complexity": 73,
+   "lines": 136
+  },
+  "kernel/cockpitlib/intent_view.py::enrich": {
+   "complexity": 17,
+   "lines": 41
+  },
+  "kernel/cockpitlib/intent_view.py::push_shape": {
+   "complexity": 16,
+   "lines": 30
   },
   "kernel/cockpitlib/intents.py::check_payload": {
    "complexity": 18,
    "lines": 42
-  },
-  "kernel/cockpitlib/intentview.py::brief_fields": {
-   "complexity": 73,
-   "lines": 136
-  },
-  "kernel/cockpitlib/intentview.py::enrich": {
-   "complexity": 17,
-   "lines": 41
-  },
-  "kernel/cockpitlib/intentview.py::push_shape": {
-   "complexity": 16,
-   "lines": 30
   },
   "kernel/cockpitlib/kanban.py::ask_and_report": {
    "complexity": 16,
@@ -456,11 +444,11 @@
    "complexity": 73,
    "lines": 231
   },
-  "kernel/cockpitlib/lanefeed.py::job_stream": {
+  "kernel/cockpitlib/lane_feed.py::job_stream": {
    "complexity": 19,
    "lines": 52
   },
-  "kernel/cockpitlib/lanevault.py::audit": {
+  "kernel/cockpitlib/lane_vault.py::audit": {
    "complexity": 24,
    "lines": 55
   },
@@ -476,49 +464,25 @@
    "complexity": 22,
    "lines": 41
   },
-  "kernel/cockpitlib/livecli.py::Feed.poll": {
+  "kernel/cockpitlib/live_cli.py::Feed.poll": {
    "complexity": 17,
    "lines": 32
   },
-  "kernel/cockpitlib/livecli.py::format_entry": {
+  "kernel/cockpitlib/live_cli.py::format_entry": {
    "complexity": 16,
    "lines": 30
   },
-  "kernel/cockpitlib/livecli.py::run_live": {
+  "kernel/cockpitlib/live_cli.py::run_live": {
    "complexity": 16,
    "lines": 56
   },
-  "kernel/cockpitlib/mapbuild.py::compile_document": {
+  "kernel/cockpitlib/map_build.py::compile_document": {
    "complexity": 48,
    "lines": 82
   },
   "kernel/cockpitlib/migrate.py::discover": {
    "complexity": 16,
    "lines": 43
-  },
-  "kernel/cockpitlib/migration.py::_convert_intents": {
-   "complexity": 21,
-   "lines": 74
-  },
-  "kernel/cockpitlib/migration.py::apply": {
-   "complexity": 34,
-   "lines": 101
-  },
-  "kernel/cockpitlib/migration.py::load_spec": {
-   "complexity": 70,
-   "lines": 89
-  },
-  "kernel/cockpitlib/migration.py::rollback": {
-   "complexity": 17,
-   "lines": 55
-  },
-  "kernel/cockpitlib/migration.py::scan": {
-   "complexity": 36,
-   "lines": 47
-  },
-  "kernel/cockpitlib/migration.py::verify": {
-   "complexity": 21,
-   "lines": 58
   },
   "kernel/cockpitlib/ops.py::morning_digest": {
    "complexity": 16,
@@ -644,39 +608,67 @@
    "complexity": 34,
    "lines": 43
   },
-  "kernel/cockpitlib/packeffective.py::_Dump.walk": {
+  "kernel/cockpitlib/pack_effective.py::_Dump.walk": {
    "complexity": 18,
    "lines": 40
   },
-  "kernel/cockpitlib/prwatch.py::_rereview": {
+  "kernel/cockpitlib/pack_migration.py::_convert_intents": {
+   "complexity": 21,
+   "lines": 74
+  },
+  "kernel/cockpitlib/pack_migration.py::apply": {
+   "complexity": 34,
+   "lines": 101
+  },
+  "kernel/cockpitlib/pack_migration.py::load_spec": {
+   "complexity": 70,
+   "lines": 89
+  },
+  "kernel/cockpitlib/pack_migration.py::rollback": {
+   "complexity": 17,
+   "lines": 55
+  },
+  "kernel/cockpitlib/pack_migration.py::scan": {
+   "complexity": 36,
+   "lines": 47
+  },
+  "kernel/cockpitlib/pack_migration.py::verify": {
+   "complexity": 21,
+   "lines": 58
+  },
+  "kernel/cockpitlib/plugin_api.py::_resolve_repos": {
+   "complexity": 18,
+   "lines": 26
+  },
+  "kernel/cockpitlib/pr_watch.py::_rereview": {
    "complexity": 34,
    "lines": 73
   },
-  "kernel/cockpitlib/prwatch.py::_skip": {
+  "kernel/cockpitlib/pr_watch.py::_skip": {
    "complexity": 30,
    "lines": 41
   },
-  "kernel/cockpitlib/prwatch.py::card_prs": {
+  "kernel/cockpitlib/pr_watch.py::card_prs": {
    "complexity": 19,
    "lines": 30
   },
-  "kernel/cockpitlib/prwatch.py::discover": {
+  "kernel/cockpitlib/pr_watch.py::discover": {
    "complexity": 24,
    "lines": 55
   },
-  "kernel/cockpitlib/prwatch.py::read": {
+  "kernel/cockpitlib/pr_watch.py::read": {
    "complexity": 49,
    "lines": 96
   },
-  "kernel/cockpitlib/prwatch.py::watch": {
+  "kernel/cockpitlib/pr_watch.py::watch": {
    "complexity": 24,
    "lines": 99
   },
-  "kernel/cockpitlib/prwatch.py::watch_id_prefixes": {
+  "kernel/cockpitlib/pr_watch.py::watch_id_prefixes": {
    "complexity": 18,
    "lines": 48
   },
-  "kernel/cockpitlib/prwatch.py::watched": {
+  "kernel/cockpitlib/pr_watch.py::watched": {
    "complexity": 25,
    "lines": 42
   },
@@ -716,7 +708,7 @@
    "complexity": 19,
    "lines": 57
   },
-  "kernel/cockpitlib/qaview.py::parse_results": {
+  "kernel/cockpitlib/qa_view.py::parse_results": {
    "complexity": 30,
    "lines": 100
   },
@@ -764,6 +756,14 @@
    "complexity": 22,
    "lines": 81
   },
+  "kernel/cockpitlib/repo_gates.py::_outside": {
+   "complexity": 16,
+   "lines": 31
+  },
+  "kernel/cockpitlib/repo_gates.py::run_gates": {
+   "complexity": 18,
+   "lines": 45
+  },
   "kernel/cockpitlib/resume.py::events_from_transcript": {
    "complexity": 17,
    "lines": 35
@@ -788,7 +788,7 @@
    "complexity": 22,
    "lines": 39
   },
-  "kernel/cockpitlib/selfupdate.py::apply": {
+  "kernel/cockpitlib/self_update.py::apply": {
    "complexity": 22,
    "lines": 62
   },
@@ -808,7 +808,7 @@
    "complexity": 23,
    "lines": 30
   },
-  "kernel/cockpitlib/skilllog.py::missing": {
+  "kernel/cockpitlib/skill_log.py::missing": {
    "complexity": 19,
    "lines": 32
   },
@@ -820,29 +820,33 @@
    "complexity": 25,
    "lines": 39
   },
-  "kernel/cockpitlib/standupnote.py::collect": {
+  "kernel/cockpitlib/standup_note.py::collect": {
    "complexity": 41,
    "lines": 103
   },
-  "kernel/cockpitlib/standupnote.py::sections": {
+  "kernel/cockpitlib/standup_note.py::sections": {
    "complexity": 25,
    "lines": 78
   },
-  "kernel/cockpitlib/standupnote.py::waiting": {
+  "kernel/cockpitlib/standup_note.py::waiting": {
    "complexity": 23,
    "lines": 44
   },
-  "kernel/cockpitlib/statecommit.py::state_commit": {
+  "kernel/cockpitlib/state_commit.py::state_commit": {
    "complexity": 17,
    "lines": 53
   },
-  "kernel/cockpitlib/testflow.py::failed_media": {
+  "kernel/cockpitlib/test_flow.py::failed_media": {
    "complexity": 17,
    "lines": 41
   },
-  "kernel/cockpitlib/testflow.py::post_problems": {
+  "kernel/cockpitlib/test_flow.py::post_problems": {
    "complexity": 24,
    "lines": 45
+  },
+  "kernel/cockpitlib/tracker_watch.py::watch": {
+   "complexity": 16,
+   "lines": 69
   },
   "kernel/cockpitlib/trackers/github_issues.py::GitHubIssuesTracker.__init__": {
    "complexity": 17,
@@ -871,10 +875,6 @@
   "kernel/cockpitlib/trackers/local.py::LocalTracker.create": {
    "complexity": 16,
    "lines": 43
-  },
-  "kernel/cockpitlib/trackerwatch.py::watch": {
-   "complexity": 16,
-   "lines": 69
   },
   "kernel/cockpitlib/usage.py::_provider_rows": {
    "complexity": 20,
@@ -908,11 +908,11 @@
    "complexity": 18,
    "lines": 68
   },
-  "kernel/cockpitlib/vaultbook.py::Record.from_entry": {
+  "kernel/cockpitlib/vault_book.py::Record.from_entry": {
    "complexity": 18,
    "lines": 22
   },
-  "kernel/cockpitlib/vaultbook.py::VaultBook.save": {
+  "kernel/cockpitlib/vault_book.py::VaultBook.save": {
    "complexity": 36,
    "lines": 67
   },

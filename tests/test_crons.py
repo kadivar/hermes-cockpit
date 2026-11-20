@@ -8,7 +8,7 @@ import subprocess
 
 from cockpitlib.pack import load
 from cockpitlib.setup import _crons, retire_named, retired_job_ids
-from cockpitlib.statecommit import state_commit
+from cockpitlib.state_commit import state_commit
 from tests.boards import put_card
 
 
@@ -102,7 +102,7 @@ def test_state_commit_is_local_and_quiet(env):
     from fastapi.testclient import TestClient
 
     from cockpitlib.ops import workspace_watch
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     text = workspace_watch(pack)
     assert text == "workspace is on elsewhere; workspace-watch commits only on master"

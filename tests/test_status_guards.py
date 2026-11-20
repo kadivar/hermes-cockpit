@@ -56,7 +56,7 @@ def test_drop_and_hold_refuse_an_intent_that_is_not_open(bare, pack_file, monkey
     for status in ("pending", "endorsed", "held"):  # as before
         assert hold(_intent(pack, ticket, status), "wait")["status"] == "held"
         assert drop(_intent(pack, ticket, status), "no")["status"] == "dropped"
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)

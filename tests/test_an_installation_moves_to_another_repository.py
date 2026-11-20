@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from cockpitlib import egress, rehome, selfupdate
+from cockpitlib import egress, rehome, self_update
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 
@@ -95,7 +95,7 @@ def made(tmp_path, monkeypatch):
         "_hermes",
         lambda op, what: calls.append(op) or {"recorded": True, "snapshot": "/h/.install-metadata.json.before-rehome"},
     )
-    monkeypatch.setattr(selfupdate, "_record_hermes_revision", lambda name, revision: "")
+    monkeypatch.setattr(self_update, "_record_hermes_revision", lambda name, revision: "")
     return {**found, "hermes": calls, "tmp": tmp_path}
 
 
@@ -133,7 +133,7 @@ def test_a_repository_with_the_same_tree_and_another_history_becomes_origin_and_
     assert git(plugin, "symbolic-ref", "refs/remotes/origin/HEAD") == "refs/remotes/origin/main"
     assert git(plugin, "rev-parse", "master") == first
     assert made["hermes"] == [{"op": "rehome", "name": "plugin", "source": public["url"], "revision": public["commit"]}]
-    record = json.load(open(selfupdate._check_path(), encoding="utf-8"))
+    record = json.load(open(self_update._check_path(), encoding="utf-8"))
     assert record["branch"] == "main" and record["behind"] == 0 and record["local"] == public["commit"]
     assert record["rehomed_from"]["url"] == old_url and record["rehomed_from"]["commit"] == first
     assert (
@@ -152,12 +152,12 @@ def test_after_the_move_updates_are_checked_and_applied_from_the_new_origin(env,
     public = _public(made["tmp"], plugin)
     rehome.rehome(public["url"], root=plugin)
     made["commit"]("the old repository goes on")  # and is no longer followed
-    assert selfupdate.check(plugin)["remote"]["behind"] == 0
-    assert json.load(open(selfupdate._check_path(), encoding="utf-8"))["rehomed_from"]["commit"] == made["first"]
+    assert self_update.check(plugin)["remote"]["behind"] == 0
+    assert json.load(open(self_update._check_path(), encoding="utf-8"))["rehomed_from"]["commit"] == made["first"]
     newer = public["push"]({"kernel/cockpitlib/a.py": "x = 'public'\n"})
-    seen = selfupdate.check(plugin)
+    seen = self_update.check(plugin)
     assert seen["remote"]["behind"] == 1 and seen["remote"]["sha"] == newer and seen["remote"]["branch"] == "main"
-    done = selfupdate.apply(plugin, restart=False)
+    done = self_update.apply(plugin, restart=False)
     assert done["changed"] is True and git(plugin, "rev-parse", "HEAD") == newer
     assert open(os.path.join(plugin, "kernel", "cockpitlib", "a.py"), encoding="utf-8").read() == "x = 'public'\n"
     with pytest.raises(CockpitError, match="an update was applied since"):
@@ -174,7 +174,7 @@ def test_a_dry_run_compares_the_trees_and_changes_nothing(env, made, capsys):
     assert done["dry_run"] is True and done["changed"] is False and done["from"]["tree"] == done["to"]["tree"]
     assert "the trees are equal" in done["out"] and done["to"]["commit"] == public["commit"]
     assert _disk(plugin) == before and _git_state(plugin) == state and made["hermes"] == []
-    assert not os.path.exists(selfupdate._check_path())
+    assert not os.path.exists(self_update._check_path())
 
 
 def test_a_repository_with_another_tree_is_refused_with_both_hashes_and_nothing_changes(env, made):
@@ -256,8 +256,8 @@ def test_a_url_or_a_branch_that_cannot_be_right_is_refused_before_anything_is_to
 def test_a_step_that_fails_takes_every_earlier_step_back(env, made, monkeypatch, fails):
     plugin = made["plugin"]
     public = _public(made["tmp"], plugin)
-    selfupdate.check(plugin)
-    record = open(selfupdate._check_path(), encoding="utf-8").read()
+    self_update.check(plugin)
+    record = open(self_update._check_path(), encoding="utf-8").read()
     before, state = _disk(plugin), _git_state(plugin)
     real_out = rehome._out
     if fails == "hermes":
@@ -304,7 +304,7 @@ def test_a_step_that_fails_takes_every_earlier_step_back(env, made, monkeypatch,
         rehome.rehome(public["url"], root=plugin)
     monkeypatch.setattr(rehome, "_out", real_out)
     assert _disk(plugin) == before and _git_state(plugin) == state
-    assert open(selfupdate._check_path(), encoding="utf-8").read().replace(" ", "") == record.replace(" ", "")
+    assert open(self_update._check_path(), encoding="utf-8").read().replace(" ", "") == record.replace(" ", "")
 
 
 def test_a_way_back_that_fails_too_is_said_with_the_failure(env, made, monkeypatch):
@@ -335,8 +335,8 @@ def test_a_way_back_that_fails_too_is_said_with_the_failure(env, made, monkeypat
 def test_undo_restores_the_branch_the_remotes_and_the_records(env, made, capsys):
     plugin, first = made["plugin"], made["first"]
     public = _public(made["tmp"], plugin)
-    selfupdate.check(plugin)
-    record = json.load(open(selfupdate._check_path(), encoding="utf-8"))
+    self_update.check(plugin)
+    record = json.load(open(self_update._check_path(), encoding="utf-8"))
     before, state = _disk(plugin), _git_state(plugin)
     rehome.rehome(public["url"], root=plugin)
     assert main(["update", "rehome", "--undo"]) == 0
@@ -347,13 +347,13 @@ def test_undo_restores_the_branch_the_remotes_and_the_records(env, made, capsys)
     )
     assert _disk(plugin) == before and _git_state(plugin) == state
     assert git(plugin, "rev-parse", "--abbrev-ref", "master@{u}") == "origin/master"
-    assert json.load(open(selfupdate._check_path(), encoding="utf-8")) == record
+    assert json.load(open(self_update._check_path(), encoding="utf-8")) == record
     assert made["hermes"][-1] == {"op": "restore_record", "name": "plugin"}
     with pytest.raises(CockpitError, match="nothing to undo"):
         rehome.undo(plugin)
     # and the old repository is followed again
     newer = made["commit"]("the old repository goes on")
-    assert selfupdate.apply(plugin, restart=False)["changed"] is True and git(plugin, "rev-parse", "HEAD") == newer
+    assert self_update.apply(plugin, restart=False)["changed"] is True and git(plugin, "rev-parse", "HEAD") == newer
 
 
 def test_a_move_onto_a_branch_of_the_same_name_is_undone_to_the_old_commit_and_upstream(bare, made, monkeypatch):
@@ -371,7 +371,7 @@ def test_a_move_onto_a_branch_of_the_same_name_is_undone_to_the_old_commit_and_u
     assert _disk(plugin) == before
     rehome.undo(plugin, now=200.0)
     assert _disk(plugin) == before and _git_state(plugin) == state and git(plugin, "rev-parse", "master") == first
-    assert json.load(open(selfupdate._check_path(), encoding="utf-8")) == {
+    assert json.load(open(self_update._check_path(), encoding="utf-8")) == {
         "local": first,
         "branch": "master",
         "checked_at": 200.0,
@@ -463,11 +463,13 @@ def test_a_command_line_that_is_no_move_is_refused_with_the_right_form(env, made
 
 
 def test_the_helper_is_asked_once_and_its_refusal_is_an_error(monkeypatch):
-    from cockpitlib import hermesrt
+    from cockpitlib import hermes_runtime
 
     asked = []
     monkeypatch.setattr(
-        hermesrt, "run_helper", lambda name, request: asked.append((name, request)) or {"results": [{"recorded": True}]}
+        hermes_runtime,
+        "run_helper",
+        lambda name, request: asked.append((name, request)) or {"results": [{"recorded": True}]},
     )
     assert rehome._hermes({"op": "rehome"}, "updated") == {"recorded": True}
     assert asked == [("plugins", {"ops": [{"op": "rehome"}]})]
@@ -476,10 +478,12 @@ def test_the_helper_is_asked_once_and_its_refusal_is_an_error(monkeypatch):
         ({"results": []}, "was not updated: no answer"),
         ({"results": [True]}, "no answer"),
     ):
-        monkeypatch.setattr(hermesrt, "run_helper", lambda name, request, answer=answer: answer)
+        monkeypatch.setattr(hermes_runtime, "run_helper", lambda name, request, answer=answer: answer)
         with pytest.raises(CockpitError, match=said):
             rehome._hermes({"op": "rehome"}, "updated")
-    monkeypatch.setattr(hermesrt, "run_helper", lambda name, request: (_ for _ in ()).throw(OSError("no runtime")))
+    monkeypatch.setattr(
+        hermes_runtime, "run_helper", lambda name, request: (_ for _ in ()).throw(OSError("no runtime"))
+    )
     with pytest.raises(CockpitError, match="was not restored: no runtime"):
         rehome._hermes({"op": "restore_record"}, "restored")
 
@@ -490,7 +494,7 @@ def test_the_plugins_helper_sets_source_and_revision_after_a_snapshot_and_restor
     import types
 
     helper = runpy.run_path(
-        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hermes_side", "plugins.py")
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hermes_bridge", "plugins.py")
     )
     sidecar = tmp_path / ".install-metadata.json"
     stub = types.ModuleType("hermes_cli.plugins_cmd_git")
@@ -551,4 +555,4 @@ def test_a_named_branch_that_is_not_the_repositorys_default_is_followed_all_the_
     done = rehome.rehome(public["url"], branch="release", root=plugin)
     assert done["to"]["branch"] == "release" and git(plugin, "rev-parse", "HEAD") == public["commit"]
     assert git(plugin, "symbolic-ref", "refs/remotes/origin/HEAD") == "refs/remotes/origin/release"
-    assert selfupdate.remote_branch(plugin) == "release" and selfupdate.check(plugin)["remote"]["behind"] == 0
+    assert self_update.remote_branch(plugin) == "release" and self_update.check(plugin)["remote"]["behind"] == 0

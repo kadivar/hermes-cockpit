@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A lane's own command knows its card from the board when Hermes has taken the card out of its environment."""
 
-from cockpitlib import browsercard, kanban
+from cockpitlib import browser_card, kanban
 
 
 def _board(monkeypatch, rows):
@@ -41,13 +41,13 @@ def test_a_tester_whose_shell_was_not_told_its_card_is_on_the_card_the_board_say
     ]
     _board(monkeypatch, rows)
     monkeypatch.setenv("COCKPIT_LANE", "tester-3")
-    here = browsercard.current({"board": "acme"})
+    here = browser_card.current({"board": "acme"})
     assert here["card"] == "t_run" and here["test_kickoff"] and here["ticket"] == "TASK-9"
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_other")  # named by Hermes: that one, as before
     monkeypatch.setenv(
         "HERMES_KANBAN_BOARD", "acme"
     )  # Hermes names the board with the card; without it the bound pack is read
-    assert browsercard.current({"board": "acme"})["card"] == "t_other"
+    assert browser_card.current({"board": "acme"})["card"] == "t_other"
 
 
 def test_no_lane_no_running_card_or_two_of_them_name_no_card(monkeypatch):
@@ -71,9 +71,9 @@ def test_no_lane_no_running_card_or_two_of_them_name_no_card(monkeypatch):
     ]
     _board(monkeypatch, rows)
     monkeypatch.setenv("COCKPIT_LANE", "tester-3")
-    assert browsercard.current({"board": "acme"}) == {}
+    assert browser_card.current({"board": "acme"}) == {}
     _board(monkeypatch, [{**rows[0], "status": "blocked"}])
-    assert browsercard.current({"board": "acme"}) == {}
+    assert browser_card.current({"board": "acme"}) == {}
     monkeypatch.delenv("COCKPIT_LANE")
     _board(monkeypatch, rows[:1])
-    assert browsercard.current({"board": "acme"}) == {} and browsercard._lane_card({}) == ""
+    assert browser_card.current({"board": "acme"}) == {} and browser_card._lane_card({}) == ""

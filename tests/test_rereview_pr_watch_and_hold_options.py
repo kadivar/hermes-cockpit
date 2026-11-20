@@ -68,9 +68,9 @@ def _reviewed_pr(pack_file, monkeypatch, tmp_path, change=None):
     create(
         pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 5, "sha": "b" * 40}
     )  # the review that put the PR under the ticket
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
 
-    now = prwatch._stamp("2026-10-21T08:00:00Z")
+    now = pr_watch._stamp("2026-10-21T08:00:00Z")
     return pack, ticket, repo, full, now
 
 
@@ -86,7 +86,7 @@ def _resolve(full, number=5, outdated=False):
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_rereview_waits_the_packs_quiet_time_and_its_card_carries_the_job(env, pack_file, monkeypatch, tmp_path):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
     from cockpitlib.kanban import board_cards
 
     pack, ticket, repo, full, now = _reviewed_pr(
@@ -95,10 +95,10 @@ def test_a_rereview_waits_the_packs_quiet_time_and_its_card_carries_the_job(env,
         tmp_path,
         lambda data, _c: (data["hours"].update(rereview_quiet_minutes=10), _notify_all(data, _c)),
     )
-    prwatch.watch(pack, now=now + 60)
+    pr_watch.watch(pack, now=now + 60)
     _resolve(full)
-    assert prwatch.watch(pack, now=now + 300)["cards"] == []  # answered, quiet for 5 of the pack's 10 minutes
-    made = prwatch.watch(pack, now=now + 700)["cards"]
+    assert pr_watch.watch(pack, now=now + 300)["cards"] == []  # answered, quiet for 5 of the pack's 10 minutes
+    made = pr_watch.watch(pack, now=now + 700)["cards"]
     assert len(made) == 1
     card = {row["id"]: row for row in board_cards(pack["board"], pack)}[made[0]]
     body = card["body"]
@@ -109,12 +109,12 @@ def test_a_rereview_waits_the_packs_quiet_time_and_its_card_carries_the_job(env,
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_humans_note_reaches_the_rereview_card(env, pack_file, monkeypatch, tmp_path):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
     from cockpitlib.kanban import board_cards
 
     pack, ticket, repo, full, now = _reviewed_pr(pack_file, monkeypatch, tmp_path)
-    prwatch.watch(pack, now=now + 60)
-    asked = prwatch.request_rereview(pack, ticket, repo, 5, note="look at the migration first")
+    pr_watch.watch(pack, now=now + 60)
+    asked = pr_watch.request_rereview(pack, ticket, repo, 5, note="look at the migration first")
     assert asked["ok"]
     body = {row["id"]: row for row in board_cards(pack["board"], pack)}[asked["card_id"]]["body"]
     assert "## The human's note" in body and "look at the migration first" in body
@@ -124,19 +124,19 @@ def test_the_humans_note_reaches_the_rereview_card(env, pack_file, monkeypatch, 
 def test_a_rereview_starts_at_once_when_the_pack_says_so_and_stops_for_approved_halted_or_a_live_review(
     env, pack_file, monkeypatch, tmp_path
 ):
-    from cockpitlib import halt, prwatch
+    from cockpitlib import halt, pr_watch
     from cockpitlib.outbox import create
     from tests import fakegh
 
     pack, ticket, repo, full, now = _reviewed_pr(
         pack_file, monkeypatch, tmp_path, lambda data, _c: data["forge"].update(rereview_at_once=True)
     )
-    prwatch.watch(pack, now=now + 60)
+    pr_watch.watch(pack, now=now + 60)
     _resolve(full)
     halt.write(ticket, "stop")
-    held = prwatch.watch(pack, now=now + 70)
+    held = pr_watch.watch(pack, now=now + 70)
     assert (
-        held["cards"] == [] and json.load(open(prwatch.record_path(ticket, repo, 5)))["rereview_ready"] is False
+        held["cards"] == [] and json.load(open(pr_watch.record_path(ticket, repo, 5)))["rereview_ready"] is False
     )  # halted
     halt.clear(ticket)
     data = fakegh.state()
@@ -144,25 +144,25 @@ def test_a_rereview_starts_at_once_when_the_pack_says_so_and_stops_for_approved_
     fakegh.save(data)
     live = create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 5, "sha": "c" * 40})
     assert (
-        prwatch.watch(pack, now=now + 80)["cards"] == [] and live["id"]
+        pr_watch.watch(pack, now=now + 80)["cards"] == [] and live["id"]
     )  # a review for the new head is already at the gate
     live["status"] = "dropped"
     from cockpitlib.intents import save
 
     save(live)
-    assert len(prwatch.watch(pack, now=now + 90)["cards"]) == 1  # no quiet time: every thread is resolved
+    assert len(pr_watch.watch(pack, now=now + 90)["cards"]) == 1  # no quiet time: every thread is resolved
     data = fakegh.state()
     data["repos"][full]["pulls"]["5"]["head"]["sha"] = "d" * 40
     fakegh.save(data)
     fakegh.review(
         full, 5, pack["forge"]["human_login"], "APPROVED", body="", commit="d" * 40, at="2026-10-22T08:00:00Z"
     )
-    assert prwatch.watch(pack, now=now + 100)["cards"] == []  # I approved it: nothing to re-review
+    assert pr_watch.watch(pack, now=now + 100)["cards"] == []  # I approved it: nothing to re-review
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_an_outdated_thread_is_no_open_question_when_the_pack_asks(env, pack_file, monkeypatch, tmp_path):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
     from tests import fakegh
 
     pack, ticket, repo, full, _now = _reviewed_pr(
@@ -179,21 +179,21 @@ def test_an_outdated_thread_is_no_open_question_when_the_pack_asks(env, pack_fil
     opened["status"] = "published"
     opened["payload"]["number"] = 3
     save(opened)
-    prwatch.watch(pack, now=1_800_000_000)
+    pr_watch.watch(pack, now=1_800_000_000)
     fakegh.thread(full, 3, 7100, "reviewer-x", "rename this", replies=())
     fakegh.thread(full, 3, 7200, "reviewer-x", "and this one")
     data = fakegh.state()
     data["repos"][full]["pulls"]["3"]["threads"][0]["isOutdated"] = True
     fakegh.save(data)
-    prwatch.watch(pack, now=1_800_000_100)
-    record = json.load(open(prwatch.record_path(ticket, repo, 3)))
+    pr_watch.watch(pack, now=1_800_000_100)
+    record = json.load(open(pr_watch.record_path(ticket, repo, 3)))
     assert [row["id"] for row in record["new"]] == ["inline:7200"]
     assert any(row["reason"].startswith("in an outdated thread") for row in record["skipped"])
     thread = [{"isResolved": False, "isOutdated": True, "comments": {"nodes": [{"databaseId": 1}]}}]
     assert (
         me
-        and prwatch.thread_marks(thread).outdated == set()
-        and prwatch.thread_marks(thread, True).outdated == {"inline:1"}
+        and pr_watch.thread_marks(thread).outdated == set()
+        and pr_watch.thread_marks(thread, True).outdated == {"inline:1"}
     )
 
 
@@ -201,7 +201,7 @@ def test_an_outdated_thread_is_no_open_question_when_the_pack_asks(env, pack_fil
 def test_a_pr_the_human_opened_by_hand_on_a_pushed_branch_is_watched_when_the_pack_asks(
     env, pack_file, monkeypatch, tmp_path
 ):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
     from tests import fakegh
@@ -221,24 +221,24 @@ def test_a_pr_the_human_opened_by_hand_on_a_pushed_branch_is_watched_when_the_pa
     from cockpitlib.forge import Forge
 
     forge = Forge(pack)
-    assert prwatch.discover(pack, forge) == [(ticket, repo, 21)]
-    assert prwatch.discover(pack, forge) == []  # a record exists: found once
-    assert os.path.isfile(prwatch.record_path(ticket, repo, 21))
+    assert pr_watch.discover(pack, forge) == [(ticket, repo, 21)]
+    assert pr_watch.discover(pack, forge) == []  # a record exists: found once
+    assert os.path.isfile(pr_watch.record_path(ticket, repo, 21))
     other = create(pack, ticket, "push-branch", "c", "q", {"repo": repo, "branch": "work/x"})
     other["status"] = "published"
     other["payload"]["branch"] = ""
     save(other)
-    assert prwatch.discover(pack, forge) == []  # a push with no branch is skipped
+    assert pr_watch.discover(pack, forge) == []  # a push with no branch is skipped
     plain = load(pack_file)
-    assert prwatch.discover(plain, forge) == []  # the setting is off by default
+    assert pr_watch.discover(plain, forge) == []  # the setting is off by default
     monkeypatch.setattr(forge, "get", lambda _path: (_ for _ in ()).throw(CockpitError("forge down")))
-    os.remove(prwatch.record_path(ticket, repo, 21))
-    assert prwatch.discover(pack, forge) == []  # a forge that fails leaves the watch alone
+    os.remove(pr_watch.record_path(ticket, repo, 21))
+    assert pr_watch.discover(pack, forge) == []  # a forge that fails leaves the watch alone
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_treat_card_names_each_comment_and_the_pack_can_leave_endorsements(env, pack_file, monkeypatch, tmp_path):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
     from cockpitlib.acts import treat_pr
     from cockpitlib.intents import load as load_intent
     from cockpitlib.kanban import board_cards
@@ -271,9 +271,9 @@ def test_the_treat_card_names_each_comment_and_the_pack_can_leave_endorsements(e
         "fixture-a",
         "fixture-large",
     )
-    prwatch.watch(pack, now=1_800_000_000)
+    pr_watch.watch(pack, now=1_800_000_000)
     fakegh.comment(full, 3, "reviewer-x", f"please rename this, {pack['name']}", at="2026-10-21T09:00:00Z", inline=True)
-    prwatch.watch(pack, now=1_800_000_100)
+    pr_watch.watch(pack, now=1_800_000_100)
     treated = treat_pr(pack, ticket, repo, 3)
     assert load_intent(edit["id"])["status"] == "endorsed" and treated["amended"] == [edit["id"]]
     card = {row["id"]: row for row in board_cards(pack["board"], pack)}[treated["card_id"]]
@@ -410,8 +410,8 @@ def test_a_missing_skill_sends_the_draft_back_when_the_pack_says_rework(env, pac
     kind = next(iter(pack["skills"]["intent"]))
     intent = outbox.create(pack, ticket, "ticket-done", "worker-1", "x", {})
     intent["type"] = kind
-    monkeypatch.setattr("cockpitlib.skilllog.missing", lambda _p, _i: ["pr-review"])
-    monkeypatch.setattr("cockpitlib.skilllog.still_running", lambda _p, _i: False)
+    monkeypatch.setattr("cockpitlib.skill_log.missing", lambda _p, _i: ["pr-review"])
+    monkeypatch.setattr("cockpitlib.skill_log.still_running", lambda _p, _i: False)
     seen = {}
     monkeypatch.setattr(
         outbox, "hold", lambda iid, reason, **kw: seen.update(reason=reason, **kw) or {"status": "returned"}
@@ -442,7 +442,7 @@ def test_the_digest_prints_its_rows(env, pack_file, monkeypatch, capsys):
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_ticket_done_row_announces_itself_when_the_pack_has_the_event(env, pack_file, monkeypatch, tmp_path):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
     from tests import fakegh
@@ -462,11 +462,11 @@ def test_a_ticket_done_row_announces_itself_when_the_pack_has_the_event(env, pac
     opened["status"] = "published"
     opened["payload"]["number"] = 3
     save(opened)
-    prwatch.watch(pack, now=1_800_000_000)
+    pr_watch.watch(pack, now=1_800_000_000)
     data = fakegh.state()
     data["repos"][full]["pulls"]["3"].update(merged=True, state="closed")
     fakegh.save(data)
-    assert len(prwatch.watch(pack, now=1_800_000_100)["done"]) == 1
+    assert len(pr_watch.watch(pack, now=1_800_000_100)["done"]) == 1
     assert "|ticket_done|" in _notified()
 
 
@@ -483,7 +483,7 @@ def _skills_change(path_part, change):
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_an_in_progress_init_may_post_before_the_rows_are_done(env, pack_file, monkeypatch):
-    from cockpitlib.testflow import post_problems
+    from cockpitlib.test_flow import post_problems
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -504,7 +504,7 @@ def test_an_in_progress_init_may_post_before_the_rows_are_done(env, pack_file, m
 def test_an_ack_stays_with_the_human_and_a_reopened_ticket_gets_a_second_done_row(
     env, pack_file, monkeypatch, tmp_path
 ):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
     from cockpitlib.cli import main
     from cockpitlib.intents import all_intents
     from cockpitlib.paths import qa
@@ -523,17 +523,17 @@ def test_an_ack_stays_with_the_human_and_a_reopened_ticket_gets_a_second_done_ro
         )
 
     merged(3)
-    first = prwatch._ticket_done(pack, ticket)
-    assert first and prwatch._ticket_done(pack, ticket) == ""  # one row per merged set
+    first = pr_watch._ticket_done(pack, ticket)
+    assert first and pr_watch._ticket_done(pack, ticket) == ""  # one row per merged set
     row = [item for item in all_intents(ticket) if item["type"] == "ticket-done"][0]
     assert row["payload"]["numbers"] == ["3"]
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     assert main(["outbox", "ack", first]) == 1  # a lane does not ack
     monkeypatch.delenv("COCKPIT_LANE")
     assert main(["outbox", "ack", first]) == 0
-    assert prwatch._ticket_done(pack, ticket) == ""  # acknowledged, nothing new merged
+    assert pr_watch._ticket_done(pack, ticket) == ""  # acknowledged, nothing new merged
     merged(8)  # reopened: a second PR merges
-    second = prwatch._ticket_done(pack, ticket)
+    second = pr_watch._ticket_done(pack, ticket)
     assert (
         second and second != first and len([item for item in all_intents(ticket) if item["type"] == "ticket-done"]) == 2
     )
@@ -705,7 +705,7 @@ def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -834,7 +834,7 @@ def test_the_demo_card_defaults_to_the_slot_environment_and_finds_a_portal_login
     os.makedirs(os.path.join(qa(), ticket))
     json.dump({"slot": 2, "account": "customer@x.test"}, open(os.path.join(qa(), ticket, "demo.json"), "w"))
     monkeypatch.setattr(
-        "dashboard.cockpit.routes._staging",
+        "dashboard.cockpit.routes.pages._staging",
         lambda _p: {"origins": {"app": "https://app.x.test", "portal": "https://dp.x.test"}},
     )
     asked = []
@@ -855,7 +855,7 @@ def test_the_demo_card_defaults_to_the_slot_environment_and_finds_a_portal_login
     monkeypatch.setattr("cockpitlib.vault.human_secret", lambda origin, account, _pack=None: "")
     monkeypatch.setattr("cockpitlib.vault._items", lambda: [])
     monkeypatch.setattr(
-        "dashboard.cockpit.routes._staging",
+        "dashboard.cockpit.routes.pages._staging",
         lambda _p: {"origins": {"app": "https://app.x.test", "portal": "https://dp.x.test"}},
     )
     monkeypatch.setattr(
@@ -1008,20 +1008,20 @@ def test_a_close_can_leave_the_tester_runs_and_a_handoff_runs_the_packs_hook(env
 
 
 def test_discover_skips_what_is_no_published_push_with_a_branch(monkeypatch):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
 
     rows = [
         {"type": "open-pr", "status": "published", "ticket": "T-1", "payload": {"repo": "api"}},
         {"type": "push-branch", "status": "pending", "ticket": "T-1", "payload": {"repo": "api", "branch": "work/T-1"}},
         {"type": "push-branch", "status": "published", "ticket": "T-1", "payload": {"repo": "api", "branch": ""}},
     ]
-    monkeypatch.setattr(prwatch, "all_intents", lambda *_a: rows)
+    monkeypatch.setattr(pr_watch, "all_intents", lambda *_a: rows)
 
     class Forge:
         def repo(self, name):
             raise AssertionError("no row here reaches the forge")
 
-    assert prwatch.discover({"forge": {"discover_prs": True}}, Forge()) == []
+    assert pr_watch.discover({"forge": {"discover_prs": True}}, Forge()) == []
 
 
 def test_the_advisor_line_is_asked_only_of_the_card_kinds_the_pack_names(env, monkeypatch, tmp_path):

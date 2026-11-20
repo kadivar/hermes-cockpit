@@ -361,7 +361,7 @@ function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
 // (cockpitlib.answers). Reopen with this is one click: the same /reopen-flow the ticket-done row's form posts, with the answer as
 // the prompt and its files as the evidence; "edit first" opens that form prefilled instead.
 const TICKET_KEY = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/
-// a tracker comment that arrived, or was edited, while the ticket's "done, confirm?" row waited (cockpitlib.trackerwatch):
+// a tracker comment that arrived, or was edited, while the ticket's "done, confirm?" row waited (cockpitlib.tracker_watch):
 // one-time information with a Dismiss; nothing follows from it
 function TrackerNotePanel({ n, onDone }) {
   const [busy, setBusy] = useState(false)

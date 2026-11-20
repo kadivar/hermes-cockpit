@@ -7,7 +7,7 @@ setting nothing is checked: the routes answer as they always did."""
 
 import pytest
 
-from dashboard.cockpit import api
+from dashboard.cockpit import router as web
 from tests.both_packs import PACKS, _client
 
 LOOPBACK = (
@@ -104,11 +104,11 @@ def test_with_the_setting_a_listed_origin_passes_and_only_that_one(client, monke
 
 
 def test_the_rule_reads_an_origin_and_nothing_else():
-    assert api.origin_refusal("", "localhost:9119", ()) == ""
-    assert api.origin_refusal("http://localhost:1", "", ()) == ""
-    assert api.origin_refusal("https://a.example.test", "", ("https://a.example.test",)) == ""
-    assert "another site" in api.origin_refusal("https://a.example.test", "localhost:9119", ())
-    assert api.allowed_origins("") == () and api.allowed_origins(" https://a.example.test/ ,x") == (
+    assert web.origin_refusal("", "localhost:9119", ()) == ""
+    assert web.origin_refusal("http://localhost:1", "", ()) == ""
+    assert web.origin_refusal("https://a.example.test", "", ("https://a.example.test",)) == ""
+    assert "another site" in web.origin_refusal("https://a.example.test", "localhost:9119", ())
+    assert web.allowed_origins("") == () and web.allowed_origins(" https://a.example.test/ ,x") == (
         "https://a.example.test",
         "x",
     )

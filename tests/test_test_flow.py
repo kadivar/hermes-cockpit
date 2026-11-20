@@ -88,8 +88,8 @@ def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.kanban import open_same, place_card
     from cockpitlib.pack import load
     from cockpitlib.plan import init
-    from cockpitlib.testflow import plain_go
-    from dashboard.cockpit.api import router as api_router
+    from cockpitlib.test_flow import plain_go
+    from dashboard.cockpit.router import router as api_router
 
     pack = load(os.environ["COCKPIT_PACK"])
     init("TASK-930", "plan", "go")
@@ -119,12 +119,12 @@ def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
 
     with pytest.raises(CockpitError, match="not ready"):
         tester_slot({"stores": [{"name": "db", "present": False}]}, "TASK-930")
-    monkeypatch.setattr("cockpitlib.gates.run_gates", lambda *_a, **_k: (1, ["api: failed true"]))
+    monkeypatch.setattr("cockpitlib.repo_gates.run_gates", lambda *_a, **_k: (1, ["api: failed true"]))
     red = client.post("/kickoff", json={"ticket": "TASK-930", "mode": "test"})
     assert red.status_code == 409
     assert "gate is red" in red.text
     assert open_same(pack["board"], "TASK-930: test") == ""
-    monkeypatch.setattr("cockpitlib.gates.run_gates", lambda *_a, **_k: (0, ["api: ok true"]))
+    monkeypatch.setattr("cockpitlib.repo_gates.run_gates", lambda *_a, **_k: (0, ["api: ok true"]))
     assert client.post("/kickoff", json={"ticket": "TASK-930", "mode": "test"}).status_code == 200
 
     card = place_card(pack["board"], "TASK-930: test run", "tester-1", "blocked")
@@ -148,8 +148,8 @@ def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
     from cockpitlib.pack import load
     from cockpitlib.paths import qa
     from cockpitlib.plan import init
-    from cockpitlib.testflow import rerun_rows
-    from dashboard.cockpit.api import router as api_router
+    from cockpitlib.test_flow import rerun_rows
+    from dashboard.cockpit.router import router as api_router
 
     pack = load(os.environ["COCKPIT_PACK"])
     with pytest.raises(CockpitError, match="local reference"):
@@ -378,8 +378,8 @@ def test_the_gate_logs_each_run_names_new_failures_and_runs_once_per_ticket(env,
     say = FAILURE_LINES[pack["name"]]
     other = FAILURE_LINES["bravo" if pack["name"] == "acme" else "acme"]
     from cockpitlib.acts import halt_ticket
-    from cockpitlib.gates import _gate_folder, _outside, gates_dir, run_gates, start_background, wait
     from cockpitlib.paths import workspace, wt
+    from cockpitlib.repo_gates import _gate_folder, _outside, gates_dir, run_gates, start_background, wait
 
     repo = dict(pack["repos"]["repos"][0])
     ticket = f"{pack['jira_project']}-180"
@@ -806,8 +806,8 @@ def test_a_gate_run_covers_the_ticket_s_checkouts_and_tells_each_gate_the_ticket
     Each gate learns its ticket (COCKPIT_TICKET), also when the run is started for a ticket, not from its card."""
     import copy
 
-    from cockpitlib.gates import run_gates
     from cockpitlib.paths import wt
+    from cockpitlib.repo_gates import run_gates
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_TICKET", raising=False)
@@ -962,9 +962,9 @@ QA_RUN = "# Run\n**Date:** 2026-10-29\n\n## Summary\n| # | Scenario | Result | E
 def test_the_qa_page_and_the_standup_note_read_the_runs_where_the_pack_writes_them(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    from cockpitlib import qaview, standupnote
+    from cockpitlib import qa_view, standup_note
     from cockpitlib.paths import qa
-    from cockpitlib.testflow import next_run_dir
+    from cockpitlib.test_flow import next_run_dir
 
     ticket = f"{pack['jira_project']}-72"
     folder = os.path.join(qa(), ticket)
@@ -981,25 +981,27 @@ def test_the_qa_page_and_the_standup_note_read_the_runs_where_the_pack_writes_th
     )  # by number; an unnumbered one last
     shown = client.get("/qa", params={"ticket": ticket}).json()
     assert [run["name"] for run in shown["runs"]] == ["test_run_extra", "test_run_003", name]
-    tested = sorted(act["what"] for act in standupnote.collect(0, 4e9, pack)[ticket]["tested"])
+    tested = sorted(act["what"] for act in standup_note.collect(0, 4e9, pack)[ticket]["tested"])
     assert tested == sorted([f"{name} finished", "test_run_003 finished", "test_run_extra finished"])
     legacy = sorted(
-        act["what"] for act in standupnote.collect(0, 4e9)[ticket]["tested"]
+        act["what"] for act in standup_note.collect(0, 4e9)[ticket]["tested"]
     )  # no pack: the legacy glob, as before
     assert legacy == ["test_run_003 finished", "test_run_extra finished"]
-    import cockpitlib.api
+    import cockpitlib.plugin_api
 
     def broken(pack=None):
         raise CockpitError("the pack does not load")
 
-    monkeypatch.setattr(cockpitlib.api, "_pack", broken)  # a pack that does not load: the page shows what it always did
-    assert [run["name"] for run in qaview.ticket(ticket)["runs"]] == ["test_run_extra", "test_run_003"]
-    assert next(item for item in qaview.index()["tickets"] if item["ticket"] == ticket)["runs"] == 2
+    monkeypatch.setattr(
+        cockpitlib.plugin_api, "_pack", broken
+    )  # a pack that does not load: the page shows what it always did
+    assert [run["name"] for run in qa_view.ticket(ticket)["runs"]] == ["test_run_extra", "test_run_003"]
+    assert next(item for item in qa_view.index()["tickets"] if item["ticket"] == ticket)["runs"] == 2
 
 
 def test_a_pack_on_the_legacy_name_sees_the_same_runs_in_the_same_order(env, tmp_path):
     from cockpitlib.paths import qa
-    from cockpitlib.testflow import shown_runs
+    from cockpitlib.test_flow import shown_runs
 
     folder = os.path.join(qa(), "TASK-73")
     for name in ("test_run_002", "test_run_010", "test_run_001"):

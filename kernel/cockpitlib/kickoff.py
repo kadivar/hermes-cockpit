@@ -425,7 +425,7 @@ def start(
     if mode == "bumps":
         take_bumps(pack, repo, card_id, list(prs))
     if chrome:
-        from .browsercard import EXTERNAL
+        from .browser_card import EXTERNAL
         from .kanban import mark_card
 
         mark_card(pack["board"], card_id, browser=EXTERNAL)  # the fence and `cockpit record` read the choice here

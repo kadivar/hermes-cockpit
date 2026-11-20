@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from cockpitlib import egress, selfupdate
+from cockpitlib import egress, self_update
 from cockpitlib.cli import main
 from cockpitlib.pack import load
 
@@ -37,7 +37,7 @@ READS = (
 
 
 def _client():
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -49,7 +49,7 @@ def applied(monkeypatch):
     """The updater stands in: it records each call and changes nothing."""
     calls = []
     monkeypatch.setattr(
-        selfupdate,
+        self_update,
         "apply",
         lambda root="", restart=True, now=None, to="": calls.append(restart) or {"ok": True, "next": {}},
     )
@@ -104,7 +104,7 @@ def test_the_human_applies_an_update_through_the_route_and_the_verb(env, pack_fi
 def test_a_lane_still_reads_the_update_state(env, pack_file, monkeypatch, capsys):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
-    monkeypatch.setattr(selfupdate, "status", lambda root="": {"installed": "abc"})
+    monkeypatch.setattr(self_update, "status", lambda root="": {"installed": "abc"})
     assert _client().get("/update").json() == {"installed": "abc"}
     assert main(["update", "status"]) == 0
     assert '"installed": "abc"' in capsys.readouterr().out

@@ -50,7 +50,7 @@ def _allowed(pack) -> dict:
     lane = os.environ.get("COCKPIT_LANE") or ""
     if not lane:
         return {"lane": "", "ticket": "", "external": False, "card": "", "board": ""}
-    from .browsercard import current
+    from .browser_card import current
 
     here = current(pack)
     if here.get("release"):
@@ -67,7 +67,7 @@ def _allowed(pack) -> dict:
     external = bool(here.get("external"))
     if external:
         # the external browser only while the kickoff's loan for this ticket still runs (as the fence's external_refusal)
-        from .browsercard import loan_refusal
+        from .browser_card import loan_refusal
 
         loan = loan_refusal(pack, ticket)
         if loan:
@@ -98,7 +98,7 @@ def video_path(pack, out: str, ticket: str = "") -> dict:
     qa/<ticket>/<run>/evidences/videos/ of a run folder by the pack's pattern (or a legacy test_run_NNN). A taken name
     moves to the next -takeN; nothing is ever overwritten."""
     from .paths import qa, workspace
-    from .testflow import LEGACY_RUN_PREFIX, evidence_dir, run_folders
+    from .test_flow import LEGACY_RUN_PREFIX, evidence_dir, run_folders
 
     kept = evidence_dir(pack)
     raw = str(out or "").strip()
@@ -542,7 +542,7 @@ def sweep(pack=None, now=None) -> dict:
 
 def run_recorder(state_path: str) -> None:
     """The background process: screencast frames into the frames folder until stop, the time cap, or SIGTERM."""
-    from .cdpws import Closed, Socket
+    from .cdp_ws import Closed, Socket
 
     state = json.load(open(state_path, encoding="utf-8"))
     frames = state["frames"]

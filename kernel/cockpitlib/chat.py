@@ -660,7 +660,7 @@ def _lane_sessions() -> list:
         return []
     try:
         from .kanban import board_cards
-        from .lanetranscripts import sessions
+        from .lane_transcripts import sessions
         from .pack import load
         from .paths import pack_path
 

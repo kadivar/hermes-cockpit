@@ -6,7 +6,7 @@ and a plugin's own Hermes profile (the supervisor's brain) joins the stream unde
 import json
 import os
 
-from cockpitlib import lanefeed
+from cockpitlib import lane_feed
 from cockpitlib.kanban import place_card
 from cockpitlib.pack import load
 from cockpitlib.paths import hermes_home
@@ -39,7 +39,7 @@ def test_a_session_is_shown_once_under_the_card_it_was_started_for(bare, monkeyp
         ],
     )
     texts = lambda card: [
-        row["text"] for row in lanefeed.lane_messages({"id": card, "assignee": "tester-1"}) if row["kind"] == "text"
+        row["text"] for row in lane_feed.lane_messages({"id": card, "assignee": "tester-1"}) if row["kind"] == "text"
     ]
     assert texts("t_aaa111") == ["testing aaa"]
     assert texts("t_bbb222") == [
@@ -48,9 +48,9 @@ def test_a_session_is_shown_once_under_the_card_it_was_started_for(bare, monkeyp
     ]  # s1 only mentions it; s3 was started for no card, so it stays
     assert texts("t_ccc333") == ["answer"]
     shared = {}
-    lanefeed.lane_messages({"id": "t_aaa111", "assignee": "tester-1"}, "", shared)
+    lane_feed.lane_messages({"id": "t_aaa111", "assignee": "tester-1"}, "", shared)
     assert len(shared) == 1 and texts("t_ddd444") == []
-    later = lanefeed.lane_messages({"id": "t_bbb222", "assignee": "tester-1"}, since="1970-01-01T00:01:43Z")
+    later = lane_feed.lane_messages({"id": "t_bbb222", "assignee": "tester-1"}, since="1970-01-01T00:01:43Z")
     assert [row["text"] for row in later] == [
         "a free question",
         "now about t_ccc333 and t_bbb222",
@@ -62,7 +62,7 @@ def test_one_busy_lane_never_pushes_the_others_out_and_a_row_is_kept_once():
     rows = [{"who": "analyst", "ts": f"2026-10-31T10:{n:02d}:00Z", "kind": "text", "text": str(n)} for n in range(10)]
     rows += [{"who": "tester-1", "ts": "2026-10-31T09:00:00Z", "kind": "text", "text": "old but kept"}] * 2
     rows += [{"who": "", "ts": "2026-10-31T09:30:00Z", "kind": "created", "text": ""}]
-    kept = lanefeed.per_lane(rows, limit=3)
+    kept = lane_feed.per_lane(rows, limit=3)
     assert [(row["who"], row["text"]) for row in kept] == [
         ("tester-1", "old but kept"),
         ("", ""),
@@ -73,7 +73,7 @@ def test_one_busy_lane_never_pushes_the_others_out_and_a_row_is_kept_once():
 
 
 def test_a_plugin_registers_its_profile_and_bad_registrations_are_left_out(bare):
-    assert lanefeed.live_sources() == []
+    assert lane_feed.live_sources() == []
     register("supervisor", {"profile": "supervisor", "label": "brain"})
     register("other", {"profile": "other-profile"})
     register("bad name", {"profile": "x"})
@@ -82,7 +82,7 @@ def test_a_plugin_registers_its_profile_and_bad_registrations_are_left_out(bare)
     register("escape", {"profile": "../seat", "label": "x"})
     register("blank", {"profile": "p", "label": "  "})
     open(os.path.join(hermes_home(), "cockpit", "live", "notes.txt"), "w").write("x")
-    assert lanefeed.live_sources() == [
+    assert lane_feed.live_sources() == [
         {"plugin": "other", "profile": "other-profile", "label": "other"},
         {"plugin": "supervisor", "profile": "supervisor", "label": "brain"},
     ]
@@ -109,24 +109,24 @@ def test_the_brain_joins_the_job_stream_under_the_ticket_it_was_asked_about(env,
         ],
     )
     register("supervisor", {"profile": "supervisor", "label": "brain"})
-    everything = lanefeed.job_stream(pack, "all")
+    everything = lane_feed.job_stream(pack, "all")
     brain = [row for row in everything["entries"] if row["who"] == "brain"]
     assert {(row["ticket"], row["card"]) for row in brain} == {(f"{project}-501", card), (f"{project}-502", "")}
     assert (
         "brain" in everything["lanes"]
         and "tester-1" in everything["lanes"]
-        and everything["per_lane"] == lanefeed.PER_LANE
+        and everything["per_lane"] == lane_feed.PER_LANE
     )
-    one = lanefeed.job_stream(pack, f"{project}-502")
+    one = lane_feed.job_stream(pack, f"{project}-502")
     assert [row["text"] for row in one["entries"] if row["who"] == "brain" and row["kind"] == "text"] == [
         '{"answer": "hold"}'
     ]
     assert one["lanes"] == ["worker-1", "brain"]
     assert (
-        lanefeed.job_stream(pack, f"{project}-501", since=everything["last"])["entries"] == []
+        lane_feed.job_stream(pack, f"{project}-501", since=everything["last"])["entries"] == []
     )  # nothing new: nothing read
     # a profile that is gone, not a database, or a stream with no ticket: nothing, and no error
-    assert lanefeed.source_messages({"profile": "nobody", "label": "x"}, [], [f"{project}-501"]) == []
-    assert lanefeed.source_messages({"profile": "supervisor", "label": "x"}, [], []) == []
+    assert lane_feed.source_messages({"profile": "nobody", "label": "x"}, [], [f"{project}-501"]) == []
+    assert lane_feed.source_messages({"profile": "supervisor", "label": "x"}, [], []) == []
     open(profile_db("supervisor"), "w").write("not a database")
-    assert lanefeed.source_messages({"profile": "supervisor", "label": "brain"}, [], [f"{project}-501"]) == []
+    assert lane_feed.source_messages({"profile": "supervisor", "label": "brain"}, [], [f"{project}-501"]) == []

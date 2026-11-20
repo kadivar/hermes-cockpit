@@ -48,26 +48,26 @@ def test_every_generated_page_says_it_is_generated_and_from_what(gen):
 
 
 def test_every_pack_key_of_the_registry_is_on_the_reference_page(gen):
-    from cockpitlib import packkeys
+    from cockpitlib import pack_keys
 
     page = gen.pack_keys_md()
-    for entry in packkeys.ENTRIES:
-        assert f"| `{entry['path']}` | {entry['type']} |" in page, packkeys.label(entry)
-        assert entry["doc"].replace("|", "\\|") in page, packkeys.label(entry)
-    for file in packkeys.FILES:
+    for entry in pack_keys.ENTRIES:
+        assert f"| `{entry['path']}` | {entry['type']} |" in page, pack_keys.label(entry)
+        assert entry["doc"].replace("|", "\\|") in page, pack_keys.label(entry)
+    for file in pack_keys.FILES:
         assert f"## {file}\n" in page
 
 
 def test_a_default_named_by_a_constant_is_shown_as_its_value(gen):
-    from cockpitlib import packkeys
+    from cockpitlib import pack_keys
 
-    refs = [entry for entry in packkeys.ENTRIES if isinstance(entry.get("default"), packkeys.Ref)]
+    refs = [entry for entry in pack_keys.ENTRIES if isinstance(entry.get("default"), pack_keys.Ref)]
     assert refs
     page = gen.pack_keys_md()
     assert "Ref(" not in page
     for entry in refs:
         assert gen._default_cell(entry).startswith(
-            gen._code(gen.json.dumps(packkeys.default_of(entry), ensure_ascii=False))
+            gen._code(gen.json.dumps(pack_keys.default_of(entry), ensure_ascii=False))
         ), entry["path"]
 
 

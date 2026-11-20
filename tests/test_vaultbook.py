@@ -11,7 +11,7 @@ import yaml
 
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from cockpitlib.vaultbook import HISTORY_KEEP, KINDS, Record, Scope, VaultAudit, VaultBook, clean_tags, legacy_id
+from cockpitlib.vault_book import HISTORY_KEEP, KINDS, Record, Scope, VaultAudit, VaultBook, clean_tags, legacy_id
 from tests.test_vault import seal_ephemeral
 
 
@@ -196,8 +196,8 @@ def test_vaults_are_created_renamed_moved_between_and_deleted_but_the_pack_ones_
 
 
 def test_a_lane_login_is_placed_on_its_seat_moved_off_it_and_removed_with_it(book):
+    from cockpitlib.lane_vault import items
     from cockpitlib.lanes import profile_dir
-    from cockpitlib.lanevault import items
     from tests.hermes_contract import as_hermes_process, seat_secret
 
     as_hermes_process(pytest.MonkeyPatch())
@@ -239,7 +239,7 @@ def test_a_lane_login_is_placed_on_its_seat_moved_off_it_and_removed_with_it(boo
     assert [i["identifier"] for i in items("tester-1")] == ["qa2@acme.test"]
     book.delete("lane", made["id"])
     assert items("tester-1") == [] and login_metadata() == []
-    from cockpitlib.lanevault import audit
+    from cockpitlib.lane_vault import audit
 
     assert audit(pack) == []
 
@@ -447,8 +447,8 @@ def test_an_editor_session_outside_the_lanes_cannot_open_the_book(book, monkeypa
 
 def test_the_edges_a_damaged_store_or_a_foreign_seat_item_reach(book, monkeypatch):
     from cockpitlib import vault as vault_mod
+    from cockpitlib.lane_vault import label
     from cockpitlib.lanes import profile_dir
-    from cockpitlib.lanevault import label
     from cockpitlib.vault import _encrypt, sealed_to
     from tests.hermes_contract import as_hermes_process
 
@@ -488,7 +488,9 @@ def test_the_edges_a_damaged_store_or_a_foreign_seat_item_reach(book, monkeypatc
     )
     assert book.record("lane", made["id"])["seats"] == [{"lane": "tester-1", "kind": "lane"}]
     with monkeypatch.context() as patched:
-        patched.setattr("cockpitlib.lanevault.items_of", lambda lanes: (_ for _ in ()).throw(CockpitError("no hermes")))
+        patched.setattr(
+            "cockpitlib.lane_vault.items_of", lambda lanes: (_ for _ in ()).throw(CockpitError("no hermes"))
+        )
         assert book.record("lane", made["id"])["seats"] == []
     assert label("lane", "x")
     # a login the other vault already holds is not overwritten by a move

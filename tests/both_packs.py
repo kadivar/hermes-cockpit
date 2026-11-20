@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cockpitlib.pack import load
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 

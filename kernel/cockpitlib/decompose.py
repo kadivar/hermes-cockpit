@@ -114,7 +114,7 @@ def decompose_or_queue(pack, ticket: str, breakdown) -> dict:
     except CockpitError as exc:
         if not os.environ.get("COCKPIT_LANE") or "helper failed" not in str(exc):
             raise
-    from .browsercard import _lane_card
+    from .browser_card import _lane_card
     from .store import read_json, write_json
 
     waiting = [row for row in (read_json(_queue_path()) or []) if isinstance(row, dict) and row.get("ticket") != ticket]
@@ -173,7 +173,7 @@ def decompose(pack, ticket: str, breakdown, parent_card=None) -> dict:
     from .kanban import card_skills, card_title, open_cards, place_card
     from .lanes import free_lane
     from .plan import plan_path
-    from .skilllog import current_card
+    from .skill_log import current_card
 
     refuse(ticket)
     rows = check(pack, ticket, breakdown)

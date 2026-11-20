@@ -537,7 +537,7 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
     ].endswith("s.png")
     assert rows[stale["id"]]["stale_head"] == {"reviewed": "d" * 9, "now": "e" * 9}
     # A review of the commit one of the ticket's own pushes still has to send is not stale: the head has not got there yet.
-    from dashboard.cockpit.api import _awaiting_push, _stale_head
+    from dashboard.cockpit.router import _awaiting_push, _stale_head
 
     unsent = {"ticket": ticket, "type": "push-branch", "status": "held", "payload": {"repo": repo, "sha": "d" * 40}}
     assert _stale_head(stale, _awaiting_push([unsent, {"type": "push-branch", "status": "held"}])) is None
@@ -587,7 +587,7 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
 
     import yaml
 
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.errors import PackError
     from cockpitlib.gate import auto_publish
     from cockpitlib.intents import load as load_intent
@@ -610,7 +610,7 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
     fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
     ticket = f"{pack['jira_project']}-1301"
     jira.issue(ticket)
-    started = api.start_card("rework", ticket, policy="release", pack=pack)
+    started = plugin_api.start_card("rework", ticket, policy="release", pack=pack)
     assert card_scope(pack["board"], started["card_id"]) == "release"
     branch = f"work/{ticket}"
     sha = fakegh.commit(repo, branch)
@@ -623,7 +623,7 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
         {"repo": repo, "branch": branch},
         created_by=started["lane"],
     )
-    from cockpitlib.skilllog import append
+    from cockpitlib.skill_log import append
 
     append(ticket, started["lane"], "jira-tickets")
     move = create(
@@ -710,7 +710,7 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_sequence_offers_and_publishes_one_stage_at_a_time(env, pack_file, monkeypatch, jira, capsys):
-    from cockpitlib.ciwatch import record_path
+    from cockpitlib.ci_watch import record_path
     from cockpitlib.cli import main
     from cockpitlib.errors import CockpitError
     from cockpitlib.gate import _auto_refusal, digest
@@ -1080,7 +1080,7 @@ def test_a_lane_never_asks_to_push_a_protected_branch_and_a_rerun_the_forge_call
 
     import yaml
 
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.errors import CockpitError
     from cockpitlib.gate import auto_publish
     from cockpitlib.intents import load as load_intent
@@ -1100,8 +1100,8 @@ def test_a_lane_never_asks_to_push_a_protected_branch_and_a_rerun_the_forge_call
     fakegh.setup(me=pack["forge"]["human_login"], repos=[f"{pack['github_org']}/{repo}"])
     ticket = f"{pack['jira_project']}-1351"
     jira.issue(ticket)
-    started = api.start_card("rework", ticket, policy="release", pack=pack)
-    base = sorted(__import__("cockpitlib.gitpush", fromlist=["protected"]).protected(pack, repo))[0]
+    started = plugin_api.start_card("rework", ticket, policy="release", pack=pack)
+    base = sorted(__import__("cockpitlib.git_push", fromlist=["protected"]).protected(pack, repo))[0]
     with pytest.raises(CockpitError, match="a lane pushes a feature branch"):
         create(
             pack,

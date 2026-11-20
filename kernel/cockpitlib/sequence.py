@@ -19,7 +19,7 @@ def _ci(intent, pack) -> dict:
 
     if ci_overridden(intent, pack):  # the human approved despite CI
         return {}
-    from .ciwatch import state_for
+    from .ci_watch import state_for
 
     state = (
         state_for(intent.get("ticket") or "", payload.get("repo") or "", payload.get("sha") or "", pack) or {}

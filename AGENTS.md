@@ -54,8 +54,8 @@ Desktop's packages itself.
 | Path | What |
 |---|---|
 | `kernel/cockpitlib` | the kernel: one flat package, each module opening with the rule it keeps |
-| `kernel/cockpitlib/packkeys.py` | every pack key, with its meaning and default |
-| `kernel/cockpitlib/api.py` | what another plugin may call; pinned in `tests/contract/cockpit-api.json` |
+| `kernel/cockpitlib/pack_keys.py` | every pack key, with its meaning and default |
+| `kernel/cockpitlib/plugin_api.py` | what another plugin may call; pinned in `tests/contract/cockpit-api.json` |
 | `dashboard/cockpit` | the HTTP routes; listed in `dashboard/routes.contract.json` |
 | `desktop/src` | the Desktop page; rebuild `desktop/plugin.js` after a change |
 | `skills/`, `souls/`, `prompts/` | what every adopter's lanes are told: a change here is a kernel change |

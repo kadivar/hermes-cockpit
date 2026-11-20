@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from cockpitlib.pack import load
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 from tests.both_packs import PACKS, _client, _other
 
 
@@ -221,7 +221,7 @@ def test_the_live_page_streams_cards_jobs_and_lane_logs(env, pack_file, monkeypa
     pack = load(pack_file)
     other = _other(pack)
     from cockpitlib.kanban import BoardWrites, db_path, place_card
-    from cockpitlib.lanefeed import logs_dir
+    from cockpitlib.lane_feed import logs_dir
     from cockpitlib.outbox import create
 
     ticket = f"{pack['jira_project']}-61"
@@ -281,7 +281,7 @@ def test_the_live_page_streams_cards_jobs_and_lane_logs(env, pack_file, monkeypa
     open(outside, "w", encoding="utf-8").write("secret\n")
     assert client.get(f"/lane-tail?path={outside}").status_code == 400
     assert client.get("/card?id=missing").json()["title"] == ""
-    from cockpitlib.lanefeed import card as card_view
+    from cockpitlib.lane_feed import card as card_view
 
     assert card_view(pack, "")["comments"] == [] and card_view(pack, "missing")["comments"] == []
 

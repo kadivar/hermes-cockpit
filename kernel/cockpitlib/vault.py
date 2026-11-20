@@ -183,11 +183,11 @@ def _encrypt(fingerprint: str, payload: bytes, output: str = "") -> None:
 
 def _decrypt(path: str = "") -> bytes:
     """One sealed file. Nobody asked (a lane's tool call, a cron, a page's poll): a key that would prompt or wait for a
-    touch is not used (vaultkey.quiet_gate) and gpg never starts a pinentry. A human act may let gpg-agent ask."""
+    touch is not used (vault_key.quiet_gate) and gpg never starts a pinentry. A human act may let gpg-agent ask."""
     target = path or _blob_path()
     if not os.path.isfile(target):
         return b"[]"
-    from .vaultkey import is_human, quiet_gate
+    from .vault_key import is_human, quiet_gate
 
     if is_human():
         result = _gpg(["--decrypt", target])
@@ -432,7 +432,7 @@ def normalize_otp(value) -> str:
     text = str(value or "").strip()
     if not text:
         return ""
-    from .hermesrt import run_helper
+    from .hermes_runtime import run_helper
 
     result = run_helper("vault", {"ops": [{"op": "normalize_otp", "value": text}]})["results"][0]
     if isinstance(result, dict):
@@ -463,7 +463,7 @@ def store_login(
     if not fingerprint:
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
     pack = _bound_pack() if pack is None else pack
-    from .vaultbook import Record, Scope, VaultBook, legacy_id, now
+    from .vault_book import Record, Scope, VaultBook, legacy_id, now
 
     scope = _scope_for(bool(privileged) and not lent)
     previous = _previous(origin, email, scope)
@@ -559,7 +559,7 @@ def lane_logins(lane: str, origin: str, pack=None) -> list:
     from .fence import refuse_outside
 
     refuse_outside()
-    from .lanevault import MARK, _origin_of, items
+    from .lane_vault import MARK, _origin_of, items
 
     rows = []
     for item in items(lane):
@@ -656,7 +656,7 @@ def human_secret(origin: str, email: str, pack=None) -> str:
         except Exception:  # noqa: BLE001 - no readable pack means no answer
             return ""
     try:
-        from .lanevault import secret_for
+        from .lane_vault import secret_for
 
         return secret_for(pack, origin, email)
     except CockpitError:
@@ -669,7 +669,7 @@ def login_metadata(lane: str = "") -> list:
 
     refuse_outside()
     if lane:
-        from .lanevault import MARK, items
+        from .lane_vault import MARK, items
 
         rows = []
         for item in items(lane):
@@ -886,7 +886,7 @@ def import_logins(text: str, pack=None) -> dict:
     from .fence import refuse_outside
 
     refuse_outside()
-    from .lanevault import _origin_of, items
+    from .lane_vault import _origin_of, items
 
     imported = kept = 0
     for number, line in enumerate((text or "").splitlines(), 1):

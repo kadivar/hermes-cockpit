@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cockpitlib.pack import load
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (
@@ -562,7 +562,7 @@ def test_a_card_claimed_between_the_read_and_the_write_keeps_running_and_is_not_
 def test_a_helper_that_dies_mid_flush_leaves_no_parked_card_behind(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    from cockpitlib import hermesrt
+    from cockpitlib import hermes_runtime
     from cockpitlib.errors import CockpitError
     from cockpitlib.quota import step
     from tests.boards import put_card
@@ -570,7 +570,7 @@ def test_a_helper_that_dies_mid_flush_leaves_no_parked_card_behind(env, pack_fil
     judged, worked = _providers(pack)
     card = put_card(pack["board"], "TASK-23: worker", "worker-1", "ready")
     _over(pack, worked, judged)
-    real = hermesrt.run_helper
+    real = hermes_runtime.run_helper
 
     def dies_after_writing(name, payload, *args, **kwargs):
         answer = real(name, payload, *args, **kwargs)
@@ -578,11 +578,11 @@ def test_a_helper_that_dies_mid_flush_leaves_no_parked_card_behind(env, pack_fil
             raise CockpitError("helper board: killed")
         return answer
 
-    monkeypatch.setattr(hermesrt, "run_helper", dies_after_writing)
+    monkeypatch.setattr(hermes_runtime, "run_helper", dies_after_writing)
     now = time.time()
     with pytest.raises(CockpitError):
         step(pack, now=now)
-    monkeypatch.setattr(hermesrt, "run_helper", real)
+    monkeypatch.setattr(hermes_runtime, "run_helper", real)
     assert _status(pack, card) == "scheduled"
     assert card in _waiting()  # the intent was recorded before the write
     _over(pack, worked, judged, over=False)

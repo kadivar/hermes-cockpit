@@ -65,14 +65,6 @@
    "reason": "atomic rename between the sweep's request and serving markers"
   },
   {
-   "file": "kernel/cockpitlib/gates.py",
-   "function": "_run",
-   "form": "open",
-   "target": "log_path",
-   "count": 1,
-   "reason": "log stream: the gate's commands write into this handle for as long as they run"
-  },
-  {
    "file": "kernel/cockpitlib/helpers.py",
    "function": "run",
    "form": "open",
@@ -105,7 +97,15 @@
    "reason": "migration rollback: restores an installation's files from its own snapshot, once, by hand"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack.py",
+   "function": "_open",
+   "form": "open",
+   "target": "path",
+   "count": 1,
+   "reason": "a read: the wrapper passes the caller's arguments through and every caller reads"
+  },
+  {
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "Journal.add",
    "form": "open",
    "target": "self.path",
@@ -113,7 +113,7 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "_convert_intents",
    "form": "open",
    "target": "path",
@@ -121,7 +121,7 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "_move",
    "form": "shutil.move",
    "target": "target",
@@ -129,7 +129,7 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "_snapshot",
    "form": "shutil.copy2",
    "target": "os.path.join(folder, 'editor', path)",
@@ -137,7 +137,7 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "_snapshot",
    "form": "shutil.copy2",
    "target": "os.path.join(folder, name)",
@@ -145,7 +145,7 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "_snapshot",
    "form": "shutil.copytree",
    "target": "os.path.join(folder, 'profiles')",
@@ -153,7 +153,7 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "_write_config",
    "form": "open",
    "target": "os.path.join(home, 'config.yaml')",
@@ -161,7 +161,7 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "apply",
    "form": "open",
    "target": "jobs_path",
@@ -169,7 +169,7 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "apply",
    "form": "open",
    "target": "os.path.join(home, 'SOUL.md')",
@@ -177,7 +177,7 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "apply",
    "form": "open",
    "target": "path",
@@ -185,7 +185,7 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "rollback",
    "form": "shutil.copy2",
    "target": "os.path.join(workspace(), relative)",
@@ -193,7 +193,7 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "rollback",
    "form": "shutil.copy2",
    "target": "target",
@@ -201,7 +201,7 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "rollback",
    "form": "shutil.copytree",
    "target": "target",
@@ -209,20 +209,12 @@
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },
   {
-   "file": "kernel/cockpitlib/migration.py",
+   "file": "kernel/cockpitlib/pack_migration.py",
    "function": "rollback",
    "form": "shutil.move",
    "target": "row['source']",
    "count": 1,
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
-  },
-  {
-   "file": "kernel/cockpitlib/pack.py",
-   "function": "_open",
-   "form": "open",
-   "target": "path",
-   "count": 1,
-   "reason": "a read: the wrapper passes the caller's arguments through and every caller reads"
   },
   {
    "file": "kernel/cockpitlib/record.py",
@@ -271,6 +263,14 @@
    "target": "os.path.join(frames, 'stop')",
    "count": 1,
    "reason": "recorder marker: an empty file whose presence is the message"
+  },
+  {
+   "file": "kernel/cockpitlib/repo_gates.py",
+   "function": "_run",
+   "form": "open",
+   "target": "log_path",
+   "count": 1,
+   "reason": "log stream: the gate's commands write into this handle for as long as they run"
   },
   {
    "file": "kernel/cockpitlib/sandbox.py",
@@ -441,7 +441,7 @@
    "reason": "vault: key and login material written 0600 by the vault's own code, which no lane reads while it is written"
   },
   {
-   "file": "kernel/cockpitlib/vaultbook.py",
+   "file": "kernel/cockpitlib/vault_book.py",
    "function": "Scope._save_document",
    "form": "os.open",
    "target": "self.index_path",
@@ -449,7 +449,7 @@
    "reason": "vault: the index and the audit trail are written 0600 by the vault's own code (the audit line is one O_APPEND write)"
   },
   {
-   "file": "kernel/cockpitlib/vaultbook.py",
+   "file": "kernel/cockpitlib/vault_book.py",
    "function": "VaultAudit.add",
    "form": "os.open",
    "target": "self._path()",
@@ -457,7 +457,7 @@
    "reason": "vault: the index and the audit trail are written 0600 by the vault's own code (the audit line is one O_APPEND write)"
   },
   {
-   "file": "kernel/cockpitlib/vaultbook.py",
+   "file": "kernel/cockpitlib/vault_book.py",
    "function": "VaultBook.rename_vault",
    "form": "os.rename",
    "target": "target.root",

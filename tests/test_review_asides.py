@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A review whose body asks nothing but a folded nitpick is not comments to treat."""
 
-from cockpitlib import prwatch
+from cockpitlib import pr_watch
 
 PACK = {"finding_labels": ["Blocker", "CS", "NTH"]}
 NITPICK = (
@@ -18,8 +18,8 @@ def _review(body):
 
 
 def test_a_review_of_one_folded_nitpick_asks_nothing_and_is_skipped():
-    assert prwatch.without_asides(NITPICK).strip() == "<!-- bot -->"
-    assert prwatch._skip(PACK, "me", _review(NITPICK)) == "only nitpicks in its body: nothing is asked"
+    assert pr_watch.without_asides(NITPICK).strip() == "<!-- bot -->"
+    assert pr_watch._skip(PACK, "me", _review(NITPICK)) == "only nitpicks in its body: nothing is asked"
 
 
 def test_a_finding_outside_the_nitpick_section_still_counts():
@@ -27,24 +27,24 @@ def test_a_finding_outside_the_nitpick_section_still_counts():
         NITPICK
         + "\n<details>\n<summary>Outside diff range comments: 1</summary>\n\nCS: **This guard is wrong.**\n\n</details>\n"
     )
-    assert "This guard is wrong" in prwatch.without_asides(
+    assert "This guard is wrong" in pr_watch.without_asides(
         outside
-    ) and "role restriction" not in prwatch.without_asides(outside)
-    assert prwatch._skip(PACK, "me", _review(outside)) == ""
-    assert prwatch._skip(PACK, "me", _review("NTH: rename this\n")) == ""  # said in the open: asked
+    ) and "role restriction" not in pr_watch.without_asides(outside)
+    assert pr_watch._skip(PACK, "me", _review(outside)) == ""
+    assert pr_watch._skip(PACK, "me", _review("NTH: rename this\n")) == ""  # said in the open: asked
     assert (
-        prwatch._skip(PACK, "me", _review("<details>\n<summary>Details</summary>\n\nNTH: rename this\n\n</details>"))
+        pr_watch._skip(PACK, "me", _review("<details>\n<summary>Details</summary>\n\nNTH: rename this\n\n</details>"))
         == ""
     )
-    assert prwatch._skip(PACK, "me", _review("Walkthrough only")).startswith("no finding tag")
+    assert pr_watch._skip(PACK, "me", _review("Walkthrough only")).startswith("no finding tag")
 
 
 def test_a_body_with_no_folds_or_a_fold_left_open_is_left_as_it_is():
     assert (
-        prwatch.without_asides("") == ""
-        and prwatch.without_asides(None) == ""
-        and prwatch.without_asides("plain") == "plain"
+        pr_watch.without_asides("") == ""
+        and pr_watch.without_asides(None) == ""
+        and pr_watch.without_asides("plain") == "plain"
     )
     unclosed = "</details> stray close, then <details><summary>Nitpick comments: 2</summary> never closed"
-    assert prwatch.without_asides(unclosed) == unclosed
-    assert prwatch.without_asides("a <details>no summary</details> b") == "a <details>no summary</details> b"
+    assert pr_watch.without_asides(unclosed) == unclosed
+    assert pr_watch.without_asides("a <details>no summary</details> b") == "a <details>no summary</details> b"

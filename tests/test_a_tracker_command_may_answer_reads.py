@@ -143,7 +143,7 @@ def test_a_read_answered_with_exit_two_is_one_the_command_does_not_have_and_any_
 def test_the_comment_watch_works_for_a_command_that_reads_and_stays_off_for_one_that_does_not(
     env, pack_file, tmp_path, monkeypatch
 ):
-    from cockpitlib import standupnote, trackerwatch
+    from cockpitlib import standup_note, tracker_watch
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import create
 
@@ -157,7 +157,7 @@ def test_the_comment_watch_works_for_a_command_that_reads_and_stays_off_for_one_
     made.comment({"ticket": ticket, "payload": {"body": "Tested and Ok."}}, {})
     card = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready")
     create(pack, ticket, "ticket-done", card, "test run finished", {"numbers": ["3"]})
-    assert trackerwatch.watch(pack, now=1000.0) == {
+    assert tracker_watch.watch(pack, now=1000.0) == {
         "read": [ticket],
         "notes": [],
         "errors": [],
@@ -169,20 +169,20 @@ def test_the_comment_watch_works_for_a_command_that_reads_and_stays_off_for_one_
         {"id": 3, "author": "ann", "created": "2026-01-01T00:00:01+00:00", "body": "Still broken for me.", "attach": []}
     )
     (tmp_path / "state" / "tracker.json").write_text(json.dumps(kept), encoding="utf-8")
-    out = trackerwatch.watch(pack, now=1400.0)
-    assert out["read"] == [ticket] and len(out["notes"]) == 1 and trackerwatch._state()["me"] == "me"
-    row = trackerwatch.rows()[0]
+    out = tracker_watch.watch(pack, now=1400.0)
+    assert out["read"] == [ticket] and len(out["notes"]) == 1 and tracker_watch._state()["me"] == "me"
+    row = tracker_watch.rows()[0]
     assert (row["comment"], row["kind"], row["author"], row["text"]) == ("3", "new", "ann", "Still broken for me.")
     assert row["url"] == f"{pack['jira_url'].rstrip('/')}/browse/{ticket}"
-    assert standupnote._statuses(pack, [ticket]) == {ticket: "To Do"}
+    assert standup_note._statuses(pack, [ticket]) == {ticket: "To Do"}
     # the same command in a pack that names no reads: watched as before, which is not at all
     file = _command_pack(tmp_path / "writes", pack_file, [STARTER])
     monkeypatch.setenv("COCKPIT_PACK", file)
     plain = load(file)
-    assert trackerwatch.watch(plain, now=2000.0)["errors"] == [
+    assert tracker_watch.watch(plain, now=2000.0)["errors"] == [
         f"{ticket}: the pack's tracker command has no read for comments"
     ]
-    assert standupnote._statuses(plain, [ticket]) == {}
+    assert standup_note._statuses(plain, [ticket]) == {}
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

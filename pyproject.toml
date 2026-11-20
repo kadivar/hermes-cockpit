@@ -9,7 +9,7 @@ requires-python = ">=3.11"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE", "NOTICE"]
 # what the kernel, the dashboard routes, the hooks and the scripts import at run time. `packaging` is not here on
-# purpose: only hermes_side/plugins.py imports it, that file runs in Hermes's own interpreter, and it works without it
+# purpose: only hermes_bridge/plugins.py imports it, that file runs in Hermes's own interpreter, and it works without it
 dependencies = [
   "PyYAML>=6,<7",
   "fastapi>=0.110,<1",

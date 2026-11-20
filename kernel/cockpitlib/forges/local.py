@@ -147,7 +147,7 @@ class LocalForge(Forge):
 
     @staticmethod
     def _now() -> str:
-        from ..timeutil import iso
+        from ..time_util import iso
 
         return iso()
 

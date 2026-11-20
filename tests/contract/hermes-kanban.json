@@ -5,7 +5,7 @@
     "flag": "hermes --print-runtime-command --module <module>",
     "source": "hermes_cli/_launchers.py:1163-1165",
     "last_argv_contains_once": "runpy.run_module('<module>', run_name='__main__', alter_sys=True)",
-    "note": "Hermes's environment has no PyYAML, so cockpit itself does not run there; only hermes_side/ helpers do"
+    "note": "Hermes's environment has no PyYAML, so cockpit itself does not run there; only hermes_bridge/ helpers do"
   },
   "connect": "hermes_cli/kanban_db_connect.py:715 connect(db_path=None, *, board=None)",
   "tables": {

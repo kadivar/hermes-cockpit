@@ -305,8 +305,8 @@ class Capture:
 
     def route(self, path: str):
         if self.routes is None:
-            router = lookup("dashboard.cockpit.api", "router")
-            origin = os.path.realpath(sys.modules["dashboard.cockpit.api"].__file__)
+            router = lookup("dashboard.cockpit.router", "router")
+            origin = os.path.realpath(sys.modules["dashboard.cockpit.router"].__file__)
             if not origin.startswith(os.path.realpath(self.job["kernel"]) + os.sep):
                 raise Skip("this interpreter loads the dashboard from another checkout than the kernel asked for")
             self.routes = {
@@ -409,7 +409,7 @@ def views(capture: Capture) -> None:
         iid = str(row.get("id") or "")
         capture.view(
             f"outbox/intent/{iid}",
-            lambda row=row: lookup("cockpitlib.intentview", "enrich")(json.loads(json.dumps(row, default=str)), pack),
+            lambda row=row: lookup("cockpitlib.intent_view", "enrich")(json.loads(json.dumps(row, default=str)), pack),
         )
     effects["outbox/intent"] = capture.settle()
 
@@ -429,7 +429,7 @@ def views(capture: Capture) -> None:
 
     def missing():
         intents = lookup("cockpitlib.intents", "all_intents")()
-        return {str(item.get("id")): lookup("cockpitlib.skilllog", "missing")(pack, item) for item in intents}
+        return {str(item.get("id")): lookup("cockpitlib.skill_log", "missing")(pack, item) for item in intents}
 
     capture.view("skills/missing", missing)
     effects["skills"] = capture.settle()
@@ -455,9 +455,9 @@ def views(capture: Capture) -> None:
     effects["qa/ticket"] = capture.settle()
 
     # pull requests: what the watch follows, its Inbox rows, and each record as the page reads it
-    capture.view("pr/watched", lambda: lookup("cockpitlib.prwatch", "watched")())
-    capture.view("pr/inbox-rows", lambda: lookup("cockpitlib.prwatch", "inbox_rows")())
-    capture.view("pr/merge-ready", lambda: lookup("cockpitlib.prwatch", "merge_ready")())
+    capture.view("pr/watched", lambda: lookup("cockpitlib.pr_watch", "watched")())
+    capture.view("pr/inbox-rows", lambda: lookup("cockpitlib.pr_watch", "inbox_rows")())
+    capture.view("pr/merge-ready", lambda: lookup("cockpitlib.pr_watch", "merge_ready")())
     known = []
     for ticket in [*sorted(folders), ""]:
         folder = os.path.join(qa_root, ticket, "pr") if ticket else os.path.join(paths.platform_dir(), "pr")
@@ -472,7 +472,7 @@ def views(capture: Capture) -> None:
             ),
         )
     for ticket in sorted(folders):
-        capture.view(f"pr/of-ticket/{ticket}", lambda ticket=ticket: lookup("cockpitlib.prwatch", "prs_of")(ticket))
+        capture.view(f"pr/of-ticket/{ticket}", lambda ticket=ticket: lookup("cockpitlib.pr_watch", "prs_of")(ticket))
     effects["pr"] = capture.settle()
 
     # CI: each commit's record as the Inbox shows it
@@ -483,11 +483,11 @@ def views(capture: Capture) -> None:
                 continue
             capture.view(
                 f"ci/state/{ticket}/{name[:-5]}",
-                lambda ticket=ticket, repo=repo, sha=sha: lookup("cockpitlib.ciwatch", "state_for")(
+                lambda ticket=ticket, repo=repo, sha=sha: lookup("cockpitlib.ci_watch", "state_for")(
                     ticket, repo, sha, pack
                 ),
             )
-    capture.view("ci/commits", lambda: lookup("cockpitlib.ciwatch", "commits")(pack))
+    capture.view("ci/commits", lambda: lookup("cockpitlib.ci_watch", "commits")(pack))
     effects["ci"] = capture.settle()
 
     # the board's cards, each as its pane reads it
@@ -504,11 +504,11 @@ def views(capture: Capture) -> None:
 
     # the Inbox's other rows and the standup, built now
     capture.view("inbox/plugin-rows", lambda: lookup("cockpitlib.inbox", "rows")(pack))
-    capture.view("inbox/tracker-notes", lambda: lookup("cockpitlib.trackerwatch", "rows")())
+    capture.view("inbox/tracker-notes", lambda: lookup("cockpitlib.tracker_watch", "rows")())
     capture.view("inbox/open-cards", lambda: lookup("cockpitlib.kanban", "open_card_rows")(pack["board"], pack))
     capture.view(
         "standup/draft",
-        lambda: lookup("cockpitlib.standupnote", "draft")(pack, capture.clock.start - 86400, capture.clock.start),
+        lambda: lookup("cockpitlib.standup_note", "draft")(pack, capture.clock.start - 86400, capture.clock.start),
     )
     effects["inbox"] = capture.settle()
 
@@ -525,22 +525,22 @@ def views(capture: Capture) -> None:
     effects["digest/morning"] = capture.settle()
 
     def read_pr(ticket, repo, number):
-        prwatch = importlib.import_module("cockpitlib.prwatch")
+        pr_watch = importlib.import_module("cockpitlib.pr_watch")
         forge = lookup("cockpitlib.publish", "forge_for")(pack)
-        lookup("cockpitlib.prwatch", "read")(pack, forge, ticket, repo, number, capture.clock.start)
-        path = prwatch.record_path(ticket, repo, number)
+        lookup("cockpitlib.pr_watch", "read")(pack, forge, ticket, repo, number, capture.clock.start)
+        path = pr_watch.record_path(ticket, repo, number)
         return json.load(open(path, encoding="utf-8"))  # the record the pass wrote, not what it returned
 
     try:
-        watched = [tuple(item) for item in lookup("cockpitlib.prwatch", "watched")()]
+        watched = [tuple(item) for item in lookup("cockpitlib.pr_watch", "watched")()]
     except Exception:  # noqa: BLE001 - pr/watched above already holds what it raised
         watched = []
     for ticket, repo, number in watched:
         capture.view(
-            f"prwatch/read/{ticket or '_platform'}/{repo}-{number}",
+            f"pr_watch/read/{ticket or '_platform'}/{repo}-{number}",
             lambda ticket=ticket, repo=repo, number=number: read_pr(ticket, repo, number),
         )
-    effects["prwatch/read"] = capture.settle()
+    effects["pr_watch/read"] = capture.settle()
     capture.write("effects/written", {"result": effects})
 
 

@@ -10,7 +10,7 @@ outbox:
       types: [push-branch, open-pr, pr-edit, pr-comment, tracker-transition]
 ```
 
-A card started with `policy="release"` (a plugin's `cockpitlib.api.start_card`) records the scope, and so do the rework,
+A card started with `policy="release"` (a plugin's `cockpitlib.plugin_api.start_card`) records the scope, and so do the rework,
 test and review cards that follow it. The housekeeping step `auto-publish` endorses and publishes the intents those
 cards' lanes write, if their type is listed.
 

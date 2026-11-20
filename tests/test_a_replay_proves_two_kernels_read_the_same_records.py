@@ -61,7 +61,7 @@ def _hashes(folder: str) -> dict:
 def _seed(pack) -> dict:
     """A small installation's records: intents in several states, a QA run, a watched PR, a CI record, a standup draft
     and a board with cards. Every identifier comes from the pack."""
-    from cockpitlib import ciwatch, prwatch
+    from cockpitlib import ci_watch, pr_watch
     from cockpitlib.kanban import BoardWrites, db_path, place_card
     from cockpitlib.outbox import create, drop, endorse, hold
     from cockpitlib.paths import platform_dir, qa
@@ -130,10 +130,10 @@ def _seed(pack) -> dict:
         "last_check": "2030-01-01T10:00:00Z",
         "last_activity": 1893492000.0,
     }
-    path = prwatch.record_path(one, repo, 7)
+    path = pr_watch.record_path(one, repo, 7)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(record, open(path, "w", encoding="utf-8"))
-    ci = ciwatch.record_path(one, repo, "a" * 40)
+    ci = ci_watch.record_path(one, repo, "a" * 40)
     os.makedirs(os.path.dirname(ci), exist_ok=True)
     json.dump(
         {"repo": repo, "sha": "a" * 40, "state": "failed", "summary": "1 failed", "branch": "work/fix", "runs": []},
@@ -257,7 +257,7 @@ def test_one_kernel_captured_twice_answers_the_same_and_a_changed_record_shows_a
         f"tickets/ticket/{seeded['tickets'][0]}",
         "skills/required",
         "skills/missing",
-        f"prwatch/read/{seeded['tickets'][0]}/{seeded['repo']}-7",
+        f"pr_watch/read/{seeded['tickets'][0]}/{seeded['repo']}-7",
         f"pr/state/{seeded['tickets'][0]}/{seeded['repo']}-7",
         "digest/numbered",
         "digest/morning",
@@ -279,7 +279,7 @@ def test_one_kernel_captured_twice_answers_the_same_and_a_changed_record_shows_a
     assert str(tmp_path) not in text and "{WORKSPACE}" in text  # no path of the sandbox survives in an answer
     read = json.load(
         open(
-            tmp_path / "a" / "views" / "prwatch" / "read" / seeded["tickets"][0] / f"{seeded['repo']}-7.json",
+            tmp_path / "a" / "views" / "pr_watch" / "read" / seeded["tickets"][0] / f"{seeded['repo']}-7.json",
             encoding="utf-8",
         )
     )["result"]

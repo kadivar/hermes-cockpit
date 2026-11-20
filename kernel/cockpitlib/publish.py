@@ -13,7 +13,7 @@ from .errors import CockpitError
 from .intents import MANUAL_TYPES, advance, claimed  # what left has left: its record is never refused
 from .intents import settle as save
 from .store import log
-from .timeutil import iso
+from .time_util import iso
 
 PR_WORK = ("open-pr", "push-branch", "pr-edit", "pr-patch-apply")
 REVIEW_STATES = {"REQUEST_CHANGES": "CHANGES_REQUESTED", "COMMENT": "COMMENTED", "APPROVE": "APPROVED"}
@@ -85,7 +85,7 @@ def _done(intent, name: str) -> bool:
 
 
 def _base(pack, repo: str) -> str:
-    from .gitpush import repo_entry
+    from .git_push import repo_entry
 
     return repo_entry(pack, repo).get("base") or pack.get("base_branch") or "main"
 
@@ -94,7 +94,7 @@ def _base(pack, repo: str) -> str:
 
 
 def _push_branch(pack, intent, forge, dry_run):
-    from .gitpush import push
+    from .git_push import push
 
     payload = intent["payload"]
     out = push(pack, intent, dry_run=dry_run)
@@ -303,7 +303,7 @@ def _pr_comment(pack, intent, forge, dry_run):
 
 
 def _pr_patch_apply(pack, intent, forge, dry_run):
-    from .patchapply import pushes, rows
+    from .patch_apply import pushes, rows
 
     payload = intent["payload"]
     done = []
@@ -446,7 +446,7 @@ def _comment_source(intent) -> str:
 
 
 def _jira_comment(pack, intent, forge, dry_run, tracker):
-    from .testflow import post_problems
+    from .test_flow import post_problems
 
     problems = post_problems(pack, intent)
     if problems:
@@ -528,7 +528,7 @@ def _ci_rerun(pack, intent, forge, dry_run):
     forge.rerun_failed(payload["repo"], payload["run_id"])
     out = "failed jobs started again"
     if not dry_run:
-        from .ciwatch import rearm
+        from .ci_watch import rearm
 
         if rearm(intent["ticket"], payload["repo"], payload["run_id"]):
             out += "; the CI watch reads the commit again"
@@ -564,7 +564,7 @@ def _first(intent, by_id) -> dict:
 
 
 def _refuse(intent, pack, explicit_approve) -> None:
-    from .localrefs import find_local_refs
+    from .local_refs import find_local_refs
     from .outbox import _body_text, _payload_text, refuse_unread, verify
 
     payload = intent.get("payload") or {}
@@ -701,7 +701,7 @@ def execute(
 def _announce(pack, intent, url: str) -> None:
     """The ticket's PRs all out, or a PR updated after review: told once. A failed message never fails the publish."""
     from .gate import PR_WORK, announce, updated
-    from .patchapply import pushes
+    from .patch_apply import pushes
 
     try:
         if intent["type"] == "pr-patch-apply" and pushes(intent["payload"]):

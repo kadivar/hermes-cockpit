@@ -12,11 +12,11 @@ import shutil
 import pytest
 import yaml
 
-from cockpitlib import packkeys, packpin
+from cockpitlib import pack_keys, pack_pin
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from cockpitlib.packeffective import effective
+from cockpitlib.pack_effective import effective
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
@@ -75,7 +75,7 @@ def apply(pack_file, lines) -> None:
 def _values(dump, lines, sourced=True) -> dict:
     """A dump's values, without the row of a block that had to be written for a key printed under it: that row says
     only that the block is there (None before, <map> after), and no reader's answer."""
-    written = [line["key"] if line["file"] == packkeys.PACK else f"{line['file']}:{line['key']}" for line in lines]
+    written = [line["key"] if line["file"] == pack_keys.PACK else f"{line['file']}:{line['key']}" for line in lines]
     return {
         key: (row["value"] if sourced else row)
         for key, row in dump.items()
@@ -96,14 +96,14 @@ def test_the_printed_lines_make_the_pack_say_what_it_took_from_a_default(bound, 
     copied = bound.copy(pack_file)
     before = effective(bound(copied), sources=True)
     lines = json.loads(_out(capsys, ["pack", "pin", "--json"]))
-    listed = packpin.pending()
+    listed = pack_pin.pending()
     assert lines and {
-        line["file"] + ":" + line["key"] if line["file"] != packkeys.PACK else line["key"] for line in lines
+        line["file"] + ":" + line["key"] if line["file"] != pack_keys.PACK else line["key"] for line in lines
     } <= set(listed)
     for line in lines:
-        key = line["key"] if line["file"] == packkeys.PACK else f"{line['file']}:{line['key']}"
+        key = line["key"] if line["file"] == pack_keys.PACK else f"{line['file']}:{line['key']}"
         assert before[key]["source"] in ("default", "default-falsy") and before[key]["value"] == line["value"]
-        assert line["pending"] is True and line["as_yaml"] is True and line["doc"] == packkeys.find(key)["doc"]
+        assert line["pending"] is True and line["as_yaml"] is True and line["doc"] == pack_keys.find(key)["doc"]
         assert line["planned"] == listed[key]["planned"] and line["reason"] == listed[key]["reason"]
     kept = {
         name: open(os.path.join(os.path.dirname(copied), name), encoding="utf-8").read()
@@ -116,7 +116,7 @@ def test_the_printed_lines_make_the_pack_say_what_it_took_from_a_default(bound, 
     after = effective(bound(copied), sources=True)  # it loads
     assert _out(capsys, ["pack", "pin"]) == "" and json.loads(_out(capsys, ["pack", "pin", "--json"])) == []
     assert _values(after, lines) == _values(before, lines)
-    pinned = {line["key"] if line["file"] == packkeys.PACK else f"{line['file']}:{line['key']}" for line in lines}
+    pinned = {line["key"] if line["file"] == pack_keys.PACK else f"{line['file']}:{line['key']}" for line in lines}
     for key, row in after.items():
         if key in pinned:
             assert row == {"value": before[key]["value"], "source": "pack"}, key
@@ -133,7 +133,7 @@ def test_the_text_is_one_yaml_document_per_file_that_merges_into_it(bound, pack_
     lines = json.loads(_out(capsys, ["pack", "pin", "--json"]))
     text = _out(capsys, ["pack", "pin"])
     files = [line.split(":")[0][2:] for line in text.splitlines() if re.match(r"# [a-z]+\.yaml: add these lines", line)]
-    assert files == sorted({line["file"] for line in lines}, key=packkeys.FILES.index)
+    assert files == sorted({line["file"] for line in lines}, key=pack_keys.FILES.index)
     documents = list(yaml.safe_load_all(text))
     assert len(documents) == len(files)
     for file, document in zip(files, documents):
@@ -163,11 +163,11 @@ def test_all_prints_every_key_a_default_decides_and_writing_them_changes_no_valu
     lines = json.loads(_out(capsys, ["pack", "pin", "--all", "--json"]))
     assert len(lines) > len(few) and all(line in lines for line in few)
     for line in lines:
-        key = line["key"] if line["file"] == packkeys.PACK else f"{line['file']}:{line['key']}"
-        entry = packkeys.find(key)
+        key = line["key"] if line["file"] == pack_keys.PACK else f"{line['file']}:{line['key']}"
+        entry = pack_keys.find(key)
         assert before[key]["source"] in ("default", "default-falsy") and before[key]["value"] == line["value"]
-        assert not packkeys.defaulted(entry, True, line["value"]), f"{key}: written out, it would still be unset"
-        assert not isinstance(entry["default"], packkeys.Key)
+        assert not pack_keys.defaulted(entry, True, line["value"]), f"{key}: written out, it would still be unset"
+        assert not isinstance(entry["default"], pack_keys.Key)
     text = _out(capsys, ["pack", "pin", "--all"])
     aside = [line for line in lines if not line["as_yaml"]]
     assert all(f"{line['key']} = " in text for line in aside)
@@ -195,14 +195,14 @@ def test_a_key_written_with_an_unset_value_is_still_printed(bound, pack_file, ca
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_text_dump_says_which_values_come_from_a_default_that_will_change(bound, pack_file, capsys):
     """Only the text says it. The JSON is what two kernels are compared by, and it reads exactly as before."""
-    from cockpitlib.packeffective import rows_of
+    from cockpitlib.pack_effective import rows_of
 
     pack = bound(pack_file)
-    marked = packpin.awaited(rows_of(pack))
+    marked = pack_pin.awaited(rows_of(pack))
     lines = json.loads(_out(capsys, ["pack", "pin", "--json"]))
     assert (
         marked
-        == {line["key"] if line["file"] == packkeys.PACK else f"{line['file']}:{line['key']}" for line in lines}
+        == {line["key"] if line["file"] == pack_keys.PACK else f"{line['file']}:{line['key']}" for line in lines}
         != set()
     )
     found = json.loads(_out(capsys, ["pack", "effective", "--json", "--sources"]))
@@ -218,15 +218,15 @@ def test_the_text_dump_says_which_values_come_from_a_default_that_will_change(bo
 
 
 def test_every_listed_default_is_a_registry_key_with_a_default_and_a_reason():
-    listed = packpin.pending()
-    rows = json.load(open(packpin.PENDING_FILE, encoding="utf-8"))["pending"]
+    listed = pack_pin.pending()
+    rows = json.load(open(pack_pin.PENDING_FILE, encoding="utf-8"))["pending"]
     assert [row["key"] for row in rows] == sorted(listed) and len(rows) == len(listed)
     for key, row in listed.items():
-        entry = packkeys.find(key)
-        assert entry is not None and packkeys.label(entry) == key and "default" in entry, key
+        entry = pack_keys.find(key)
+        assert entry is not None and pack_keys.label(entry) == key and "default" in entry, key
         assert "*" not in key and "[]" not in key, f"{key}: a key of every item cannot be printed as a line"
-        today = packkeys.default_of(entry)
-        assert not packkeys.defaulted(entry, True, today), f"{key}: today's default written out must count as set"
+        today = pack_keys.default_of(entry)
+        assert not pack_keys.defaulted(entry, True, today), f"{key}: today's default written out must count as set"
         assert row["planned"] != today, f"{key}: the planned value is today's"
         assert isinstance(row["reason"], str) and row["reason"].strip() and "\n" not in row["reason"]
 
@@ -236,11 +236,11 @@ def test_a_list_that_cannot_be_read_is_an_error_and_never_an_empty_list(monkeypa
     for text in ("not json", "{}", '{"pending": [{"key": "name"}]}'):
         path = tmp_path / "pending.json"
         path.write_text(text, encoding="utf-8")
-        monkeypatch.setattr(packpin, "PENDING_FILE", str(path))
+        monkeypatch.setattr(pack_pin, "PENDING_FILE", str(path))
         with pytest.raises(CockpitError, match="does not list the defaults that will change"):
-            packpin.pending()
+            pack_pin.pending()
         assert main(["pack", "pin"]) == 1
-    monkeypatch.setattr(packpin, "PENDING_FILE", str(tmp_path / "absent.json"))
+    monkeypatch.setattr(pack_pin, "PENDING_FILE", str(tmp_path / "absent.json"))
     assert main(["pack", "effective", "--sources"]) == 1 and main(["pack", "effective"]) == 0
     assert main(["pack", "effective", "--sources", "--json"]) == 0  # the JSON never reads the list
 
@@ -275,5 +275,5 @@ def test_a_long_value_is_printed_on_one_line_yaml_reads_back():
         "- dash",
         "a: b",
     ):
-        text = packpin._inline(value)
+        text = pack_pin._inline(value)
         assert "\n" not in text and yaml.safe_load(f"key: {text}") == {"key": value}, value

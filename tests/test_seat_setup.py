@@ -444,7 +444,7 @@ def test_a_pack_skill_and_a_cockpit_skill_of_one_name_both_resolve(env, pack_fil
     from cockpitlib.pack import find_skill, plugin_root
     from cockpitlib.paths import qa
     from cockpitlib.setup import setup
-    from cockpitlib.skilllog import append, missing
+    from cockpitlib.skill_log import append, missing
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -1284,7 +1284,7 @@ def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_depen
         db.commit()
 
     def resolver(name, request):
-        # Hermes's alias table, as hermes_side/plugins.py `canonical` answers from it.
+        # Hermes's alias table, as hermes_bridge/plugins.py `canonical` answers from it.
         return {
             "results": [
                 {
@@ -1294,7 +1294,7 @@ def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_depen
             ]
         }
 
-    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", resolver)
+    monkeypatch.setattr("cockpitlib.hermes_runtime.run_helper", resolver)
     session("old", "someone-else", -(10**6) - 60)
     session("one", "someone-else", 1)
     assert doctor.provider_problems(pack) == []  # one session elsewhere is not a claim
@@ -1308,16 +1308,16 @@ def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_depen
     assert doctor.provider_problems(pack) == [expected]
     assert expected in doctor.run(pack)
     monkeypatch.setattr(
-        "cockpitlib.hermesrt.run_helper", lambda name, request: (_ for _ in ()).throw(RuntimeError("no hermes"))
+        "cockpitlib.hermes_runtime.run_helper", lambda name, request: (_ for _ in ()).throw(RuntimeError("no hermes"))
     )
     assert doctor.provider_problems(pack) == [expected]  # Hermes cannot resolve the names: still reported
-    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", resolver)
+    monkeypatch.setattr("cockpitlib.hermes_runtime.run_helper", resolver)
     config_path = os.path.join(folder, "config.yaml")
     aliased = yaml.safe_load(open(config_path, encoding="utf-8"))
     aliased["model"]["provider"] = "someone-else-alias"
     resolved = {"someone-else-alias": "someone-else"}
     monkeypatch.setattr(
-        "cockpitlib.hermesrt.run_helper",
+        "cockpitlib.hermes_runtime.run_helper",
         lambda name, request: {
             "results": [{item: resolved.get(item.lower(), item.lower()) for item in request["ops"][0]["names"]}]
         },
@@ -1329,7 +1329,7 @@ def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_depen
     aliased["model"]["provider"] = configured
     open(config_path, "w", encoding="utf-8").write(yaml.safe_dump(aliased))
     os.utime(config_path, (stamp, stamp))
-    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", resolver)
+    monkeypatch.setattr("cockpitlib.hermes_runtime.run_helper", resolver)
     session("back", configured.upper(), 5)
     assert doctor.provider_problems(pack) == []  # case is not a different provider
     session("c1", "custom", 6)
@@ -1363,17 +1363,17 @@ def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_depen
         asked.append((name, request["ops"][0]))
         return {"results": [{"cursor-sdk>=1.0.32,<2": True, "PyYAML": False}]}
 
-    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", helper)
+    monkeypatch.setattr("cockpitlib.hermes_runtime.run_helper", helper)
     assert doctor.provider_problems(pack)[-1] == "Hermes's environment lacks PyYAML, a provider plugin's dependency"
     assert asked == [("plugins", {"op": "installed", "requirements": ["PyYAML", "cursor-sdk>=1.0.32,<2"]})]
 
     def broken(name, request):
         raise RuntimeError("hermes not found")
 
-    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", broken)
+    monkeypatch.setattr("cockpitlib.hermes_runtime.run_helper", broken)
     assert doctor.provider_problems(pack)[-1] == "provider dependencies not checked: hermes not found"
     monkeypatch.setattr(
-        "cockpitlib.hermesrt.run_helper", lambda name, request: {"results": [{"error": "bad requirement"}]}
+        "cockpitlib.hermes_runtime.run_helper", lambda name, request: {"results": [{"error": "bad requirement"}]}
     )
     assert doctor.provider_problems(pack)[-1].startswith("provider dependencies not checked:")
 
@@ -1383,7 +1383,7 @@ def test_the_plugins_helper_resolves_provider_aliases_as_hermes_does(monkeypatch
     import types
 
     helper = runpy.run_path(
-        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hermes_side", "plugins.py")
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hermes_bridge", "plugins.py")
     )
     providers = types.ModuleType("hermes_cli.providers")
     providers.normalize_provider = lambda name: {"claude": "anthropic"}.get(name.strip().lower(), name.strip().lower())
@@ -1407,7 +1407,7 @@ def test_the_plugins_helper_says_which_requirements_hermes_has(monkeypatch, caps
     import runpy
 
     helper = runpy.run_path(
-        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hermes_side", "plugins.py")
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hermes_bridge", "plugins.py")
     )
     wanted = ["PyYAML", "pytest>=1", "pytest>=999", "no-such-dist-x", "foo; python_version < '3'"]
     monkeypatch.setattr(

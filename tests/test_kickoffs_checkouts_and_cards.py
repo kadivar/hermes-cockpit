@@ -118,7 +118,7 @@ def test_intakes_outline_after_the_go_takes_the_proposals_place_until_work_is_re
 
 
 def test_a_row_covered_by_a_row_that_did_not_pass_is_still_open():
-    from cockpitlib.testflow import unfinished
+    from cockpitlib.test_flow import unfinished
 
     rows = [
         {"n": "1", "result": "❌ Fail", "evidence": "evidences/1.png"},
@@ -160,7 +160,7 @@ def test_a_card_whose_environment_has_no_slot_warms_none_and_waits_for_none(env,
 
 
 def test_the_ci_watch_reads_an_older_records_date():
-    from cockpitlib.ciwatch import _epoch
+    from cockpitlib.ci_watch import _epoch
 
     assert (
         _epoch("2026-10-13T16:40:23+02:00", 0) == 1791902423.0
@@ -177,7 +177,7 @@ def test_publishing_an_intent_a_later_stage_already_published_answers_already_pu
 
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

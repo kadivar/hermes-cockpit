@@ -19,11 +19,11 @@ from .intents import (
     reserve_seq,
     save,
 )
-from .localrefs import find_local_refs
+from .local_refs import find_local_refs
 from .paths import outbox_of, qa_of
 from .refusals import record
 from .store import append_line, copy_file, log, write_text
-from .timeutil import iso
+from .time_util import iso
 
 
 def _payload_text(payload) -> str:
@@ -145,7 +145,7 @@ def _pr_state(ticket: str, repo: str, number) -> dict:
 
     if not (ticket and repo and number):
         return {}
-    from .recordwrite import with_checked
+    from .record_write import with_checked
 
     path = qa_of(ticket, "pr", f"{repo}-{number}.json")
     data = read_json(path)
@@ -202,7 +202,7 @@ def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> No
             "a rebase-only push is the first of the pair; --after belongs on the content push that follows it"
         )
     if kind == "pr-patch-apply":
-        from .patchapply import rows
+        from .patch_apply import rows
 
         rows(payload["threads_file"])
         if _pr_state(ticket, payload.get("repo"), payload.get("number")).get("role", "author") != "author":
@@ -280,7 +280,7 @@ def _probe(pack, ticket: str, kind: str, payload: dict) -> list:
     """A push intent's facts from git; the reasons it waits for the human, if any."""
     if kind not in PUSHES or not pack or not payload.get("repo"):
         return []
-    from .gitpush import WorktreeMismatch, checkout, probe, rebase_proof
+    from .git_push import WorktreeMismatch, checkout, probe, rebase_proof
 
     lease = payload.get("remote_sha") if payload.get("after") else None
     payload.pop("probe_error", None)
@@ -305,7 +305,7 @@ def _attach_failed(pack, ticket: str, kind: str, payload: dict, created_by: str 
     human's extra files ride along after them."""
     if kind != "jira-comment" or str(((pack or {}).get("testflow") or {}).get("attach") or "") != "failed":
         return
-    from .testflow import failed_media, results_post
+    from .test_flow import failed_media, results_post
 
     if not results_post(payload, pack):
         return
@@ -322,7 +322,7 @@ def _attach_failed(pack, ticket: str, kind: str, payload: dict, created_by: str 
 
 def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str = "", created_by: str = "") -> list:
     """Check the payload's shape, copy its drafts, apply the rules, chain it, and probe a push. The reasons it waits."""
-    from .gitpush import publish_name
+    from .git_push import publish_name
     from .intents import check_payload
 
     payload.update(check_payload(kind, payload))
@@ -332,7 +332,7 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     if pack and created_by != "human" and kind in ("push-branch", "pr-patch-apply"):
         # A lane never asks to push a branch only the human writes: refused here, while its card is still running and
         # can push a feature branch and open a PR instead, rather than held for the human to drop.
-        from .gitpush import protected
+        from .git_push import protected
 
         target = payload.get("publish_as") or named
         if target and target in protected(pack, payload.get("repo") or ""):
@@ -359,8 +359,8 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
             payload["remote_sha"] = (load(earlier).get("payload") or {}).get("sha", "")
     waits = _probe(pack, ticket, kind, payload)
     if pack and kind in ("push-branch", "pr-patch-apply", "open-pr"):
-        from .plangate import waits as gate_waits
-        from .skilllog import current_card
+        from .plan_gate import waits as gate_waits
+        from .skill_log import current_card
 
         held = gate_waits(pack, current_card()[1])
         if held:
@@ -368,7 +368,7 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     if kind == "pr-patch-apply" and new_comments(ticket, payload):
         waits.append(new_comments(ticket, payload))
     if kind == "pr-patch-apply":
-        from .patchapply import body, rows
+        from .patch_apply import body, rows
         from .paths import workspace
 
         path = outbox_of(ticket, f"{seq}-body.md")
@@ -828,7 +828,7 @@ def refuse_unread(intent) -> None:
     """A finding that cites a line the reviewer did not read is refused."""
     if (intent or {}).get("type") != "pr-review-submit":
         return
-    from .testflow import keep_finding
+    from .test_flow import keep_finding
 
     payload = (intent or {}).get("payload") or {}
     read = lines_read((intent or {}).get("ticket") or "")
@@ -862,7 +862,7 @@ def verify(iid=None, head_sha=None, remote_tip=None, intent=None, pack=None) -> 
         problems.extend(_push_problems(pack, intent))
         problems.extend(_bump_push_problems(pack, intent))
     if intent.get("type") == "pr-patch-apply" and payload.get("threads_file"):
-        from .patchapply import rows
+        from .patch_apply import rows
 
         try:
             rows(payload["threads_file"])
@@ -906,7 +906,7 @@ def _run_verify(pack, repo, payload, folder) -> list:
     import subprocess
     import tempfile
 
-    from .gitpush import source
+    from .git_push import source
 
     head = subprocess.run(
         ["git", "-C", folder, "rev-parse", "HEAD"], capture_output=True, text=True, check=False
@@ -957,7 +957,7 @@ def _run_verify(pack, repo, payload, folder) -> list:
 
 def _push_problems(pack, intent) -> list:
     """The remote still at the lease, and the repo's verify commands green on the pushed range."""
-    from .gitpush import checkout, remote_tip, repo_entry, source
+    from .git_push import checkout, remote_tip, repo_entry, source
 
     payload = intent["payload"]
     problems = []
@@ -983,7 +983,7 @@ def _push_problems(pack, intent) -> list:
 def _maybe_hold_skills(pack, intent) -> dict:
     """An intent whose lane has not loaded the type's skills is held for that lane. While the lane's card is still
     running the lane may yet load them, so the intent is deferred instead."""
-    from .skilllog import missing, still_running
+    from .skill_log import missing, still_running
 
     gaps = missing(pack, intent)
     if not gaps:

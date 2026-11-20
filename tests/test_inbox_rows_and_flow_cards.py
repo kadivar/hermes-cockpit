@@ -37,7 +37,7 @@ def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -126,7 +126,7 @@ def test_a_run_that_ended_without_a_board_call_shows_its_error_then_its_last_com
 
 def _results(ticket, rows, pack=None):
     from cockpitlib.paths import qa
-    from cockpitlib.testflow import run_folders, run_pattern
+    from cockpitlib.test_flow import run_folders, run_pattern
 
     base = os.path.join(qa(), ticket)
     runs = run_folders(pack, base) if os.path.isdir(base) else []
@@ -144,7 +144,7 @@ def test_a_tester_asking_for_review_of_an_unfinished_run_gets_send_back_not_go(e
     pack = load(pack_file)
     from cockpitlib.acts import answer_card
     from cockpitlib.kanban import open_card_rows
-    from cockpitlib.testflow import run_not_ready
+    from cockpitlib.test_flow import run_not_ready
 
     ticket = f"{pack['jira_project']}-504"
     asks = "Run 001 ready for your review: 1 pass, 1 fail"
@@ -306,7 +306,7 @@ def test_a_pack_sets_a_kickoff_modes_checks(bare, pack_file, tmp_path):
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_advisor_answers_that_hold_the_worker_are_the_packs(bare, pack_file, tmp_path, monkeypatch):
-    from cockpitlib import plangate
+    from cockpitlib import plan_gate
 
     pack = load(pack_file)
     answers = (((pack.get("advisor") or {}).get("checkpoints") or {}).get("C0") or {}).get("answers")
@@ -315,13 +315,13 @@ def test_the_advisor_answers_that_hold_the_worker_are_the_packs(bare, pack_file,
     monkeypatch.setattr(
         "cockpitlib.advise.calls", lambda ticket: [{"card": "t_1", "checkpoint": "C0", "verdict": answers[1]}]
     )
-    assert plangate._deviated(pack, "T-1", "t_1") is True
+    assert plan_gate._deviated(pack, "T-1", "t_1") is True
     held = {
         **pack,
         "advisor": {**pack["advisor"], "checkpoints": {"C0": {"answers": answers, "block_on": answers[2:]}}},
     }
     monkeypatch.setattr("cockpitlib.advise.config", lambda p: p["advisor"])
-    assert plangate._deviated(held, "T-1", "t_1") is False
+    assert plan_gate._deviated(held, "T-1", "t_1") is False
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -364,15 +364,15 @@ def test_only_a_test_kickoffs_go_ends_in_ticket_done(env, pack_file, monkeypatch
 def test_a_ci_failure_of_a_commit_already_diagnosed_makes_no_second_card(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    from cockpitlib import ciwatch
+    from cockpitlib import ci_watch
 
-    monkeypatch.setattr(ciwatch, "_tail", lambda *a: "")
+    monkeypatch.setattr(ci_watch, "_tail", lambda *a: "")
     ticket = f"{pack['jira_project']}-509"
     run = {"id": 7, "name": "tests", "run_attempt": 1, "html_url": ""}
-    first = ciwatch._card(pack, ticket, "api", "abcdef1234567", "work", run, None)
+    first = ci_watch._card(pack, ticket, "api", "abcdef1234567", "work", run, None)
     assert (
         first
-        and ciwatch._card(pack, ticket, "api", "abcdef1234567", "work", {**run, "id": 8, "run_attempt": 2}, None)
+        and ci_watch._card(pack, ticket, "api", "abcdef1234567", "work", {**run, "id": 8, "run_attempt": 2}, None)
         == first
     )
     connection = raw(pack["board"])
@@ -384,7 +384,7 @@ def test_a_ci_failure_of_a_commit_already_diagnosed_makes_no_second_card(env, pa
 
     before = len(board_cards(pack["board"]))
     assert (
-        ciwatch._card(pack, ticket, "api", "abcdef1234567", "work", {**run, "id": 9, "run_attempt": 3}, None) == first
+        ci_watch._card(pack, ticket, "api", "abcdef1234567", "work", {**run, "id": 9, "run_attempt": 3}, None) == first
     )
     assert len(board_cards(pack["board"])) == before
 
@@ -406,7 +406,7 @@ def test_a_compare_diff_needs_both_commits_and_no_test_run(monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_inbox_says_when_the_gateway_is_down_unless_cockpit_is_switched_off(bare, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    monkeypatch.setattr("cockpitlib.migration._gateway_running", lambda: False)
+    monkeypatch.setattr("cockpitlib.pack_migration._gateway_running", lambda: False)
     monkeypatch.setattr("cockpitlib.setup.gateway_status", lambda: "running")
     rows = _client().get("/needs-you").json()["watchers"]
     assert rows[0]["name"] == "gateway" and "gateway is down" in rows[0]["reason"]
@@ -476,7 +476,7 @@ def test_a_compare_asks_the_forge_and_survives_its_failure(monkeypatch):
 
 
 def test_the_since_review_counts_come_from_the_forge_once_per_head():
-    from cockpitlib.prwatch import _since_review
+    from cockpitlib.pr_watch import _since_review
 
     class Forge:
         calls = 0
@@ -502,10 +502,10 @@ def test_the_since_review_counts_come_from_the_forge_once_per_head():
 def test_rereview_is_the_reviewers_on_a_pr_you_reviewed_and_the_authors_on_yours(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
 
     ticket = f"{pack['jira_project']}-510"
-    path = prwatch.record_path(ticket, "api", 8)
+    path = pr_watch.record_path(ticket, "api", 8)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(
         {

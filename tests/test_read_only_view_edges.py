@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from cockpitlib import diffs, infranote, intentview, lanefeed, lanetranscripts, plangate, qaview
+from cockpitlib import diffs, infra_note, intent_view, lane_feed, lane_transcripts, plan_gate, qa_view
 from cockpitlib.errors import CockpitError
 
 
@@ -258,11 +258,11 @@ def test_a_ticket_without_a_worktree_is_read_in_the_repo_clone_that_has_the_comm
             diffs.intent_diff(refused_pack, {**row, "payload": payload}, [])
 
 
-# ---------- intentview ----------
+# ---------- intent_view ----------
 
 
 def test_a_file_that_cannot_be_read_says_so_in_its_place(tmp_path):
-    assert intentview.read_text(str(tmp_path / "gone.md"), 100).startswith("(unreadable: ")
+    assert intent_view.read_text(str(tmp_path / "gone.md"), 100).startswith("(unreadable: ")
 
 
 def test_the_plan_one_liner_is_its_change_line_else_the_first_line_of_its_brief(monkeypatch):
@@ -275,11 +275,11 @@ def test_the_plan_one_liner_is_its_change_line_else_the_first_line_of_its_brief(
             "# ACME-5\n**Change in one line:** Trim the export\n\n## Brief\nLonger words\n\n## Verify\nrun it\n"
         ),
     )
-    assert intentview.plan_one_liner("ACME-5") == ("Trim the export", ["Brief", "Verify"])
+    assert intent_view.plan_one_liner("ACME-5") == ("Trim the export", ["Brief", "Verify"])
     monkeypatch.setattr(plan, "show", lambda _ticket: "## Brief\n\nThe export is trimmed\nmore\n")
-    assert intentview.plan_one_liner("ACME-5") == ("The export is trimmed", ["Brief"])
+    assert intent_view.plan_one_liner("ACME-5") == ("The export is trimmed", ["Brief"])
     monkeypatch.setattr(plan, "show", lambda _ticket: "")
-    assert intentview.plan_one_liner("ACME-5") == ("", [])
+    assert intent_view.plan_one_liner("ACME-5") == ("", [])
 
 
 def test_a_push_that_recorded_no_shape_is_read_from_the_checkout(rebased):
@@ -288,17 +288,17 @@ def test_a_push_that_recorded_no_shape_is_read_from_the_checkout(rebased):
         "type": "push-branch",
         "payload": {"repo": "api", "sha": rebased["content"], "base": "main"},
     }
-    commits, files, stat = intentview.push_shape(row, {})
+    commits, files, stat = intent_view.push_shape(row, {})
     assert [line.split(" ", 1)[1] for line in commits] == ["Extend the feature", "Add the feature"]
     assert files == ["feature.txt"] and stat == "1 file changed, 2 insertions(+)"
-    assert intentview.push_shape({**row, "payload": {"repo": "api", "sha": "not-a-sha"}}, {}) == ([], [], "")
-    assert intentview.push_shape(
+    assert intent_view.push_shape({**row, "payload": {"repo": "api", "sha": "not-a-sha"}}, {}) == ([], [], "")
+    assert intent_view.push_shape(
         {**row, "payload": {"repo": "api", "sha": rebased["content"], "base": "ghost"}}, {}
     ) == ([], [], "")
 
 
 def _what(kind, payload, **more):
-    return intentview.brief_fields({"type": kind, "payload": payload, **more})[0]["text"]
+    return intent_view.brief_fields({"type": kind, "payload": payload, **more})[0]["text"]
 
 
 def test_the_brief_names_what_leaves_for_each_kind_of_intent():
@@ -355,7 +355,7 @@ def test_the_brief_lists_what_was_checked_and_what_a_push_touches():
             "diffstat": "9 files changed",
         },
     }
-    fields = {field["label"]: field["items"] for field in intentview.brief_fields(row)}
+    fields = {field["label"]: field["items"] for field in intent_view.brief_fields(row)}
     assert fields["Checked"] == [
         "held by the gatekeeper: needs a look",
         "paired with the rebase step ACME-1/001-push-branch (published)",
@@ -364,7 +364,7 @@ def test_the_brief_lists_what_was_checked_and_what_a_push_touches():
         "CI failure @ abc1234: 2 failed",
     ]
     assert fields["Touches"] == ["9 files changed"] + [f"`{name}`" for name in files[:8]] + ["… 1 more"]
-    rerun = intentview.brief_fields({"type": "ci-rerun", "payload": {"repo": "api", "run_id": 77, "attempt": 2}})
+    rerun = intent_view.brief_fields({"type": "ci-rerun", "payload": {"repo": "api", "run_id": 77, "attempt": 2}})
     assert rerun[3]["items"] == ["run 77 · attempt 2"]
 
 
@@ -375,7 +375,7 @@ def test_the_brief_of_a_finished_ticket_tells_what_shipped_and_its_trail(monkeyp
         plan, "show", lambda _ticket: "**Change in one line:** Trim the export\n## Brief\nwords\n## Verify\nrun\n"
     )
     row = {"type": "ticket-done", "ticket": "ACME-5", "payload": {"number": 12, "merged_at": "2026-11-01T10:00:00Z"}}
-    fields = intentview.brief_fields(row)
+    fields = intent_view.brief_fields(row)
     assert fields[0]["text"].startswith("nothing. Your acknowledgement")
     assert fields[3]["items"] == [
         "shipped: Trim the export",
@@ -414,7 +414,7 @@ def test_an_enriched_intent_renders_a_tracker_document_and_keeps_its_receipt_lin
         "payload": {"issue": "ACME-5"},
         "files": {"body_file": str(body), "data": str(plain), "notes": str(notes), "gone": str(tmp_path / "no.md")},
     }
-    out = intentview.enrich(row, {})
+    out = intent_view.enrich(row, {})
     assert (
         "Hello tracker" in out["file_html"]["body_file"]
         and "data" not in out["file_html"]
@@ -430,20 +430,20 @@ def test_an_enriched_intent_renders_a_tracker_document_and_keeps_its_receipt_lin
     assert "files" in row and "brief" not in row  # the list row itself is left as it was
 
 
-# ---------- qaview ----------
+# ---------- qa_view ----------
 
 
 def test_evidence_files_are_listed_by_kind_without_the_hidden_ones(tmp_path, monkeypatch):
     for name in ("clip.mov", "report.pdf", "dump.bin", ".DS_Store", "note.md"):
         (tmp_path / name).write_bytes(b"1234")
-    assert qaview.read_text(str(tmp_path / "missing.md")) == ""
+    assert qa_view.read_text(str(tmp_path / "missing.md")) == ""
     real = os.path.getsize
     monkeypatch.setattr(
         os.path,
         "getsize",
         lambda path: (_ for _ in ()).throw(OSError("gone")) if str(path).endswith(".bin") else real(path),
     )
-    assert [(item["rel"], item["kind"], item["size"]) for item in qaview.list_files(str(tmp_path))] == [
+    assert [(item["rel"], item["kind"], item["size"]) for item in qa_view.list_files(str(tmp_path))] == [
         ("clip.mov", "video", 4),
         ("dump.bin", "other", 0),
         ("note.md", "text", 4),
@@ -461,8 +461,8 @@ def test_a_ticket_folder_is_found_however_its_case_was_written(tmp_path, monkeyp
         patch.setattr(
             os.path, "isdir", lambda path: real(path) and os.path.basename(path) in os.listdir(os.path.dirname(path))
         )
-        assert qaview.qa_dir("ACME-7") == os.path.join(str(tmp_path), "acme-7")
-        assert qaview.qa_dir("ACME-8") is None
+        assert qa_view.qa_dir("ACME-7") == os.path.join(str(tmp_path), "acme-7")
+        assert qa_view.qa_dir("ACME-8") is None
 
 
 def test_a_results_table_without_a_scenario_column_still_gives_its_rows_dates_and_evidence(tmp_path):
@@ -472,7 +472,7 @@ def test_a_results_table_without_a_scenario_column_still_gives_its_rows_dates_an
         "| 9 | ❌ before any header |\n| # | Verdict | Evidence |\n|---|---|---|\n| 1 | ✅ pass | shots/*.png |\n",
         encoding="utf-8",
     )
-    out = qaview.parse_results(str(path))
+    out = qa_view.parse_results(str(path))
     assert out["rows"] == [
         {
             "n": "1",
@@ -495,11 +495,11 @@ def test_the_qa_index_skips_underscore_folders_and_loose_files(tmp_path, monkeyp
     (tmp_path / "ACME-7" / "test_run_001").mkdir(parents=True)
     monkeypatch.setattr(paths, "qa", lambda: str(tmp_path))
     monkeypatch.setattr(
-        qaview,
+        qa_view,
         "_runs_of",
         lambda folder, _pack=None: sorted(name for name in os.listdir(folder) if name.startswith("test_run_")),
     )
-    found = qaview.index({})["tickets"]
+    found = qa_view.index({})["tickets"]
     assert [(item["ticket"], item["runs"], item["last_run"], item["scenarios"]) for item in found] == [
         ("ACME-7", 1, "test_run_001", 0)
     ]
@@ -508,8 +508,8 @@ def test_the_qa_index_skips_underscore_folders_and_loose_files(tmp_path, monkeyp
 def test_a_media_file_past_the_limit_is_not_inlined(tmp_path, monkeypatch):
     clip = tmp_path / "clip.mov"
     clip.write_bytes(b"0123456789")
-    monkeypatch.setattr(qaview, "MEDIA_LIMIT", 4)
-    assert qaview.file_record(str(clip)) == {
+    monkeypatch.setattr(qa_view, "MEDIA_LIMIT", 4)
+    assert qa_view.file_record(str(clip)) == {
         "kind": "large",
         "mime": "video/quicktime",
         "size": 10,
@@ -517,7 +517,7 @@ def test_a_media_file_past_the_limit_is_not_inlined(tmp_path, monkeypatch):
     }
 
 
-# ---------- lanefeed ----------
+# ---------- lane_feed ----------
 
 
 def test_the_jobs_list_survives_a_board_without_events_and_an_intent_with_no_readable_time(tmp_path, monkeypatch):
@@ -538,7 +538,7 @@ def test_the_jobs_list_survives_a_board_without_events_and_an_intent_with_no_rea
             {"ticket": "ACME-2", "created_at": "2026-01-02T00:00:00Z"},
         ],
     )
-    found = lanefeed.jobs({"board": "acme"})
+    found = lane_feed.jobs({"board": "acme"})
     assert [item["ticket"] for item in found] == ["ACME-2", "ACME-3"]
     assert found[0]["last"].startswith("2026-01-02T00:00") and found[1]["last"] == ""
 
@@ -548,14 +548,14 @@ def test_a_message_whose_tool_calls_do_not_parse_keeps_its_text_only():
         ("assistant", "thinking it over", "{not json", None, 1767225600),
         ("assistant", "", json.dumps([{"function": {"name": "terminal", "arguments": "ls"}}]), None, 1767225601),
     ]
-    found = lanefeed._entries(rows, {"who": "worker-1"})
+    found = lane_feed._entries(rows, {"who": "worker-1"})
     assert [(item["kind"], item.get("name"), item["text"], item["who"]) for item in found] == [
         ("text", None, "thinking it over", "worker-1"),
         ("tool_use", "terminal", "", "worker-1"),
     ]
 
 
-# ---------- lanetranscripts ----------
+# ---------- lane_transcripts ----------
 
 
 def test_a_transcript_that_vanished_is_skipped_and_what_was_read_of_it_is_forgotten(tmp_path, monkeypatch):
@@ -567,21 +567,21 @@ def test_a_transcript_that_vanished_is_skipped_and_what_was_read_of_it_is_forgot
     os.symlink(str(tmp_path / "nowhere.jsonl"), str(gone))  # listed by the glob, not there to read
     old = tmp_path / "old.jsonl"
     old.write_text("{}\n", encoding="utf-8")
-    long_ago = time.time() - (lanetranscripts.RECENT_DAYS + 1) * 86400
+    long_ago = time.time() - (lane_transcripts.RECENT_DAYS + 1) * 86400
     os.utime(str(old), (long_ago, long_ago))
-    monkeypatch.setattr(lanetranscripts, "_lane_glob", lambda: str(tmp_path / "{card}" / "run.jsonl"))
-    assert lanetranscripts.by_card([{"id": "t_aa"}, {"id": "t_bb"}]) == {"t_aa": str(kept)}
+    monkeypatch.setattr(lane_transcripts, "_lane_glob", lambda: str(tmp_path / "{card}" / "run.jsonl"))
+    assert lane_transcripts.by_card([{"id": "t_aa"}, {"id": "t_bb"}]) == {"t_aa": str(kept)}
     seen = {
         str(kept): {"offset": 3, "entries": []},
         str(gone): {"offset": 9, "entries": []},
         str(old): {"offset": 1, "entries": []},
     }
-    monkeypatch.setattr(lanetranscripts, "_SEEN", seen)
-    lanetranscripts._forget_old()
+    monkeypatch.setattr(lane_transcripts, "_SEEN", seen)
+    lane_transcripts._forget_old()
     assert seen == {str(kept): {"offset": 3, "entries": []}}
 
 
-# ---------- plangate ----------
+# ---------- plan_gate ----------
 
 
 def _board(path, tables):
@@ -595,7 +595,7 @@ def _board(path, tables):
 def test_the_plan_clock_ignores_an_advisor_time_it_cannot_read_and_a_board_without_events(tmp_path, monkeypatch):
     from cockpitlib import advise
 
-    monkeypatch.setattr(plangate, "_card", lambda _pack, _card: {"ticket": "ACME-1"})
+    monkeypatch.setattr(plan_gate, "_card", lambda _pack, _card: {"ticket": "ACME-1"})
     monkeypatch.setattr(
         advise,
         "calls",
@@ -606,21 +606,21 @@ def test_the_plan_clock_ignores_an_advisor_time_it_cannot_read_and_a_board_witho
         ],
     )
     connection = _board(tmp_path / "empty.db", [])
-    assert plangate._plan_asked_at({}, connection, "t_1") == 1767225600.0
+    assert plan_gate._plan_asked_at({}, connection, "t_1") == 1767225600.0
     connection.close()
 
 
 def test_a_go_counts_only_after_the_plan_was_asked_and_a_board_without_comments_never_says_ok(tmp_path, monkeypatch):
     from cockpitlib import advise, kanban
 
-    monkeypatch.setattr(plangate, "_card", lambda _pack, _card: {"ticket": "ACME-1"})
+    monkeypatch.setattr(plan_gate, "_card", lambda _pack, _card: {"ticket": "ACME-1"})
     monkeypatch.setattr(
         advise, "calls", lambda _ticket: [{"card": "t_1", "checkpoint": "C0", "time": "2026-01-01T00:00:00Z"}]
     )
     bare = tmp_path / "bare.db"
     _board(bare, []).close()
     monkeypatch.setattr(kanban, "db_path", lambda _slug: str(bare))
-    assert plangate.said_ok({"board": "acme"}, "t_1") is False
+    assert plan_gate.said_ok({"board": "acme"}, "t_1") is False
     full = tmp_path / "full.db"
     connection = _board(full, ["create table task_comments (task_id text, author text, body text, created_at real)"])
     connection.execute(
@@ -628,14 +628,14 @@ def test_a_go_counts_only_after_the_plan_was_asked_and_a_board_without_comments_
     )  # answered an earlier question
     connection.commit()
     monkeypatch.setattr(kanban, "db_path", lambda _slug: str(full))
-    assert plangate.said_ok({"board": "acme"}, "t_1") is False
+    assert plan_gate.said_ok({"board": "acme"}, "t_1") is False
     connection.execute("insert into task_comments values ('t_1', 'human', 'human: plan ok', 1767225601)")
     connection.commit()
     connection.close()
-    assert plangate.said_ok({"board": "acme"}, "t_1") is True
+    assert plan_gate.said_ok({"board": "acme"}, "t_1") is True
 
 
-# ---------- infranote ----------
+# ---------- infra_note ----------
 
 
 @pytest.fixture
@@ -664,9 +664,9 @@ def note(tmp_path, monkeypatch):
         "payload": {"repo": "api", "branch": "bump/x", "patch_file": "records/qa/BATCH-1/node.patch"},
     }
     made = []
-    monkeypatch.setattr(infranote, "load", lambda _id: intent)
-    monkeypatch.setattr(infranote, "save", lambda _row: None)
-    monkeypatch.setattr(infranote, "log", lambda _line: None)
+    monkeypatch.setattr(infra_note, "load", lambda _id: intent)
+    monkeypatch.setattr(infra_note, "save", lambda _row: None)
+    monkeypatch.setattr(infra_note, "log", lambda _line: None)
     monkeypatch.setattr(paths, "workspace", lambda: str(tmp_path / "ws"))
     monkeypatch.setattr(worktree, "_checkout", lambda _ticket, _repo, _pack=None: str(repo))
     monkeypatch.setattr(outbox, "create", lambda *args, **more: made.append(args) or {"id": "BATCH-1/010-push-branch"})
@@ -686,11 +686,11 @@ def _untouched(note, branch):
 def test_a_note_whose_patch_file_is_gone_or_whose_branch_is_unknown_is_not_applied(note):
     note["intent"]["payload"]["branch"] = "bump/gone"
     with pytest.raises(CockpitError, match="bump/gone cannot be checked out in .*api: "):
-        infranote.apply({}, "BATCH-1/009-infra-note")
+        infra_note.apply({}, "BATCH-1/009-infra-note")
     assert _untouched(note, "bump/x")
     os.remove(note["patch"])
     with pytest.raises(CockpitError, match="^no patch file records/qa/BATCH-1/node.patch$"):
-        infranote.apply({}, "BATCH-1/009-infra-note")
+        infra_note.apply({}, "BATCH-1/009-infra-note")
     assert _untouched(note, "bump/x")
 
 
@@ -701,7 +701,7 @@ def test_a_commit_the_repo_refuses_leaves_the_checkout_clean_and_files_no_push(n
     hook.write_text("#!/bin/sh\necho 'the hook says no' >&2\nexit 1\n", encoding="utf-8")
     hook.chmod(0o755)
     with pytest.raises(CockpitError, match="the commit was refused: the hook says no"):
-        infranote.apply({}, "BATCH-1/009-infra-note")
+        infra_note.apply({}, "BATCH-1/009-infra-note")
     assert _untouched(note, "bump/x") and (note["repo"] / "run.yml").read_text(encoding="utf-8") == "node: 18\n"
 
 
@@ -709,7 +709,7 @@ def test_a_failed_apply_returns_the_checkout_to_the_branch_it_was_on(note):
     _git(note["repo"], "switch", "-q", "-c", "side")
     note["patch"].write_text("--- a/run.yml\n+++ b/run.yml\n@@ -1 +1 @@\n-node: 16\n+node: 22\n", encoding="utf-8")
     with pytest.raises(CockpitError, match="the patch does not apply on bump/x"):
-        infranote.apply({}, "BATCH-1/009-infra-note")
+        infra_note.apply({}, "BATCH-1/009-infra-note")
     assert _untouched(note, "side")
 
 
@@ -1129,13 +1129,13 @@ def test_only_readable_fresh_lists_say_who_owns_a_ticket_or_a_pr(owner_files):
 
 @pytest.fixture
 def asking_card(tmp_path, monkeypatch):
-    from cockpitlib import acts, asks, kanban, skilllog
+    from cockpitlib import acts, asks, kanban, skill_log
 
     board = tmp_path / "kanban.db"
     _board(board, []).close()
     answered = []
     monkeypatch.setattr(
-        skilllog,
+        skill_log,
         "card_of",
         lambda _board_name, _card: {"id": "t_1", "status": "blocked", "assignee": "worker-1", "title": "ACME-1 worker"},
     )
@@ -1168,12 +1168,12 @@ def test_a_second_approve_while_the_first_still_runs_is_refused(asking_card):
     assert asks._RUNNING == {"t_1"} and asking_card["answered"] == []  # the running one keeps its claim
 
 
-# ---------- statecommit ----------
+# ---------- state_commit ----------
 
 
 @pytest.fixture
 def records_repo(tmp_path, monkeypatch):
-    from cockpitlib import statecommit
+    from cockpitlib import state_commit
 
     root = tmp_path / "ws"
     root.mkdir()
@@ -1183,51 +1183,51 @@ def records_repo(tmp_path, monkeypatch):
     (root / "README").write_text("hello\n", encoding="utf-8")
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "init")
-    monkeypatch.setattr(statecommit, "workspace", lambda: str(root))
-    monkeypatch.setattr(statecommit, "records_name", lambda: "records")
+    monkeypatch.setattr(state_commit, "workspace", lambda: str(root))
+    monkeypatch.setattr(state_commit, "records_name", lambda: "records")
     return root
 
 
 def test_a_git_call_that_fails_raises_with_gits_own_words(records_repo):
-    from cockpitlib import statecommit
+    from cockpitlib import state_commit
 
     with pytest.raises(CockpitError, match="unknown revision|ambiguous argument"):
-        statecommit._git(str(records_repo), ["rev-parse", "no-such-ref"])
-    assert statecommit._git(str(records_repo), ["rev-parse", "no-such-ref"], check=False).returncode != 0
+        state_commit._git(str(records_repo), ["rev-parse", "no-such-ref"])
+    assert state_commit._git(str(records_repo), ["rev-parse", "no-such-ref"], check=False).returncode != 0
 
 
 def test_a_record_kind_nobody_commits_has_no_concern(records_repo):
-    from cockpitlib import statecommit
+    from cockpitlib import state_commit
 
     assert (
-        statecommit._concern("records/notes/ACME-1/draft.md") == ""
-        and statecommit._concern("records/qa/ACME-1/plan.md") == "ticket:ACME-1"
+        state_commit._concern("records/notes/ACME-1/draft.md") == ""
+        and state_commit._concern("records/qa/ACME-1/plan.md") == "ticket:ACME-1"
     )
 
 
 def test_only_watch_and_chat_records_changing_is_nothing_new(records_repo):
-    from cockpitlib import statecommit
+    from cockpitlib import state_commit
 
     for name in ("records/watch/pr-watch.json", "records/chat/today.md", "records/qa/README.md"):
         path = records_repo / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("x\n", encoding="utf-8")
     head = _git(records_repo, "rev-parse", "HEAD")
-    assert statecommit.state_commit({"board": "acme", "workspace_branch": "main"}) == "workspace-watch: nothing new"
+    assert state_commit.state_commit({"board": "acme", "workspace_branch": "main"}) == "workspace-watch: nothing new"
     assert _git(records_repo, "rev-parse", "HEAD") == head
 
 
 def test_a_detached_workspace_is_held_and_nothing_is_committed(records_repo):
-    from cockpitlib import statecommit
+    from cockpitlib import state_commit
 
     path = records_repo / "records" / "platform" / "base.json"
     path.parent.mkdir(parents=True)
     path.write_text("{}\n", encoding="utf-8")
     head = _git(records_repo, "rev-parse", "HEAD")
     _git(records_repo, "checkout", "-q", "--detach")
-    assert statecommit._branch(str(records_repo)) == "detached"
+    assert state_commit._branch(str(records_repo)) == "detached"
     assert (
-        statecommit.state_commit({"board": "acme", "workspace_branch": "main"}, now=time.time() + 3600)
+        state_commit.state_commit({"board": "acme", "workspace_branch": "main"}, now=time.time() + 3600)
         == "HOLD workspace is on detached; workspace-watch commits only on main"
     )
     assert _git(records_repo, "rev-parse", "HEAD") == head and "records/" in _git(records_repo, "status", "--porcelain")

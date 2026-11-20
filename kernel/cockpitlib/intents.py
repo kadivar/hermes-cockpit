@@ -177,7 +177,7 @@ SCHEMAS = {
         (),
     ),
     "jira-transition": (("to",), ("issue", "issue_from", "assignee", "after"), ()),
-    # with repo, branch and patch_file the note is a change the human applies (cockpitlib.infranote)
+    # with repo, branch and patch_file the note is a change the human applies (cockpitlib.infra_note)
     "infra-note": ((), ("repo", "body", "body_file", "branch", "patch_file", "number"), ()),
     "ci-rerun": (("repo", "run_id"), ("workflow", "sha"), ()),
     "ticket-done": ((), ("repo", "number", "merged_at", "url", "numbers"), ()),

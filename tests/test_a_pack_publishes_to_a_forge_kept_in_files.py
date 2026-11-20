@@ -45,7 +45,7 @@ def _pushed(forge, repo: str, branch: str, text: str = "one") -> str:
 def test_an_intent_is_published_to_the_local_forge_and_the_watch_reads_what_a_reviewer_wrote(
     env, pack_file, tmp_path, monkeypatch
 ):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute, forge_for
 
@@ -83,7 +83,7 @@ def test_an_intent_is_published_to_the_local_forge_and_the_watch_reads_what_a_re
         {"ref": branch, "sha": sha},
         ["review"],
     )
-    record = prwatch.read(pack, forge, ticket, repo, 1, time.time())
+    record = pr_watch.read(pack, forge, ticket, repo, 1, time.time())
     assert (record["state"], record["role"], record["head_sha"], record["url"]) == (
         "open",
         "author",
@@ -91,7 +91,7 @@ def test_an_intent_is_published_to_the_local_forge_and_the_watch_reads_what_a_re
         receipt["url"],
     )
     forge.add_comment(repo, 1, "Please add a test.", author="reviewer")
-    record = prwatch.read(pack, forge, ticket, repo, 1, time.time())
+    record = pr_watch.read(pack, forge, ticket, repo, 1, time.time())
     assert [(row["author"], row["body"]) for row in record["new"]] == [("reviewer", "Please add a test.")]
     later = _pushed(forge, repo, branch, "two")
     assert later != sha and forge.pr(repo, 1)["head"]["sha"] == later  # an open pull request's head follows its branch

@@ -1162,7 +1162,7 @@ def test_helpers_start_in_dependency_order_and_a_failed_dependency_stops_its_dep
 ):
     import time
 
-    from cockpitlib import api, helpers
+    from cockpitlib import helpers, plugin_api
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -1218,11 +1218,11 @@ def test_helpers_start_in_dependency_order_and_a_failed_dependency_stops_its_dep
     _write(_record_path(case["target"]), {"id": "gone", "pid": 2**22 + 7, "status": "running"})
     stale = {row["name"]: row for row in helpers.status(pack)["helpers"]}[case["target"]]["last"]
     assert stale["status"] == "ended" and stale["code"] == 1
-    started = api.helper_run(case["target"], case["up"], pack=pack)
+    started = plugin_api.helper_run(case["target"], case["up"], pack=pack)
     assert started["code"] == 2 and started["state"] == "working"
     deadline = time.time() + 20
     while time.time() < deadline:
-        last = {row["name"]: row for row in api.helper_status(pack=pack)["helpers"]}[case["target"]]["last"]
+        last = {row["name"]: row for row in plugin_api.helper_status(pack=pack)["helpers"]}[case["target"]]["last"]
         if last and last["id"] == started["run"] and last["status"] == "done":
             break
         time.sleep(0.1)

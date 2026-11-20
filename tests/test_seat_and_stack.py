@@ -27,10 +27,10 @@ def _closed(*_a, **_k):
 
 
 def test_a_breakdown_a_lane_files_while_the_board_is_closed_is_queued_and_made_by_the_housekeeping(watch, monkeypatch):
-    from cockpitlib import browsercard
+    from cockpitlib import browser_card
 
     monkeypatch.setenv("COCKPIT_LANE", "intake")
-    monkeypatch.setattr(browsercard, "_lane_card", lambda pack: "t_intake")
+    monkeypatch.setattr(browser_card, "_lane_card", lambda pack: "t_intake")
     monkeypatch.setattr(plan_cards, "decompose", _closed)
     said = plan_cards.decompose_or_queue({"board": "acme"}, "TASK-9", BREAKDOWN)
     assert said["queued"] and said["cards"] == [] and "Do not make them by hand" in said["out"]

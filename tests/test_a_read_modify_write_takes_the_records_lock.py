@@ -281,7 +281,7 @@ def test_the_record_of_what_left_is_written_whatever_the_file_says_and_the_log_s
 
 
 def test_a_lock_or_a_temp_file_is_no_record_anywhere(bare, monkeypatch):
-    from cockpitlib import statecommit
+    from cockpitlib import state_commit
     from scripts.replay_support import tool
 
     assert not is_intent_file(".lock") and not is_intent_file(".001-open-pr.json.12.0.abc.tmp")
@@ -295,12 +295,12 @@ def test_a_lock_or_a_temp_file_is_no_record_anywhere(bare, monkeypatch):
         ("outbox/TASK-100/.lock", True),
     ):
         assert store.scratch(name) is own and tool.scratch(os.path.basename(name)) is own
-    monkeypatch.setattr(statecommit, "records_name", lambda: "hermes")
+    monkeypatch.setattr(state_commit, "records_name", lambda: "hermes")
     assert (
-        statecommit._concern("hermes/outbox/TASK-100/.lock") == ""
-        and statecommit._concern("hermes/qa/TASK-100/pr/.api-1.json.lock") == ""
+        state_commit._concern("hermes/outbox/TASK-100/.lock") == ""
+        and state_commit._concern("hermes/qa/TASK-100/pr/.api-1.json.lock") == ""
     )
-    assert statecommit._concern("hermes/outbox/TASK-100/001-open-pr.json") == "ticket:TASK-100"
+    assert state_commit._concern("hermes/outbox/TASK-100/001-open-pr.json") == "ticket:TASK-100"
     save(_intent())
     folder = os.path.join(outbox(), TICKET)
     assert [os.path.basename(path) for path in tool.walk_files(folder)] == ["001-infra-note.json"]

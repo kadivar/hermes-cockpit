@@ -49,7 +49,7 @@ redefine one of cockpit's own kinds or modes (`card kind <name> is cockpit's own
 `review` or `question`; the preflight steps are the kernel's
 ([kickoff-preflight-and-lanes.md](kickoff-preflight-and-lanes.md)).
 
-**The calls** (`cockpitlib.api`, signatures in [reference/plugin-api.md](../reference/plugin-api.md)):
+**The calls** (`cockpitlib.plugin_api`, signatures in [reference/plugin-api.md](../reference/plugin-api.md)):
 
 - `api.require(1)` first: a version above the kernel's is refused ("update cockpit"), one below the oldest served is
   refused ("update the plugin").

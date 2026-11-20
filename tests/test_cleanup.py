@@ -24,7 +24,7 @@ from cockpitlib.pack import PackError, load
 from cockpitlib.settings import load as load_settings
 from cockpitlib.settings import save as save_settings
 from cockpitlib.slots import write_owner, write_ticket
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 
 OLD = time.time() - 30 * 86400
 GIT_ENV = {

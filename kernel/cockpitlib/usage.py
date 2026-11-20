@@ -166,12 +166,12 @@ def _provider_rows(pack, databases) -> list:
 
 
 WINDOWS_FRESH = 300
-# What hermes_side/usage.py answers for a provider Hermes has no usage reader for.
+# What hermes_bridge/usage.py answers for a provider Hermes has no usage reader for.
 NO_READER = "no usage reader"
 
 
 # Providers that run on the coding tool's subscription (the owner's own login): when Hermes's reader cannot answer for one,
-# cockpit reads the plan's windows itself (cockpitlib.planwindows). The same vendor's API-key provider is not one.
+# cockpit reads the plan's windows itself (cockpitlib.plan_windows). The same vendor's API-key provider is not one.
 # These are provider ids as Hermes spells them, and the variable the coding tool keeps its login token in: matched
 # against the machine's configuration, never printed.
 SUBSCRIPTION_PREFIXES = ("claude-subscription", "claude-code", "claude-max")
@@ -184,9 +184,9 @@ def subscription_provider(provider: str) -> bool:
 
 def _direct(provider: str, hermes_error: str) -> dict:
     """The subscription's windows read directly, in the shape of Hermes's answer; both errors when neither answered."""
-    from . import planwindows
+    from . import plan_windows
 
-    read = planwindows.read()
+    read = plan_windows.read()
     if read.get("windows"):
         return {"provider": provider, "windows": read["windows"], "unavailable": ""}
     return {
@@ -322,7 +322,7 @@ def plan_windows(pack, now=None, fresh=False) -> dict:
     provider's last good windows come back marked `stale` (with `read_at` and `age`) and gate as before; a provider
     Hermes has no reader for is unmetered, which is a fact about it, not a failure. A subscription provider
     Hermes's reader cannot answer for (the coding tool skips its usage fetch with telemetry off) is read directly from the
-    plan (cockpitlib.planwindows); Hermes's reader stays first, so a provider it answers for is read as before.
+    plan (cockpitlib.plan_windows); Hermes's reader stays first, so a provider it answers for is read as before.
     `fresh` skips the five-minute cache (the Usage page's Recalculate)."""
     import json
 
@@ -352,7 +352,7 @@ def plan_windows(pack, now=None, fresh=False) -> dict:
     errors, unmetered = [], []
     reads = {}  # provider -> what this read answered for it: its windows, or why it could not
     if wanted:
-        from .hermesrt import run_helper
+        from .hermes_runtime import run_helper
 
         try:
             results = run_helper("usage", {"providers": wanted}).get("results") or []

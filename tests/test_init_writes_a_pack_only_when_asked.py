@@ -11,7 +11,7 @@ import subprocess
 import pytest
 import yaml
 
-from cockpitlib import cli, migrate, packkeys, scaffold
+from cockpitlib import cli, migrate, pack_keys, scaffold
 from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.pack import _skills, load
 from cockpitlib.paths import binding_file, load_binding
@@ -194,7 +194,7 @@ def test_every_comment_in_a_written_pack_is_the_registrys_sentence_for_that_key(
         str(machine["workspace"]), production_hosts=[HOST], staging_origin="https://staging.example.test"
     )
     files = scaffold.files_for(found)
-    docs = {entry["doc"] for entry in packkeys.ENTRIES}
+    docs = {entry["doc"] for entry in pack_keys.ENTRIES}
     for name, text in files.items():
         assert yaml.safe_load(text), name
         lines = text.split("\n\n", 1)[1].splitlines()  # under the file's own heading
@@ -208,7 +208,7 @@ def test_every_comment_in_a_written_pack_is_the_registrys_sentence_for_that_key(
         ] == [], name
         top = [line.split(":")[0] for line in keys if not line.startswith((" ", "-"))]
         for key in top:
-            doc = f"# {packkeys.find(key if name == 'pack.yaml' else f'{name}:{key}')['doc']}"
+            doc = f"# {pack_keys.find(key if name == 'pack.yaml' else f'{name}:{key}')['doc']}"
             between = lines[
                 lines.index(doc) + 1 : [number for number, line in enumerate(lines) if line.startswith(f"{key}:")][0]
             ]

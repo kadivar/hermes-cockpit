@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # file -> how many connects it may make itself, and why
 OWN_CONNECTS = {
     "kernel/cockpitlib/store.py": 1,  # read_db itself
-    "kernel/cockpitlib/migration.py": 2,  # the snapshot: sqlite's backup from the board into a new file
+    "kernel/cockpitlib/pack_migration.py": 2,  # the snapshot: sqlite's backup from the board into a new file
 }
 
 

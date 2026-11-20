@@ -39,7 +39,7 @@ print(json.dumps({"guard": check_respawn_guard(conn, ask["card"], lane="ready")}
 PY
 PYTHONPATH=$plugin/kernel:$plugin "$plugin/.venv/bin/python" - "$base/guard.py" <<'PY'
 import json, sqlite3, subprocess, sys, time
-from cockpitlib.hermesrt import runtime_argv
+from cockpitlib.hermes_runtime import runtime_argv
 from cockpitlib.housekeeping import GUARD_SECONDS, unguard
 from cockpitlib.kanban import BoardWrites, db_path, place_card
 from cockpitlib.pack import load

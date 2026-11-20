@@ -85,7 +85,12 @@ def test_the_limits_are_fifteen_decisions_and_eighty_lines_and_the_list_is_what_
 def test_the_measure_reads_the_code_that_runs_and_no_test():
     measured = baselines.measure(ROOT)
     files = {name.split("::")[0] for name in measured}
-    assert {"kernel/cockpitlib/egress.py", "dashboard/cockpit/routes.py", "hooks/egress.py", "scripts/check"} <= files
+    assert {
+        "kernel/cockpitlib/egress.py",
+        "dashboard/cockpit/routes/pages.py",
+        "hooks/egress.py",
+        "scripts/check",
+    } <= files
     assert "bin/cockpit" in baselines.sources(baselines.MEASURED, ROOT)
     assert not any(name.startswith(("tests/", "packs/")) for name in files)
 

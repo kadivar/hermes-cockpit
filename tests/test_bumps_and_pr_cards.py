@@ -307,7 +307,7 @@ def test_forget_removes_both_pull_request_watch_files(env, pack_file):
     assert repo != other["repos"]["repos"][0]["name"]
     from cockpitlib.acts import forget_pr
     from cockpitlib.paths import platform_dir, qa
-    from cockpitlib.prwatch import inbox_rows as new_comment_rows
+    from cockpitlib.pr_watch import inbox_rows as new_comment_rows
 
     ticket = "TASK-883"
     body = {"ticket": ticket, "repo": repo, "number": 4, "new": [{"id": "c", "body": pack["name"]}]}
@@ -381,7 +381,7 @@ def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
     from cockpitlib.kanban import board_cards
     from cockpitlib.pack import _grooming
     from cockpitlib.paths import platform_dir
-    from cockpitlib.prwatch import record_path, watch
+    from cockpitlib.pr_watch import record_path, watch
     from tests import fakegh
 
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
@@ -620,7 +620,7 @@ def test_a_second_batch_of_comments_folds_into_the_treat_card_still_at_its_plan(
     from cockpitlib.errors import Conflict
     from cockpitlib.kanban import BoardWrites, board_cards, db_path
     from cockpitlib.outbox import create
-    from cockpitlib.prwatch import record_path
+    from cockpitlib.pr_watch import record_path
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -893,7 +893,7 @@ def test_a_card_shows_its_own_pull_requests_and_the_ticket_groups_them(env, pack
     from cockpitlib.acts import _write, bumps_path, describe_ticket
     from cockpitlib.kanban import place_card
     from cockpitlib.kickoff import batch_key
-    from cockpitlib.prwatch import card_prs, record_path
+    from cockpitlib.pr_watch import card_prs, record_path
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

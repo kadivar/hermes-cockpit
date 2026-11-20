@@ -49,14 +49,14 @@ from cockpitlib.acts import (
     visible_bumps,
 )
 from cockpitlib.errors import CockpitError, Conflict
-from cockpitlib.gh import ForgeError
+from cockpitlib.gh_cli import ForgeError
 from cockpitlib.kanban import board_cards, db_path, place_card
 from cockpitlib.outbox import create
 from cockpitlib.pack import load
 from cockpitlib.settings import load as load_settings
 from cockpitlib.settings import save as save_settings
 from cockpitlib.slots import write_owner, write_ticket
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 from tests.boards import put_card, set_body
 
 
@@ -583,14 +583,14 @@ def test_remaining_act_branches(env, monkeypatch):
 def test_a_plugin_can_ask_whether_a_ticket_is_halted_and_lift_it(env):
     """A plugin whose card the board refused needs to tell a halt (only the owner lifts it) from a refusal that
     clears by itself, and to offer the owner the Resume the ticket page has."""
-    from cockpitlib import api
+    from cockpitlib import plugin_api
 
     pack = _pack()
-    assert api.halted("TASK-100") == ""
+    assert plugin_api.halted("TASK-100") == ""
     halt_ticket(pack, "TASK-100", "pause")
-    assert api.halted("TASK-100") == "TASK-100 is halted (pause)"
-    assert api.resume_ticket("TASK-100") == "resumed TASK-100"
-    assert api.halted("TASK-100") == ""
+    assert plugin_api.halted("TASK-100") == "TASK-100 is halted (pause)"
+    assert plugin_api.resume_ticket("TASK-100") == "resumed TASK-100"
+    assert plugin_api.halted("TASK-100") == ""
 
 
 def test_every_watcher_row_the_inbox_can_show_has_a_run_now_that_runs(bare):

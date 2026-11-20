@@ -160,7 +160,7 @@ def test_over_budget_refuses_kickoff_and_names_the_window_or_the_spend(env, pack
     json.dump({used[0]: {"raise": "reader exploded"}}, open(usage, "w", encoding="utf-8"))
     assert "reader exploded" in plan_windows(pack, now=10**9)["error"]
     monkeypatch.setattr(
-        "cockpitlib.hermesrt.run_helper", lambda name, request: (_ for _ in ()).throw(CockpitError("no hermes"))
+        "cockpitlib.hermes_runtime.run_helper", lambda name, request: (_ for _ in ()).throw(CockpitError("no hermes"))
     )
     assert plan_windows(pack, now=2 * 10**9)["error"] == "no hermes"
     from cockpitlib.usage import _resets_in
@@ -482,7 +482,7 @@ def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_p
     from cockpitlib.kanban import BoardWrites, board_cards, place_card
     from cockpitlib.outbox import create
     from cockpitlib.plan import init
-    from cockpitlib.plangate import declared, gate, waits
+    from cockpitlib.plan_gate import declared, gate, waits
 
     assert chain(pack) != chain(other)
     repos = [repo["name"] for repo in pack["repos"]["repos"]][:2]
@@ -622,7 +622,7 @@ def test_the_advisor_and_plan_gate_read_damaged_records_as_empty(env, pack_file,
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.advise import _folder, _run, calls
-    from cockpitlib.plangate import said_ok
+    from cockpitlib.plan_gate import said_ok
 
     ticket = f"{pack['jira_project']}-95"
     os.makedirs(_folder(ticket), exist_ok=True)
@@ -642,10 +642,11 @@ def test_the_advisor_and_plan_gate_read_damaged_records_as_empty(env, pack_file,
 
     real = sqlite3.connect
     monkeypatch.setattr(
-        "cockpitlib.plangate.sqlite3.connect", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("locked"))
+        "cockpitlib.plan_gate.sqlite3.connect",
+        lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("locked")),
     )
     assert said_ok(pack, "t_1") is False
-    monkeypatch.setattr("cockpitlib.plangate.sqlite3.connect", real)
+    monkeypatch.setattr("cockpitlib.plan_gate.sqlite3.connect", real)
 
 
 def test_a_seat_env_that_is_not_utf8_reads_as_no_key_and_keeps_the_gate_working(tmp_path):

@@ -12,9 +12,9 @@ Where things are, and the exact steps for the four changes people make most. For
 | `kernel/cockpitlib/` | The kernel: about a hundred flat modules, grouped below. It knows no team, repo or product. |
 | `kernel/schema/` | JSON schemas of the pack files, generated, for editor completion. |
 | `hooks/` | The shell hooks Hermes runs: `egress.py` (the fail-closed check before a lane's tool call), `cursor.py` (the editor fence), `resume-context.sh`. |
-| `hermes_side/` | Small helpers that run inside Hermes's own interpreter (board writes, usage readers, the vault store, the hook probe). They import Hermes's modules and never `cockpitlib`. |
+| `hermes_bridge/` | Small helpers that run inside Hermes's own interpreter (board writes, usage readers, the vault store, the hook probe). They import Hermes's modules and never `cockpitlib`. |
 | `cron/` | One script per scheduled job; each runs `cockpit <verb>` through `cron/run`. |
-| `dashboard/` | The HTTP routes (`dashboard/cockpit/routes.py`, `api.py`, `vault_routes.py`), the list of them a test calls one by one (`routes.contract.json`), and the web dashboard's tab. |
+| `dashboard/` | The HTTP routes (`dashboard/cockpit/router.py`, `routes/pages.py`, `routes/vault.py`, and the page payload `payload.py`), the list of them a test calls one by one (`routes.contract.json`), and the web dashboard's tab. |
 | `desktop/` | The Desktop pages: sources in `desktop/src`, bundled into the committed `desktop/plugin.js`; JS tests in `desktop/test`. |
 | `souls/` | The kernel's role prompt for each kind of seat, and the rules common to all. |
 | `prompts/` | Named prompts a soul includes (`{{prompt:name}}`); a pack may replace one. |
@@ -34,19 +34,19 @@ Each module's first docstring line says what it is. Grouped:
 
 | Area | Modules | What it holds |
 |---|---|---|
-| **The pack** | `pack`, `packkeys`, `packeffective`, `packpin`, `settings`, `environments`, `prompts`, `registry` | Loading and checking a pack; the key registry; the values in force; the lines that pin a default; what the Settings page overlays; card kinds and kickoff modes. |
-| **The outbox and the gate** | `intents`, `outbox`, `gate`, `sequence`, `publish`, `gitpush`, `patchapply`, `infranote`, `localrefs`, `refusals`, `intentview`, `diffs` | Intent types and statuses; creating, verifying, endorsing and holding; the gatekeeper's sweep; publishing with read-back; what a push would send. |
-| **The fence** | `egress`, `fence`, `scrub`, `quoted`, `browsercard`, `plangate` | The command and tool check; the editor guard; secret masking; marking outside text as data; which browser a card may drive. |
-| **Code host and tracker** | `forge`, `forges/`, `gh`, `tracker`, `trackers/`, `connector`, `prwatch`, `ciwatch`, `trackerwatch`, `owners` | The code host behind one protocol (`forges/`: GitHub through its command line, and a forge kept in files); the tracker behind one protocol (`trackers/`: Jira over REST or the connector, the pack's command, tickets kept in files, and the issues of the pack's code host); the pull-request, CI and tracker watches. |
+| **The pack** | `pack`, `pack_keys`, `pack_effective`, `pack_pin`, `settings`, `environments`, `prompts`, `registry` | Loading and checking a pack; the key registry; the values in force; the lines that pin a default; what the Settings page overlays; card kinds and kickoff modes. |
+| **The outbox and the gate** | `intents`, `outbox`, `gate`, `sequence`, `publish`, `git_push`, `patch_apply`, `infra_note`, `local_refs`, `refusals`, `intent_view`, `diffs` | Intent types and statuses; creating, verifying, endorsing and holding; the gatekeeper's sweep; publishing with read-back; what a push would send. |
+| **The fence** | `egress`, `fence`, `scrub`, `quoted`, `browser_card`, `plan_gate` | The command and tool check; the editor guard; secret masking; marking outside text as data; which browser a card may drive. |
+| **Code host and tracker** | `forge`, `forges/`, `gh_cli`, `tracker`, `trackers/`, `connector`, `pr_watch`, `ci_watch`, `tracker_watch`, `owners` | The code host behind one protocol (`forges/`: GitHub through its command line, and a forge kept in files); the tracker behind one protocol (`trackers/`: Jira over REST or the connector, the pack's command, tickets kept in files, and the issues of the pack's code host); the pull-request, CI and tracker watches. |
 | **The board and cards** | `kanban`, `kickoff`, `decompose`, `capacity`, `lanes`, `halt`, `resume`, `answers`, `asks`, `lend`, `advise` | Reading and writing the board; starting a card; the breakdown after go; seats and capacity; questions, approvals, loans, the advisor. |
-| **Seats and setup** | `scaffold`, `sandbox`, `demo`, `setup`, `doctor`, `hookprobe`, `hermesrt`, `migrate`, `migration` | Writing a first pack (`cockpit init`); a workspace that is nobody's, for the tests and for `cockpit demo gate`; creating seats, the board and crons; the health check and its registry of checks; the live probe of a newer Hermes; running helpers inside Hermes; migrations. |
-| **Slots and worktrees** | `slots`, `worktree`, `cleanup`, `gates`, `helpers` | Slot ownership and the pack's runtime commands; a ticket's checkouts; the stale-worktree pass; repo gates; helpers. |
-| **Testing** | `testflow`, `record`, `cdpws`, `qaview` | When a test run may leave the machine; failure videos; the DevTools client; QA evidence as the page reads it. |
-| **The vault** | `vault`, `vaultkey`, `vaultbook`, `lanevault`, `accounts` | The wrapped key; the private key's state; the human's vault book; a seat's own store; declared accounts. |
-| **Housekeeping and watchers** | `housekeeping`, `ops`, `health`, `recordwrite`, `statecommit`, `notify`, `standupnote`, `window`, `advisories/` | The minute pass; what the crons run; watcher health; committing records; notifications; the standup note; the advisory watch. |
-| **What the pages read** | `acts`, `boardview`, `lanefeed`, `lanetranscripts`, `activity`, `inbox`, `ownrows`, `mapbuild`, `render`, `chat`, `livecli`, `skilllog` | What the page buttons change; the board, Live, activity and Inbox as the pages read them; markdown to safe HTML; the chat terminal. |
-| **Usage and budget** | `usage`, `quota`, `pace`, `plan`, `planwindows` | Token totals; provider quotas the budget gate respects; plan pace; the plan file; a subscription's own usage windows, asked of the coding tool's endpoint when Hermes's reader cannot answer. |
-| **Itself** | `cli`, `api`, `describe`, `selfupdate`, `rehome`, `afterupdate`, `errors`, `paths`, `store`, `timeutil` | The command line; the functions a plugin may call; the kernel as data; the self-update and the move to another repository; errors, paths, atomic records. |
+| **Seats and setup** | `scaffold`, `sandbox`, `demo`, `setup`, `doctor`, `hook_probe`, `hermes_runtime`, `migrate`, `pack_migration` | Writing a first pack (`cockpit init`); a workspace that is nobody's, for the tests and for `cockpit demo gate`; creating seats, the board and crons; the health check and its registry of checks; the live probe of a newer Hermes; running helpers inside Hermes; migrations. |
+| **Slots and worktrees** | `slots`, `worktree`, `cleanup`, `repo_gates`, `helpers` | Slot ownership and the pack's runtime commands; a ticket's checkouts; the stale-worktree pass; repo gates; helpers. |
+| **Testing** | `test_flow`, `record`, `cdp_ws`, `qa_view` | When a test run may leave the machine; failure videos; the DevTools client; QA evidence as the page reads it. |
+| **The vault** | `vault`, `vault_key`, `vault_book`, `lane_vault`, `accounts` | The wrapped key; the private key's state; the human's vault book; a seat's own store; declared accounts. |
+| **Housekeeping and watchers** | `housekeeping`, `ops`, `health`, `record_write`, `state_commit`, `notify`, `standup_note`, `window`, `advisories/` | The minute pass; what the crons run; watcher health; committing records; notifications; the standup note; the advisory watch. |
+| **What the pages read** | `acts`, `board_view`, `lane_feed`, `lane_transcripts`, `activity`, `inbox`, `own_rows`, `map_build`, `render`, `chat`, `live_cli`, `skill_log` | What the page buttons change; the board, Live, activity and Inbox as the pages read them; markdown to safe HTML; the chat terminal. |
+| **Usage and budget** | `usage`, `quota`, `pace`, `plan`, `plan_windows` | Token totals; provider quotas the budget gate respects; plan pace; the plan file; a subscription's own usage windows, asked of the coding tool's endpoint when Hermes's reader cannot answer. |
+| **Itself** | `cli`, `plugin_api`, `describe`, `self_update`, `rehome`, `after_update`, `errors`, `paths`, `store`, `time_util` | The command line; the functions a plugin may call; the kernel as data; the self-update and the move to another repository; errors, paths, atomic records. |
 
 House rules that explain the shape of the code:
 
@@ -66,7 +66,7 @@ House rules that explain the shape of the code:
 
 1. Add the key to `KNOWN` in `pack.py` (or to the key set of its block: `SLOT_KEYS`, `TRACKER_KEYS`, `FORGE_KEYS`, ...).
 2. Write a `_key(data)` validator whose `PackError` states the valid shape, and call it from `_load`.
-3. Add its entry to `packkeys.py`: path, type, one-sentence doc, example, and the default with the place that reads it.
+3. Add its entry to `pack_keys.py`: path, type, one-sentence doc, example, and the default with the place that reads it.
 4. A default applied where the key is read (`.get("key") or DEFAULT`) goes on the reviewed list
    `tests/contract/pack-defaults.json`.
 5. **An absent key is exactly today's behaviour.** Test that, on both fixture packs.
@@ -86,7 +86,7 @@ House rules that explain the shape of the code:
 
 ## Adding an HTTP route
 
-1. Add a nested `@router.get(...)` or `@router.post(...)` function inside `mount()` in `dashboard/cockpit/routes.py`.
+1. Add a nested `@router.get(...)` or `@router.post(...)` function inside `mount()` in `dashboard/cockpit/routes/pages.py`.
    Start it with `pack = _guard()`, check a ticket key with `_ticket(pack, ...)`, and wrap an act in `_act(...)`.
 2. A human-only act calls `human_gate` there too: the route has no authentication of its own
    ([security.md](../security.md#trust-boundaries)).

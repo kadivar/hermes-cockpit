@@ -9,13 +9,13 @@ import shutil
 import pytest
 import yaml
 
-from cockpitlib import doctor, packkeys, prwatch
+from cockpitlib import doctor, pack_keys, pr_watch
 from cockpitlib.pack import load
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
 STARTER = os.path.join(ROOT, "starter")
-OWN_TAGS = "|".join(prwatch.DEFAULT_TAGS)
+OWN_TAGS = "|".join(pr_watch.DEFAULT_TAGS)
 
 
 def _with(pack_file, tmp_path, value) -> dict:
@@ -28,18 +28,18 @@ def _with(pack_file, tmp_path, value) -> dict:
 
 
 def _tags(pack) -> str:
-    return prwatch._tag_pattern(pack).pattern.rsplit("(?:", 2)[1].rsplit(")", 1)[0]
+    return pr_watch._tag_pattern(pack).pattern.rsplit("(?:", 2)[1].rsplit(")", 1)[0]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_no_shipped_pack_sets_the_key_and_none_is_warned(pack_file):
     pack = load(pack_file)
-    assert "finding_labels" not in pack and prwatch.finding_labels_problem(pack) == "" and _tags(pack) == OWN_TAGS
+    assert "finding_labels" not in pack and pr_watch.finding_labels_problem(pack) == "" and _tags(pack) == OWN_TAGS
     for base, _dirs, files in os.walk(STARTER):
         for name in files:
             if name.endswith(".yaml"):
                 assert "finding_labels" not in open(os.path.join(base, name), encoding="utf-8").read()
-    assert prwatch.finding_labels_problem(None) == ""
+    assert pr_watch.finding_labels_problem(None) == ""
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -64,7 +64,7 @@ def test_a_value_of_another_shape_loads_and_is_read_as_before_and_doctor_says_wh
     pack = _with(pack_file, tmp_path, value)  # it loads, whatever the shape
     if tags is not None:
         assert _tags(pack) == tags
-    problem = prwatch.finding_labels_problem(pack)
+    problem = pr_watch.finding_labels_problem(pack)
     assert (said in problem and problem != "") if said else problem == ""
     found = [item for item in doctor.findings(pack) if item["id"] == "pack.finding-labels"]
     assert [item["message"] for item in found] == ([f"finding_labels {problem}"] if said else [])
@@ -80,12 +80,12 @@ def test_a_value_of_another_shape_loads_and_is_read_as_before_and_doctor_says_wh
 
 
 def test_the_registry_says_what_an_empty_list_means():
-    entry = packkeys.find("finding_labels")
-    assert entry["when"] == packkeys.NOT_LIST and "an empty list" in entry["doc"]
+    entry = pack_keys.find("finding_labels")
+    assert entry["when"] == pack_keys.NOT_LIST and "an empty list" in entry["doc"]
     assert (
-        packkeys.defaulted(entry, True, [])
-        and packkeys.defaulted(entry, True, "B")
-        and not packkeys.defaulted(entry, True, ["B"])
+        pack_keys.defaulted(entry, True, [])
+        and pack_keys.defaulted(entry, True, "B")
+        and not pack_keys.defaulted(entry, True, ["B"])
     )
     assert doctor.CHECKS["pack.finding-labels"] == {
         "severity": "warning",

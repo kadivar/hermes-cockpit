@@ -10,10 +10,10 @@ import shutil
 import pytest
 import yaml
 
-from cockpitlib import packkeys
+from cockpitlib import pack_keys
 from cockpitlib.cli import main
 from cockpitlib.pack import load
-from cockpitlib.packeffective import HIDDEN, SOURCES, effective, rows_of
+from cockpitlib.pack_effective import HIDDEN, SOURCES, effective, rows_of
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
@@ -60,8 +60,8 @@ def test_the_dump_is_json_that_covers_every_registry_key_and_is_the_same_twice(b
     assert list(found) == sorted(found)
     assert all(set(row) == {"value", "source"} and row["source"] in SOURCES for row in found.values())
     rows = rows_of(pack)
-    named = {(packkeys.split(key)[0], row["pattern"]) for key, row in rows.items()}
-    assert all((entry["file"], entry["path"]) in named for entry in packkeys.ENTRIES)
+    named = {(pack_keys.split(key)[0], row["pattern"]) for key, row in rows.items()}
+    assert all((entry["file"], entry["path"]) in named for entry in pack_keys.ENTRIES)
     assert found["name"] == {"value": pack["name"], "source": "pack"}
     assert found["board_done_days"]["source"] == "default" and found["forge.bump_batch"]["source"] == "pack"
     plain = json.loads(_out(capsys, ["pack", "effective", "--json"]))
@@ -84,7 +84,7 @@ def test_the_dump_names_no_folder_of_this_machine(bound, pack_file, capsys):
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_falsy_value_that_means_the_default_says_so(bound, pack_file, tmp_path):
-    from cockpitlib.prwatch import DEFAULT_TAGS
+    from cockpitlib.pr_watch import DEFAULT_TAGS
 
     def change(data):
         data["finding_labels"] = []
@@ -175,7 +175,7 @@ def test_a_value_under_a_name_that_reads_like_a_secret_is_never_printed(bound, p
 def test_explain_gives_one_key_its_value_its_source_and_its_meaning(bound, pack_file, capsys):
     pack = bound(pack_file)
     found = json.loads(_out(capsys, ["pack", "explain", "forge.bump_batch", "--json"]))
-    entry = packkeys.find("forge.bump_batch")
+    entry = pack_keys.find("forge.bump_batch")
     assert found["doc"] == entry["doc"] and found["file"] == "pack.yaml" and found["type"] == "str"
     assert found["values"] == {"forge.bump_batch": {"value": pack["forge"]["bump_batch"], "source": "pack"}}
     assert found["default"] == "{project}-BUMPS" and found["when"] == "falsy"
@@ -184,7 +184,8 @@ def test_explain_gives_one_key_its_value_its_source_and_its_meaning(bound, pack_
     assert entry["doc"] in text and 'default "{project}-BUMPS" when falsy' in text
     labels = json.loads(_out(capsys, ["pack", "explain", "finding_labels", "--json"]))
     assert (
-        labels["default"] == "Ref('prwatch:DEFAULT_TAGS')" and labels["values"]["finding_labels"]["source"] == "default"
+        labels["default"] == "Ref('pr_watch:DEFAULT_TAGS')"
+        and labels["values"]["finding_labels"]["source"] == "default"
     )
     passes = _out(capsys, ["pack", "explain", "outbox.sweep_passes"])
     assert "min 1" in passes and "max 10" in passes and "security true" in passes

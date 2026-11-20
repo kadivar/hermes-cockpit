@@ -221,7 +221,7 @@ def _staging_write(texts, pack) -> str:
         return "never written: " + line
     from .acts import run_listed
     from .errors import CockpitError
-    from .skilllog import current_ticket
+    from .skill_log import current_ticket
 
     try:
         run_listed(current_ticket(), line, pack)
@@ -1469,7 +1469,7 @@ def _note_review_read(name, tool_input) -> None:
     lane = os.environ.get("COCKPIT_LANE") or ""
     if not lane.startswith("reviewer") or not isinstance(tool_input, dict):
         return
-    from .skilllog import current_ticket
+    from .skill_log import current_ticket
 
     ticket = current_ticket()
     if not ticket:
@@ -1549,7 +1549,7 @@ def _touch_slot(pack) -> None:
     """A lane's tool call on its ticket keeps that ticket's slot from being collected as idle."""
     if not os.environ.get("COCKPIT_LANE") or not pack:
         return
-    from .skilllog import current_ticket
+    from .skill_log import current_ticket
     from .slots import touch_ticket
 
     ticket = current_ticket()
@@ -1576,7 +1576,7 @@ def _browser_session(name: str, tool_input, pack) -> str:
         return ""
     if isinstance(tool_input, dict) and str(tool_input.get("session") or "").strip():
         return ""
-    from .skilllog import current_ticket
+    from .skill_log import current_ticket
 
     return (
         "browser_exec needs a session: a lane's browser runs in its own session, never the default one shared by every "
@@ -1586,8 +1586,8 @@ def _browser_session(name: str, tool_input, pack) -> str:
 
 def _external_browser_tool(name: str, pack) -> str:
     """A Chrome DevTools MCP tool drives the external browser: only a test kickoff card the human started with it may
-    call one (cockpitlib.browsercard). Every other card, a supervisor card above all, runs on the built-in browser."""
-    from .browsercard import chrome_mcp, external_refusal
+    call one (cockpitlib.browser_card). Every other card, a supervisor card above all, runs on the built-in browser."""
+    from .browser_card import chrome_mcp, external_refusal
 
     if not chrome_mcp(name):
         return ""
@@ -1718,7 +1718,7 @@ def _failure_videos(name: str, pack) -> str:
     """A test kickoff's run card closes as done only with a failure video for every Fail row (testflow.video_refusal)."""
     if name != "kanban_complete" or not os.environ.get("COCKPIT_LANE"):
         return ""
-    from .testflow import video_refusal
+    from .test_flow import video_refusal
 
     return video_refusal(pack)
 
@@ -1850,17 +1850,17 @@ def _shared_browser(command: str, pack) -> str:
             record = {}
     if not isinstance(record, dict) or not record.get("ticket"):
         return _blocked("the human's Chrome is not lent to a ticket")
-    from .skilllog import current_ticket
+    from .skill_log import current_ticket
 
     if current_ticket() != record.get("ticket"):
         return "the browser is lent to another ticket"
     if _loan_expired(record, pack):
         return _blocked("the loan of the human's Chrome has expired")
-    from .skilllog import current_card
+    from .skill_log import current_card
 
     if current_card()[1]:
         # a card's run: only the test kickoff card the human started with the external browser drives it
-        from .browsercard import current
+        from .browser_card import current
 
         if not current(pack).get("external"):
             return _blocked("the external browser is a test kickoff's option: this card runs on the built-in browser")

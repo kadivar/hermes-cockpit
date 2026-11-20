@@ -13,7 +13,7 @@ import subprocess
 
 import pytest
 
-from cockpitlib import selfupdate
+from cockpitlib import self_update
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 
@@ -51,7 +51,7 @@ def made(tmp_path, monkeypatch):
         pytest.skip("ssh-keygen is not installed: the signed-update tests sign with real ssh keys")
     found = install(tmp_path)
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", found["plugin"])
-    monkeypatch.setattr(selfupdate, "_record_hermes_revision", lambda name, revision: "")
+    monkeypatch.setattr(self_update, "_record_hermes_revision", lambda name, revision: "")
     keys = tmp_path / "keys"
     keys.mkdir()
     ours, theirs = _key(keys, "release"), _key(keys, "someone")
@@ -84,7 +84,7 @@ def _head(made) -> str:
 
 
 def _record() -> dict:
-    return json.load(open(selfupdate._check_path(), encoding="utf-8"))
+    return json.load(open(self_update._check_path(), encoding="utf-8"))
 
 
 def test_a_tag_signed_by_an_allowed_signer_is_offered_and_applied_and_the_unsigned_head_beyond_it_is_not(
@@ -95,11 +95,11 @@ def test_a_tag_signed_by_an_allowed_signer_is_offered_and_applied_and_the_unsign
     release = made["commit"]("the release")
     assert made["tag"]("v1") == release
     beyond = made["commit"]("not released yet")
-    seen = selfupdate.check(made["plugin"])["remote"]
+    seen = self_update.check(made["plugin"])["remote"]
     assert (seen["sha"], seen["behind"], seen["tag"], seen["unsigned_ahead"]) == (release, 2, "v1", 1)
     assert seen["signers"] == f"COCKPIT_UPDATE_SIGNERS={made['signers']}"
-    assert "2 commit(s) behind" in selfupdate.inbox_row()["reason"]
-    done = selfupdate.apply(made["plugin"], restart=False)
+    assert "2 commit(s) behind" in self_update.inbox_row()["reason"]
+    done = self_update.apply(made["plugin"], restart=False)
     assert done["changed"] is True and _head(made) == release != beyond
     record = _record()
     assert (record["sha"], record["behind"], record["tag"], record["unsigned_ahead"], record["previous"]) == (
@@ -109,14 +109,14 @@ def test_a_tag_signed_by_an_allowed_signer_is_offered_and_applied_and_the_unsign
         1,
         made["first"],
     )
-    assert selfupdate.inbox_row() == {}
+    assert self_update.inbox_row() == {}
     # nothing signed is ahead now: an update is refused with the reason, and the checkout stays
     with pytest.raises(
         CockpitError,
         match="origin/master is 1 commit\\(s\\) ahead and none of them carries a tag signed by an allowed signer",
     ):
-        selfupdate.apply(made["plugin"], restart=False)
-    assert _head(made) == release and selfupdate.check(made["plugin"])["remote"]["behind"] == 0
+        self_update.apply(made["plugin"], restart=False)
+    assert _head(made) == release and self_update.check(made["plugin"])["remote"]["behind"] == 0
 
 
 def test_an_unsigned_head_a_plain_tag_and_a_tag_signed_with_another_key_are_not_offered_and_are_refused(
@@ -127,15 +127,15 @@ def test_an_unsigned_head_a_plain_tag_and_a_tag_signed_with_another_key_are_not_
     made["tag"]("plain", sign=False)
     made["commit"]("two")
     made["tag"]("forged", key=made["theirs"])
-    seen = selfupdate.check(made["plugin"])["remote"]
+    seen = self_update.check(made["plugin"])["remote"]
     assert (seen["sha"], seen["behind"], seen["tag"], seen["unsigned_ahead"]) == (
         made["first"],
         0,
         "",
         2,
-    ) and selfupdate.inbox_row() == {}
+    ) and self_update.inbox_row() == {}
     with pytest.raises(CockpitError) as refused:
-        selfupdate.apply(made["plugin"], restart=False)
+        self_update.apply(made["plugin"], restart=False)
     said = str(refused.value)
     assert "2 commit(s) ahead and none of them carries a tag signed by an allowed signer" in said
     assert "forged: its signature is not one of an allowed signer" in said and "plain: it is not a signed tag" in said
@@ -159,23 +159,23 @@ def test_a_named_signed_tag_is_where_the_update_stops_and_the_record_counts_the_
     made["commit"]("two")
     second_release = made["commit"]("three")
     made["tag"]("v2")
-    assert selfupdate.check(made["plugin"])["remote"]["tag"] == "v2"
+    assert self_update.check(made["plugin"])["remote"]["tag"] == "v2"
     assert main(["update", "apply", "--to", "v1", "--no-restart"]) == 0
     assert json.loads(capsys.readouterr().out)["to"] == first_release[:7] and _head(made) == first_release
-    seen = selfupdate.status(made["plugin"])["remote"]
+    seen = self_update.status(made["plugin"])["remote"]
     assert (seen["sha"], seen["behind"], seen["tag"], seen["unsigned_ahead"]) == (second_release, 2, "v2", 0)
-    assert selfupdate.apply(made["plugin"], restart=False)["changed"] is True and _head(made) == second_release
+    assert self_update.apply(made["plugin"], restart=False)["changed"] is True and _head(made) == second_release
     # nothing ahead at all: already up to date, as without signers
-    again = selfupdate.apply(made["plugin"], restart=False)
+    again = self_update.apply(made["plugin"], restart=False)
     assert again["changed"] is False and again["out"] == "already up to date"
 
 
 def test_the_installed_trees_own_signers_file_counts_and_a_candidate_cannot_vouch_for_itself(env, made):
     plugin = made["plugin"]
-    assert selfupdate._signers(plugin) is None
+    assert self_update._signers(plugin) is None
     made["commit"]("signers are named from here on", {"UPDATE-SIGNERS": _allowed(made["ours"])})
-    selfupdate.apply(plugin, restart=False)  # no signers yet: the head, as it always was
-    signers = selfupdate._signers(plugin)
+    self_update.apply(plugin, restart=False)  # no signers yet: the head, as it always was
+    signers = self_update._signers(plugin)
     assert signers["kind"] == "ssh" and signers["source"] == "UPDATE-SIGNERS of the installed commit"
     assert (
         signers["path"] == os.path.join(plugin, ".git", "cockpit-update-signers")
@@ -185,22 +185,22 @@ def test_the_installed_trees_own_signers_file_counts_and_a_candidate_cannot_vouc
     # a commit that swaps the signers for its author's key and signs itself with it
     made["commit"]("mine now", {"UPDATE-SIGNERS": _allowed(made["theirs"], "someone@example.test")})
     made["tag"]("takeover", key=made["theirs"])
-    assert selfupdate.check(plugin)["remote"]["behind"] == 0
+    assert self_update.check(plugin)["remote"]["behind"] == 0
     with pytest.raises(CockpitError, match="takeover: its signature is not one of an allowed signer"):
-        selfupdate.apply(plugin, restart=False)
+        self_update.apply(plugin, restart=False)
     assert _head(made) == installed
     # the same change signed by the signer the installed tree names is an update; from then on the new file counts
     handed_over = made["tag"]("handover")
-    assert selfupdate.apply(plugin, restart=False)["changed"] is True and _head(made) == handed_over
+    assert self_update.apply(plugin, restart=False)["changed"] is True and _head(made) == handed_over
     made["commit"]("their release")
     theirs = made["tag"]("v9", key=made["theirs"])
-    assert selfupdate.apply(plugin, restart=False)["changed"] is True and _head(made) == theirs
+    assert self_update.apply(plugin, restart=False)["changed"] is True and _head(made) == theirs
 
 
 def test_signers_named_in_the_environment_that_are_not_there_refuse_every_update(env, made, monkeypatch):
     made["commit"]("one")
     monkeypatch.setenv("COCKPIT_UPDATE_SIGNERS", str(made["tmp"] / "no-such-file"))
-    for act in (lambda: selfupdate.check(made["plugin"]), lambda: selfupdate.apply(made["plugin"], restart=False)):
+    for act in (lambda: self_update.check(made["plugin"]), lambda: self_update.apply(made["plugin"], restart=False)):
         with pytest.raises(
             CockpitError,
             match="neither a file of allowed signers nor a keyring folder: no update is offered or applied",
@@ -241,26 +241,26 @@ def test_a_keyring_folder_admits_a_tag_signed_with_one_of_its_keys_and_no_ssh_si
     release = made["commit"]("two")
     git(made["seed"], "-c", "user.signingkey=release@example.test", "tag", "-s", "-m", "v1", "v1")
     git(made["seed"], "push", "-q", "origin", "v1")
-    assert selfupdate._signers(made["plugin"])["kind"] == "gpg"
-    seen = selfupdate.check(made["plugin"])["remote"]
+    assert self_update._signers(made["plugin"])["kind"] == "gpg"
+    seen = self_update.check(made["plugin"])["remote"]
     assert (seen["sha"], seen["tag"]) == (release, "v1")
-    assert selfupdate._verify_tag(made["plugin"], "ssh-signed", selfupdate._signers(made["plugin"])).startswith(
+    assert self_update._verify_tag(made["plugin"], "ssh-signed", self_update._signers(made["plugin"])).startswith(
         "its signature is not one of an allowed signer"
     )
-    assert selfupdate.apply(made["plugin"], restart=False)["changed"] is True and _head(made) == release
+    assert self_update.apply(made["plugin"], restart=False)["changed"] is True and _head(made) == release
     # and the other way round: with ssh signers, the PGP-signed tag verifies against nothing
     monkeypatch.setenv("COCKPIT_UPDATE_SIGNERS", made["signers"])
-    assert selfupdate._verify_tag(made["plugin"], "v1", selfupdate._signers(made["plugin"])).startswith(
+    assert self_update._verify_tag(made["plugin"], "v1", self_update._signers(made["plugin"])).startswith(
         "its signature is not one of an allowed signer"
     )
-    assert selfupdate._verify_tag(made["plugin"], "ssh-signed", selfupdate._signers(made["plugin"])) == ""
+    assert self_update._verify_tag(made["plugin"], "ssh-signed", self_update._signers(made["plugin"])) == ""
 
 
 def test_with_no_signers_named_an_update_is_the_branchs_head_and_the_record_says_nothing_of_tags(env, made):
     made["commit"]("one")
     made["tag"]("forged", key=made["theirs"])
     head = made["commit"]("two")
-    seen = selfupdate.check(made["plugin"])["remote"]
+    seen = self_update.check(made["plugin"])["remote"]
     assert (seen["sha"], seen["behind"]) == (head, 2) and not {"tag", "unsigned_ahead", "signers"} & set(seen)
-    assert selfupdate.apply(made["plugin"], restart=False)["changed"] is True and _head(made) == head
+    assert self_update.apply(made["plugin"], restart=False)["changed"] is True and _head(made) == head
     assert not {"tag", "unsigned_ahead", "signers"} & set(_record())

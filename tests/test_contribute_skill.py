@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from cockpitlib import packkeys
+from cockpitlib import pack_keys
 from cockpitlib.cli import COMMANDS
 
 pytestmark = pytest.mark.structure
@@ -119,7 +119,7 @@ def test_every_pack_key_the_skill_cites_is_in_the_registry():
     """The skill writes a key as: the key `<path>`. That form is what this test reads."""
     keys = re.findall(r"\bkeys? `([^`]+)`", _read(SKILL))
     assert len(keys) >= 5, "the skill cites its pack keys as: the key `name`"
-    assert [key for key in keys if packkeys.find(key) is None] == []
+    assert [key for key in keys if pack_keys.find(key) is None] == []
 
 
 def test_the_modes_table_and_the_mode_sections_name_the_same_modes_in_the_same_order():
@@ -187,7 +187,7 @@ def test_the_skill_is_short_enough_to_be_read_in_full_and_is_not_registered_into
 def test_the_path_reader_tells_a_citation_from_other_backticked_text():
     sample = (
         "See `tests/conftest.py`, `kernel/cockpitlib/window.py:40` and `scripts/check --only tokens`; a key `hours.standup`, "
-        "the module `cockpitlib.api`, a record at `qa/<ticket>/plan.md`, `docs/proposals/<slug>.md` and `README.md`.\n"
+        "the module `cockpitlib.plugin_api`, a record at `qa/<ticket>/plan.md`, `docs/proposals/<slug>.md` and `README.md`.\n"
         "```sh\n`tests/never_cited.py`\n```\n"
     )
     assert _paths(sample) == [

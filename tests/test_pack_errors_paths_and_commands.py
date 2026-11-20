@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError, NeedMigrate, PackError
 from cockpitlib.fence import markers, outside
-from cockpitlib.gh import run_json
+from cockpitlib.gh_cli import run_json
 from cockpitlib.health import load as load_health
 from cockpitlib.health import save as save_health
 from cockpitlib.intents import check_ticket, load, next_seq
@@ -22,16 +22,16 @@ from cockpitlib.migrate import discover
 from cockpitlib.outbox import amend, create, endorse, hold, verify
 from cockpitlib.pack import check_known_providers, check_repos, find_skill
 from cockpitlib.pack import load as load_pack
-from cockpitlib.patchapply import leave_open
+from cockpitlib.patch_apply import leave_open
 from cockpitlib.paths import binding_file, load_binding, pack_path, root, workspace
 from cockpitlib.plan import show
 from cockpitlib.setup import _soul, gateway_down, setup
 from cockpitlib.slots import claim, claimed_recently, provider_for, read_owner, write_owner, write_ticket
 from cockpitlib.store import read_json
-from cockpitlib.testflow import banner, row_state, unfinished
-from cockpitlib.timeutil import iso
+from cockpitlib.test_flow import banner, row_state, unfinished
+from cockpitlib.time_util import iso
 from cockpitlib.worktree import add, list_worktrees, mode, repo_source
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 
 
 def _copy_pack(tmp_path):

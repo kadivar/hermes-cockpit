@@ -142,7 +142,7 @@ def advise(pack, checkpoint: str, note: str = "", ticket: str = "", card: str = 
     """Ask the advisor at a checkpoint. {checkpoint, verdict, ok, reason, reply}. A failed or unparsable answer
     blocks the card; the call after max_calls is refused before it is made. `said`: the line an advisor that runs inside the
     coding tool gave the worker; it is recorded as that checkpoint's answer, so the plan gate and the plan see it."""
-    from .skilllog import current_card, current_ticket
+    from .skill_log import current_card, current_ticket
 
     cfg = config(pack)
     checkpoints = cfg.get("checkpoints") or {}
@@ -180,7 +180,7 @@ def advise(pack, checkpoint: str, note: str = "", ticket: str = "", card: str = 
         else f"the advisor's answer names none of {', '.join(answers)}"
         + (f" for {checkpoint}: record its exact word as `{checkpoint}=<{'|'.join(answers)}>`" if said else "")
     )
-    from .timeutil import iso
+    from .time_util import iso
 
     row = {
         "time": iso(),

@@ -7,7 +7,7 @@ import re
 
 from .paths import qa_of
 from .store import write_text
-from .timeutil import iso
+from .time_util import iso
 
 CHANGES = "Changes (go)"
 

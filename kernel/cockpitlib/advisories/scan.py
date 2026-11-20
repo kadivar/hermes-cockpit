@@ -6,7 +6,7 @@ fatal), items merged by id and alias, matched against the manifest, state carrie
 import datetime
 
 from ..store import read_json, write_json
-from ..timeutil import iso
+from ..time_util import iso
 from . import acks_path, cache_dir, manifest_path, match, sources, state_path
 from . import manifest as stack
 

@@ -14,9 +14,9 @@ states the rule the code breaks today; whoever fixes the bug makes it pass.
    import pytest
 
 
-   @pytest.mark.known_bug("kernel/cockpitlib/standupnote.py:120", "a day without records raises instead of an empty note")
+   @pytest.mark.known_bug("kernel/cockpitlib/standup_note.py:120", "a day without records raises instead of an empty note")
    def test_an_empty_day_still_gives_a_standup_note(bare):
-       from cockpitlib import standupnote
+       from cockpitlib import standup_note
        ...
        assert note.startswith("# Standup")
    ```

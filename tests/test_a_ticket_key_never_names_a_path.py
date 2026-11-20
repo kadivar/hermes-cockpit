@@ -19,7 +19,7 @@ NOT_KEYS = (*PATHS, "task-100", "-TASK-100", "TASK 100", "TASK-100\nx")
 
 
 def _client():
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -341,23 +341,23 @@ def test_an_intent_id_that_is_a_path_is_no_intent(world):
 
 
 def test_a_record_path_never_leaves_its_folder(world):
-    from cockpitlib import ciwatch, halt, prwatch
+    from cockpitlib import ci_watch, halt, pr_watch
     from cockpitlib.acts import change_detail, forget_pr, mark_seen, mark_unseen, pr_state, write_verdict
 
     for bad in ("../x", "TASK-100/..", "/abs"):
         for build in (
             lambda: halt.path(bad),
-            lambda: ciwatch.record_path(bad, "api", "abc"),
-            lambda: prwatch.record_path(bad, "api", 1),
+            lambda: ci_watch.record_path(bad, "api", "abc"),
+            lambda: pr_watch.record_path(bad, "api", 1),
             lambda: pr_state(bad, "api", 1),
         ):
             with pytest.raises(CockpitError, match="bad ticket"):
                 build()
     for repo in ("../../../x", "/abs/x", "a\x00b"):
         for build in (
-            lambda: prwatch.record_path("TASK-100", repo, 1),
-            lambda: prwatch.record_path("", repo, 1),
-            lambda: ciwatch.record_path("TASK-100", repo, "abc"),
+            lambda: pr_watch.record_path("TASK-100", repo, 1),
+            lambda: pr_watch.record_path("", repo, 1),
+            lambda: ci_watch.record_path("TASK-100", repo, "abc"),
             lambda: forget_pr("TASK-100", repo, 1),
             lambda: change_detail(repo, 1),
             lambda: write_verdict(repo, 1, "fine"),
@@ -366,7 +366,7 @@ def test_a_record_path_never_leaves_its_folder(world):
         ):
             with pytest.raises(CockpitError, match="bad repo"):
                 build()
-    assert prwatch.record_path("TASK-100", "group/api", 1).endswith(
+    assert pr_watch.record_path("TASK-100", "group/api", 1).endswith(
         os.path.join("TASK-100", "pr", "group", "api-1.json")
     )
     assert halt.path("").endswith(os.path.join("qa", "halt.json"))

@@ -9,9 +9,9 @@ import shutil
 import pytest
 import yaml
 
-from cockpitlib import packkeys, tracker
+from cockpitlib import pack_keys, tracker
 from cockpitlib.pack import TRACKER_KINDS, load
-from cockpitlib.packeffective import effective
+from cockpitlib.pack_effective import effective
 from tests.both_packs import PACKS
 
 
@@ -43,7 +43,7 @@ def test_a_pack_that_says_jira_gets_the_tracker_a_pack_that_says_rest_gets(pack_
 
 
 def test_the_registry_documents_jira_and_lists_rest_as_accepted():
-    entry = packkeys.find("tracker.kind")
+    entry = pack_keys.find("tracker.kind")
     assert (
         entry["example"] == "jira"
         and set(entry["enum"]) == set(TRACKER_KINDS)

@@ -635,8 +635,8 @@ def test_approve_lends_the_pack_label_not_another_privileged_login(env, pack_fil
     store_login(origin, other["privileged"]["label"], "other-secret", otp="OTHERSEED2", privileged=True)
     store_login(origin, pack["privileged"]["label"], f"secret-{pack['name']}", otp="JBSWY3DPEHPK3PXP", privileged=True)
     assert approve("card-label", "tester-1") == "lent"
+    from cockpitlib.lane_vault import items
     from cockpitlib.lanes import profile_dir
-    from cockpitlib.lanevault import items
     from tests.hermes_contract import seat_secret
 
     assert [item["label"] for item in items("tester-1")] == [f"cockpit lent card-label {pack['privileged']['label']}"]
@@ -692,7 +692,7 @@ def test_a_second_approval_removes_the_previous_lend(env, pack_file, monkeypatch
     note = os.path.join(_entry_dir(scope), "000.gpg")
     _encrypt(sealed_to(), b"[]", note)
     card = "card-lend"
-    from cockpitlib.lanevault import items
+    from cockpitlib.lane_vault import items
 
     lent_here = lambda lane: [item for item in items(lane) if item["label"].startswith(f"cockpit lent {card} ")]
     assert approve(card, "tester-1") == "lent"
@@ -961,7 +961,7 @@ def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_f
     admin = f"admin@{pack['name']}.test"
     assert store_login(origin, own, f"own-{pack['privileged']['label']}", lane="tester-1") == "vault stored"
     assert store_login(origin, admin, f"secret-{pack['privileged']['label']}", privileged=True) == "vault stored"
-    from cockpitlib.lanevault import items
+    from cockpitlib.lane_vault import items
     from cockpitlib.vault import fill_login
 
     assert fill_login("tester-1", origin, own, 1)["handle"]
@@ -1144,7 +1144,7 @@ def test_the_lane_is_allowed_that_step_only(env, pack_file, monkeypatch):
     card = "card-one-step"
     assert note_block(request_line(pack, step, "the value is not on a lane path"), card) == "asked"
     assert approve(card, "tester-1", 1) == "lent"
-    from cockpitlib.lanevault import items
+    from cockpitlib.lane_vault import items
     from cockpitlib.paths import watch_dir
 
     held = lambda: sorted(item["identifier"] for item in items("tester-1"))
@@ -1365,8 +1365,8 @@ def test_the_vault_audit_finds_and_fixes_what_cockpit_did_not_place(env, pack_fi
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.housekeeping import staging_audit
+    from cockpitlib.lane_vault import audit, items, label
     from cockpitlib.lanes import profile_dir
-    from cockpitlib.lanevault import audit, items, label
     from cockpitlib.vault import store_login
     from tests.hermes_contract import as_hermes_process
     from tests.test_vault import seal_ephemeral
@@ -1435,8 +1435,8 @@ def test_staging_accounts_are_created_placed_verified_and_renewed(env, pack_file
     pack = load(pack_file)
     own = ACCOUNTS[pack["name"]]
     from cockpitlib import accounts
+    from cockpitlib.lane_vault import items, place
     from cockpitlib.lanes import profile_dir
-    from cockpitlib.lanevault import items, place
     from tests.hermes_contract import seat_secret
     from tests.test_vault import seal_ephemeral
 
@@ -1453,7 +1453,7 @@ def test_staging_accounts_are_created_placed_verified_and_renewed(env, pack_file
     assert accounts.verify(pack) == [] and main(["vault", "accounts", "verify"]) == 0
     assert accounts.plan(pack) == [f"ok {who}" for who, _seats in declared]
     # A placement that went missing is planned, named by verify, and put back by apply.
-    from cockpitlib.lanevault import remove
+    from cockpitlib.lane_vault import remove
 
     first, first_seats = declared[0]
     gone = next(item for item in items(first_seats[0]) if item["identifier"] == first)
@@ -1548,7 +1548,7 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.lend import inbox_rows
     from cockpitlib.paths import qa
-    from cockpitlib.testflow import accept_block, lane_reaches, named_path
+    from cockpitlib.test_flow import accept_block, lane_reaches, named_path
 
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     environment = pack["privileged"]["environment"]
@@ -1559,7 +1559,7 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
     assert "undo:" in accept_block("missing the switch. who: the human step: open it undo: close it")
     assert named_path("go with changes: path: qa/TASK-970/state read open") == "qa/TASK-970/state"
     assert named_path("go with changes: path, read 1") == ""
-    from cockpitlib.testflow import expected_read, require_restatement
+    from cockpitlib.test_flow import expected_read, require_restatement
 
     assert (
         expected_read("go with changes: path: qa/TASK-970/state read open") == "open"

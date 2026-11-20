@@ -7,7 +7,7 @@ import pytest
 
 from cockpitlib import vault
 from cockpitlib.errors import CockpitError
-from cockpitlib.vaultkey import VaultKey, VaultLocked, at_terminal, forget_state, human_present, is_human, quiet_gate
+from cockpitlib.vault_key import VaultKey, VaultLocked, at_terminal, forget_state, human_present, is_human, quiet_gate
 from tests.test_vaultkey import PASSPHRASE, locked_book  # noqa: F401  (the fixture)
 
 
@@ -32,7 +32,7 @@ def test_a_locked_passphrase_key_is_never_used_by_what_nobody_asked_for(locked_b
     from cockpitlib.housekeeping import _locked
     from cockpitlib.lend import take_back
     from cockpitlib.vault import _items, human_secret, store_login
-    from dashboard.cockpit.routes import _vault_secret
+    from dashboard.cockpit.routes.pages import _vault_secret
 
     store_login(
         "https://lab.test", "qa@lab.test", "lane-pass-1", pack=locked_book.pack
@@ -72,7 +72,7 @@ def test_a_security_key_is_left_alone_unless_a_human_asks(env, monkeypatch):
     seal_ephemeral(monkeypatch, str(env["home"]))
     vault.store_login("https://lab.test", "qa@lab.test", "lane-pass-1")
     monkeypatch.setattr(
-        "cockpitlib.vaultkey._cached_state", lambda: {"secret": "card", "protected": False, "cached": False}
+        "cockpitlib.vault_key._cached_state", lambda: {"secret": "card", "protected": False, "cached": False}
     )
     calls = spy(monkeypatch)
     with pytest.raises(VaultLocked, match="security key") as stopped:
@@ -85,7 +85,7 @@ def test_a_security_key_is_left_alone_unless_a_human_asks(env, monkeypatch):
 
 
 def test_the_gate_asks_gpg_agent_at_most_every_few_seconds_and_forgets_on_unlock_and_lock(env, monkeypatch):
-    from cockpitlib import vaultkey
+    from cockpitlib import vault_key
     from tests.test_vault import seal_ephemeral
 
     seal_ephemeral(monkeypatch, str(env["home"]))
@@ -94,12 +94,12 @@ def test_the_gate_asks_gpg_agent_at_most_every_few_seconds_and_forgets_on_unlock
         VaultKey, "state", lambda self: asked.append(1) or {"secret": "disk", "protected": False, "cached": False}
     )
     clock = [100.0]
-    monkeypatch.setattr(vaultkey.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(vault_key.time, "monotonic", lambda: clock[0])
     forget_state()
     quiet_gate()
     quiet_gate()
     assert len(asked) == 1
-    clock[0] += vaultkey.STATE_SECONDS + 1
+    clock[0] += vault_key.STATE_SECONDS + 1
     quiet_gate()
     assert len(asked) == 2
     forget_state()
@@ -113,7 +113,7 @@ def test_the_gate_asks_gpg_agent_at_most_every_few_seconds_and_forgets_on_unlock
 def test_a_person_at_a_terminal_counts_as_present_a_lane_or_a_cron_never(bare, monkeypatch, capsys):
     from cockpitlib.cli import main
 
-    monkeypatch.setattr("cockpitlib.vaultkey.os.isatty", lambda fd: True)
+    monkeypatch.setattr("cockpitlib.vault_key.os.isatty", lambda fd: True)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     assert at_terminal()
     monkeypatch.setenv("COCKPIT_LANE", "tester-1")
@@ -121,7 +121,7 @@ def test_a_person_at_a_terminal_counts_as_present_a_lane_or_a_cron_never(bare, m
     monkeypatch.delenv("COCKPIT_LANE")
     seen = []
     monkeypatch.setattr(
-        "cockpitlib.vaultbook.VaultBook.state",
+        "cockpitlib.vault_book.VaultBook.state",
         lambda self: (
             seen.append(is_human())
             or {
@@ -133,7 +133,7 @@ def test_a_person_at_a_terminal_counts_as_present_a_lane_or_a_cron_never(bare, m
         ),
     )
     assert main(["vault", "status"]) == 0
-    monkeypatch.setattr("cockpitlib.vaultkey.os.isatty", lambda fd: (_ for _ in ()).throw(OSError("closed")))
+    monkeypatch.setattr("cockpitlib.vault_key.os.isatty", lambda fd: (_ for _ in ()).throw(OSError("closed")))
     assert not at_terminal()
     assert main(["vault", "status"]) == 0
     assert seen == [True, False] and not is_human()

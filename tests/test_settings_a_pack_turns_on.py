@@ -129,7 +129,7 @@ def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -323,7 +323,7 @@ def test_a_close_out_comments_the_card_that_wrote_the_intent_when_the_pack_asks(
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_an_answered_row_replies_and_leaves_the_thread_open(env, pack_file, monkeypatch, tmp_path):
-    from cockpitlib import patchapply
+    from cockpitlib import patch_apply
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -344,7 +344,7 @@ def test_an_answered_row_replies_and_leaves_the_thread_open(env, pack_file, monk
         ),
         encoding="utf-8",
     )
-    found = patchapply.rows(str(manifest))
+    found = patch_apply.rows(str(manifest))
     answered = found[1]
     assert (
         answered["react"] is False
@@ -352,7 +352,7 @@ def test_an_answered_row_replies_and_leaves_the_thread_open(env, pack_file, monk
         and answered["reply"].startswith("done with a token")
     )
     assert found[0]["react"] and found[0]["resolve"]
-    planned = patchapply.actions(found)
+    planned = patch_apply.actions(found)
     assert planned[1] == {
         "id": "PRRT_4010",
         "react": False,
@@ -361,9 +361,9 @@ def test_an_answered_row_replies_and_leaves_the_thread_open(env, pack_file, monk
         "leave_open": True,
         "body": answered["reply"],
     }
-    assert patchapply.leave_open(answered, False) and not patchapply.leave_open(found[0], False)
-    assert patchapply.counts(found)["Answered"] == 1
-    text = patchapply.body({"repo": "r", "number": 7, "sha": "abc1234567", "branch": "b"}, found)
+    assert patch_apply.leave_open(answered, False) and not patch_apply.leave_open(found[0], False)
+    assert patch_apply.counts(found)["Answered"] == 1
+    text = patch_apply.body({"repo": "r", "number": 7, "sha": "abc1234567", "branch": "b"}, found)
     assert (
         "1 code · 0 housekeeping · 1 deferred · 1 answered." in text
         and "| 2 | `4010` |  | Answered | reply, stays open |" in text
@@ -375,7 +375,7 @@ def test_an_answered_row_replies_and_leaves_the_thread_open(env, pack_file, monk
     ):
         manifest.write_text(json.dumps(rows), encoding="utf-8")
         with pytest.raises(CockpitError, match=message):
-            patchapply.rows(str(manifest))
+            patch_apply.rows(str(manifest))
     # the three older types read exactly as before
     manifest.write_text(
         json.dumps(
@@ -387,9 +387,9 @@ def test_an_answered_row_replies_and_leaves_the_thread_open(env, pack_file, monk
         ),
         encoding="utf-8",
     )
-    old = patchapply.rows(str(manifest))
+    old = patch_apply.rows(str(manifest))
     assert [(row["react"], row["resolve"]) for row in old] == [(True, True), (True, True), (False, False)]
-    assert "1 code · 1 housekeeping · 1 deferred." in patchapply.body({"repo": "r", "number": 7}, old)
+    assert "1 code · 1 housekeeping · 1 deferred." in patch_apply.body({"repo": "r", "number": 7}, old)
 
 
 # 5. an advisor line that cannot be read is recorded, refused clearly, and holds the plan gate
@@ -403,7 +403,7 @@ def test_an_unread_advisor_line_holds_the_plan_gate_even_when_the_board_refuses_
     from cockpitlib.cli import main
     from cockpitlib.kanban import BoardWrites, board_cards, place_card
     from cockpitlib.plan import init
-    from cockpitlib.plangate import gate
+    from cockpitlib.plan_gate import gate
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -529,7 +529,7 @@ def _media(folder, *names):
 def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_file, monkeypatch, tmp_path):
     from cockpitlib.outbox import amend, create
     from cockpitlib.paths import qa, workspace
-    from cockpitlib.testflow import failed_media, run_pattern
+    from cockpitlib.test_flow import failed_media, run_pattern
 
     plain = load(pack_file)
     pack_path = _copy_pack(
@@ -711,13 +711,13 @@ def test_a_done_row_is_made_once_and_under_done_rows_developed_only_for_a_develo
     env, pack_file, monkeypatch, tmp_path
 ):
     from cockpitlib.acts import answer_card, developed
-    from cockpitlib.api import ack_tickets, done_waiting
     from cockpitlib.intents import all_intents, save
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import create
     from cockpitlib.owners import own
     from cockpitlib.paths import qa
-    from cockpitlib.prwatch import _ticket_done
+    from cockpitlib.plugin_api import ack_tickets, done_waiting
+    from cockpitlib.pr_watch import _ticket_done
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -824,7 +824,7 @@ def test_a_done_row_is_made_once_and_under_done_rows_developed_only_for_a_develo
 
 
 def test_a_briefs_table_and_fence_keep_their_lines_and_the_grid_keeps_its_labels():
-    from cockpitlib.boardview import render_brief
+    from cockpitlib.board_view import render_brief
 
     brief = "\n".join(
         [
@@ -1001,7 +1001,7 @@ def test_under_supersede_reviews_a_newer_lane_review_drops_the_older_unposted_on
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_plugin_starts_a_card_with_a_run_limit_and_archives_its_own_cards(env, pack_file, monkeypatch):
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.kanban import open_cards, place_card
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -1015,7 +1015,7 @@ def test_a_plugin_starts_a_card_with_a_run_limit_and_archives_its_own_cards(env,
     )  # two tickets' worker cards: a slot each
     board = pack["board"]
     ticket = f"{pack['jira_project']}-99"
-    assert api.API_VERSION == 1
+    assert plugin_api.API_VERSION == 1
 
     def limit_of(card):
         connection = sqlite3.connect(
@@ -1029,15 +1029,15 @@ def test_a_plugin_starts_a_card_with_a_run_limit_and_archives_its_own_cards(env,
     # R1: the limit reaches the task; the default carries none; a bad value is refused before anything starts
     for bad in (-1, "1800", True, 1.5):
         with pytest.raises(CockpitError, match="max_runtime_seconds is a whole number"):
-            api.start_card("worker", ticket, policy="release", max_runtime_seconds=bad)
-    assert api.board_cards(ticket) == []
-    limited = api.start_card("worker", ticket, body="unit 1", policy="release", max_runtime_seconds=1800)
+            plugin_api.start_card("worker", ticket, policy="release", max_runtime_seconds=bad)
+    assert plugin_api.board_cards(ticket) == []
+    limited = plugin_api.start_card("worker", ticket, body="unit 1", policy="release", max_runtime_seconds=1800)
     assert limit_of(limited["card_id"]) == 1800
     other = f"{pack['jira_project']}-100"
-    plain = api.start_card("worker", other, body="unit 2", policy="release")
+    plain = plugin_api.start_card("worker", other, body="unit 2", policy="release")
     assert limit_of(plain["card_id"]) in (None, 0)
     # R2: a plugin archives only a card of a kind it owns; the reason is commented first; a running worker is ended
-    api.register_card_kind("sv-check", "{ticket}: sv check", flow="review", role="reviewer", owner="supervisor")
+    plugin_api.register_card_kind("sv-check", "{ticket}: sv check", flow="review", role="reviewer", owner="supervisor")
     mine = place_card(board, f"{ticket}: sv check", "reviewer", "ready", kind="sv-check", ticket=ticket, pack=pack)
     connection = raw(board)
     connection.execute("update tasks set status = 'running' where id = ?", (mine,))
@@ -1049,20 +1049,20 @@ def test_a_plugin_starts_a_card_with_a_run_limit_and_archives_its_own_cards(env,
     connection.close()
     assert open_cards(board).get("reviewer", 0) >= 1
     with pytest.raises(CockpitError, match=f"card {limited['card_id']} is not supervisor's"):
-        api.archive(limited["card_id"], "replaced", "supervisor")  # cockpit's own kind
+        plugin_api.archive(limited["card_id"], "replaced", "supervisor")  # cockpit's own kind
     with pytest.raises(CockpitError, match="is not ledger's"):
-        api.archive(mine, "replaced", "ledger")  # another plugin
+        plugin_api.archive(mine, "replaced", "ledger")  # another plugin
     with pytest.raises(CockpitError, match="is not supervisor's"):
-        api.archive("t_nowhere", "replaced", "supervisor")
-    done = api.archive(mine, "replaced: the unit's branch moved", "supervisor")
+        plugin_api.archive("t_nowhere", "replaced", "supervisor")
+    done = plugin_api.archive(mine, "replaced: the unit's branch moved", "supervisor")
     assert done == {"archived": True, "was_running": True}
-    assert next(card for card in api.board_cards(ticket) if card["id"] == mine)["status"] == "archived"
+    assert next(card for card in plugin_api.board_cards(ticket) if card["id"] == mine)["status"] == "archived"
     assert [line for line in _comments(board, mine) if "branch moved" in line]
-    assert api.archive(mine, "again", "supervisor") == {"archived": False, "was_running": False}
+    assert plugin_api.archive(mine, "again", "supervisor") == {"archived": False, "was_running": False}
     assert len([line for line in _comments(board, mine) if "again" in line]) == 0
     assert open_cards(board).get("reviewer", 0) == 0  # it counts in no capacity
     # R3: a run carries Hermes's outcome and error as recorded
-    run = api.runs(mine)[-1]
+    run = plugin_api.runs(mine)[-1]
     assert {"id", "status", "outcome", "error", "summary", "metadata", "profile", "started_at", "ended_at"} <= set(run)
     assert run["outcome"] == "reclaimed" and run["status"] == "reclaimed"
     connection = raw(board)
@@ -1072,4 +1072,4 @@ def test_a_plugin_starts_a_card_with_a_run_limit_and_archives_its_own_cards(env,
     )
     connection.commit()
     connection.close()
-    assert api.runs(mine)[-1]["error"].startswith("elapsed")
+    assert plugin_api.runs(mine)[-1]["error"].startswith("elapsed")

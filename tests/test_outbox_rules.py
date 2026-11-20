@@ -146,7 +146,7 @@ def test_an_intent_counts_only_the_skills_its_own_lane_loaded(env, pack_file, mo
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import create, endorse
     from cockpitlib.publish import execute
-    from cockpitlib.skilllog import loaded, log_path
+    from cockpitlib.skill_log import loaded, log_path
     from tests.boards import raw
     from tests.hermes_contract import call
 
@@ -274,7 +274,7 @@ def test_an_intent_counts_only_the_skills_its_own_lane_loaded(env, pack_file, mo
     assert waiting["status"] == "pending" and waiting["skills_deferred"] == [" or ".join(choice)]
     with pytest.raises(CockpitError, match="deferred while the lane runs"):
         endorse(waiting["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
-    from cockpitlib.skilllog import append
+    from cockpitlib.skill_log import append
 
     append(ticket, "worker-1", choice[0])
     cleared = endorse(waiting["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
@@ -600,7 +600,7 @@ def test_a_tracker_body_refuses_loopback_and_home(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     from cockpitlib.intents import save
-    from cockpitlib.localrefs import find_local_refs
+    from cockpitlib.local_refs import find_local_refs
     from cockpitlib.outbox import create, endorse, verify
     from cockpitlib.publish import execute
 
@@ -712,7 +712,7 @@ def test_a_chain_first_step_stays_hidden_until_the_next_is_endorsed(env, pack_fi
     repo = pack["repos"]["repos"][0]["name"]
     assert repo != other["repos"]["repos"][0]["name"]
     from cockpitlib.outbox import create, endorse
-    from dashboard.cockpit.screen import build
+    from dashboard.cockpit.payload import build
 
     first = create(pack, "TASK-1001", "push-branch", "c", "ship", {"repo": repo, "branch": "main"})
     follow = create(

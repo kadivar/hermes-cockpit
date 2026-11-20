@@ -25,11 +25,11 @@ def test_a_plugin_card_records_its_repos(env, pack_file, tmp_path, monkeypatch):
 
     import yaml
 
-    from cockpitlib import api
-    from cockpitlib.api import _resolve_repos
+    from cockpitlib import plugin_api
     from cockpitlib.egress import check_bound, explained
     from cockpitlib.errors import PackError
     from cockpitlib.kanban import card_entry, db_path
+    from cockpitlib.plugin_api import _resolve_repos
 
     copied = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
     shutil.copytree(os.path.dirname(pack_file), copied)
@@ -53,19 +53,19 @@ def test_a_plugin_card_records_its_repos(env, pack_file, tmp_path, monkeypatch):
 
     for bad in ("api", [1], {own: True}, b"api"):
         with pytest.raises(CockpitError, match="repos is a list of repo names"):
-            api.start_card("worker", f"{pack['jira_project']}-1400", policy="release", repos=bad)
+            plugin_api.start_card("worker", f"{pack['jira_project']}-1400", policy="release", repos=bad)
     # a name that resolves to no repo is refused, not dropped (the fence would fail open), and starts no card
     with pytest.raises(CockpitError, match="no-such-repo is not a repo of this pack"):
-        api.start_card("worker", f"{pack['jira_project']}-1403", policy="release", repos=[own, "no-such-repo"])
-    assert api.board_cards(f"{pack['jira_project']}-1403") == []
+        plugin_api.start_card("worker", f"{pack['jira_project']}-1403", policy="release", repos=[own, "no-such-repo"])
+    assert plugin_api.board_cards(f"{pack['jira_project']}-1403") == []
     # without repos: one card, no repos recorded, as before
-    plain = api.start_card("worker", f"{pack['jira_project']}-1401", body="unit 0", policy="release")
+    plain = plugin_api.start_card("worker", f"{pack['jira_project']}-1401", body="unit 0", policy="release")
     assert "repos" not in card_entry(board, plain["card_id"]) and "cards" not in plain and "repos" not in plain
     ticket = f"{pack['jira_project']}-1402"
-    started = api.start_card(
+    started = plugin_api.start_card(
         "worker", ticket, body="unit 1", policy="release", max_runtime_seconds=900, repos=(name for name in [own])
     )  # a generator is read once, then checked
-    assert "cards" not in started and len(api.board_cards(ticket)) == 1  # one card, not one per repo
+    assert "cards" not in started and len(plugin_api.board_cards(ticket)) == 1  # one card, not one per repo
     assert started["repos"] == [own]  # the resolved names come back
     assert card_entry(board, started["card_id"])["repos"] == [own]
     assert limit_of(started["card_id"]) == 900  # the run limit stays on it
@@ -125,7 +125,7 @@ def test_a_plugin_card_records_its_repos(env, pack_file, tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_plugin_mode_is_offered_and_lands_on_the_seat_the_pack_names(env, pack_file, monkeypatch, tmp_path):
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.errors import PackError
     from cockpitlib.pack import plugin_block
 
@@ -148,15 +148,15 @@ def test_a_plugin_mode_is_offered_and_lands_on_the_seat_the_pack_names(env, pack
     started = client.post("/kickoff", json={"ticket": ticket, "mode": kind})
     assert started.status_code == 200, started.text
     assert started.json()["lane"].startswith(lane) and started.json()["title"] == title.format(ticket=ticket)
-    [card] = api.board_cards(ticket, pack)
+    [card] = plugin_api.board_cards(ticket, pack)
     assert card["kind"] == kind and card["flow"] == flow and card["assignee"] == started.json()["lane"]
     refused = client.post("/kickoff", json={"ticket": ticket, "mode": "no-such-mode"})
     assert refused.status_code == 409 and "unknown kickoff mode no-such-mode" in refused.json()["detail"]
     assert client.post("/kickoff", json={"ticket": ticket, "mode": kind}).status_code == 409  # its twin is open
     with pytest.raises(PackError, match="is cockpit's own"):
-        api.register_kickoff_mode("intake", "analyst")
+        plugin_api.register_kickoff_mode("intake", "analyst")
     with pytest.raises(PackError, match="is cockpit's own"):
-        api.register_card_kind("rework", "{ticket}: rework")
+        plugin_api.register_card_kind("rework", "{ticket}: rework")
     import yaml
 
     raw = yaml.safe_load(open(plugged, encoding="utf-8"))
@@ -181,7 +181,7 @@ def test_a_plugin_mode_is_offered_and_lands_on_the_seat_the_pack_names(env, pack
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_plugin_card_reads_with_its_flow_and_one_key_makes_one_card(env, pack_file, monkeypatch, tmp_path):
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.kanban import card_title, place_card
 
     plugged = _plugged(pack_file, tmp_path)
@@ -209,8 +209,8 @@ def test_a_plugin_card_reads_with_its_flow_and_one_key_makes_one_card(env, pack_
         pack=pack,
         idempotency_key=key,
     )
-    assert first == again and [card["id"] for card in api.board_cards(ticket, pack)] == [first]
-    assert api.board_cards(ticket, pack)[0]["flow"] == flow
+    assert first == again and [card["id"] for card in plugin_api.board_cards(ticket, pack)] == [first]
+    assert plugin_api.board_cards(ticket, pack)[0]["flow"] == flow
     board = _client().get("/board").json()["cards"]
     assert [(card["ticket"], card["flow"]) for card in board if card["id"] == first] == [(ticket, flow)]
     tickets = {row["ticket"]: row for row in _client().get("/tickets").json()["tickets"]}
@@ -222,7 +222,7 @@ def test_a_plugin_card_reads_with_its_flow_and_one_key_makes_one_card(env, pack_
 def test_housekeeping_leaves_a_plugins_card_to_that_plugin_and_wakes_it(env, pack_file, monkeypatch, tmp_path):
     import sqlite3
 
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.housekeeping import (
         RATE_LIMITED,
         STALE_RATE_LIMIT,
@@ -248,7 +248,7 @@ def test_housekeeping_leaves_a_plugins_card_to_that_plugin_and_wakes_it(env, pac
     )
     db.commit()
     db.close()
-    marker = api.wake_marker(plugin)
+    marker = plugin_api.wake_marker(plugin)
     assert settle_reviews(pack) == "1"
     statuses = {card["id"]: card["status"] for card in board_cards(board)}
     assert statuses[owned] == "review" and statuses[mine] == "done"
@@ -312,7 +312,7 @@ INBOX_ASKS = {
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_inbox_lists_cards_that_wait_on_the_human_and_other_plugins_rows(env, pack_file, monkeypatch, tmp_path):
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.errors import CockpitError
     from cockpitlib.inbox import rows
     from cockpitlib.kanban import BoardWrites, board_cards, place_card
@@ -328,11 +328,13 @@ def test_the_inbox_lists_cards_that_wait_on_the_human_and_other_plugins_rows(env
         board, f"{ticket}: analyst", "analyst", "blocked", reason=ask, kind="analyst", ticket=ticket, pack=pack
     )
     looped = place_card(board, title.format(ticket=ticket), "analyst", kind=kind, ticket=ticket, pack=pack)
-    api.block(looped, ask, "needs_input", pack=pack)
+    plugin_api.block(looped, ask, "needs_input", pack=pack)
     writes = BoardWrites(board)
     writes.unblock(looped)
     writes.flush()
-    api.block(looped, ask, "needs_input", pack=pack)  # the same ask again: Hermes's loop guard sends it to triage
+    plugin_api.block(
+        looped, ask, "needs_input", pack=pack
+    )  # the same ask again: Hermes's loop guard sends it to triage
     running = place_card(board, f"{ticket}: rework", "worker-1", kind="rework", ticket=ticket, pack=pack)
     client = _client()
     cards = {card["id"]: card for card in client.get("/needs-you").json()["cards"]}
@@ -352,21 +354,21 @@ def test_the_inbox_lists_cards_that_wait_on_the_human_and_other_plugins_rows(env
     assert client.post("/answer", json={"id": plan, "text": "the last full week"}).status_code == 200
     assert plan not in {card["id"] for card in client.get("/needs-you").json()["cards"] if card["status"] == "blocked"}
 
-    ident = api.inbox_row(plugin, row)
+    ident = plugin_api.inbox_row(plugin, row)
     listed = client.get("/needs-you").json()["plugins"]
     assert [(item["plugin"], item["id"], item["what"], item["tone"], item["href"]) for item in listed] == [
         (plugin, ident, row["what"], row["tone"], row["href"])
     ]
     assert ident == row["id"].replace(" ", "_") and listed[0]["at"]
     assert (
-        api.inbox_row(plugin, {"id": row["id"], "what": row["what"], "tone": "info"}) == ident
+        plugin_api.inbox_row(plugin, {"id": row["id"], "what": row["what"], "tone": "info"}) == ident
         and rows()[0]["tone"] == "info"
     )
-    folder = os.path.dirname(os.path.join(api.records_root(), "inbox", plugin, "x"))
+    folder = os.path.dirname(os.path.join(plugin_api.records_root(), "inbox", plugin, "x"))
     open(os.path.join(folder, "broken.json"), "w", encoding="utf-8").write("{not json")
     open(os.path.join(folder, "notes.txt"), "w", encoding="utf-8").write("not a row")
     open(os.path.join(folder, "empty.json"), "w", encoding="utf-8").write("{}")
-    open(os.path.join(api.records_root(), "inbox", "stray"), "w", encoding="utf-8").write(
+    open(os.path.join(plugin_api.records_root(), "inbox", "stray"), "w", encoding="utf-8").write(
         "a file, not a plugin's folder"
     )
     assert [item["id"] for item in rows()] == [ident]
@@ -376,8 +378,8 @@ def test_the_inbox_lists_cards_that_wait_on_the_human_and_other_plugins_rows(env
         ({"id": "x", "what": "y", "tone": "loud"}, "tone is one of"),
     ):
         with pytest.raises(CockpitError, match=message):
-            api.inbox_row(plugin, bad)
-    assert api.drop_inbox_row(plugin, row["id"]) and not api.drop_inbox_row(plugin, row["id"])
+            plugin_api.inbox_row(plugin, bad)
+    assert plugin_api.drop_inbox_row(plugin, row["id"]) and not plugin_api.drop_inbox_row(plugin, row["id"])
     assert client.get("/needs-you").json()["plugins"] == []
 
 
@@ -388,13 +390,13 @@ def test_a_pane_button_queues_the_rows_own_request_back_to_its_plugin(env, pack_
     So a page cannot put a request into a plugin's queue that the plugin never offered, and cockpit
     neither runs nor reads what it relays.
     """
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.errors import CockpitError
     from cockpitlib.inbox import acts_dir, queue_act
 
     monkeypatch.setenv("COCKPIT_PACK", _plugged(pack_file, tmp_path))
     client = _client()
-    ident = api.inbox_row(
+    ident = plugin_api.inbox_row(
         "supervisor",
         {
             "id": "stuck:U1/check",
@@ -436,12 +438,12 @@ def test_a_button_pressed_twice_is_one_request_and_the_row_says_it_is_queued(env
     """The pane forgot a press when it was drawn again (closed and reopened, the Inbox polled), so the same button
     could be pressed twice and its plugin ran it twice. A press waiting for its plugin is now one request however
     often it is pressed, and the row itself says which of its buttons are queued, so the pane can show it."""
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.inbox import acts_dir, queue_act
 
     monkeypatch.setenv("COCKPIT_PACK", _plugged(pack_file, tmp_path))
     client = _client()
-    ident = api.inbox_row(
+    ident = plugin_api.inbox_row(
         "supervisor",
         {
             "id": "stuck:U1/check",
@@ -512,28 +514,28 @@ def test_a_pages_link_is_pack_data_and_a_pack_without_one_offers_none(env, pack_
 def test_the_cockpit_api_matches_its_pinned_contract():
     import inspect
 
-    from cockpitlib import api
+    from cockpitlib import plugin_api
 
     pinned = json.load(open(os.path.join(ROOT, "tests", "contract", "cockpit-api.json"), encoding="utf-8"))
     found = {
         name: str(inspect.signature(fn))
-        for name, fn in vars(api).items()
-        if not name.startswith("_") and inspect.isfunction(fn) and fn.__module__ == api.__name__
+        for name, fn in vars(plugin_api).items()
+        if not name.startswith("_") and inspect.isfunction(fn) and fn.__module__ == plugin_api.__name__
     }
-    assert pinned["api_version"] == api.API_VERSION and found == pinned["functions"], (
+    assert pinned["api_version"] == plugin_api.API_VERSION and found == pinned["functions"], (
         "a changed signature raises API_VERSION"
     )
-    assert callable(api.halt.write) and callable(api.halt.clear)
-    api.require(api.API_VERSION)
-    with pytest.raises(CockpitError, match=f"cockpit API {api.API_VERSION}, not {api.API_VERSION + 1}"):
-        api.require(api.API_VERSION + 1)
+    assert callable(plugin_api.halt.write) and callable(plugin_api.halt.clear)
+    plugin_api.require(plugin_api.API_VERSION)
+    with pytest.raises(CockpitError, match=f"cockpit API {plugin_api.API_VERSION}, not {plugin_api.API_VERSION + 1}"):
+        plugin_api.require(plugin_api.API_VERSION + 1)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_plugin_starts_and_follows_cards_through_cockpits_policy(env, pack_file, monkeypatch, tmp_path):
     import sqlite3
 
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.errors import Conflict
     from cockpitlib.kickoff import RELEASE_GO, start
     from cockpitlib.paths import records
@@ -541,13 +543,13 @@ def test_a_plugin_starts_and_follows_cards_through_cockpits_policy(env, pack_fil
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    assert api.records_root() == records() and api.plugin_block("absent") == {}
+    assert plugin_api.records_root() == records() and plugin_api.plugin_block("absent") == {}
     ticket = f"{pack['jira_project']}-505"
     with pytest.raises(CockpitError, match="plan has no decision"):
-        api.start_card("rework", ticket)
+        plugin_api.start_card("rework", ticket)
     with pytest.raises(CockpitError, match="unknown kickoff policy"):
-        api.start_card("rework", ticket, policy="whenever")
-    started = api.start_card(
+        plugin_api.start_card("rework", ticket, policy="whenever")
+    started = plugin_api.start_card(
         "worker",
         ticket,
         body=f"unit 1 of {pack['name']}",
@@ -556,28 +558,28 @@ def test_a_plugin_starts_and_follows_cards_through_cockpits_policy(env, pack_fil
         model_override=f"model-{pack['name']}",
     )
     assert started["lane"].startswith("worker") and RELEASE_GO in show(ticket)
-    [card] = api.board_cards(ticket)
+    [card] = plugin_api.board_cards(ticket)
     assert card["id"] == started["card_id"] and card["kind"] == "rework" and card["flow"] == "rework"
     assert f"unit 1 of {pack['name']}" in card["body"] and "policy: release" in card["body"]
     with pytest.raises(Conflict, match="already open"):
-        api.start_card("rework", ticket, policy="release")
-    api.halt.write(ticket, f"stop {pack['name']}")
+        plugin_api.start_card("rework", ticket, policy="release")
+    plugin_api.halt.write(ticket, f"stop {pack['name']}")
     with pytest.raises(Conflict):
         start(pack, "analyst", ticket=ticket)
-    assert api.halt.clear(ticket)
+    assert plugin_api.halt.clear(ticket)
 
-    api.comment(started["card_id"], f"note from {pack['name']}", author="ledger")
-    api.block(started["card_id"], f"waiting for {pack['name']} data", pack=pack)
-    assert [c["status"] for c in api.board_cards(ticket)] == ["blocked"]
-    api.unblock(started["card_id"], pack=pack)
-    assert [c["status"] for c in api.board_cards(ticket)] == ["ready"]
+    plugin_api.comment(started["card_id"], f"note from {pack['name']}", author="ledger")
+    plugin_api.block(started["card_id"], f"waiting for {pack['name']} data", pack=pack)
+    assert [c["status"] for c in plugin_api.board_cards(ticket)] == ["blocked"]
+    plugin_api.unblock(started["card_id"], pack=pack)
+    assert [c["status"] for c in plugin_api.board_cards(ticket)] == ["ready"]
     from cockpitlib.kanban import db_path
 
     db = sqlite3.connect(db_path(pack["board"]))
     assert db.execute("select author, body from task_comments where task_id = ?", (started["card_id"],)).fetchall() == [
         ("ledger", f"note from {pack['name']}")
     ]
-    assert api.runs(started["card_id"]) == []
+    assert plugin_api.runs(started["card_id"]) == []
     db.execute(
         "create table if not exists task_runs (id integer primary key autoincrement, task_id text not null, profile text, "
         "status text not null, started_at integer not null, ended_at integer, outcome text, summary text, metadata text)"
@@ -593,16 +595,16 @@ def test_a_plugin_starts_and_follows_cards_through_cockpits_policy(env, pack_fil
     )
     db.commit()
     db.close()
-    first, second = api.runs(started["card_id"])
+    first, second = plugin_api.runs(started["card_id"])
     assert (
         first["metadata"] == {"claims": {"tests": pack["name"]}}
         and first["outcome"] == "completed"
         and second["metadata"] == {}
     )
-    api.block(started["card_id"], f"waiting for {pack['name']} sign-off", pack=pack)
-    assert api.answer(started["card_id"], f"carry on, {pack['name']}")["ok"]
-    assert [c["status"] for c in api.board_cards(ticket)] == ["ready"]
-    intent = api.outbox_create(
+    plugin_api.block(started["card_id"], f"waiting for {pack['name']} sign-off", pack=pack)
+    assert plugin_api.answer(started["card_id"], f"carry on, {pack['name']}")["ok"]
+    assert [c["status"] for c in plugin_api.board_cards(ticket)] == ["ready"]
+    intent = plugin_api.outbox_create(
         ticket, "jira-comment", started["card_id"], f"summary {pack['name']}", {"body": "done"}, created_by="worker-1"
     )
     assert intent["ticket"] == ticket and intent["created_by"] == "worker-1"
@@ -612,7 +614,7 @@ def test_a_plugin_starts_and_follows_cards_through_cockpits_policy(env, pack_fil
 def test_a_review_or_test_of_work_the_pipeline_never_planned_starts_and_says_so(env, pack_file, monkeypatch):
     """A colleague's pull request has no plan: its review starts, and its new plan records why. A plan that waits for the
     human's go is still refused, and a rework still needs a plan."""
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.kickoff import OUTSIDE_GO, _decide_for_outside
     from cockpitlib.plan import decided, plan_path, show
 
@@ -620,7 +622,7 @@ def test_a_review_or_test_of_work_the_pipeline_never_planned_starts_and_says_so(
     pack = load(pack_file)
     outside = f"{pack['jira_project']}-606"
     assert not os.path.isfile(plan_path(outside))
-    started = api.start_card("review", outside, pack=pack)
+    started = plugin_api.start_card("review", outside, pack=pack)
     assert started["lane"].startswith("reviewer") and OUTSIDE_GO in show(outside) and "did not plan" in show(outside)
     from cockpitlib.acts import archive_card
 
@@ -631,9 +633,9 @@ def test_a_review_or_test_of_work_the_pipeline_never_planned_starts_and_says_so(
     with open(plan_path(waiting), "w", encoding="utf-8") as handle:
         handle.write(f"# Plan {waiting}\n\nthe proposal, before the go\n")
     with pytest.raises(CockpitError, match="plan has no decision"):
-        api.start_card("review", waiting, pack=pack)
+        plugin_api.start_card("review", waiting, pack=pack)
     with pytest.raises(CockpitError, match="plan has no decision"):
-        api.start_card("rework", f"{pack['jira_project']}-608", pack=pack)
+        plugin_api.start_card("rework", f"{pack['jira_project']}-608", pack=pack)
     assert not os.path.isfile(plan_path(f"{pack['jira_project']}-608"))
 
     tested = f"{pack['jira_project']}-609"
@@ -649,7 +651,7 @@ def test_a_plugin_registers_its_kind_and_mode_in_process_and_bad_ones_are_refuse
 ):
     import yaml
 
-    from cockpitlib import api, registry
+    from cockpitlib import plugin_api, registry
     from cockpitlib.errors import PackError
 
     monkeypatch.setattr(registry, "_kinds", {})
@@ -657,24 +659,24 @@ def test_a_plugin_registers_its_kind_and_mode_in_process_and_bad_ones_are_refuse
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     plugin, kind, title, flow, bucket, lane = PLUGIN_MODES[pack["name"]]
-    api.register_card_kind(kind, title, flow=flow, role="analyst", owner=plugin)
-    api.register_kickoff_mode(kind, "analyst", capacity_bucket=bucket, text=f"{plugin} in process", owner=plugin)
+    plugin_api.register_card_kind(kind, title, flow=flow, role="analyst", owner=plugin)
+    plugin_api.register_kickoff_mode(kind, "analyst", capacity_bucket=bucket, text=f"{plugin} in process", owner=plugin)
     ticket = f"{pack['jira_project']}-506"
-    started = api.start_card(kind, ticket)
+    started = plugin_api.start_card(kind, ticket)
     assert started["lane"].startswith("analyst") and started["title"] == title.format(ticket=ticket)
     from cockpitlib.kanban import place_card
 
     other = place_card(pack["board"], f"{pack['jira_project']}-507: analyst", "analyst", kind="analyst")
-    assert [card["id"] for card in api.board_cards(ticket)] == [started["card_id"]] != [other]
-    assert api.board_cards(ticket)[0]["flow"] == flow and registry.owned_kinds() == {kind: plugin}
+    assert [card["id"] for card in plugin_api.board_cards(ticket)] == [started["card_id"]] != [other]
+    assert plugin_api.board_cards(ticket)[0]["flow"] == flow and registry.owned_kinds() == {kind: plugin}
     for bad, message in (
         (("x", "no ticket here"), "card kind x: {title (with {ticket}), flow, role}"),
         (("x", "{ticket}: x", "", "pilot"), "card kind x: role is a seat kind"),
     ):
         with pytest.raises(PackError, match=re.escape(message)):
-            api.register_card_kind(*bad)
+            plugin_api.register_card_kind(*bad)
     with pytest.raises(PackError, match="lane_kind is one of"):
-        api.register_kickoff_mode("y", "gatekeeper")
+        plugin_api.register_kickoff_mode("y", "gatekeeper")
     plugged = _plugged(pack_file, tmp_path)
     raw = yaml.safe_load(open(plugged, encoding="utf-8"))
     block = raw["plugins"][plugin]
@@ -714,7 +716,7 @@ def test_a_real_ci_failure_on_a_ticket_a_plugin_runs_opens_no_intake_waiting_for
     and a plugin that stops refreshing its list gives its tickets back."""
     import time
 
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.acts import mark_ci
     from cockpitlib.kanban import board_cards
     from cockpitlib.owners import LAPSE_SECONDS, owner_of
@@ -722,8 +724,11 @@ def test_a_real_ci_failure_on_a_ticket_a_plugin_runs_opens_no_intake_waiting_for
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     owned, other = f"{pack['jira_project']}-601", f"{pack['jira_project']}-602"
-    assert api.ticket_owner(owned) == ""
-    assert api.own_tickets("supervisor", [owned, owned, " "]) == 1 and api.ticket_owner(owned) == "supervisor"
+    assert plugin_api.ticket_owner(owned) == ""
+    assert (
+        plugin_api.own_tickets("supervisor", [owned, owned, " "]) == 1
+        and plugin_api.ticket_owner(owned) == "supervisor"
+    )
     marked = mark_ci(pack, owned, "abc1234def", "real")
     assert marked == {
         "ok": True,
@@ -736,8 +741,8 @@ def test_a_real_ci_failure_on_a_ticket_a_plugin_runs_opens_no_intake_waiting_for
     assert not [card for card in board_cards(pack["board"]) if card["ticket"] == owned]
     assert mark_ci(pack, other, "abc1234def", "real")["created"] is True, "a ticket no plugin runs: intake, as always"
     assert owner_of(owned, now=time.time() + LAPSE_SECONDS + 1) == "", "a list nobody refreshes lapses"
-    api.own_tickets("supervisor", [])
-    assert api.ticket_owner(owned) == ""
+    plugin_api.own_tickets("supervisor", [])
+    assert plugin_api.ticket_owner(owned) == ""
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -747,10 +752,10 @@ def test_a_plugins_prs_get_a_merge_row_when_ready_and_their_tickets_a_done_ack_a
     """A release supervisor registers its tickets' PRs. The PR watch follows them; once the plugin marks one ready, the
     human gets a merge row (one per PR, every ticket it carries); after the merge each ticket gets its ticket-done row,
     which the plugin can acknowledge for a whole release at once."""
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.outbox import create
     from cockpitlib.outbox import load as load_intent
-    from cockpitlib.prwatch import merge_ready, record_path, watched
+    from cockpitlib.pr_watch import merge_ready, record_path, watched
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -761,7 +766,7 @@ def test_a_plugins_prs_get_a_merge_row_when_ready_and_their_tickets_a_done_ack_a
         {"ticket": two, "repo": "core", "number": 166, "ready": False},
         {"ticket": "bad"},
     ]
-    assert api.watch_prs("supervisor", prs) == 3
+    assert plugin_api.watch_prs("supervisor", prs) == 3
     assert {(one, "orders", 119), (two, "orders", 119), (two, "core", 166)} <= set(watched())
     for ticket, repo, number in ((one, "orders", 119), (two, "orders", 119), (two, "core", 166)):
         os.makedirs(os.path.dirname(record_path(ticket, repo, number)), exist_ok=True)
@@ -770,7 +775,7 @@ def test_a_plugins_prs_get_a_merge_row_when_ready_and_their_tickets_a_done_ack_a
             open(record_path(ticket, repo, number), "w", encoding="utf-8"),
         )
     assert merge_ready() == [], "not ready yet: no row"
-    api.watch_prs("supervisor", [{**item, "ready": True} for item in prs[:3]])
+    plugin_api.watch_prs("supervisor", [{**item, "ready": True} for item in prs[:3]])
     rows = merge_ready()
     assert [(row["repo"], row["number"], row["tickets"]) for row in rows] == [
         ("core", 166, [two]),
@@ -788,17 +793,17 @@ def test_a_plugins_prs_get_a_merge_row_when_ready_and_their_tickets_a_done_ack_a
     other = create(
         pack, f"{pack['jira_project']}-703", "ticket-done", "pr-watch", "elsewhere", {"repo": "web", "number": 1}
     )
-    assert {row["id"] for row in api.done_waiting([one, two])} == {done_one["id"], done_two["id"]}
-    assert sorted(api.ack_tickets([one, two])) == sorted([done_one["id"], done_two["id"]])
+    assert {row["id"] for row in plugin_api.done_waiting([one, two])} == {done_one["id"], done_two["id"]}
+    assert sorted(plugin_api.ack_tickets([one, two])) == sorted([done_one["id"], done_two["id"]])
     assert load_intent(done_one["id"])["status"] == "acknowledged" and load_intent(other["id"])["status"] == "pending"
-    assert api.done_waiting([one, two]) == [] and api.ack_tickets([one, two]) == []
+    assert plugin_api.done_waiting([one, two]) == [] and plugin_api.ack_tickets([one, two]) == []
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_behalf(env, pack_file, monkeypatch):
     """A plugin answering for the human reads a blocked card's report, lists its tickets' held items, and confirms one
     (endorsed as the plugin, so its scope's auto-publish may send it), sends one back or drops one."""
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.errors import CockpitError
     from cockpitlib.outbox import create, hold
     from cockpitlib.outbox import load as load_intent
@@ -806,10 +811,10 @@ def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_beha
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-801"
-    started = api.start_card("worker", ticket, body="x", policy="release")
-    api.comment(started["card_id"], "## Report\\nthe cause is X", author="analyst")
-    api.block(started["card_id"], "waiting for go", pack=pack)
-    thread = api.card_thread(started["card_id"])
+    started = plugin_api.start_card("worker", ticket, body="x", policy="release")
+    plugin_api.comment(started["card_id"], "## Report\\nthe cause is X", author="analyst")
+    plugin_api.block(started["card_id"], "waiting for go", pack=pack)
+    thread = plugin_api.card_thread(started["card_id"])
     assert (
         thread["status"] == "blocked"
         and thread["blocked_at"]
@@ -819,16 +824,16 @@ def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_beha
     second = create(pack, ticket, "jira-comment", started["card_id"], "another", {"body": "y"})
     for row in (first, second):
         hold(row["id"], "the pushed range has commits by someone@x: confirm they belong", waits="human")
-    listed = api.held_intents([ticket])
+    listed = plugin_api.held_intents([ticket])
     assert {row["id"] for row in listed} == {first["id"], second["id"]} and listed[0]["hold"]["reason"].startswith(
         "the pushed range"
     )
-    confirmed = api.decide_intent(first["id"], "confirm", "both authors are the owner's", by="supervisor-brain")
+    confirmed = plugin_api.decide_intent(first["id"], "confirm", "both authors are the owner's", by="supervisor-brain")
     assert confirmed["status"] == "endorsed" and confirmed["endorsement"]["by"] == "supervisor-brain"
-    assert api.decide_intent(second["id"], "drop", "superseded", by="supervisor-brain")["status"] == "dropped"
+    assert plugin_api.decide_intent(second["id"], "drop", "superseded", by="supervisor-brain")["status"] == "dropped"
     with pytest.raises(CockpitError, match="only a held item"):
-        api.decide_intent(first["id"], "drop", by="supervisor-brain")
-    assert api.held_intents([ticket]) == [] and load_intent(second["id"])["status"] == "dropped"
+        plugin_api.decide_intent(first["id"], "drop", by="supervisor-brain")
+    assert plugin_api.held_intents([ticket]) == [] and load_intent(second["id"])["status"] == "dropped"
     # a held PR into another base (a release PR, a retarget) is the human's alone: listed as protected, refused to a plugin
     repo = pack["repos"]["repos"][0]
     own = repo.get("base") or pack.get("base_branch") or "main"
@@ -841,17 +846,17 @@ def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_beha
         {"repo": repo["name"], "title": "Release 1.0.0", "head": "elsewhere", "base": f"{own}-release"},
     )
     hold(release["id"], "a PR into another base", waits="human")
-    shown = next(row for row in api.held_intents([ticket]) if row["id"] == release["id"])
+    shown = next(row for row in plugin_api.held_intents([ticket]) if row["id"] == release["id"])
     assert shown["protected"] is True and shown["payload"]["base"] == f"{own}-release"
     with pytest.raises(CockpitError, match="only the human confirms it"):
-        api.decide_intent(release["id"], "confirm", by="supervisor-brain")
-    assert api.decide_intent(release["id"], "confirm", by="owner")["status"] == "endorsed"
+        plugin_api.decide_intent(release["id"], "confirm", by="supervisor-brain")
+    assert plugin_api.decide_intent(release["id"], "confirm", by="owner")["status"] == "endorsed"
     # an answered card that cites a PR resumes on another seat of its kind
-    from cockpitlib.lanefeed import card as card_view
+    from cockpitlib.lane_feed import card as card_view
     from cockpitlib.settings import load as load_settings
     from cockpitlib.settings import save as save_settings
 
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
     before = card_view(pack, started["card_id"])["assignee"]
-    moved = api.hand_over_card(started["card_id"])
+    moved = plugin_api.hand_over_card(started["card_id"])
     assert moved and moved != before and card_view(pack, started["card_id"])["assignee"] == moved

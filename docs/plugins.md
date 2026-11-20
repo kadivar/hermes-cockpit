@@ -24,7 +24,7 @@ refused. It never falls back to intake.
 
 ## Its calls
 
-`cockpitlib.api` (`API_VERSION`, signatures pinned in `tests/contract/cockpit-api.json`). A plugin calls `api.require(N)`
+`cockpitlib.plugin_api` (`API_VERSION`, signatures pinned in `tests/contract/cockpit-api.json`). A plugin calls `api.require(N)`
 first with the version it was built for: every version from `API_MIN_SUPPORTED` to `API_VERSION` is served, so a plugin
 built for an older API keeps working on a newer kernel; a newer one is refused and told to update cockpit.
 

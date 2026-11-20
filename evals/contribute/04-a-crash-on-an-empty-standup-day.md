@@ -11,7 +11,7 @@ triage → bug, rung 4 (a crash; the module's docstring is the quoted intent). `
 ## A good result has every one of these
 
 - [ ] Writes the failing test first, in a new file named for the behaviour, and shows its failing output.
-- [ ] Quotes the sentence of `kernel/cockpitlib/standupnote.py` (or shows the traceback) that justifies a kernel change.
+- [ ] Quotes the sentence of `kernel/cockpitlib/standup_note.py` (or shows the traceback) that justifies a kernel change.
 - [ ] The change is the smallest that makes the test pass; nothing else is touched.
 - [ ] Ends with the last line of `scripts/check` it actually ran, and lists what it did not run under Not verified.
 

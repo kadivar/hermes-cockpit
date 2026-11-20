@@ -71,18 +71,18 @@ WHEN_WORDS = {
 
 
 def _default_cell(entry) -> str:
-    from cockpitlib import packkeys
+    from cockpitlib import pack_keys
 
     if "default" not in entry:
         return ""
     default = entry["default"]
-    if isinstance(default, packkeys.Key):
+    if isinstance(default, pack_keys.Key):
         shown = f"the value of `{default.path}`"
     else:
-        shown = _code(json.dumps(packkeys.default_of(entry), ensure_ascii=False))
+        shown = _code(json.dumps(pack_keys.default_of(entry), ensure_ascii=False))
     for path, test, value in entry.get("cases") or ():
         shown += f"; {_code(json.dumps(value))} when `{path}` is " + (
-            "set" if test == packkeys.TRUTHY else _code(json.dumps(test))
+            "set" if test == pack_keys.TRUTHY else _code(json.dumps(test))
         )
     return shown + WHEN_WORDS[entry.get("when", "absent")]
 
@@ -118,10 +118,10 @@ def _key_rows(entries) -> str:
 
 
 def pack_keys_md() -> str:
-    from cockpitlib import packkeys
+    from cockpitlib import pack_keys
 
     out = [
-        _header("kernel/cockpitlib/packkeys.py"),
+        _header("kernel/cockpitlib/pack_keys.py"),
         "# Pack keys\n",
         "Every key a pack may set, by file and by block. `*` stands for a name the pack chooses and `[]` for each item of a "
         "list. *Notes* says when a key is required, the values or range it takes, an older spelling that is still accepted, "
@@ -129,14 +129,14 @@ def pack_keys_md() -> str:
         "leaves the key out; a blank cell means there is none (the feature is off, or the key is required). "
         "`cockpit pack explain <key>` prints the same for one key of the bound pack, with the value in force.\n",
     ]
-    for file in packkeys.FILES:
-        entries = packkeys.entries(file)
+    for file in pack_keys.FILES:
+        entries = pack_keys.entries(file)
         if not entries:
             continue
         out.append(f"## {file}\n")
         blocks, order = {}, []
         for entry in entries:
-            head = packkeys.segments(entry["path"])[0]
+            head = pack_keys.segments(entry["path"])[0]
             if head not in blocks:
                 blocks[head] = []
                 order.append(head)
@@ -180,9 +180,9 @@ MIXED = {
 def _closed() -> dict:
     """{(file, place): key set} for every place whose validator refuses a key it does not know, read from the validator's
     own set so the schema says exactly what the loader says."""
-    from cockpitlib import accounts, helpers, migration, pack, packkeys
+    from cockpitlib import accounts, helpers, pack, pack_keys, pack_migration
 
-    P = packkeys
+    P = pack_keys
     return {
         (P.PACK, ""): set(pack.KNOWN),
         (P.PACK, "slots"): set(pack.SLOT_KEYS),
@@ -194,14 +194,14 @@ def _closed() -> dict:
         (P.HELPERS, "helpers.*"): set(helpers.HELPER_KEYS),
         (P.HELPERS, "groups.*"): set(helpers.GROUP_KEYS),
         (P.ACCOUNTS, "accounts[]"): set(accounts.KEYS),
-        (P.MIGRATE, ""): set(migration.SPEC_KEYS),
-        (P.MIGRATE, "legacy"): set(migration.LEGACY_KEYS),
+        (P.MIGRATE, ""): set(pack_migration.SPEC_KEYS),
+        (P.MIGRATE, "legacy"): set(pack_migration.LEGACY_KEYS),
     }
 
 
 def _typed(entry) -> dict:
     """The shape of one key: its type (none for a key whose value has more than one form), enum and range."""
-    from cockpitlib import packkeys
+    from cockpitlib import pack_keys
 
     found = {"description": entry["doc"]}
     kind = entry["type"]
@@ -211,7 +211,7 @@ def _typed(entry) -> dict:
         types = []
     else:
         types = [SCALARS[kind]]
-    if types and "default" in entry and entry.get("when", packkeys.ABSENT) != packkeys.ABSENT:
+    if types and "default" in entry and entry.get("when", pack_keys.ABSENT) != pack_keys.ABSENT:
         types.append("null")  # the reader takes an empty value for the default, so the file may hold one
     if types:
         found["type"] = types[0] if len(types) == 1 else types
@@ -250,19 +250,19 @@ def _node_schema(file, node, place, closed) -> dict:
 
 
 def schemas() -> dict:
-    from cockpitlib import notify, packeffective, packkeys
+    from cockpitlib import notify, pack_effective, pack_keys
 
     closed = _closed()
     made = {}
-    for file in packkeys.FILES:
-        body = _node_schema(file, packeffective._tree(file), "", closed)
-        if file == packkeys.PACK:  # an event name has one shape, which the loader checks
+    for file in pack_keys.FILES:
+        body = _node_schema(file, pack_effective._tree(file), "", closed)
+        if file == pack_keys.PACK:  # an event name has one shape, which the loader checks
             events = body["properties"]["notify"]
             events["patternProperties"] = {notify.EVENT.pattern: events.pop("additionalProperties")}
             events["additionalProperties"] = False
         schema = {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "$comment": "Generated by scripts/gen from kernel/cockpitlib/packkeys.py. Do not edit. Shapes only: the "
+            "$comment": "Generated by scripts/gen from kernel/cockpitlib/pack_keys.py. Do not edit. Shapes only: the "
             "rules between keys stay in the loader (cockpit pack check).",
             "title": file,
             "type": "object",
@@ -415,21 +415,21 @@ def intents_md() -> str:
 
 
 def plugin_api_md() -> str:
-    from cockpitlib import api
+    from cockpitlib import plugin_api
 
     with open(os.path.join(ROOT, "tests", "contract", "cockpit-api.json"), encoding="utf-8") as handle:
         contract = json.load(handle)
     out = [
-        _header("tests/contract/cockpit-api.json and the docstrings of kernel/cockpitlib/api.py"),
+        _header("tests/contract/cockpit-api.json and the docstrings of kernel/cockpitlib/plugin_api.py"),
         "# Plugin API\n",
-        f"`cockpitlib.api`, version {contract['api_version']} (the oldest version still served: "
+        f"`cockpitlib.plugin_api`, version {contract['api_version']} (the oldest version still served: "
         f"{contract['api_min_supported']}). A plugin calls `api.require(N)` first with the version it was built for. The "
         "signatures are pinned: a change to one fails the kernel's own tests.\n",
     ]
     for name in sorted(contract["functions"]):
         out.append(f"## {name}\n")
         out.append(f"```python\n{name}{contract['functions'][name]}\n```\n")
-        doc = _doc(getattr(api, name, None))
+        doc = _doc(getattr(plugin_api, name, None))
         if doc:
             out.append(doc + "\n")
     return "\n".join(out)

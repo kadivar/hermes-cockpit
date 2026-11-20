@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from cockpitlib import egress, gates, gitpush, worktree
+from cockpitlib import egress, git_push, repo_gates, worktree
 from cockpitlib.cli import cmd_worktree
 from cockpitlib.kanban import place_card
 from cockpitlib.ops import worktree_add
@@ -91,13 +91,13 @@ def test_the_list_the_status_and_the_checkout_every_reader_uses(shaped):
     assert worktree.list_worktrees("NORTH-7004") == [made] and worktree.list_worktrees() == [made]
     assert worktree.ticket_checkouts("NORTH-7004", pack) == [made]
     assert worktree._checkout("NORTH-7004", "site", pack) == made and worktree._checkout("NORTH-7004", "site") == made
-    assert gitpush.checkout(pack, "NORTH-7004", "site") == made
-    assert gitpush.checkout(pack, "NORTH-7004", "ledger") == str(
+    assert git_push.checkout(pack, "NORTH-7004", "site") == made
+    assert git_push.checkout(pack, "NORTH-7004", "ledger") == str(
         repos / "ledger"
     )  # no worktree: the repo's own checkout
     head = _git(made, "rev-parse", "HEAD")
     assert worktree.head_of("NORTH-7004", "site", pack) == head and worktree.head_of("NORTH-7004", "ledger", pack) == ""
-    assert gitpush._worktree_facts(pack, "NORTH-7004", "site", "") == ("dev/NORTH-7004", head)
+    assert git_push._worktree_facts(pack, "NORTH-7004", "site", "") == ("dev/NORTH-7004", head)
     assert worktree.worktree_status("NORTH-7004", pack) == [
         {"repo": "site", "dir": made, "branch": "dev/NORTH-7004", "unpushed": 0, "dirty": 0}
     ]
@@ -127,8 +127,8 @@ def test_the_gate_runs_in_the_worktree(shaped):
     pack, wt, _repos = shaped["pack"], shaped["wt"], shaped["repos"]
     worktree_add(pack, "NORTH-7005", "site")
     by_name = {repo["name"]: repo for repo in pack["repos"]["repos"]}
-    assert gates._gate_folder(pack, by_name["site"], "NORTH-7005") == str(wt / "NORTH-7005" / "site")
-    assert os.path.realpath(gates._gate_folder(pack, by_name["ledger"], "NORTH-7005")) == os.path.realpath(
+    assert repo_gates._gate_folder(pack, by_name["site"], "NORTH-7005") == str(wt / "NORTH-7005" / "site")
+    assert os.path.realpath(repo_gates._gate_folder(pack, by_name["ledger"], "NORTH-7005")) == os.path.realpath(
         shaped["workspace"]
     )
 
@@ -202,9 +202,9 @@ def test_a_release_unit_on_feature_ticket_cut_from_a_release_branch_lives_in_its
         and _git(source, "rev-parse", "HEAD") != head
     )
     assert worktree._checkout("NORTH-7007", "site", pack) == str(made) == worktree._checkout("NORTH-7007", "site")
-    assert gitpush.checkout(pack, "NORTH-7007", "site") == str(made)
+    assert git_push.checkout(pack, "NORTH-7007", "site") == str(made)
     assert worktree.head_of("NORTH-7007", "site", pack) == head
-    assert gitpush._worktree_facts(pack, "NORTH-7007", "site", "") == ("feature/NORTH-7007", head)
+    assert git_push._worktree_facts(pack, "NORTH-7007", "site", "") == ("feature/NORTH-7007", head)
     from cockpitlib.diffs import checkout_of
 
     assert checkout_of("NORTH-7007", "site", pack) == str(made)
@@ -218,7 +218,7 @@ def test_a_release_unit_on_feature_ticket_cut_from_a_release_branch_lives_in_its
         "repo": "site",
     }  # its only checkout
     by_name = {repo["name"]: repo for repo in pack["repos"]["repos"]}
-    assert gates._gate_folder(pack, by_name["site"], "NORTH-7007") == str(made)
+    assert repo_gates._gate_folder(pack, by_name["site"], "NORTH-7007") == str(made)
     card = place_card(
         pack["board"],
         "NORTH-7007: work",

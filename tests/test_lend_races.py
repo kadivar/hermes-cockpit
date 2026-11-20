@@ -31,7 +31,7 @@ def _approve(monkeypatch, tmp_path, during_place=None, answer=None):
             during_place()
         return "item-1"
 
-    monkeypatch.setattr("cockpitlib.lanevault.place", place)
+    monkeypatch.setattr("cockpitlib.lane_vault.place", place)
     monkeypatch.setattr("cockpitlib.acts.answer_card", answer or (lambda pack, card, text: None))
     return lend.approve("t_card", "tester-3", 1, {"board": "acme"})
 

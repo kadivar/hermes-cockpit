@@ -582,7 +582,7 @@ def release(slot: int, pack, provider) -> str:
         return f"slot {slot} is free"
     if lock_busy(slot):
         raise CockpitError(f"slot {slot}: a bring-up holds it; release it when that ends")
-    from .browsercard import RUNNING
+    from .browser_card import RUNNING
     from .kanban import board_cards
 
     board = str((pack or {}).get("board") or "")

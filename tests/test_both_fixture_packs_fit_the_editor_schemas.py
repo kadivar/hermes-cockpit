@@ -10,7 +10,7 @@ import jsonschema
 import pytest
 import yaml
 
-from cockpitlib import packkeys
+from cockpitlib import pack_keys
 from cockpitlib.accounts import manifest_path
 from cockpitlib.pack import load
 
@@ -29,20 +29,20 @@ def _files(pack) -> dict:
     """{registry file name: path} of the files this pack has."""
     beside = lambda name: os.path.join(pack["_dir"], name)
     found = {
-        packkeys.PACK: pack["_path"],
-        packkeys.REPOS: beside("repos.yaml"),
-        packkeys.SKILLS: beside("skills.yaml"),
-        packkeys.EGRESS: beside("egress.yaml"),
-        packkeys.STAGING: beside("staging.yaml"),
-        packkeys.MIGRATE: beside("migrate.yaml"),
-        packkeys.ACCOUNTS: manifest_path(pack),
+        pack_keys.PACK: pack["_path"],
+        pack_keys.REPOS: beside("repos.yaml"),
+        pack_keys.SKILLS: beside("skills.yaml"),
+        pack_keys.EGRESS: beside("egress.yaml"),
+        pack_keys.STAGING: beside("staging.yaml"),
+        pack_keys.MIGRATE: beside("migrate.yaml"),
+        pack_keys.ACCOUNTS: manifest_path(pack),
     }
     if isinstance(pack.get("helpers"), str):
-        found[packkeys.HELPERS] = beside(pack["helpers"])
+        found[pack_keys.HELPERS] = beside(pack["helpers"])
     return {name: path for name, path in found.items() if path and os.path.isfile(path)}
 
 
-@pytest.mark.parametrize("file", packkeys.FILES)
+@pytest.mark.parametrize("file", pack_keys.FILES)
 def test_each_schema_is_a_valid_schema(file):
     jsonschema.Draft202012Validator.check_schema(_schema(file))
 
@@ -51,7 +51,7 @@ def test_each_schema_is_a_valid_schema(file):
 def test_every_file_of_a_pack_that_loads_fits_its_schema(pack_file):
     pack = load(pack_file)
     files = _files(pack)
-    assert {packkeys.PACK, packkeys.REPOS, packkeys.SKILLS, packkeys.EGRESS} <= set(files)
+    assert {pack_keys.PACK, pack_keys.REPOS, pack_keys.SKILLS, pack_keys.EGRESS} <= set(files)
     for name, path in files.items():
         with open(path, encoding="utf-8") as handle:
             data = yaml.safe_load(handle)
@@ -68,14 +68,14 @@ def test_between_them_the_fixture_packs_exercise_every_schema():
     seen = set()
     for pack_file in PACKS:
         seen |= set(_files(load(pack_file)))
-    assert seen == set(packkeys.FILES)
+    assert seen == set(pack_keys.FILES)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_key_the_loader_refuses_is_refused_by_the_schema(pack_file):
     with open(pack_file, encoding="utf-8") as handle:
         data = yaml.safe_load(handle)
-    validator = jsonschema.Draft202012Validator(_schema(packkeys.PACK))
+    validator = jsonschema.Draft202012Validator(_schema(pack_keys.PACK))
     assert not list(validator.iter_errors(data))
     assert any("no_such_key" in error.message for error in validator.iter_errors({**data, "no_such_key": 1}))
     assert any(
@@ -88,7 +88,7 @@ def test_a_key_the_loader_refuses_is_refused_by_the_schema(pack_file):
 def test_a_wrong_type_a_range_and_a_missing_required_key_are_named(pack_file):
     with open(pack_file, encoding="utf-8") as handle:
         data = yaml.safe_load(handle)
-    validator = jsonschema.Draft202012Validator(_schema(packkeys.PACK))
+    validator = jsonschema.Draft202012Validator(_schema(pack_keys.PACK))
     assert list(validator.iter_errors({**data, "name": 7}))
     assert list(validator.iter_errors({**data, "seats": {**data["seats"], "intake": 99}}))
     assert list(validator.iter_errors({**data, "runtime": "elsewhere"}))

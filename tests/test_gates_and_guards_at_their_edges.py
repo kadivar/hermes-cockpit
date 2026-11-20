@@ -34,7 +34,7 @@ def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -278,7 +278,7 @@ def test_a_quoted_operator_is_data_and_an_inner_shell_line_is_read(env, pack_fil
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_plan_gate_opens_only_on_the_human_s_go_after_the_plan(env, pack_file, monkeypatch):
-    from cockpitlib import advise, plangate
+    from cockpitlib import advise, plan_gate
     from cockpitlib.kanban import place_card
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -298,17 +298,17 @@ def test_the_plan_gate_opens_only_on_the_human_s_go_after_the_plan(env, pack_fil
             "query": "",
         },
     )
-    assert plangate.waits(pack, card)
+    assert plan_gate.waits(pack, card)
     _comment(pack["board"], card, "worker-1", "Human: go")  # a lane writing the human's words
-    assert plangate.waits(pack, card)
+    assert plan_gate.waits(pack, card)
     _comment(pack["board"], card, "human", "Human: go with changes: keep the endpoint name")
-    assert plangate.waits(pack, card) == ""
+    assert plan_gate.waits(pack, card) == ""
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_an_in_tool_advisor_line_recorded_after_the_go_does_not_hold_the_plan(env, pack_file, monkeypatch):
     """A cockpit-only pack's advisor runs in the coding tool; its C0 line may be recorded (`advise --said`) after the human answered the plan."""
-    from cockpitlib import advise, plangate
+    from cockpitlib import advise, plan_gate
     from cockpitlib.kanban import BoardWrites, place_card
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -330,18 +330,18 @@ def test_an_in_tool_advisor_line_recorded_after_the_go_does_not_hold_the_plan(en
             "query": "",
         },
     )
-    assert plangate.waits(pack, card) == ""
+    assert plan_gate.waits(pack, card) == ""
     worded = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready", body="Plan gate: human\n")
     writes = BoardWrites(pack["board"])
     writes.block(worded, "C0 DEVIATES from the outline: ok?")  # a block that names C0 is the plan's stop too
     writes.flush()
     _comment(pack["board"], worded, "human", "Human: go")
-    assert plangate.waits(pack, worded) == ""
+    assert plan_gate.waits(pack, worded) == ""
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_an_outside_review_s_go_never_starts_a_rework(env, pack_file, monkeypatch):
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.acts import archive_card
     from cockpitlib.kickoff import OUTSIDE_GO
     from cockpitlib.plan import show
@@ -349,21 +349,21 @@ def test_an_outside_review_s_go_never_starts_a_rework(env, pack_file, monkeypatc
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-902"
-    started = api.start_card("review", ticket, pack=pack)
+    started = plugin_api.start_card("review", ticket, pack=pack)
     assert OUTSIDE_GO in show(ticket)
     archive_card(pack, started["card_id"])
     with pytest.raises(CockpitError, match="plan has no decision: the plan was recorded for outside work"):
-        api.start_card("rework", ticket, pack=pack)
+        plugin_api.start_card("rework", ticket, pack=pack)
     from cockpitlib.plan import init
 
     init(ticket, "the intake proposal", "go")  # the human's go on an intake plan replaces the outside go
     assert OUTSIDE_GO not in show(ticket)
-    assert api.start_card("rework", ticket, pack=pack)["card_id"]
+    assert plugin_api.start_card("rework", ticket, pack=pack)["card_id"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_re_review_that_starts_no_card_keeps_the_human_s_review(bare, pack_file, monkeypatch):
-    from cockpitlib import outbox, prwatch
+    from cockpitlib import outbox, pr_watch
     from cockpitlib.intents import load as load_intent
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -378,7 +378,7 @@ def test_a_re_review_that_starts_no_card_keeps_the_human_s_review(bare, pack_fil
         "head_sha": "b" * 40,
         "url": "",
     }
-    prwatch._write(prwatch.record_path(ticket, "api", 8), record)
+    pr_watch._write(pr_watch.record_path(ticket, "api", 8), record)
     review = outbox.create(
         pack,
         ticket,
@@ -387,7 +387,7 @@ def test_a_re_review_that_starts_no_card_keeps_the_human_s_review(bare, pack_fil
         "my review",
         {"repo": "api", "number": 8, "sha": "a" * 40, "event": "COMMENT", "body": "x"},
     )
-    answer = prwatch.request_rereview(pack, ticket, "api", 8, supersede=review["id"])
+    answer = pr_watch.request_rereview(pack, ticket, "api", 8, supersede=review["id"])
     assert answer["ok"] is False and answer["dropped"] == [] and "no review of mine" in answer["out"]
     assert load_intent(review["id"])["status"] != "dropped"
 
@@ -412,7 +412,7 @@ def test_the_bump_guard_reads_the_batch_as_the_sequence_does(env, pack_file):
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_pack_writes_its_own_re_review_job(env, pack_file, monkeypatch, tmp_path):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
 
     path = _copy_pack(
         pack_file,
@@ -424,7 +424,7 @@ def test_a_pack_writes_its_own_re_review_job(env, pack_file, monkeypatch, tmp_pa
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
     ticket = f"{pack['jira_project']}-904"
-    record = prwatch.normal(
+    record = pr_watch.normal(
         {
             "ticket": ticket,
             "repo": "api",
@@ -437,12 +437,12 @@ def test_a_pack_writes_its_own_re_review_job(env, pack_file, monkeypatch, tmp_pa
             "head": "work/x",
         }
     )
-    card = prwatch._rereview(pack, record, time.time(), force=True)
+    card = pr_watch._rereview(pack, record, time.time(), force=True)
     from cockpitlib.kanban import board_cards
 
     body = next(item for item in board_cards(pack["board"]) if item["id"] == card)["body"]
     assert "Load `local-review`; diff ddddddddd..ccccccccc on api#9" in body and "pr-review" not in body
-    assert "Load skill `pr-review`" in prwatch.REREVIEW_JOB
+    assert "Load skill `pr-review`" in pr_watch.REREVIEW_JOB
     with pytest.raises(PackError, match="rereview_job"):
         load(
             _copy_pack(
@@ -509,12 +509,12 @@ def test_a_denied_privileged_login_does_not_come_back_until_the_lane_asks_again(
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_test_run_go_counts_the_screenshot_waiver_and_never_a_lane_s_word(bare, pack_file, monkeypatch):
-    from cockpitlib import testflow
+    from cockpitlib import test_flow
 
-    assert testflow.HUMAN_GO.match("Human: go without screenshots") and testflow.HUMAN_GO.match("go")
+    assert test_flow.HUMAN_GO.match("Human: go without screenshots") and test_flow.HUMAN_GO.match("go")
     # the Inbox button's own words (desktop/src/views/inbox.js)
-    assert testflow.HUMAN_GO.match("Human: go without screenshots: the text evidence is accepted for this run")
-    assert not testflow.HUMAN_GO.match("Human: gone")
+    assert test_flow.HUMAN_GO.match("Human: go without screenshots: the text evidence is accepted for this run")
+    assert not test_flow.HUMAN_GO.match("Human: gone")
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -601,7 +601,7 @@ def test_a_pack_ask_is_checked_at_load_and_a_slow_command_is_an_answer(env, pack
             )
         )
     monkeypatch.setattr(
-        "cockpitlib.skilllog.card_of",
+        "cockpitlib.skill_log.card_of",
         lambda _b, _c: {"status": "blocked", "assignee": "worker-1", "title": "T-1: work"},
     )
     monkeypatch.setattr("cockpitlib.kanban.block_reason", lambda _c, _i: "DEPLOY please")
@@ -620,28 +620,28 @@ def test_a_pack_ask_is_checked_at_load_and_a_slow_command_is_an_answer(env, pack
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_ci_retries_a_failed_notify_and_an_answered_attempt_is_handled(env, pack_file, monkeypatch):
-    from cockpitlib import ciwatch
+    from cockpitlib import ci_watch
 
     monkeypatch.setattr("cockpitlib.notify.notify", lambda *a, **k: {"ok": False, "out": "slack down"})
-    assert ciwatch._announce({}, "T-1", "a" * 40, "failed") is False
+    assert ci_watch._announce({}, "T-1", "a" * 40, "failed") is False
     monkeypatch.setattr("cockpitlib.notify.notify", lambda *a, **k: {"ok": True, "out": "sent"})
-    assert ciwatch._announce({}, "T-1", "a" * 40, "failed") is True
+    assert ci_watch._announce({}, "T-1", "a" * 40, "failed") is True
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-909"
     # no card could be made (a halted ticket): the failure stays the human's row
-    ciwatch._write(
-        ciwatch.record_path(ticket, "api", "b" * 40), {"state": "failed", "cards": {"1-1": ""}, "sha": "b" * 40}
+    ci_watch._write(
+        ci_watch.record_path(ticket, "api", "b" * 40), {"state": "failed", "cards": {"1-1": ""}, "sha": "b" * 40}
     )
-    assert ciwatch.state_for(ticket, "api", "b" * 40, pack)["handled"] is False
+    assert ci_watch.state_for(ticket, "api", "b" * 40, pack)["handled"] is False
     from boards import put_card
 
     finished = put_card(
         pack["board"], f"{ticket}: ci", "analyst-1", "done"
     )  # an earlier diagnosis whose verdict stands
-    ciwatch._write(
-        ciwatch.record_path(ticket, "api", "c" * 40), {"state": "failed", "cards": {"2-2": finished}, "sha": "c" * 40}
+    ci_watch._write(
+        ci_watch.record_path(ticket, "api", "c" * 40), {"state": "failed", "cards": {"2-2": finished}, "sha": "c" * 40}
     )
-    assert ciwatch.state_for(ticket, "api", "c" * 40, pack)["handled"] is True
+    assert ci_watch.state_for(ticket, "api", "c" * 40, pack)["handled"] is True
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -662,7 +662,7 @@ def test_an_upload_names_a_ticket_never_a_path_and_keeps_both_files_of_one_name(
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_pack_keeps_demo_logins_to_its_own_origins(bare, pack_file, tmp_path):
-    from dashboard.cockpit.routes import _login_origins
+    from dashboard.cockpit.routes.pages import _login_origins
 
     origins = {"app": "http://app.local", "api": "https://api.stg", "portal": "https://portal.stg"}
     assert _login_origins(origins) == ["http://app.local", "https://api.stg", "https://portal.stg"]
@@ -676,14 +676,14 @@ def test_a_pack_keeps_demo_logins_to_its_own_origins(bare, pack_file, tmp_path):
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_ticket_owed_its_done_row_is_asked_again_and_never_gets_a_second_row(bare, pack_file, monkeypatch):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
     from cockpitlib.paths import watch_dir
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-911"
-    prwatch._write(
-        prwatch.record_path(ticket, "api", 12),
+    pr_watch._write(
+        pr_watch.record_path(ticket, "api", 12),
         {
             "ticket": ticket,
             "repo": "api",
@@ -694,23 +694,23 @@ def test_a_ticket_owed_its_done_row_is_asked_again_and_never_gets_a_second_row(b
             "head": "work/x",
         },
     )
-    assert prwatch._owes_done(ticket) is True
+    assert pr_watch._owes_done(ticket) is True
     waiting = [
         {"type": "ticket-done", "status": "pending", "payload": {"numbers": ["11"]}}
     ]  # a row waiting for the ack
-    monkeypatch.setattr(prwatch, "all_intents", lambda *a: waiting)
-    assert prwatch._owes_done(ticket) is False  # it covers what is merged now: no second row
-    monkeypatch.setattr(prwatch, "all_intents", lambda *a: [])
-    monkeypatch.setattr(prwatch, "watched", lambda: [])
-    monkeypatch.setattr(prwatch, "discover", lambda _p, _f: [])
+    monkeypatch.setattr(pr_watch, "all_intents", lambda *a: waiting)
+    assert pr_watch._owes_done(ticket) is False  # it covers what is merged now: no second row
+    monkeypatch.setattr(pr_watch, "all_intents", lambda *a: [])
+    monkeypatch.setattr(pr_watch, "watched", lambda: [])
+    monkeypatch.setattr(pr_watch, "discover", lambda _p, _f: [])
     monkeypatch.setattr("cockpitlib.publish.forge_for", lambda _p: None)
     asked = []
-    monkeypatch.setattr(prwatch, "_ticket_done", lambda _p, t: asked.append(t) or "")
+    monkeypatch.setattr(pr_watch, "_ticket_done", lambda _p, t: asked.append(t) or "")
     owed = os.path.join(watch_dir(), "ticket-done-owed.json")
-    prwatch._write(owed, {"tickets": [ticket]})
+    pr_watch._write(owed, {"tickets": [ticket]})
     stamp = os.path.getmtime(owed)
     time.sleep(0.01)
-    prwatch.watch(pack)
+    pr_watch.watch(pack)
     assert asked == [ticket] and os.path.getmtime(owed) == stamp  # asked again; an unchanged list is not rewritten
 
 
@@ -718,13 +718,13 @@ def test_a_ticket_owed_its_done_row_is_asked_again_and_never_gets_a_second_row(b
 def test_discovery_finds_a_hand_opened_pr_unless_its_branch_is_known_or_the_ack_came_after_the_push(
     env, pack_file, monkeypatch
 ):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = {**load(pack_file), "forge": {"discover_prs": True}}
     ticket = f"{pack['jira_project']}-913"
-    prwatch._write(
-        prwatch.record_path(ticket, "api", 40), {"ticket": ticket, "repo": "api", "number": 40, "head": "work/one"}
+    pr_watch._write(
+        pr_watch.record_path(ticket, "api", 40), {"ticket": ticket, "repo": "api", "number": 40, "head": "work/one"}
     )
     push = lambda branch, at: {
         "ticket": ticket,
@@ -743,20 +743,20 @@ def test_discovery_finds_a_hand_opened_pr_unless_its_branch_is_known_or_the_ack_
             return [{"number": 41 if "work/two" in path else 40, "html_url": "u"}]
 
     intents = [ack, push("work/one", "2026-10-21T10:00:00Z"), push("work/two", "2026-10-21T11:00:00Z")]
-    monkeypatch.setattr(prwatch, "all_intents", lambda *a: intents)
-    assert prwatch.discover(pack, Forge()) == [
+    monkeypatch.setattr(pr_watch, "all_intents", lambda *a: intents)
+    assert pr_watch.discover(pack, Forge()) == [
         (ticket, "api", 41)
     ]  # a second branch of the repo; the push came after the ack
     intents[0] = {**ack, "created_at": "2026-10-22T10:00:00Z"}
-    os.remove(prwatch.record_path(ticket, "api", 41))
-    assert prwatch.discover(pack, Forge()) == []  # acknowledged after that push: its lifecycle is over
+    os.remove(pr_watch.record_path(ticket, "api", 41))
+    assert pr_watch.discover(pack, Forge()) == []  # acknowledged after that push: its lifecycle is over
     intents[0] = ack
-    prwatch._write(
-        prwatch.record_path(ticket, "api", 40),
+    pr_watch._write(
+        pr_watch.record_path(ticket, "api", 40),
         {"ticket": ticket, "repo": "api", "number": 40, "head": "work/one", "state": "merged"},
     )
     Forge.get = lambda self, path: [{"number": 42 if "work/one" in path else 41, "html_url": "u"}]
-    assert sorted(prwatch.discover(pack, Forge())) == [
+    assert sorted(pr_watch.discover(pack, Forge())) == [
         (ticket, "api", 41),
         (ticket, "api", 42),
     ]  # a merged record: a new PR

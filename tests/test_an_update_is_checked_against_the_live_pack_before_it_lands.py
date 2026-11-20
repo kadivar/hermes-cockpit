@@ -12,9 +12,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from cockpitlib import selfupdate
+from cockpitlib import self_update
 from cockpitlib.errors import CockpitError
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 
 
 def _beside(name):
@@ -42,15 +42,15 @@ def made(tmp_path, monkeypatch):
     found = install(tmp_path)
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", found["plugin"])
     monkeypatch.setenv("PREFLIGHT_LOG", str(tmp_path / "preflight.log"))
-    monkeypatch.setattr(selfupdate, "_record_hermes_revision", lambda name, revision: "")
+    monkeypatch.setattr(self_update, "_record_hermes_revision", lambda name, revision: "")
     folders = []
-    real = selfupdate._scratch
+    real = self_update._scratch
 
     def scratch():
         folders.append(real())
         return folders[-1]
 
-    monkeypatch.setattr(selfupdate, "_scratch", scratch)
+    monkeypatch.setattr(self_update, "_scratch", scratch)
 
     def log():
         path = tmp_path / "preflight.log"
@@ -72,21 +72,21 @@ def _client():
 def test_a_commit_the_live_pack_does_not_load_under_is_refused_and_the_checkout_stays(env, made):
     made["commit"]("breaks the pack", {"PACK-CHECK-FAILS": "PackError: unknown key shiny_new_thing\n"})
     with pytest.raises(CockpitError) as refused:
-        selfupdate.apply(made["plugin"], restart=False)
+        self_update.apply(made["plugin"], restart=False)
     said = str(refused.value)
     assert said.startswith("update refused: the live pack (") and said.endswith(
         "stops every lane: PackError: unknown key shiny_new_thing"
     )
     assert _head(made) == made["first"] and not git(made["plugin"], "status", "--porcelain")
     assert len(made["folders"]) == 1 and not os.path.exists(made["folders"][0]), "the exported tree is removed"
-    assert selfupdate._read_check().get("previous") is None
+    assert self_update._read_check().get("previous") is None
     # the page's button meets the same refusal
     answer = _client().post("/update-apply", json={"restart": False})
     assert answer.status_code == 400 and "update refused" in answer.text and _head(made) == made["first"]
     assert all(not os.path.exists(folder) for folder in made["folders"])
     # the next commit repairs it: the update lands, both commits with it
     newest = made["commit"]("repairs the pack", {"PACK-CHECK-FAILS": None})
-    assert selfupdate.apply(made["plugin"], restart=False)["changed"] is True and _head(made) == newest
+    assert self_update.apply(made["plugin"], restart=False)["changed"] is True and _head(made) == newest
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -95,7 +95,7 @@ def test_a_clean_commit_is_run_from_its_own_exported_tree_against_the_bound_pack
 ):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     newest = made["commit"]()
-    done = selfupdate.apply(made["plugin"], restart=False)
+    done = self_update.apply(made["plugin"], restart=False)
     assert done["changed"] is True and _head(made) == newest
     assert done["preflight"] == {"ran": True, "checks": ["pack check"], "effective_changes": [], "notes": []}
     [folder] = made["folders"]
@@ -112,7 +112,7 @@ def test_a_clean_commit_is_run_from_its_own_exported_tree_against_the_bound_pack
 
 
 def test_nothing_is_exported_when_the_checkout_would_not_move(env, made):
-    done = selfupdate.apply(made["plugin"], restart=False)
+    done = self_update.apply(made["plugin"], restart=False)
     assert done["changed"] is False and done["preflight"] == {} and made["folders"] == [] and made["log"]() == []
 
 
@@ -122,18 +122,18 @@ def test_a_checkout_off_its_repositorys_line_is_refused_before_any_pre_flight(en
     git(made["plugin"], "add", "local.txt")
     git(made["plugin"], "commit", "-q", "-m", "a local commit")
     with pytest.raises(CockpitError, match="not a fast-forward"):
-        selfupdate.apply(made["plugin"], restart=False)
+        self_update.apply(made["plugin"], restart=False)
     assert made["folders"] == [] and made["log"]() == []
 
 
 def test_the_same_effective_values_on_both_sides_land(env, made):
     values = json.dumps({"hours": {"start": 9}, "capacity": {"dev": 2}})
     made["commit"]("prints effective values", {"EFFECTIVE.json": values})
-    assert selfupdate.apply(made["plugin"], restart=False)["preflight"]["checks"] == [
+    assert self_update.apply(made["plugin"], restart=False)["preflight"]["checks"] == [
         "pack check"
     ]  # the installed kernel cannot yet
     made["commit"]("another")
-    done = selfupdate.apply(made["plugin"], restart=False)
+    done = self_update.apply(made["plugin"], restart=False)
     assert done["changed"] is True and done["preflight"] == {
         "ran": True,
         "checks": ["pack check", "pack effective"],
@@ -156,9 +156,9 @@ def test_the_first_commit_that_prints_effective_values_lands_with_a_note(env, ma
 
 def test_a_commit_that_no_longer_prints_effective_values_is_checked_by_its_pack_check_alone(env, made):
     made["commit"]("prints effective values", {"EFFECTIVE.json": "{}"})
-    selfupdate.apply(made["plugin"], restart=False)
+    self_update.apply(made["plugin"], restart=False)
     made["commit"]("prints them no more", {"EFFECTIVE.json": None})
-    assert selfupdate.apply(made["plugin"], restart=False)["preflight"] == {
+    assert self_update.apply(made["plugin"], restart=False)["preflight"] == {
         "ran": True,
         "checks": ["pack check"],
         "effective_changes": [],
@@ -171,14 +171,14 @@ def test_a_changed_effective_value_the_commit_does_not_declare_is_refused(env, m
         "prints effective values",
         {"EFFECTIVE.json": json.dumps({"hours": {"start": 9, "end": 17}, "capacity": {"dev": 2}})},
     )
-    selfupdate.apply(made["plugin"], restart=False)
+    self_update.apply(made["plugin"], restart=False)
     here = _head(made)
     made["commit"](
         "moves a default",
         {"EFFECTIVE.json": json.dumps({"hours": {"start": 8, "end": 17}, "capacity": {"dev": 2}, "awake": True})},
     )
     with pytest.raises(CockpitError) as refused:
-        selfupdate.apply(made["plugin"], restart=False)
+        self_update.apply(made["plugin"], restart=False)
     assert "changes what the live pack means without declaring it (awake, hours.start)" in str(refused.value)
     assert "effective_changes in UPDATE-CHANGES.json" in str(refused.value)
     assert _head(made) == here and not os.path.exists(made["folders"][-1])
@@ -191,7 +191,7 @@ def test_a_changed_effective_value_the_commit_does_not_declare_is_refused(env, m
     ):
         made["commit"]("declares too little", {"UPDATE-CHANGES.json": text})
         with pytest.raises(CockpitError, match="without declaring it"):
-            selfupdate.apply(made["plugin"], restart=False)
+            self_update.apply(made["plugin"], restart=False)
         assert _head(made) == here
 
 
@@ -201,7 +201,7 @@ def test_a_changed_effective_value_the_commit_declares_lands_and_is_printed(env,
     made["commit"](
         "prints effective values", {"EFFECTIVE.json": json.dumps({"hours": {"start": 9, "end": 17}, "old": 1})}
     )
-    selfupdate.apply(made["plugin"], restart=False)
+    self_update.apply(made["plugin"], restart=False)
     newest = made["commit"](
         "moves defaults on purpose",
         {
@@ -225,10 +225,10 @@ def test_a_changed_effective_value_the_commit_declares_lands_and_is_printed(env,
 
 def test_a_long_list_of_undeclared_changes_is_cut_with_its_count(env, made):
     made["commit"]("prints effective values", {"EFFECTIVE.json": "{}"})
-    selfupdate.apply(made["plugin"], restart=False)
+    self_update.apply(made["plugin"], restart=False)
     made["commit"]("moves ten", {"EFFECTIVE.json": json.dumps({f"k{n}": n for n in range(10)})})
     with pytest.raises(CockpitError, match=r"\(k0, k1, k2, k3, k4, k5, k6, k7 and 2 more\)"):
-        selfupdate.apply(made["plugin"], restart=False)
+        self_update.apply(made["plugin"], restart=False)
 
 
 @pytest.mark.parametrize(
@@ -241,11 +241,11 @@ def test_a_long_list_of_undeclared_changes_is_cut_with_its_count(env, made):
 )
 def test_effective_values_that_cannot_be_read_refuse_the_update(env, made, answer, said):
     made["commit"]("prints effective values", {"EFFECTIVE.json": "{}"})
-    selfupdate.apply(made["plugin"], restart=False)
+    self_update.apply(made["plugin"], restart=False)
     here = _head(made)
     newest = made["commit"]("prints them badly", {"EFFECTIVE.json": answer})
     with pytest.raises(CockpitError) as refused:
-        selfupdate.apply(made["plugin"], restart=False)
+        self_update.apply(made["plugin"], restart=False)
     assert str(refused.value) == "update refused: " + said.format(short=newest[:7]) and _head(made) == here
 
 
@@ -260,7 +260,7 @@ def test_a_refused_commit_that_also_changes_the_dependencies_says_what_may_be_mi
     with pytest.raises(
         CockpitError, match=r"No module named 'shiny' \(pyproject.toml changes with it: .*apply again\)$"
     ):
-        selfupdate.apply(made["plugin"], restart=False)
+        self_update.apply(made["plugin"], restart=False)
     assert _head(made) == made["first"]
 
 
@@ -273,9 +273,9 @@ def test_a_pre_flight_that_does_not_answer_in_time_refuses_the_update(env, made,
             raise subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
         return real(argv, *args, **kwargs)
 
-    monkeypatch.setattr(selfupdate.subprocess, "run", run)
-    with pytest.raises(CockpitError, match=f"stops every lane: no answer within {selfupdate.PREFLIGHT_TIMEOUT} s"):
-        selfupdate.apply(made["plugin"], restart=False)
+    monkeypatch.setattr(self_update.subprocess, "run", run)
+    with pytest.raises(CockpitError, match=f"stops every lane: no answer within {self_update.PREFLIGHT_TIMEOUT} s"):
+        self_update.apply(made["plugin"], restart=False)
     assert _head(made) == made["first"] and not os.path.exists(made["folders"][0])
 
 
@@ -288,9 +288,9 @@ def test_a_tree_that_cannot_be_unpacked_refuses_the_update(env, made, monkeypatc
             return subprocess.CompletedProcess(argv, 1, "tar: damaged archive\n", "")
         return real(argv, *args, **kwargs)
 
-    monkeypatch.setattr(selfupdate.subprocess, "run", run)
+    monkeypatch.setattr(self_update.subprocess, "run", run)
     with pytest.raises(CockpitError, match=f"the tree of {newest[:7]} could not be unpacked: tar: damaged archive"):
-        selfupdate.apply(made["plugin"], restart=False)
+        self_update.apply(made["plugin"], restart=False)
     assert _head(made) == made["first"] and not os.path.exists(made["folders"][0])
 
 
@@ -298,7 +298,7 @@ def test_an_installation_with_no_workspace_updates_with_a_note_and_no_pre_flight
     from cockpitlib.cli import main
 
     newest = made["commit"]()
-    assert selfupdate.status(made["plugin"])["remote"] == {}  # no workspace: no record to read, and no failure
+    assert self_update.status(made["plugin"])["remote"] == {}  # no workspace: no record to read, and no failure
     assert main(["update", "apply", "--no-restart"]) == 0 and _head(made) == newest
     printed = capsys.readouterr()
     assert json.loads(printed.out)["preflight"]["ran"] is False and made["folders"] == [] and made["log"]() == []
@@ -308,31 +308,31 @@ def test_an_installation_with_no_workspace_updates_with_a_note_and_no_pre_flight
 def test_the_candidate_runs_on_the_plugins_own_interpreter_when_it_has_one(tmp_path):
     import sys
 
-    assert selfupdate._python(str(tmp_path)) == sys.executable
+    assert self_update._python(str(tmp_path)) == sys.executable
     venv = tmp_path / ".venv" / "bin"
     venv.mkdir(parents=True)
     (venv / "python").write_text("", encoding="utf-8")
-    assert selfupdate._python(str(tmp_path)) == str(venv / "python")
+    assert self_update._python(str(tmp_path)) == str(venv / "python")
 
 
 def test_a_failed_command_is_quoted_by_its_last_words():
     done = subprocess.CompletedProcess
     assert (
-        selfupdate._last_line(done([], 2, "pack ok\n", "Traceback\n  File x\nPackError: bad key\n\n"))
+        self_update._last_line(done([], 2, "pack ok\n", "Traceback\n  File x\nPackError: bad key\n\n"))
         == "PackError: bad key"
     )
-    assert selfupdate._last_line(done([], 1, "first\nlast on stdout\n", "")) == "last on stdout"
-    assert selfupdate._last_line(done([], 3, "", None)) == "exit 3"
+    assert self_update._last_line(done([], 1, "first\nlast on stdout\n", "")) == "last on stdout"
+    assert self_update._last_line(done([], 3, "", None)) == "exit 3"
 
 
 def test_nested_values_compare_key_by_key():
-    assert selfupdate._flat({"a": {"b": 1, "c": {"d": [1, 2]}}, "e": {}, "f": None}) == {
+    assert self_update._flat({"a": {"b": 1, "c": {"d": [1, 2]}}, "e": {}, "f": None}) == {
         "a.b": 1,
         "a.c.d": [1, 2],
         "e": {},
         "f": None,
     }
-    assert selfupdate._flat({}) == {}  # a description with no values has no keys
+    assert self_update._flat({}) == {}  # a description with no values has no keys
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -342,14 +342,14 @@ def test_the_kernels_own_exported_tree_checks_a_pack_with_no_environment_of_its_
 
     if not os.path.exists(os.path.join(ROOT, ".git")):
         pytest.skip("not a git checkout")
-    tree = selfupdate._export(ROOT, git(ROOT, "rev-parse", "HEAD"), str(tmp_path))
+    tree = self_update._export(ROOT, git(ROOT, "rev-parse", "HEAD"), str(tmp_path))
     assert os.path.isfile(os.path.join(tree, "bin", "cockpit")) and not os.path.exists(os.path.join(tree, ".venv"))
     # the copy is not the code under test: a coverage run must not measure its files as a second, barely-run kernel
     env = {
         key: value for key, value in os.environ.items() if not key.startswith(("COCKPIT_", "COVERAGE_", "COV_CORE_"))
     }
     env.update(COCKPIT_PACK=pack_file, COCKPIT_HERMES_HOME=str(tmp_path / "home"), PYTHONDONTWRITEBYTECODE="1")
-    done = selfupdate._cockpit(tree, sys.executable, env, "pack", "check")
+    done = self_update._cockpit(tree, sys.executable, env, "pack", "check")
     assert done.returncode == 0 and done.stdout.startswith("pack ok "), done.stderr
-    absent = selfupdate._cockpit(tree, sys.executable, env, "pack", "no-such-word")
+    absent = self_update._cockpit(tree, sys.executable, env, "pack", "no-such-word")
     assert absent.returncode == 2 and "Examples:" in absent.stderr, "a kernel without a sub-command refuses it as usage"

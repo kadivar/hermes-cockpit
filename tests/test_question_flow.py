@@ -25,7 +25,7 @@ def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -108,9 +108,9 @@ def _analyst_card(pack, ticket, started=None):
 def test_a_done_card_shows_the_summary_of_its_complete_call_when_result_is_empty(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    from cockpitlib.boardview import board
+    from cockpitlib.board_view import board
     from cockpitlib.kanban import completion_summary, db_path, place_card
-    from dashboard.cockpit.routes import _card_detail
+    from dashboard.cockpit.routes.pages import _card_detail
 
     ticket = f"{pack['jira_project']}-7101"
     by_event = place_card(pack["board"], f"{ticket}: analysis", "analyst", "ready")
@@ -228,14 +228,14 @@ def test_a_reopen_moves_the_pending_ticket_done_to_reopened_and_a_later_merge_ma
     path = _copy_pack(pack_file, tmp_path, lambda data, _c: data.setdefault("outbox", {}).update(comment_card=True))
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
     from cockpitlib.acts import continue_ticket
     from cockpitlib.intents import all_intents
     from cockpitlib.intents import load as load_intent
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import ack, create, drop
     from cockpitlib.paths import qa
-    from dashboard.cockpit.api import _rows
+    from dashboard.cockpit.router import _rows
 
     ticket = f"{pack['jira_project']}-7104"
     repo = pack["repos"]["repos"][0]["name"]
@@ -249,8 +249,8 @@ def test_a_reopen_moves_the_pending_ticket_done_to_reopened_and_a_later_merge_ma
     _complete(pack["board"], watcher, summary="done")
     dropped = create(pack, ticket, "ticket-done", watcher, "an older one the human dropped", {"numbers": ["1"]})
     drop(dropped["id"], note="a duplicate")
-    pending = prwatch._ticket_done(pack, ticket)
-    assert pending and prwatch._ticket_done(pack, ticket) == ""
+    pending = pr_watch._ticket_done(pack, ticket)
+    assert pending and pr_watch._ticket_done(pack, ticket) == ""
     # the reopen: the pending row leaves as `reopened`, named by the card that reopened it; a dropped row is left alone
     made = continue_ticket(pack, ticket, "the divider is still white on page 2")
     assert made["reopened"] == [pending] and made["out"].endswith(f"{pending} reopened")
@@ -262,10 +262,10 @@ def test_a_reopen_moves_the_pending_ticket_done_to_reopened_and_a_later_merge_ma
     )
     assert load_intent(dropped["id"])["status"] == "dropped"
     assert not any(item["id"] == pending and item["status"] == "pending" for item in _rows(pack))
-    assert prwatch._covered([row], {"3"}) is False  # a reopened row covers nothing
-    assert prwatch._ticket_done(pack, ticket) == ""  # the reopen card is open: not yet
+    assert pr_watch._covered([row], {"3"}) is False  # a reopened row covers nothing
+    assert pr_watch._ticket_done(pack, ticket) == ""  # the reopen card is open: not yet
     _complete(pack["board"], made["card_id"], summary="proposed and done")
-    fresh = prwatch._ticket_done(pack, ticket)  # the same PR numbers, a fresh ask
+    fresh = pr_watch._ticket_done(pack, ticket)  # the same PR numbers, a fresh ask
     assert fresh and fresh != pending and load_intent(fresh)["status"] == "pending"
     assert [item["id"] for item in all_intents(ticket) if item["status"] == "reopened"] == [pending]
     # an acknowledged row is retired the same way by a rework; the note reaches the intent's card when it has one (outbox.comment_card)
@@ -574,7 +574,7 @@ def test_a_privileged_login_request_from_an_analyst_card_is_lent_to_the_analyst_
         lambda: [{"privileged": True, "email": "a@b.test", "origin": "https://x", "secret": "s", "label": "x"}],
     )
     placed = []
-    monkeypatch.setattr("cockpitlib.lanevault.place", lambda lane, *a, **k: placed.append(lane) or "item-1")
+    monkeypatch.setattr("cockpitlib.lane_vault.place", lambda lane, *a, **k: placed.append(lane) or "item-1")
     monkeypatch.setattr("cockpitlib.scrub.rebuild", lambda *a, **k: None)
     monkeypatch.setattr(lend, "_drop_previous_lend", lambda card: None)
     assert lend.approve(card, "", 1, pack) == "lent" and placed == ["analyst"]  # no lane named: the seat on the card
@@ -596,7 +596,7 @@ def test_a_tracker_comment_new_or_edited_while_the_done_row_waits_is_a_note_unti
 ):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    from cockpitlib import trackerwatch
+    from cockpitlib import tracker_watch
     from cockpitlib.acts import continue_ticket
     from cockpitlib.housekeeping import STEPS
     from cockpitlib.kanban import place_card
@@ -620,7 +620,7 @@ def test_a_tracker_comment_new_or_edited_while_the_done_row_waits_is_a_note_unti
         "body": adf("Test Run results."),
     }
     # nothing pending: nothing is watched or read
-    assert trackerwatch.watched() == [] and trackerwatch.watch(pack, now=1000.0) == {
+    assert tracker_watch.watched() == [] and tracker_watch.watch(pack, now=1000.0) == {
         "read": [],
         "notes": [],
         "errors": [],
@@ -628,11 +628,11 @@ def test_a_tracker_comment_new_or_edited_while_the_done_row_waits_is_a_note_unti
     }
     assert not any(request["path"].endswith("/comment?maxResults=100") for request in jira.requests)
     done = create(pack, ticket, "ticket-done", card, "test run finished", {"numbers": ["3"]})
-    assert trackerwatch.watched() == [ticket]
+    assert tracker_watch.watched() == [ticket]
     # the first read is the baseline: the comments already there are not news
-    first = trackerwatch.watch(pack, now=1000.0)
-    assert first["read"] == [ticket] and first["notes"] == [] and trackerwatch.rows() == []
-    assert trackerwatch.watch(pack, now=1100.0)["read"] == []  # not due again for INTERVAL seconds
+    first = tracker_watch.watch(pack, now=1000.0)
+    assert first["read"] == [ticket] and first["notes"] == [] and tracker_watch.rows() == []
+    assert tracker_watch.watch(pack, now=1100.0)["read"] == []  # not due again for INTERVAL seconds
     # a new comment by someone else, an edit of an old one, and the pack's own account's post: two notes
     issue["comments"]["3"] = {
         "id": "3",
@@ -648,9 +648,9 @@ def test_a_tracker_comment_new_or_edited_while_the_done_row_waits_is_a_note_unti
         "updated": "2026-10-29T11:02:00.000+0000",
         "body": "a plain-text post of our own",
     }
-    second = trackerwatch.watch(pack, now=1400.0)
+    second = tracker_watch.watch(pack, now=1400.0)
     assert second["read"] == [ticket] and len(second["notes"]) == 2
-    rows = trackerwatch.rows()
+    rows = tracker_watch.rows()
     assert [(row["comment"], row["kind"], row["author"]) for row in rows] == [
         ("3", "new", "Ann Reporter"),
         ("1", "edited", "Ann Reporter"),
@@ -662,10 +662,10 @@ def test_a_tracker_comment_new_or_edited_while_the_done_row_waits_is_a_note_unti
         and new["ticket"] == ticket
     )
     # the same comments again: no second note; a further edit replaces the note for that comment
-    assert trackerwatch.watch(pack, now=1800.0)["notes"] == []
+    assert tracker_watch.watch(pack, now=1800.0)["notes"] == []
     issue["comments"]["3"]["updated"] = "2026-10-29T11:30:00.000+0000"
-    assert len(trackerwatch.watch(pack, now=2200.0)["notes"]) == 1 and len(trackerwatch.rows()) == 2
-    assert trackerwatch.rows()[0]["kind"] == "edited" and trackerwatch.rows()[0]["comment"] == "3"
+    assert len(tracker_watch.watch(pack, now=2200.0)["notes"]) == 1 and len(tracker_watch.rows()) == 2
+    assert tracker_watch.rows()[0]["kind"] == "edited" and tracker_watch.rows()[0]["comment"] == "3"
     # the Inbox payload carries the notes; dismiss is the only act, and an unknown note is refused
     client = _client()
     assert [row["comment"] for row in client.get("/needs-you").json()["tracker_notes"]] == ["3", "1"]
@@ -673,33 +673,33 @@ def test_a_tracker_comment_new_or_edited_while_the_done_row_waits_is_a_note_unti
     assert (
         client.post("/tracker-note-dismiss", json={"id": new["id"]}).status_code == 400
     )  # replaced by the edit's note
-    kept = trackerwatch.rows()
+    kept = tracker_watch.rows()
     assert client.post("/tracker-note-dismiss", json={"id": kept[0]["id"]}).json()["out"].endswith("dismissed")
-    assert [row["comment"] for row in trackerwatch.rows()] == ["1"]
+    assert [row["comment"] for row in tracker_watch.rows()] == ["1"]
     # the row leaves (acked, or retired by a reopen): the watch ends and nothing more is read; the note left stays
     ack(done["id"])
     before = len(jira.requests)
-    assert trackerwatch.watch(pack, now=3000.0) == {"read": [], "notes": [], "errors": [], "out": "0 read, 0 noted"}
+    assert tracker_watch.watch(pack, now=3000.0) == {"read": [], "notes": [], "errors": [], "out": "0 read, 0 noted"}
     assert (
         len(jira.requests) == before
-        and ticket not in trackerwatch._state()["tickets"]
-        and len(trackerwatch.rows()) == 1
+        and ticket not in tracker_watch._state()["tickets"]
+        and len(tracker_watch.rows()) == 1
     )
     create(pack, other, "ticket-done", card, "test run finished", {"numbers": ["4"]})
     jira.issue(other)
-    assert trackerwatch.watch(pack, now=3100.0)["read"] == [other]
+    assert tracker_watch.watch(pack, now=3100.0)["read"] == [other]
     continue_ticket(pack, other, "again")
-    assert trackerwatch.watched() == [] and trackerwatch.watch(pack, now=3500.0)["read"] == []
+    assert tracker_watch.watched() == [] and tracker_watch.watch(pack, now=3500.0)["read"] == []
     # a tracker that cannot answer: the error is kept on the ticket's entry and the pass goes on
     third = f"{pack['jira_project']}-7203"
     create(pack, third, "ticket-done", card, "test run finished", {"numbers": ["5"]})
     jira.fail["GET /rest/api/3/issue/" + third] = "boom"
-    failed = trackerwatch.watch(pack, now=4000.0)
+    failed = tracker_watch.watch(pack, now=4000.0)
     assert failed["read"] == [] and failed["errors"] and failed["out"].endswith("1 failed")
-    assert "boom" in trackerwatch._state()["tickets"][third]["error"]
+    assert "boom" in tracker_watch._state()["tickets"][third]["error"]
     jira.fail.clear()
     jira.issue(third)
-    assert trackerwatch.watch(pack, now=4400.0)["read"] == [third]
+    assert tracker_watch.watch(pack, now=4400.0)["read"] == [third]
     assert dict(STEPS)["tracker-watch"](pack).endswith(" read, 0 noted")  # wired into housekeeping (real clock)
 
 
@@ -714,14 +714,14 @@ def test_the_tracker_watch_handles_a_command_tracker_an_unknown_self_and_odd_com
     )
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
-    from cockpitlib import trackerwatch
+    from cockpitlib import tracker_watch
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import create
 
     ticket = f"{pack['jira_project']}-7204"
     card = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready")
     create(pack, ticket, "ticket-done", card, "test run finished", {"numbers": ["3"]})
-    out = trackerwatch.watch(pack, now=500.0)
+    out = tracker_watch.watch(pack, now=500.0)
     assert out["errors"] == [f"{ticket}: the pack's tracker command has no read for comments"] and out["read"] == []
 
     class Reader:
@@ -742,16 +742,16 @@ def test_the_tracker_watch_handles_a_command_tracker_an_unknown_self_and_odd_com
         "not a row",
     ]
     monkeypatch.setattr("cockpitlib.tracker.tracker_for", lambda pack: Reader(odd, me_fails=True))
-    assert trackerwatch.watch(pack, now=1000.0)["read"] == [ticket]
-    state = trackerwatch._state()
+    assert tracker_watch.watch(pack, now=1000.0)["read"] == [ticket]
+    state = tracker_watch._state()
     assert "me" not in state and state["tickets"][ticket]["seen"] == {"7": "2026-10-29T09:00:00.000+0000"}
     odd.append({"id": "8", "body": "a second one", "author": {"name": "old-style"}})
-    out = trackerwatch.watch(pack, now=1400.0)
+    out = tracker_watch.watch(pack, now=1400.0)
     assert (
         len(out["notes"]) == 1
-        and trackerwatch.rows()[0]["author"] == "old-style"
-        and trackerwatch.rows()[0]["at"] == ""
+        and tracker_watch.rows()[0]["author"] == "old-style"
+        and tracker_watch.rows()[0]["at"] == ""
     )
-    assert trackerwatch.dismiss(trackerwatch.rows()[0]["id"])["ok"]
+    assert tracker_watch.dismiss(tracker_watch.rows()[0]["id"])["ok"]
     with pytest.raises(CockpitError, match="no tracker note"):
-        trackerwatch.dismiss("")
+        tracker_watch.dismiss("")

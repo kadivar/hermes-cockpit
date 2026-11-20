@@ -126,7 +126,7 @@ def return_unfinished(pack) -> str:
         raise RuntimeError(str(exc)) from exc
     writes = BoardWrites(pack["board"])
     owned = _owned_cards(pack)
-    from .testflow import results_file
+    from .test_flow import results_file
 
     results_name = results_file(pack)
     for card_id, title, assignee in rows:
@@ -140,7 +140,7 @@ def return_unfinished(pack) -> str:
         if not os.path.isfile(results):
             continue
         text = open(results, encoding="utf-8").read()
-        from .testflow import results_still_open
+        from .test_flow import results_still_open
 
         if not results_still_open(text):
             continue
@@ -179,7 +179,7 @@ def _send_back_testers(pack) -> int:
         rows = ", ".join(str(item).replace("·", " ") for item in card["not_ready"])
         video = ""
         if any(str(item).endswith("·video") for item in card["not_ready"]):
-            from .testflow import video_refusal
+            from .test_flow import video_refusal
 
             video = " " + video_refusal(pack, card["id"], str(card.get("assignee") or ""))
         writes.comment(
@@ -1071,7 +1071,7 @@ def slot_assign(pack) -> str:
 
 def staging_audit(pack) -> str:
     """The seat stores hold what cockpit placed and nothing else. A finding turns housekeeping red until fixed."""
-    from .lanevault import audit, store_stamps
+    from .lane_vault import audit, store_stamps
     from .paths import watch_dir
 
     stamps = store_stamps(pack)
@@ -1124,10 +1124,10 @@ STEPS = (
         "release-reviewers",
         lambda pack: __import__("cockpitlib.acts", fromlist=["release_reviewers"]).release_reviewers(pack),
     ),
-    ("update-check", lambda pack: __import__("cockpitlib.selfupdate", fromlist=["check_if_due"]).check_if_due()),
+    ("update-check", lambda pack: __import__("cockpitlib.self_update", fromlist=["check_if_due"]).check_if_due()),
     ("worktree-gc", lambda pack: __import__("cockpitlib.cleanup", fromlist=["run_if_due"]).run_if_due(pack)),
-    # the tracker under watch while a ticket's done row waits for the human's ack (cockpitlib.trackerwatch)
-    ("tracker-watch", lambda pack: __import__("cockpitlib.trackerwatch", fromlist=["watch"]).watch(pack)["out"]),
+    # the tracker under watch while a ticket's done row waits for the human's ack (cockpitlib.tracker_watch)
+    ("tracker-watch", lambda pack: __import__("cockpitlib.tracker_watch", fromlist=["watch"]).watch(pack)["out"]),
 )
 
 
@@ -1137,7 +1137,7 @@ LOCKED = "skipped: the vault's private key is not on this machine"
 def _locked(exc) -> bool:
     """A step that needed to open a vault entry on a machine that holds only the public key. That is the sealed
     install, not a fault: the step waits for the machine with the key."""
-    from .vaultkey import VaultLocked
+    from .vault_key import VaultLocked
 
     if isinstance(exc, VaultLocked):  # a passphrase or a security key the step may not use on its own
         return True

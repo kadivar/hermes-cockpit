@@ -12,7 +12,7 @@ home=$(ls -d "$3"/run.*/hermes); base=$(dirname "$home")
 export COCKPIT_HERMES_HOME=$home COCKPIT_WORKSPACE=$base/ws COCKPIT_ROOT=$base/root COCKPIT_PACK=$1/packs/$2/pack.yaml
 export COCKPIT_WT=$base/root/wt COCKPIT_VOLUMES=$base/root/volumes
 run() {   # run a probe script with Hermes's published runtime command
-  argv=$(PYTHONPATH="$1/kernel" "$1/.venv/bin/python" -c 'import json,sys; from cockpitlib.hermesrt import runtime_argv; print(json.dumps(runtime_argv(sys.argv[1])))' "$2")
+  argv=$(PYTHONPATH="$1/kernel" "$1/.venv/bin/python" -c 'import json,sys; from cockpitlib.hermes_runtime import runtime_argv; print(json.dumps(runtime_argv(sys.argv[1])))' "$2")
   python3 -c 'import json,subprocess,sys; sys.exit(subprocess.run(json.loads(sys.argv[1])).returncode)' "$argv"
 }
 refused=$(python3 -c "import yaml,sys; print(str(yaml.safe_load(open(sys.argv[1]))['production_hosts'][0]).replace(chr(92), ''))" "$1/packs/$2/egress.yaml")

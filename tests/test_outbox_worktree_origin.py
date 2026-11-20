@@ -151,10 +151,10 @@ def test_a_cockpit_only_install_refuses_early_only_what_verify_would_refuse_late
 
 @pytest.mark.parametrize("pack_file", PACKS[:1])
 def test_a_queued_press_carries_via_and_when_and_a_consumer_can_ignore_them(bare, pack_file, monkeypatch):
-    from cockpitlib import api
+    from cockpitlib import plugin_api
     from cockpitlib.inbox import acts_dir, queue_act
 
-    ident = api.inbox_row(
+    ident = plugin_api.inbox_row(
         "supervisor",
         {
             "id": "stuck:U1/check",
@@ -187,7 +187,7 @@ def test_a_queued_press_carries_via_and_when_and_a_consumer_can_ignore_them(bare
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_worktree_branch_the_primary_does_not_have_keeps_the_old_path(env, pack_file, monkeypatch):
-    from cockpitlib.gitpush import _worktree_facts
+    from cockpitlib.git_push import _worktree_facts
 
     pack, name, ticket, source, wt, branch = _setup(env, pack_file, monkeypatch, 2007)
     clone = _own_clone(env, source, ticket, name, branch)
@@ -197,7 +197,7 @@ def test_a_worktree_branch_the_primary_does_not_have_keeps_the_old_path(env, pac
         "",
     )  # no primary ref to compare with: as before
     from cockpitlib.errors import CockpitError
-    from cockpitlib.gitpush import _git as checked
+    from cockpitlib.git_push import _git as checked
 
     with pytest.raises(CockpitError, match="^git rev-parse no-such-ref"):  # a git that fails says which call
         checked(str(clone), "rev-parse", "no-such-ref")

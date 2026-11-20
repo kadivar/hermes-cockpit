@@ -21,7 +21,7 @@ def counts(kind: str) -> bool:
 
 
 def _stamp(epoch) -> str:
-    from .timeutil import iso
+    from .time_util import iso
 
     try:
         return iso(datetime.datetime.fromtimestamp(float(epoch), datetime.UTC))

@@ -11,7 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from cockpitlib import gate, ownrows
+from cockpitlib import gate, own_rows
 from cockpitlib.errors import PackError
 from cockpitlib.inbox import rows
 from cockpitlib.intents import load as load_intent
@@ -25,7 +25,7 @@ PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "p
 
 
 def _client():
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -194,11 +194,11 @@ def test_a_press_that_is_refused_says_why_on_the_row_and_can_be_pressed_again(ba
     folder = __import__("cockpitlib.inbox", fromlist=["acts_dir"]).acts_dir("cockpit")
     for name in os.listdir(folder):
         open(os.path.join(folder, name), "w", encoding="utf-8").write("not json")
-    assert ownrows.drain(pack)[0]["ok"] is False
-    ownrows._say("no-such-row", "x")
+    assert own_rows.drain(pack)[0]["ok"] is False
+    own_rows._say("no-such-row", "x")
     put_row("cockpit", {"id": "plain", "what": "x"})
-    ownrows._say("plain", "x")
-    assert ownrows.clear("plain") is True and ownrows.ids("stranded-") == ["stranded-x"]
+    own_rows._say("plain", "x")
+    assert own_rows.clear("plain") is True and own_rows.ids("stranded-") == ["stranded-x"]
     # another plugin's row is queued for that plugin, exactly as before
     put_row("other", {"id": "r1", "what": "x", "detail": {"actions": [{"label": "Go", "act": {"do": "drop"}}]}})
     queued = client.post("/plugin-act", json={"plugin": "other", "id": "r1", "index": 0}).json()

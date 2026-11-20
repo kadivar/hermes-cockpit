@@ -43,7 +43,7 @@ def marks() -> dict:
     login, the start of a block on a 2FA step, the tester's review request (a pack may word its own: testflow.review_mark),
     and the block that closes a run without a failure video."""
     from .lend import MARK, TWO_FACTOR_MARK
-    from .testflow import NO_VIDEO_MARK, REVIEW_MARK
+    from .test_flow import NO_VIDEO_MARK, REVIEW_MARK
 
     return {
         "privileged_login": MARK,
@@ -56,14 +56,14 @@ def marks() -> dict:
 def describe() -> dict:
     """{api_version, api_min_supported, version, verbs, verb_aliases, intent_types, intent_type_aliases, kickoff_modes, kickoff_mode_aliases,
     card_kinds, marks, roles, seat_kinds}: cockpit's own, before any pack."""
-    from . import api, registry
+    from . import plugin_api, registry
     from .cli import VERB_ALIASES
     from .intents import ALIASES, TYPES
     from .pack import ROLES
 
     return {
-        "api_version": api.API_VERSION,
-        "api_min_supported": api.API_MIN_SUPPORTED,
+        "api_version": plugin_api.API_VERSION,
+        "api_min_supported": plugin_api.API_MIN_SUPPORTED,
         "version": _version(),
         "verbs": verbs(),
         "verb_aliases": dict(VERB_ALIASES),

@@ -9,12 +9,12 @@
 reason: a command of the fence corpus, where the framework's own command line is the data: tests/contract/fence-corpus.json pins its decision
 process-word scripts/replay_support/commands.txt:php artisan test --filter=ExportTest
 
-reason: the coding tool's own endpoint, header, configuration folder and login key: sent to or matched against the machine, never printed (planwindows.TOOL)
-vendor kernel/cockpitlib/planwindows.py:"url": "https://api.anthropic.com/api/oauth/usage",
-vendor kernel/cockpitlib/planwindows.py:"version_header": "anthropic-beta",
-vendor kernel/cockpitlib/planwindows.py:"config_env": "CLAUDE_CONFIG_DIR",
-vendor kernel/cockpitlib/planwindows.py:"config_folder": ".claude",
-vendor kernel/cockpitlib/planwindows.py:"login_key": "claudeAiOauth",
+reason: the coding tool's own endpoint, header, configuration folder and login key: sent to or matched against the machine, never printed (plan_windows.TOOL)
+vendor kernel/cockpitlib/plan_windows.py:"url": "https://api.anthropic.com/api/oauth/usage",
+vendor kernel/cockpitlib/plan_windows.py:"version_header": "anthropic-beta",
+vendor kernel/cockpitlib/plan_windows.py:"config_env": "CLAUDE_CONFIG_DIR",
+vendor kernel/cockpitlib/plan_windows.py:"config_folder": ".claude",
+vendor kernel/cockpitlib/plan_windows.py:"login_key": "claudeAiOauth",
 
 reason: provider ids as Hermes spells them and the variable a coding tool keeps its token in: matched against the machine's configuration, never printed
 vendor kernel/cockpitlib/usage.py:SUBSCRIPTION_PREFIXES = ("claude-subscription", "claude-code", "claude-max")

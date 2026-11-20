@@ -8,11 +8,11 @@ import ast
 import glob
 import os
 
-from cockpitlib import packkeys
+from cockpitlib import pack_keys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KERNEL = os.path.join(ROOT, "kernel", "cockpitlib")
-COMPANIONS = {"repos": packkeys.REPOS, "skills": packkeys.SKILLS, "egress": packkeys.EGRESS}
+COMPANIONS = {"repos": pack_keys.REPOS, "skills": pack_keys.SKILLS, "egress": pack_keys.EGRESS}
 # Names that are the loaded pack, and the files where `data` is one too (the validators).
 PACK_NAMES = ("pack",)
 DATA_FILES = ("pack.py", "helpers.py", "registry.py")
@@ -37,7 +37,7 @@ GIVEN = {
 }
 # A function whose answer is a block of the pack.
 CALLS = {
-    ("gitpush.py", "repo_entry"): "repos.yaml:repos[]",
+    ("git_push.py", "repo_entry"): "repos.yaml:repos[]",
     ("publish.py", "repo_entry"): "repos.yaml:repos[]",
     ("advise.py", "config"): "advisor",
     ("tracker.py", "_config"): "tracker",
@@ -54,7 +54,7 @@ def _child(prefix, key):
         return COMPANIONS[key] + ":"
     path = key if prefix == "" or prefix.endswith(":") else f"{prefix}.{key}"
     name = (prefix if prefix.endswith(":") else "") + (key if prefix.endswith(":") else path)
-    return name if packkeys.find(name) is not None else None
+    return name if pack_keys.find(name) is not None else None
 
 
 def _text(node) -> str:
@@ -91,12 +91,12 @@ class _Function:
     def items(self, node):
         """The place of one item of a list the expression holds."""
         place = self.place(node)
-        return place + "[]" if place and packkeys.find(place + "[]._") is None and _has_items(place) else None
+        return place + "[]" if place and pack_keys.find(place + "[]._") is None and _has_items(place) else None
 
 
 def _has_items(place) -> bool:
-    file, path = packkeys.split(place)
-    return any(entry["file"] == file and entry["path"].startswith(path + "[]") for entry in packkeys.ENTRIES)
+    file, path = pack_keys.split(place)
+    return any(entry["file"] == file and entry["path"].startswith(path + "[]") for entry in pack_keys.ENTRIES)
 
 
 def _is_get(node) -> bool:
@@ -165,14 +165,14 @@ def _scan_function(file, name, node, trivial) -> list:
         key = _child(scope.place(item.func.value), item.args[0].value)
         if not form or key is None or (fallback in EMPTY and not trivial):
             continue
-        entry = packkeys.find(key)
+        entry = pack_keys.find(key)
         if entry is None:  # a whole companion file (pack["egress"]) is no key of its own
             continue
         hits.append(
             {
                 "file": file,
                 "function": name,
-                "key": packkeys.label(entry),
+                "key": pack_keys.label(entry),
                 "form": form,
                 "fallback": fallback,
                 "line": item.lineno,
@@ -195,7 +195,7 @@ def scan(trivial: bool = False) -> list:
     hits = []
     for path in sorted(glob.glob(os.path.join(KERNEL, "**", "*.py"), recursive=True)):
         file = os.path.relpath(path, KERNEL)
-        if file != "packkeys.py":  # the table itself reads no pack
+        if file != "pack_keys.py":  # the table itself reads no pack
             hits.extend(scan_source(file, open(path, encoding="utf-8").read(), trivial))
     return hits
 

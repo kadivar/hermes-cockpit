@@ -8,7 +8,7 @@ import os
 
 import pytest
 
-from cockpitlib import selfupdate
+from cockpitlib import self_update
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 
@@ -34,7 +34,7 @@ def made(tmp_path, monkeypatch):
     found = install(tmp_path)
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", found["plugin"])
     monkeypatch.setenv("PREFLIGHT_LOG", str(tmp_path / "preflight.log"))
-    monkeypatch.setattr(selfupdate, "_record_hermes_revision", lambda name, revision: "")
+    monkeypatch.setattr(self_update, "_record_hermes_revision", lambda name, revision: "")
     return {
         **found,
         "log": lambda: (
@@ -59,19 +59,19 @@ def test_the_checkout_stops_at_the_commit_named_and_knows_how_far_behind_it_stay
         and [line.split(" ", 1)[1] for line in done["commits"]] == ["third", "second"]
     )
     assert done["preflight"]["ran"] is True and made["log"]()[0].startswith("pack check\t")
-    seen = selfupdate.status(made["plugin"])
+    seen = self_update.status(made["plugin"])
     assert (
         seen["remote"]["behind"] == 1
         and seen["remote"]["sha"] == fourth
-        and "1 commit(s) behind" in selfupdate.inbox_row()["reason"]
+        and "1 commit(s) behind" in self_update.inbox_row()["reason"]
     )
     assert git(made["plugin"], "rev-parse", "--abbrev-ref", "HEAD") == "master"
     # the head itself, named: the same as no name, and nothing is left behind
-    assert selfupdate.apply(made["plugin"], restart=False, to=fourth)["changed"] is True and _head(made) == fourth
-    assert selfupdate.status(made["plugin"])["remote"]["behind"] == 0 and selfupdate.inbox_row() == {}
+    assert self_update.apply(made["plugin"], restart=False, to=fourth)["changed"] is True and _head(made) == fourth
+    assert self_update.status(made["plugin"])["remote"]["behind"] == 0 and self_update.inbox_row() == {}
     # the installed commit, named: nothing moves and nothing is checked
     before = len(made["log"]())
-    again = selfupdate.apply(made["plugin"], restart=False, to=fourth)
+    again = self_update.apply(made["plugin"], restart=False, to=fourth)
     assert again["changed"] is False and again["preflight"] == {} and len(made["log"]()) == before
     assert second != third
 
@@ -80,7 +80,7 @@ def test_a_named_commit_goes_through_the_same_pre_flight(env, made):
     made["commit"]("fine")
     bad = made["commit"]("breaks the pack", {"PACK-CHECK-FAILS": "PackError: bad\n"})
     with pytest.raises(CockpitError, match="update refused: the live pack .* stops every lane: PackError: bad"):
-        selfupdate.apply(made["plugin"], restart=False, to=bad)
+        self_update.apply(made["plugin"], restart=False, to=bad)
     assert _head(made) == made["first"]
 
 
@@ -96,18 +96,18 @@ def test_a_named_commit_off_the_repositorys_line_or_behind_the_checkout_is_refus
     git(made["plugin"], "checkout", "-q", "master")
     git(made["plugin"], "branch", "-q", "-D", "side")
     with pytest.raises(CockpitError, match=f"--to {side}: {side[:7]} is not on origin/master"):
-        selfupdate.apply(made["plugin"], restart=False, to=side)
+        self_update.apply(made["plugin"], restart=False, to=side)
     # a commit behind the installed one
-    selfupdate.apply(made["plugin"], restart=False, to=third)
+    self_update.apply(made["plugin"], restart=False, to=third)
     with pytest.raises(
         CockpitError,
         match=f"--to {second}: {second[:7]} is not ahead of the installed {third[:7]}: `update rollback --to` goes back",
     ):
-        selfupdate.apply(made["plugin"], restart=False, to=second)
+        self_update.apply(made["plugin"], restart=False, to=second)
     # a name that is no commit, and one git would read as an option
     for name in ("no-such-commit", "--upload-pack=x", "-n"):
         with pytest.raises(CockpitError, match="is not a commit of this checkout"):
-            selfupdate.apply(made["plugin"], restart=False, to=name)
+            self_update.apply(made["plugin"], restart=False, to=name)
     assert _head(made) == third
 
 

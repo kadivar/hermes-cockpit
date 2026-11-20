@@ -188,8 +188,8 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     pack = load(pack_file)
     from cockpitlib.doctor import run as doctor_run
     from cockpitlib.egress import check_bound
-    from cockpitlib.gates import run_gates
     from cockpitlib.plan import init, require_decision, require_section, show
+    from cockpitlib.repo_gates import run_gates
     from cockpitlib.setup import cron_schedule, setup
     from cockpitlib.slots import _finish, data_ready, provider_for, warm_slot
 
@@ -262,7 +262,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
         except OSError:
             alive = False
         assert alive is False
-    from cockpitlib.statecommit import _record_subject
+    from cockpitlib.state_commit import _record_subject
 
     assert (
         _record_subject("platform", ["hermes/platform/changes/api-1.json", "hermes/platform/map.json"])
@@ -436,7 +436,7 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     from cockpitlib.publish import forge_for, publish_all
     from cockpitlib.settings import frozen
     from cockpitlib.settings import save as save_settings
-    from cockpitlib.testflow import accept_block, complete, keep_finding, require_restatement
+    from cockpitlib.test_flow import accept_block, complete, keep_finding, require_restatement
     from tests import fakegh
     from tests.test_vault import seal_ephemeral
 
@@ -686,7 +686,7 @@ def test_remaining_branches(env, monkeypatch):
     from cockpitlib.paths import outbox
 
     os.makedirs(outbox(), exist_ok=True)
-    from cockpitlib.timeutil import iso
+    from cockpitlib.time_util import iso
 
     open(os.path.join(outbox(), "_published.log"), "w", encoding="utf-8").write(f"TASK-100 push {iso()}\n")
     open(os.path.join(changes, "api-3.json"), "w", encoding="utf-8").write(
@@ -935,7 +935,7 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
     from cockpitlib.paths import qa, watch_dir
     from cockpitlib.plan import append, init
     from cockpitlib.resume import latest_transcript
-    from dashboard.cockpit.api import router as api_router
+    from dashboard.cockpit.router import router as api_router
 
     pack = load(os.environ["COCKPIT_PACK"])
     assert latest_transcript() == ""

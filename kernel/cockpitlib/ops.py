@@ -71,11 +71,11 @@ def _repos(pack):
 
 
 def watch_pr(pack=None, now=None):
-    """The PR watch (cockpitlib.prwatch), and the tickets that ended without a PR acknowledged."""
+    """The PR watch (cockpitlib.pr_watch), and the tickets that ended without a PR acknowledged."""
     from .acts import acknowledge_closed
     from .pack import load
     from .paths import pack_path
-    from .prwatch import SpecUnreadable, watch
+    from .pr_watch import SpecUnreadable, watch
 
     if pack is None:
         pack = load(pack_path())
@@ -92,8 +92,8 @@ def watch_pr(pack=None, now=None):
 
 
 def watch_ci(pack=None, now=None):
-    """The CI watch (cockpitlib.ciwatch), then housekeeping, which the same cron runs."""
-    from .ciwatch import watch
+    """The CI watch (cockpitlib.ci_watch), then housekeeping, which the same cron runs."""
+    from .ci_watch import watch
 
     done = watch(pack, now=now)
     _write(os.path.join(platform_dir(), "ci-watch.json"), done)
@@ -204,13 +204,13 @@ def _standup_sent() -> dict:
 
 def standup_draft(pack, after_send: str = "refuse"):
     """The note since the window opened: what was tested, developed, reviewed, bumped, created and closed, and what
-    waits on colleagues (standupnote). Once this window's note went out a new draft is refused, or, for the cron
+    waits on colleagues (standup_note). Once this window's note went out a new draft is refused, or, for the cron
     (after_send="skip"), not made."""
     import time as _time
 
     from .errors import CockpitError
     from .setup import standup_enabled
-    from .standupnote import draft
+    from .standup_note import draft
     from .window import pack_standup, window_start
 
     if not standup_enabled(pack):
@@ -234,7 +234,7 @@ def standup_draft(pack, after_send: str = "refuse"):
     folder = platform_dir()
     os.makedirs(folder, exist_ok=True)
     write_text(os.path.join(folder, "standup.md"), built["markdown"])
-    from .standupnote import chat_file
+    from .standup_note import chat_file
 
     write_text(os.path.join(folder, chat_file(pack)), built["slack"])
     import datetime as _datetime
@@ -369,7 +369,7 @@ def ide_launch(pack, key: str, **fields) -> str:
 
 
 def map_build(pack):
-    from .mapbuild import MISSING, compiled_tree, summary
+    from .map_build import MISSING, compiled_tree, summary
 
     path = os.path.join(platform_dir(), "map.json")
     record = _read_json(path)
@@ -406,7 +406,7 @@ def _read_json(path):
 
 def workspace_watch(pack):
     from .kanban import OPEN_STATUSES, board_cards
-    from .statecommit import state_commit as commit_state
+    from .state_commit import state_commit as commit_state
     from .tracker import titles
 
     titles(
@@ -509,7 +509,7 @@ def _review_news(pack) -> tuple:
         requested = []
     replies = []
     from .paths import qa
-    from .prwatch import prs_of
+    from .pr_watch import prs_of
 
     for ticket in sorted(os.listdir(qa())) if os.path.isdir(qa()) else []:
         for pr in prs_of(ticket):

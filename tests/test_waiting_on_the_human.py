@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """What waits outside the lanes: a hold the pack has since answered, and a Board card for a ticket's outbox items."""
 
-from cockpitlib import boardview, gate
+from cockpitlib import board_view, gate
 
 REASON = "the pushed range has commits by bot@users.noreply.example: confirm they belong in this push"
 
@@ -89,8 +89,8 @@ def test_the_board_has_a_card_for_a_ticket_whose_outbox_waits_and_no_lane_works_
     monkeypatch.setattr(
         sequence, "waits", lambda item, _pack=None: {"id": "x"} if item["id"].endswith("002-pr-edit") else None
     )
-    monkeypatch.setattr(boardview.time, "time", lambda: boardview._epoch("2026-01-03T06:00:00Z"))
-    made = boardview.waiting_cards(
+    monkeypatch.setattr(board_view.time, "time", lambda: board_view._epoch("2026-01-03T06:00:00Z"))
+    made = board_view.waiting_cards(
         {}, [{"ticket": "TASK-7", "status": "running"}, {"ticket": "BATCH-1", "status": "done"}]
     )
     assert [card["id"] for card in made] == ["yours:BATCH-1"]  # TASK-7 has a lane at work, TASK-8 has nothing open
@@ -156,10 +156,10 @@ def test_the_desktops_publish_of_one_review_carries_the_humans_approval_only_whe
     """A lane proposes APPROVE on a bump; the human approves by publishing that one review (`approve`), as naming its
     number does in a digest reply. Without it the publish is as before: an APPROVE is refused."""
     from cockpitlib import intents, publish
-    from dashboard.cockpit import api
+    from dashboard.cockpit import router as web
 
     seen = []
-    monkeypatch.setattr(api, "_guard", lambda: {"name": "acme"})
+    monkeypatch.setattr(web, "_guard", lambda: {"name": "acme"})
     monkeypatch.setattr(
         intents,
         "load",
@@ -170,8 +170,8 @@ def test_the_desktops_publish_of_one_review_carries_the_humans_approval_only_whe
     monkeypatch.setattr(
         publish, "execute", lambda _row, _forge, **kwargs: seen.append(kwargs["explicit_approve"]) or {"ok": True}
     )
-    api.publish({"id": "BATCH-1/005-pr-review-submit", "confirm": "BATCH-1/005-pr-review-submit", "approve": True})
-    api.publish({"id": "BATCH-1/005-pr-review-submit", "confirm": "BATCH-1/005-pr-review-submit"})
+    web.publish({"id": "BATCH-1/005-pr-review-submit", "confirm": "BATCH-1/005-pr-review-submit", "approve": True})
+    web.publish({"id": "BATCH-1/005-pr-review-submit", "confirm": "BATCH-1/005-pr-review-submit"})
     assert seen == [True, False]
 
 
@@ -289,7 +289,7 @@ def test_a_rework_a_lane_asks_for_while_the_board_is_closed_is_queued_and_made_b
 
 
 def test_a_fail_mark_in_the_counts_line_is_no_failed_row():
-    from cockpitlib.testflow import rows_failed
+    from cockpitlib.test_flow import rows_failed
 
     table = "| # | Scenario | Result |\n|---|---|---|\n| 1 | a | ✅ Pass |\n| 2 | b | ✅ Pass |\n"
     assert rows_failed(table + "\n**Counts**: 2 rows — 2 ✅ Pass, 0 ❌ Fail. Failures: none.\n") is False
@@ -317,8 +317,8 @@ def _waiting(monkeypatch, pack_file, rows, cards=()):
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setattr(intents, "all_intents", lambda ticket=None: rows)
-    monkeypatch.setattr(boardview.time, "time", lambda: boardview._epoch(NOW))
-    return boardview.waiting_cards(load(pack_file), list(cards))
+    monkeypatch.setattr(board_view.time, "time", lambda: board_view._epoch(NOW))
+    return board_view.waiting_cards(load(pack_file), list(cards))
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -385,8 +385,8 @@ def test_an_old_pending_ticket_done_makes_no_board_card_and_a_stale_pending_item
         "payload": {"repo": "api"},
     }
     assert (
-        boardview.stale_days(old, boardview._epoch(NOW)) == 9
-        and boardview.stale_days(done_row, boardview._epoch(NOW)) == 64
+        board_view.stale_days(old, board_view._epoch(NOW)) == 9
+        and board_view.stale_days(done_row, board_view._epoch(NOW)) == 64
     )
     assert _waiting(monkeypatch, pack_file, [old]) == []
     touched = {**old, "history": [{"time": "2026-03-09T12:00:01Z", "event": "git read again (re-probe)"}, "not a row"]}
@@ -398,13 +398,13 @@ def test_an_old_pending_ticket_done_makes_no_board_card_and_a_stale_pending_item
 
 
 def test_only_a_pending_intent_untouched_for_days_is_stale():
-    now = boardview._epoch(NOW)
-    assert boardview.stale_days({"status": "endorsed", "created_at": "2026-01-01T00:00:00Z"}, now) == 0
+    now = board_view._epoch(NOW)
+    assert board_view.stale_days({"status": "endorsed", "created_at": "2026-01-01T00:00:00Z"}, now) == 0
     assert (
-        boardview.stale_days({"status": "pending", "created_at": "2026-03-08T12:00:01Z"}, now) == 0
+        board_view.stale_days({"status": "pending", "created_at": "2026-03-08T12:00:01Z"}, now) == 0
     )  # a second short of two days
-    assert boardview.stale_days({"status": "pending", "created_at": "2026-03-08T12:00:00Z"}, now) == 2
-    assert boardview.stale_days({"status": "pending"}, now) == 0  # no date to go by: not called stale
-    assert boardview.stale_days(
+    assert board_view.stale_days({"status": "pending", "created_at": "2026-03-08T12:00:00Z"}, now) == 2
+    assert board_view.stale_days({"status": "pending"}, now) == 0  # no date to go by: not called stale
+    assert board_view.stale_days(
         {"status": "pending", "created_at": "2020-01-01T00:00:00Z", "history": [{"time": NOW}]}
-    ) == boardview.stale_days({"status": "pending", "created_at": NOW})
+    ) == board_view.stale_days({"status": "pending", "created_at": NOW})

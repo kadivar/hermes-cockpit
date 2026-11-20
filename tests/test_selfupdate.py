@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cockpitlib.errors import CockpitError
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 
 
 def _client():
@@ -79,11 +79,11 @@ def _plugin_pair(tmp_path):
 
 
 def test_status_check_and_the_inbox_row_follow_the_repository(env, tmp_path, monkeypatch):
-    from cockpitlib import selfupdate
+    from cockpitlib import self_update
 
     plugin, advance = _plugin_pair(tmp_path)
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", plugin)
-    seen = selfupdate.status(plugin)
+    seen = self_update.status(plugin)
     assert (
         seen["installed"]["branch"] == "master"
         and seen["installed"]["follows"] == "origin/master"
@@ -91,17 +91,17 @@ def test_status_check_and_the_inbox_row_follow_the_repository(env, tmp_path, mon
         and seen["dirty"] is False
         and seen["remote"] == {}
     )
-    assert selfupdate.inbox_row() == {}
-    assert selfupdate.check_if_due(plugin, now=1000.0) == "up to date"
+    assert self_update.inbox_row() == {}
+    assert self_update.check_if_due(plugin, now=1000.0) == "up to date"
     assert (
-        selfupdate.check_if_due(plugin, now=1000.0 + 10) == "up to date"
+        self_update.check_if_due(plugin, now=1000.0 + 10) == "up to date"
     )  # within the hour: the record answers, no fetch
     newest = advance()
-    assert selfupdate.check_if_due(plugin, now=1000.0 + 10) == "up to date"
-    seen = selfupdate.check(plugin, now=5000.0)
+    assert self_update.check_if_due(plugin, now=1000.0 + 10) == "up to date"
+    seen = self_update.check(plugin, now=5000.0)
     assert seen["remote"]["behind"] == 1 and seen["remote"]["sha"] == newest and seen["remote"]["error"] == ""
-    assert selfupdate.check_if_due(plugin, now=5000.0 + 10) == "1 behind"
-    row = selfupdate.inbox_row()
+    assert self_update.check_if_due(plugin, now=5000.0 + 10) == "1 behind"
+    row = self_update.inbox_row()
     assert row["name"] == "update" and "1 commit(s) behind" in row["reason"] and newest[:7] in row["reason"]
     body = _client().get("/needs-you").json()
     assert any(item["name"] == "update" for item in body["watchers"])
@@ -109,41 +109,41 @@ def test_status_check_and_the_inbox_row_follow_the_repository(env, tmp_path, mon
     assert shown["remote"]["behind"] == 1 and shown["installed"]["short"] == seen["installed"]["short"]
     # a checkout that moved since the check no longer carries the count
     _git(plugin, "pull", "-q", "--ff-only", "origin", "master")
-    assert selfupdate.status(plugin)["remote"]["behind"] is None and selfupdate.inbox_row() == {}
+    assert self_update.status(plugin)["remote"]["behind"] is None and self_update.inbox_row() == {}
     # a local branch with no counterpart on origin (a fix branch checked out in place) still follows origin's default branch
     _git(plugin, "checkout", "-q", "-b", "live/fix")
-    assert selfupdate.remote_branch(plugin) == "master"
+    assert self_update.remote_branch(plugin) == "master"
     newest = advance(message="after the fix branch")
-    seen = selfupdate.check(plugin, now=6000.0)
+    seen = self_update.check(plugin, now=6000.0)
     assert (
         seen["remote"]["behind"] == 1
         and seen["remote"]["branch"] == "master"
         and seen["installed"]["branch"] == "live/fix"
         and seen["installed"]["follows"] == ""  # it follows nothing, and the page says so
     )
-    done = selfupdate.apply(plugin, restart=False)
+    done = self_update.apply(plugin, restart=False)
     assert done["to"] == newest[:7] and _git(plugin, "rev-parse", "--abbrev-ref", "HEAD") == "live/fix"
     _git(plugin, "checkout", "-q", "master")
     # an origin that does not answer is a recorded error, not a failure
     _git(plugin, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
-    seen = selfupdate.check(plugin, now=9000.0)
+    seen = self_update.check(plugin, now=9000.0)
     assert seen["remote"]["error"] and seen["remote"]["behind"] is None
-    assert selfupdate.check_if_due(plugin, now=20000.0).startswith("check skipped")
+    assert self_update.check_if_due(plugin, now=20000.0).startswith("check skipped")
 
 
 def test_apply_fast_forwards_refreshes_what_changed_and_asks_the_gateway_to_restart(env, tmp_path, monkeypatch):
-    from cockpitlib import selfupdate
+    from cockpitlib import self_update
 
     plugin, advance = _plugin_pair(tmp_path)
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", plugin)
     launched = []
-    monkeypatch.setattr(selfupdate, "_spawn", lambda argv: launched.append(list(argv)))
-    monkeypatch.setattr(selfupdate.shutil, "which", lambda name: "/usr/bin/hermes" if name == "hermes" else None)
+    monkeypatch.setattr(self_update, "_spawn", lambda argv: launched.append(list(argv)))
+    monkeypatch.setattr(self_update.shutil, "which", lambda name: "/usr/bin/hermes" if name == "hermes" else None)
     recorded = []
     monkeypatch.setattr(
-        selfupdate, "_record_hermes_revision", lambda name, revision: recorded.append((name, revision)) or ""
+        self_update, "_record_hermes_revision", lambda name, revision: recorded.append((name, revision)) or ""
     )
-    done = selfupdate.apply(plugin, restart=True)
+    done = self_update.apply(plugin, restart=True)
     assert done["changed"] is False and done["out"] == "already up to date" and launched == [] and recorded == []
     pip_log = tmp_path / "pip.log"
     os.makedirs(os.path.join(plugin, ".venv", "bin"), exist_ok=True)
@@ -154,7 +154,7 @@ def test_apply_fast_forwards_refreshes_what_changed_and_asks_the_gateway_to_rest
     old_entry = os.path.getmtime(os.path.join(plugin, "desktop", "plugin.js"))
     newest = advance(touch_pyproject=True)
     time.sleep(0.05)
-    done = selfupdate.apply(plugin, restart=True, now=7000.0)
+    done = self_update.apply(plugin, restart=True, now=7000.0)
     assert (
         done["changed"] is True
         and done["to"] == newest[:7]
@@ -173,17 +173,17 @@ def test_apply_fast_forwards_refreshes_what_changed_and_asks_the_gateway_to_rest
         and recorded == [(os.path.basename(plugin), newest)]
         and done["restart"] == "requested"
     )
-    assert selfupdate.status(plugin)["remote"]["behind"] == 0 and selfupdate.inbox_row() == {}
+    assert self_update.status(plugin)["remote"]["behind"] == 0 and self_update.inbox_row() == {}
     # a second apply with nothing new restarts nothing; one without restart never launches
     advance(touch_desktop=True, message="third")
-    done = selfupdate.apply(plugin, restart=False)
+    done = self_update.apply(plugin, restart=False)
     assert (
         done["changed"] is True and done["restart"] == "skipped" and len(launched) == 1 and done["desktop"] is True
     )  # the bundle changed: the Desktop needs its restart
     # local edits refuse the update
     open(os.path.join(plugin, "kernel", "cockpitlib", "a.py"), "a", encoding="utf-8").write("# edited here\n")
     with pytest.raises(CockpitError, match="local changes"):
-        selfupdate.apply(plugin)
+        self_update.apply(plugin)
     assert _client().get("/update").json()["dirty"] is True
     assert _client().post("/update-apply", json={}).status_code == 400
     _git(plugin, "checkout", "--", "kernel/cockpitlib/a.py")
@@ -194,12 +194,12 @@ def test_apply_fast_forwards_refreshes_what_changed_and_asks_the_gateway_to_rest
 
 
 def test_the_update_command_prints_the_status_the_check_and_the_apply(env, tmp_path, monkeypatch, capsys):
-    from cockpitlib import selfupdate
+    from cockpitlib import self_update
     from cockpitlib.cli import main
 
     plugin, advance = _plugin_pair(tmp_path)
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", plugin)
-    monkeypatch.setattr(selfupdate, "_record_hermes_revision", lambda name, revision: "")
+    monkeypatch.setattr(self_update, "_record_hermes_revision", lambda name, revision: "")
     assert main(["update"]) == 0 and json.loads(capsys.readouterr().out)["installed"]["subject"] == "first"
     advance()
     assert main(["update", "check"]) == 0 and json.loads(capsys.readouterr().out)["remote"]["behind"] == 1
@@ -216,20 +216,20 @@ def test_the_update_command_prints_the_status_the_check_and_the_apply(env, tmp_p
 
 
 def test_the_line_left_to_the_human_after_an_update_is_one_line_for_this_machines_shell(env, tmp_path, monkeypatch):
-    from cockpitlib import afterupdate, selfupdate
+    from cockpitlib import after_update, self_update
     from cockpitlib.paths import hermes_home
 
     plugin, advance = _plugin_pair(tmp_path)
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", plugin)
-    monkeypatch.setattr(selfupdate, "_record_hermes_revision", lambda name, revision: "")
-    monkeypatch.setattr(afterupdate, "_platform", lambda: "linux")
+    monkeypatch.setattr(self_update, "_record_hermes_revision", lambda name, revision: "")
+    monkeypatch.setattr(after_update, "_platform", lambda: "linux")
     monkeypatch.setattr(
-        afterupdate.shutil, "which", lambda name: "/opt/hermes/bin/hermes" if name == "hermes" else None
+        after_update.shutil, "which", lambda name: "/opt/hermes/bin/hermes" if name == "hermes" else None
     )
     script = os.path.join(plugin, "bin", "cockpit")
     # nothing changed: nothing to run
-    assert afterupdate.after({"changed": False}) == {"steps": [], "line": ""}
-    assert selfupdate.apply(plugin, restart=False)["next"] == {"steps": [], "line": ""}
+    assert after_update.after({"changed": False}) == {"steps": [], "line": ""}
+    assert self_update.apply(plugin, restart=False)["next"] == {"steps": [], "line": ""}
     # the launcher: the link setup made under the Hermes home's bin; the checkout's own script on a machine without it
     link = os.path.join(hermes_home(), "bin", "cockpit")
     if not os.path.exists(
@@ -239,41 +239,41 @@ def test_the_line_left_to_the_human_after_an_update_is_one_line_for_this_machine
         if os.path.lexists(link):
             os.remove(link)
         open(link, "w", encoding="utf-8").write("#!/bin/sh\n")
-    assert afterupdate.launcher("cockpit", plugin) == link
+    assert after_update.launcher("cockpit", plugin) == link
     with monkeypatch.context() as bare:
         bare.setenv("COCKPIT_HERMES_HOME", str(tmp_path / "other-home"))
-        assert afterupdate.launcher("cockpit", plugin) == script
-    assert link in selfupdate.inbox_row().get("reason", link)  # the Inbox row names it too (when there is a row)
+        assert after_update.launcher("cockpit", plugin) == script
+    assert link in self_update.inbox_row().get("reason", link)  # the Inbox row names it too (when there is a row)
     # an update the gateway restart was asked for: the seats, then doctor; the Desktop untouched when its UI did not change
     advance()
-    done = selfupdate.apply(plugin, restart=False, now=100.0)  # restart skipped: the line restarts the gateway first
+    done = self_update.apply(plugin, restart=False, now=100.0)  # restart skipped: the line restarts the gateway first
     assert [step["what"] for step in done["next"]["steps"]] == [
         "restart the gateway",
         "re-render the seats on the new kernel",
         "check the install",
     ]
     assert done["next"]["line"] == f"/opt/hermes/bin/hermes gateway restart && {link} setup --rerender && {link} doctor"
-    requested = afterupdate.after({"changed": True, "restart": "requested", "desktop": False}, plugin)
+    requested = after_update.after({"changed": True, "restart": "requested", "desktop": False}, plugin)
     assert requested["line"] == f"{link} setup --rerender && {link} doctor"
     # the Desktop's UI changed: on macOS the line quits and starts it again; elsewhere it ends on the reminder
-    monkeypatch.setattr(afterupdate, "_platform", lambda: "darwin")
-    mac = afterupdate.after({"changed": True, "restart": "requested", "desktop": True}, plugin)["line"]
+    monkeypatch.setattr(after_update, "_platform", lambda: "darwin")
+    mac = after_update.after({"changed": True, "restart": "requested", "desktop": True}, plugin)["line"]
     assert mac.endswith("doctor && osascript -e 'quit app \"Hermes\"' && sleep 3 && open -a Hermes")
-    monkeypatch.setattr(afterupdate, "_platform", lambda: "linux")
-    assert afterupdate.after({"changed": True, "restart": "requested", "desktop": True}, plugin)["line"].endswith(
+    monkeypatch.setattr(after_update, "_platform", lambda: "linux")
+    assert after_update.after({"changed": True, "restart": "requested", "desktop": True}, plugin)["line"].endswith(
         "&& echo 'now quit the Hermes Desktop and start it again'"
     )
     # Windows: the script through the checkout's venv python when it exists, else py -3; double quotes; hermes by its path
-    monkeypatch.setattr(afterupdate, "_os_name", lambda: "nt")
-    assert afterupdate.launcher("cockpit", plugin) == f'py -3 "{script}"'
+    monkeypatch.setattr(after_update, "_os_name", lambda: "nt")
+    assert after_update.launcher("cockpit", plugin) == f'py -3 "{script}"'
     os.makedirs(os.path.join(plugin, ".venv", "Scripts"), exist_ok=True)
     open(os.path.join(plugin, ".venv", "Scripts", "python.exe"), "w", encoding="utf-8").write("")
     python = os.path.join(plugin, ".venv", "Scripts", "python.exe")
-    assert afterupdate.launcher("cockpit", plugin) == f'"{python}" "{script}"'
-    win = afterupdate.after({"changed": True, "restart": "hermes not found", "desktop": True}, plugin)
+    assert after_update.launcher("cockpit", plugin) == f'"{python}" "{script}"'
+    win = after_update.after({"changed": True, "restart": "hermes not found", "desktop": True}, plugin)
     assert win["line"] == (
         f'"/opt/hermes/bin/hermes" gateway restart && "{python}" "{script}" setup --rerender && "{python}" "{script}" doctor '
         '&& echo "now quit the Hermes Desktop and start it again"'
     )
-    monkeypatch.setattr(afterupdate.shutil, "which", lambda name: None)
-    assert afterupdate.hermes_command() == "hermes"
+    monkeypatch.setattr(after_update.shutil, "which", lambda name: None)
+    assert after_update.hermes_command() == "hermes"

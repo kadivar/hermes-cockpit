@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { host, useQueryClient, CTX, h, sub, stroke, ClearableTextarea, btn, post } from '../lib/sdk.js'
 import { genPassword } from '../lib/secret.js'
 
-// kind -> [key, label, input kind]: mirrors cockpitlib.vaultbook.KINDS; a secret or seed left blank on an edit keeps what is stored
+// kind -> [key, label, input kind]: mirrors cockpitlib.vault_book.KINDS; a secret or seed left blank on an edit keeps what is stored
 export const KIND_FIELDS = {
   login: [['title', 'Title (optional)', 'text'], ['origin', 'Website (URL)', 'url'], ['email', 'Username', 'text'], ['secret', 'Password', 'secret'], ['otp', 'Authenticator key (2FA, optional)', 'secret'], ['lane', 'Lane that fills it (optional)', 'text']],
   key: [['title', 'Name', 'text'], ['origin', 'Service (URL, optional)', 'url'], ['secret', 'Key or token', 'secret']],

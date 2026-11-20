@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cockpitlib.pack import PackError, load
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -466,12 +466,12 @@ def test_a_plain_install_records_the_ide_request_and_opens_nothing(bare):
 
 
 def test_an_intent_without_a_lane_loaded_no_skill_and_the_inbox_reads_the_pr_rows_once(env, monkeypatch):
-    from cockpitlib.skilllog import loaded
-    from dashboard.cockpit import api
+    from cockpitlib.skill_log import loaded
+    from dashboard.cockpit import router as web
 
     pack = load(os.environ["COCKPIT_PACK"])
     assert loaded("", "") == [] and loaded("TASK-100", "") == [] and loaded("TASK-100", "../x") == []
-    assert api._skills(pack, {"type": "push-branch", "ticket": "", "created_by": ""})["loaded"] == []
+    assert web._skills(pack, {"type": "push-branch", "ticket": "", "created_by": ""})["loaded"] == []
     from cockpitlib.outbox import create
 
     for number in (1, 2, 3):
@@ -483,11 +483,11 @@ def test_an_intent_without_a_lane_loaded_no_skill_and_the_inbox_reads_the_pr_row
             "ship",
             {"repo": "api", "branch": f"work/{number}", "number": number},
         )
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
 
     calls = []
-    real = prwatch.inbox_rows
-    monkeypatch.setattr(prwatch, "inbox_rows", lambda: calls.append(1) or real())
+    real = pr_watch.inbox_rows
+    monkeypatch.setattr(pr_watch, "inbox_rows", lambda: calls.append(1) or real())
     rows = _client().get("/list").json()["rows"]
     assert len(rows) == 3 and len(calls) == 1
     from cockpitlib.activity import lane_label, ticket_activity
@@ -509,7 +509,7 @@ def test_an_intent_without_a_lane_loaded_no_skill_and_the_inbox_reads_the_pr_row
 def test_a_pr_record_from_an_earlier_pipeline_reads_with_the_shapes_the_pages_expect(env):
     import datetime
 
-    from cockpitlib.prwatch import _epoch, normal, prs_of, record_path
+    from cockpitlib.pr_watch import _epoch, normal, prs_of, record_path
 
     iso = datetime.datetime.fromisoformat("2026-10-16T10:45:35+00:00").timestamp()
     assert (
@@ -561,7 +561,7 @@ def test_a_pr_record_from_an_earlier_pipeline_reads_with_the_shapes_the_pages_ex
     shown = prs_of("TASK-100")
     assert shown[0]["last_activity"] == iso and shown[0]["rereview_ready"] is False and shown[0]["my_threads"] == {}
     # the watcher's merge of a new read into that record no longer raises on the ISO text
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
 
     class Forge:
         def pr(self, repo, number):
@@ -585,7 +585,7 @@ def test_a_pr_record_from_an_earlier_pipeline_reads_with_the_shapes_the_pages_ex
             return []
 
     try:
-        record = prwatch.read(load(os.environ["COCKPIT_PACK"]), Forge(), "TASK-100", "api", 7, 1792300000.0)
+        record = pr_watch.read(load(os.environ["COCKPIT_PACK"]), Forge(), "TASK-100", "api", 7, 1792300000.0)
     except (
         AttributeError,
         KeyError,
@@ -624,7 +624,7 @@ def test_housekeeping_skips_the_steps_that_need_the_private_key_on_a_sealed_mach
 
 
 def test_the_platform_badges_count_the_windows_changes_per_node_and_an_area_inherits_them(bare, monkeypatch):
-    from dashboard.cockpit.routes import _node_counts
+    from dashboard.cockpit.routes.pages import _node_counts
 
     tree = {
         "nodes": [
@@ -755,7 +755,7 @@ def test_the_chat_reopens_its_own_session_and_forks_a_ticket_chat_from_the_lanes
 
 
 def test_an_acknowledged_done_intent_is_no_longer_a_confirm_row(bare):
-    from dashboard.cockpit.screen import _inbox_kind
+    from dashboard.cockpit.payload import _inbox_kind
 
     assert _inbox_kind({"type": "ticket-done", "status": "pending", "ask": ""}) == "confirm done"
     assert _inbox_kind({"type": "ticket-done", "status": "acknowledged", "ask": ""}) == ""
@@ -763,8 +763,8 @@ def test_an_acknowledged_done_intent_is_no_longer_a_confirm_row(bare):
 
 def test_an_inbox_row_carries_the_prs_current_state_and_only_the_watchs_new_comments(env):
     from cockpitlib.outbox import create
-    from cockpitlib.prwatch import record_path
-    from dashboard.cockpit import api
+    from cockpitlib.pr_watch import record_path
+    from dashboard.cockpit import router as web
 
     pack = load(os.environ["COCKPIT_PACK"])
     path = record_path("TASK-100", "api", 12)
@@ -791,7 +791,7 @@ def test_an_inbox_row_carries_the_prs_current_state_and_only_the_watchs_new_comm
         "payload": {"repo": "api", "number": 12},
         "pr": {"repo": "api", "number": 12, "new_count": 9, "new": [{"id": 1}, {"id": 2}]},
     }
-    row = api._with_new_comments(item, [])
+    row = web._with_new_comments(item, [])
     assert (
         row["new_count"] == 0
         and row["new"] == []
@@ -799,7 +799,7 @@ def test_an_inbox_row_carries_the_prs_current_state_and_only_the_watchs_new_comm
         and row["merged"] is False
         and row["role"] == "author"
     )
-    row = api._with_new_comments(
+    row = web._with_new_comments(
         item, [{"ticket": "TASK-100", "repo": "api", "number": 12, "new": [{"id": 1, "author": "lead"}]}]
     )
     assert row["new_count"] == 1 and row["new"][0]["author"] == "lead" and row["state"] == "open"
@@ -810,10 +810,10 @@ def test_an_inbox_row_carries_the_prs_current_state_and_only_the_watchs_new_comm
         "payload": {"repo": "api", "branch": "work/x"},
         "receipt": {"url": "https://forge.test/org/api/pull/12"},
     }
-    assert api._with_new_comments(opened, [])["number"] == 12 and api._with_new_comments(opened, [])["approvals"]
+    assert web._with_new_comments(opened, [])["number"] == 12 and web._with_new_comments(opened, [])["approvals"]
     # no PR named anywhere: nothing
     assert (
-        api._with_new_comments({"ticket": "TASK-100", "type": "jira-comment", "payload": {"issue": "TASK-100"}}, [])
+        web._with_new_comments({"ticket": "TASK-100", "type": "jira-comment", "payload": {"issue": "TASK-100"}}, [])
         is None
     )
     # a PR the watch never recorded keeps what the intent carried, without the old count; a merged PR's comments are no rows
@@ -823,7 +823,7 @@ def test_an_inbox_row_carries_the_prs_current_state_and_only_the_watchs_new_comm
         "payload": {"repo": "api", "number": 99},
         "pr": {"repo": "api", "number": 99, "new_count": 3, "merged": True},
     }
-    row = api._with_new_comments(other, [{"ticket": "TASK-100", "repo": "api", "number": 99, "new": [{"id": 5}]}])
+    row = web._with_new_comments(other, [{"ticket": "TASK-100", "repo": "api", "number": 99, "new": [{"id": 5}]}])
     assert row["merged"] is True and row["new_count"] == 0
     # through the list: the row of a real intent
     made = create(pack, "TASK-100", "pr-edit", "c1", "edit", {"repo": "api", "number": 12, "title": "t"})
@@ -878,7 +878,7 @@ def test_a_lane_s_own_coding_tool_transcript_streams_its_session(env, monkeypatc
         and tail["entries"][2]["summary"] == "git status"
     )
     # the coding-tool list and the job stream carry the lane's session, timed between the card's start and the last write
-    from cockpitlib import lanetranscripts
+    from cockpitlib import lane_transcripts
 
     card = {
         "id": "t_ab12",
@@ -888,28 +888,28 @@ def test_a_lane_s_own_coding_tool_transcript_streams_its_session(env, monkeypatc
         "status": "running",
         "created_at": int(path.stat().st_mtime) - 60,
     }
-    [row] = lanetranscripts.sessions([card, {**card, "id": "t_other"}])
+    [row] = lane_transcripts.sessions([card, {**card, "id": "t_other"}])
     assert (
         row["ticket"] == "TASK-7"
         and row["card"] == "t_ab12"
         and row["running"]
         and row["prompt"] == "worker-1 · TASK-7: dev"
     )
-    rows = lanetranscripts.job_rows([card])
+    rows = lane_transcripts.job_rows([card])
     assert [entry["kind"] for entry in rows] == ["prompt", "text", "tool_use"] and {entry["who"] for entry in rows} == {
         "worker-1"
     }
     assert (
-        rows == sorted(rows, key=lambda entry: entry["ts"]) and lanetranscripts.job_rows([card], rows[-1]["ts"]) == []
+        rows == sorted(rows, key=lambda entry: entry["ts"]) and lane_transcripts.job_rows([card], rows[-1]["ts"]) == []
     )
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(
             json.dumps({"role": "assistant", "message": {"content": [{"type": "text", "text": "done"}]}}) + "\n"
         )
-    later = lanetranscripts.job_rows([card], rows[-1]["ts"][:-3] + "00Z")
+    later = lane_transcripts.job_rows([card], rows[-1]["ts"][:-3] + "00Z")
     assert later[-1]["text"] == "done"
     os.utime(path, (1, 1))  # past RECENT_DAYS: no longer listed, and what was read of it is let go
-    assert lanetranscripts.job_rows([card]) == [] and str(path) not in lanetranscripts._SEEN
+    assert lane_transcripts.job_rows([card]) == [] and str(path) not in lane_transcripts._SEEN
     # a path the glob does not name stays unread
     stray = tmp_path / "elsewhere.jsonl"
     stray.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
@@ -937,7 +937,7 @@ def test_a_live_tickets_cards_stay_on_the_board_whatever_their_age(env, monkeypa
     """A ticket whose lifecycle is not over keeps every card on the Board: an open outbox item (publish), a PR the watch
     still sees open (merge), its ticket-done waiting for the ack (confirm). A finished ticket keeps the days window, and
     so does a key that is not a tracker ticket (a platform group). The window is the pack's board_done_days."""
-    from cockpitlib.boardview import board
+    from cockpitlib.board_view import board
     from cockpitlib.outbox import create
     from cockpitlib.paths import qa
     from tests.boards import put_card, raw

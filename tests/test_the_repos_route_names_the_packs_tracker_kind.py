@@ -38,5 +38,5 @@ def test_a_pack_without_a_kind_is_on_the_default_and_a_command_alone_means_the_c
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = dict(load(pack_file))
     pack["tracker"] = section
-    monkeypatch.setattr("dashboard.cockpit.routes._guard", lambda *args, **kwargs: pack)
+    monkeypatch.setattr("dashboard.cockpit.routes.pages._guard", lambda *args, **kwargs: pack)
     assert _client().get("/repos").json()["tracker_kind"] == kind

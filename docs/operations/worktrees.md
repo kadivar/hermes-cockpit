@@ -15,7 +15,7 @@ folder under `hooks_path`, and then each command under `after_add`. See
 ## Where a worker may write
 
 A worker edits its ticket's worktrees, `wt/<ticket>/<repo>`, and its `write_roots`; a repo's own checkout is never a
-worker's to edit, whatever branch it is on. A plugin card started through `cockpitlib.api.start_card` records the `repos`
+worker's to edit, whatever branch it is on. A plugin card started through `cockpitlib.plugin_api.start_card` records the `repos`
 the plugin passes; without them it records none.
 
 The fence judges the write targets it can see: shell redirects, `cp`/`mv`/`sed -i`-style targets, and the write tools

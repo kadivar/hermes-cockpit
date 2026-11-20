@@ -12,7 +12,7 @@ import subprocess
 
 import pytest
 
-from cockpitlib import cli, doctor, hermesrt, hookprobe
+from cockpitlib import cli, doctor, hermes_runtime, hook_probe
 from cockpitlib.pack import load
 
 
@@ -41,7 +41,7 @@ UNCHECKED = "hermes 0.24.0 is not a version this plugin was checked against (0.2
 def newer(env, monkeypatch):
     """The stand-in Hermes says it is 0.24.0, one minor past the newest verified."""
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.24.0")
-    monkeypatch.setattr(hermesrt, "_published", {})
+    monkeypatch.setattr(hermes_runtime, "_published", {})
     return env
 
 
@@ -49,7 +49,7 @@ def _no_probe(monkeypatch):
     def never():
         raise AssertionError("no probe is run for this version")
 
-    monkeypatch.setattr(hookprobe, "probe", never)
+    monkeypatch.setattr(hook_probe, "probe", never)
 
 
 # ---------- the four outcomes ----------
@@ -94,7 +94,7 @@ def test_a_newer_minor_whose_hooks_answer_the_recorded_shapes_is_accepted_with_a
         "hermes 0.24.0 is newer than the versions this plugin was checked against (0.22, 0.23): its hooks answered"
     )
     assert "were not probed" in found["note"] and doctor.notes({}) == [found["note"]]
-    assert hookprobe.probe() == ""
+    assert hook_probe.probe() == ""
     assert sorted(os.listdir(newer["home"])) == before, "the probe wrote nothing into the Hermes home"
 
 
@@ -126,7 +126,7 @@ def test_a_newer_minor_whose_hooks_changed_fails_exactly_as_before_and_a_note_sa
 
 def test_several_changes_are_all_named(newer, monkeypatch):
     monkeypatch.setenv("COCKPIT_STUB_HOOKS", "no-event,drop-kwarg,shell")
-    assert hookprobe.probe() == (
+    assert hook_probe.probe() == (
         "transform_terminal_output is not a hook this Hermes offers; pre_tool_call no longer sends tool_call_id; "
         "a shell hook's block is not honoured"
     )
@@ -161,7 +161,7 @@ def test_a_newer_minor_fails_when_the_recorded_contract_is_not_there_to_compare_
         os.makedirs(tmp_path / "tests" / "contract")
         (tmp_path / "tests" / "contract" / "hermes-hooks.json").write_text(text, encoding="utf-8")
     monkeypatch.setattr(
-        hookprobe, "_offered", lambda: pytest.fail("nothing is asked when there is nothing to compare with")
+        hook_probe, "_offered", lambda: pytest.fail("nothing is asked when there is nothing to compare with")
     )
     found = doctor.hermes_check()
     assert (
@@ -188,32 +188,32 @@ def test_a_newer_minor_fails_when_the_recorded_contract_is_not_there_to_compare_
 def test_a_helper_that_fails_is_slow_or_answers_something_else_means_the_probe_could_not_run(
     newer, monkeypatch, answer, why
 ):
-    monkeypatch.setattr(hermesrt, "runtime_argv", lambda script: ["hermes-python", script])
+    monkeypatch.setattr(hermes_runtime, "runtime_argv", lambda script: ["hermes-python", script])
 
     def run(argv, **kwargs):
         assert (
             argv[0] == "hermes-python"
-            and argv[1].endswith(os.path.join("hermes_side", "hookprobe.py"))
-            and kwargs["timeout"] == hookprobe.PROBE_TIMEOUT
+            and argv[1].endswith(os.path.join("hermes_bridge", "hook_probe.py"))
+            and kwargs["timeout"] == hook_probe.PROBE_TIMEOUT
         )
         if isinstance(answer, Exception):
             raise answer
         return answer
 
-    monkeypatch.setattr(hookprobe.subprocess, "run", run)
-    assert hookprobe.probe() == f"the probe could not run: {why}"
+    monkeypatch.setattr(hook_probe.subprocess, "run", run)
+    assert hook_probe.probe() == f"the probe could not run: {why}"
 
 
 # ---------- what is compared ----------
 
 
 def test_the_shipped_contract_is_where_the_probe_looks_and_is_one_it_can_compare_with():
-    assert hookprobe.contract_path() == os.path.join(ROOT, "tests", "contract", "hermes-hooks.json")
-    assert hookprobe._contract() == CONTRACT
+    assert hook_probe.contract_path() == os.path.join(ROOT, "tests", "contract", "hermes-hooks.json")
+    assert hook_probe._contract() == CONTRACT
 
 
 def test_an_answer_that_is_not_the_helpers_shape_meets_nothing():
-    everything = hookprobe.differences(CONTRACT, {})
+    everything = hook_probe.differences(CONTRACT, {})
     assert everything == [
         "the helper's errors could not be read",
         "pre_tool_call is not a hook this Hermes offers",
@@ -232,7 +232,7 @@ def test_an_answer_that_is_not_the_helpers_shape_meets_nothing():
         "pre_tool_call": ["block"],
         "shell_hook": "block",
     }
-    assert len(hookprobe.differences(CONTRACT, wrong_types)) == 7
+    assert len(hook_probe.differences(CONTRACT, wrong_types)) == 7
     truthy = {
         "errors": {},
         "hooks": list(CONTRACT["events"]),
@@ -240,7 +240,7 @@ def test_an_answer_that_is_not_the_helpers_shape_meets_nothing():
         "pre_tool_call": {"event": "pre_tool_call", "kwargs": "tool_name args", "block": "yes"},
         "shell_hook": {"block": 1},
     }
-    assert len(hookprobe.differences(CONTRACT, truthy)) == 3, (
+    assert len(hook_probe.differences(CONTRACT, truthy)) == 3, (
         "a block is honoured only when the helper says exactly true"
     )
 
@@ -260,12 +260,14 @@ def test_a_hermes_that_sends_more_keywords_than_recorded_still_meets_the_contrac
         },
         "shell_hook": {"block": True},
     }
-    assert hookprobe.differences(CONTRACT, offered) == []
+    assert hook_probe.differences(CONTRACT, offered) == []
 
 
 def test_the_helper_puts_hermess_own_dispatch_back_and_reports_a_part_it_could_not_ask(monkeypatch, capsys):
     as_hermes_process(monkeypatch)
-    spec = importlib.util.spec_from_file_location("hookprobe_helper", os.path.join(ROOT, "hermes_side", "hookprobe.py"))
+    spec = importlib.util.spec_from_file_location(
+        "hookprobe_helper", os.path.join(ROOT, "hermes_bridge", "hook_probe.py")
+    )
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
     from hermes_cli import lifecycle

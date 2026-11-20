@@ -25,7 +25,7 @@ repos:
 
 ## The script contract
 
-Implemented in `kernel/cockpitlib/gates.py`.
+Implemented in `kernel/cockpitlib/repo_gates.py`.
 
 - **Command:** each gate runs as `bash -o pipefail -c "<line>"`. No placeholder is filled in.
 - **Working directory:** the ticket's checkout of the repo, `wt/<ticket>/<repo>`, when there is one; otherwise the

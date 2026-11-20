@@ -13,10 +13,10 @@ import time
 import pytest
 import yaml
 
-from cockpitlib import packkeys
+from cockpitlib import pack_keys
 from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.pack import load
-from cockpitlib.packeffective import _Dump, rows_of
+from cockpitlib.pack_effective import _Dump, rows_of
 from tests.pack_default_scan import KERNEL, functions_of, scan
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,12 +25,12 @@ ABSENT = object()
 UNSET = (ABSENT, None, "", 0, [])  # what a pack may leave a key as: not named, and the four falsy values
 
 
-def _children(parent: str, file: str = packkeys.PACK) -> set:
+def _children(parent: str, file: str = pack_keys.PACK) -> set:
     """The names the registry has directly under a place of one file ("" is the file itself; `[]` is a list's items)."""
-    above = packkeys.segments(parent)
+    above = pack_keys.segments(parent)
     return {
         parts[len(above)]
-        for parts in (packkeys.segments(entry["path"]) for entry in packkeys.entries(file))
+        for parts in (pack_keys.segments(entry["path"]) for entry in pack_keys.entries(file))
         if len(parts) > len(above) and parts[: len(above)] == above
     }
 
@@ -46,7 +46,7 @@ def test_the_top_level_keys_are_exactly_the_ones_a_pack_may_name():
 
 
 def test_each_block_lists_exactly_the_keys_its_validator_takes():
-    from cockpitlib import accounts, helpers, migration, pack
+    from cockpitlib import accounts, helpers, pack, pack_migration
 
     assert _children("slots") == pack.SLOT_KEYS
     assert _children("tracker") == pack.TRACKER_KEYS
@@ -57,27 +57,27 @@ def test_each_block_lists_exactly_the_keys_its_validator_takes():
     assert set(pack.ROOT_FIELDS) <= set(pack.SEAT_FIELDS)
     assert _children("plugins.*") == set(pack.COCKPIT_PLUGIN_KEYS)
     assert _children("roles") == set(pack.ROLES)
-    assert set(packkeys.find("tracker.kind")["enum"]) == set(pack.TRACKER_KINDS)
-    assert _children("helpers.*", packkeys.HELPERS) == helpers.HELPER_KEYS
-    assert _children("groups.*", packkeys.HELPERS) == helpers.GROUP_KEYS
-    assert set(packkeys.find("helpers.yaml:helpers.*.who")["enum"]) == set(helpers.WHO)
-    assert {name for name in _children("accounts", packkeys.ACCOUNTS)} == {"[]"}
-    assert _children("accounts[]", packkeys.ACCOUNTS) == accounts.KEYS
-    assert _children("", packkeys.MIGRATE) == migration.SPEC_KEYS
-    assert _children("legacy", packkeys.MIGRATE) == migration.LEGACY_KEYS
-    assert set(packkeys.find("migrate.yaml:records.map[].kind")["enum"]) == set(migration.RECORD_KINDS)
+    assert set(pack_keys.find("tracker.kind")["enum"]) == set(pack.TRACKER_KINDS)
+    assert _children("helpers.*", pack_keys.HELPERS) == helpers.HELPER_KEYS
+    assert _children("groups.*", pack_keys.HELPERS) == helpers.GROUP_KEYS
+    assert set(pack_keys.find("helpers.yaml:helpers.*.who")["enum"]) == set(helpers.WHO)
+    assert {name for name in _children("accounts", pack_keys.ACCOUNTS)} == {"[]"}
+    assert _children("accounts[]", pack_keys.ACCOUNTS) == accounts.KEYS
+    assert _children("", pack_keys.MIGRATE) == pack_migration.SPEC_KEYS
+    assert _children("legacy", pack_keys.MIGRATE) == pack_migration.LEGACY_KEYS
+    assert set(pack_keys.find("migrate.yaml:records.map[].kind")["enum"]) == set(pack_migration.RECORD_KINDS)
 
 
 def test_every_entry_is_whole_and_named_once():
     seen = set()
-    for entry in packkeys.ENTRIES:
+    for entry in pack_keys.ENTRIES:
         key = (entry["file"], entry["path"])
         assert key not in seen, key
         seen.add(key)
-        assert entry["file"] in packkeys.FILES and isinstance(entry["aliases"], tuple)
+        assert entry["file"] in pack_keys.FILES and isinstance(entry["aliases"], tuple)
         assert all(
-            packkeys.spelling_of(packkeys.label({**entry, "path": alias})) is entry
-            and (entry["file"], alias) in packkeys._BY_KEY
+            pack_keys.spelling_of(pack_keys.label({**entry, "path": alias})) is entry
+            and (entry["file"], alias) in pack_keys._BY_KEY
             for alias in entry["aliases"]
         ), key  # an older spelling is a key of its own, in the same file
         assert entry["doc"].endswith(".") and "\n" not in entry["doc"], key
@@ -94,24 +94,24 @@ def test_every_entry_is_whole_and_named_once():
             "url",
             "time",
         ), key
-        assert entry.get("when", packkeys.ABSENT) in packkeys.WHENS
+        assert entry.get("when", pack_keys.ABSENT) in pack_keys.WHENS
         assert ("site" in entry) <= ("default" in entry), key  # a reading place is named only for a default
-        above = packkeys.segments(entry["path"])[:-1]
+        above = pack_keys.segments(entry["path"])[:-1]
         parent = _path(above[:-1] if above[-1:] == ["[]"] else above)
-        assert not parent or packkeys.find(packkeys.label({**entry, "path": parent})) is not None, (
+        assert not parent or pack_keys.find(pack_keys.label({**entry, "path": parent})) is not None, (
             f"{key}: no entry for {parent}"
         )
-    assert packkeys.find("no.such.key") is None
-    assert packkeys.find("repos.yaml:repos[3].base")["path"] == "repos[].base"
+    assert pack_keys.find("no.such.key") is None
+    assert pack_keys.find("repos.yaml:repos[3].base")["path"] == "repos[].base"
     assert (
-        packkeys.find("providers.coding.command")["path"] == "providers.coding.command"
+        pack_keys.find("providers.coding.command")["path"] == "providers.coding.command"
     )  # its own entry, not the role's
-    assert packkeys.find("providers.judgment.model")["path"] == "providers.*.model"
-    assert packkeys.split("egress.yaml:sacred") == (packkeys.EGRESS, "sacred") and packkeys.split("a:b") == (
-        packkeys.PACK,
+    assert pack_keys.find("providers.judgment.model")["path"] == "providers.*.model"
+    assert pack_keys.split("egress.yaml:sacred") == (pack_keys.EGRESS, "sacred") and pack_keys.split("a:b") == (
+        pack_keys.PACK,
         "a:b",
     )
-    assert [packkeys.label(entry) for entry in packkeys.entries(packkeys.STAGING)] == [
+    assert [pack_keys.label(entry) for entry in pack_keys.entries(pack_keys.STAGING)] == [
         "staging.yaml:origins",
         "staging.yaml:origins.*",
     ]
@@ -121,21 +121,21 @@ def test_every_entry_is_whole_and_named_once():
 def test_every_key_a_fixture_pack_sets_is_in_the_registry(pack_file):
     rows = rows_of(load(pack_file))
     assert [key for key, row in rows.items() if not row["registered"]] == []
-    named = {(packkeys.split(key)[0], row["pattern"]) for key, row in rows.items()}
-    assert [packkeys.label(entry) for entry in packkeys.ENTRIES if (entry["file"], entry["path"]) not in named] == []
+    named = {(pack_keys.split(key)[0], row["pattern"]) for key, row in rows.items()}
+    assert [pack_keys.label(entry) for entry in pack_keys.ENTRIES if (entry["file"], entry["path"]) not in named] == []
 
 
 # ---------- an example is a value the validators take ----------
 
 FILE_OF = {
-    packkeys.PACK: "pack.yaml",
-    packkeys.REPOS: "repos.yaml",
-    packkeys.SKILLS: "skills.yaml",
-    packkeys.EGRESS: "egress.yaml",
-    packkeys.STAGING: "staging.yaml",
-    packkeys.HELPERS: "helpers.yaml",
-    packkeys.ACCOUNTS: "accounts.yaml",
-    packkeys.MIGRATE: "migrate.yaml",
+    pack_keys.PACK: "pack.yaml",
+    pack_keys.REPOS: "repos.yaml",
+    pack_keys.SKILLS: "skills.yaml",
+    pack_keys.EGRESS: "egress.yaml",
+    pack_keys.STAGING: "staging.yaml",
+    pack_keys.HELPERS: "helpers.yaml",
+    pack_keys.ACCOUNTS: "accounts.yaml",
+    pack_keys.MIGRATE: "migrate.yaml",
 }
 
 
@@ -168,13 +168,13 @@ def _load_with(folder, entry, value):
     path = os.path.join(folder, FILE_OF[entry["file"]])
     kept = open(path, encoding="utf-8").read()
     data = yaml.safe_load(kept) or {}
-    _place(data, packkeys.segments(entry["path"]), value)
+    _place(data, pack_keys.segments(entry["path"]), value)
     try:
         with open(path, "w", encoding="utf-8") as handle:
             yaml.safe_dump(data, handle)
         pack = load(os.path.join(folder, "pack.yaml"))
-        if entry["file"] == packkeys.MIGRATE:
-            from cockpitlib.migration import load_spec
+        if entry["file"] == pack_keys.MIGRATE:
+            from cockpitlib.pack_migration import load_spec
 
             load_spec(pack)
         return pack
@@ -185,22 +185,22 @@ def _load_with(folder, entry, value):
 
 def test_every_example_is_accepted_on_a_copy_of_a_fixture_pack(acme_copy):
     refused, bare = [], []
-    for entry in packkeys.ENTRIES:
+    for entry in pack_keys.ENTRIES:
         if "example" not in entry:
-            bare.append(packkeys.label(entry))
+            bare.append(pack_keys.label(entry))
             continue
         if entry.get("needs"):
             continue
         try:
             _load_with(acme_copy, entry, entry["example"])
         except PackError as exc:
-            refused.append(f"{packkeys.label(entry)}: {exc}")
+            refused.append(f"{pack_keys.label(entry)}: {exc}")
     assert refused == []
     # an entry without an example is a block whose keys carry their own
     assert [
         name
         for name in bare
-        if not _children(packkeys.split(name)[1], packkeys.split(name)[0]) and not packkeys.find(name).get("open")
+        if not _children(pack_keys.split(name)[1], pack_keys.split(name)[0]) and not pack_keys.find(name).get("open")
     ] == []
 
 
@@ -232,7 +232,7 @@ CLOSED = (
 
 @pytest.mark.parametrize("block", CLOSED)
 def test_a_block_takes_no_key_the_registry_does_not_list(acme_copy, block):
-    entry = {"file": packkeys.PACK, "path": f"{block}.not_a_key"}
+    entry = {"file": pack_keys.PACK, "path": f"{block}.not_a_key"}
     with pytest.raises(PackError):
         _load_with(acme_copy, entry, True)
 
@@ -242,10 +242,10 @@ def test_a_block_takes_no_key_the_registry_does_not_list(acme_copy, block):
 
 def _registry(name, holder, key, pack=None):
     """What the registry says is in force for a key of the block the reader reads."""
-    entry = packkeys.find(name)
+    entry = pack_keys.find(name)
     present, value = key in holder, holder.get(key)
-    if packkeys.defaulted(entry, present, value):
-        return packkeys.default_of(entry, _Dump({packkeys.PACK: pack or {}}).lookup)
+    if pack_keys.defaulted(entry, present, value):
+        return pack_keys.default_of(entry, _Dump({pack_keys.PACK: pack or {}}).lookup)
     return value
 
 
@@ -299,7 +299,7 @@ def _providers_data(coding) -> dict:
     lane = {"hermes_provider": "example-provider", "model": "example-large"}
     return {
         "providers": {"coding": {"command": ["true"], **coding}, "lane": lane},
-        "roles": {role: "lane" for role in packkeys._SEATS},
+        "roles": {role: "lane" for role in pack_keys._SEATS},
     }
 
 
@@ -339,14 +339,14 @@ REPO = {"repos": {"repos": [{"name": "api"}]}}
 PROBES = {
     "finding_labels": (
         "",
-        lambda pack: _run("prwatch", "_tag_pattern", pack).pattern.rsplit("(?:", 2)[1].rsplit(")", 1)[0],
+        lambda pack: _run("pr_watch", "_tag_pattern", pack).pattern.rsplit("(?:", 2)[1].rsplit(")", 1)[0],
         lambda value: "|".join(re.escape(str(tag)) for tag in value),
     ),
-    "testflow.run_dir": ("testflow", lambda pack: _run("testflow", "run_pattern", pack), str),
+    "testflow.run_dir": ("testflow", lambda pack: _run("test_flow", "run_pattern", pack), str),
     "testflow.review_mark": (
         "testflow",
         lambda pack: [
-            bool(_run("testflow", "run_not_ready", pack, "TASK-100", f"It is {text} now."))
+            bool(_run("test_flow", "run_not_ready", pack, "TASK-100", f"It is {text} now."))
             for text in ("READY FOR YOUR REVIEW", "ready for review")
         ],
         lambda value: [
@@ -378,12 +378,12 @@ PROBES = {
     "hours.standup": ("hours", lambda pack: _run("window", "pack_standup", pack), _standup),
     "hours.ci_settle_minutes": (
         "hours",
-        lambda pack: _run("ciwatch", "_minutes", pack, "ci_settle_minutes", _const("ciwatch", "SETTLE_MINUTES")),
+        lambda pack: _run("ci_watch", "_minutes", pack, "ci_settle_minutes", _const("ci_watch", "SETTLE_MINUTES")),
         float,
     ),
     "hours.no_ci_minutes": (
         "hours",
-        lambda pack: _run("ciwatch", "_minutes", pack, "no_ci_minutes", _const("ciwatch", "NO_CI_MINUTES")),
+        lambda pack: _run("ci_watch", "_minutes", pack, "no_ci_minutes", _const("ci_watch", "NO_CI_MINUTES")),
         float,
     ),
     "standup_enabled": ("", lambda pack: _run("setup", "standup_enabled", pack), lambda value: value is not False),
@@ -396,7 +396,7 @@ PROBES = {
     "shared_chrome_hours": ("", lambda pack: _run("settings", "_base", pack)["shared_chrome_hours"], int),
     "worktree_gc.enabled": ("worktree_gc", lambda pack: _run("settings", "_worktree_gc_base", pack)["enabled"], bool),
     "worktree_gc.days": ("worktree_gc", lambda pack: _run("settings", "_worktree_gc_base", pack)["days"], int),
-    "board_done_days": ("", lambda pack: _run("boardview", "done_days", pack), int),
+    "board_done_days": ("", lambda pack: _run("board_view", "done_days", pack), int),
     "outbox.sweep_passes": ("outbox", lambda pack: _run("gate", "sweep_passes", pack), int),
     "outbox.ci_override": (
         "outbox",
@@ -459,7 +459,7 @@ PROBES = {
         ),
         lambda value: value,
     ),
-    "base_branch": ("", lambda pack: _run("gitpush", "repo_branch", {**pack, **REPO}, "api"), lambda value: value),
+    "base_branch": ("", lambda pack: _run("git_push", "repo_branch", {**pack, **REPO}, "api"), lambda value: value),
     "skills.yaml:cards.decompose": ("skills.cards", lambda pack: _run("decompose", "chain", pack), list),
     "slots.lock_wait_seconds": ("slots", lambda pack: _run("slots", "_lock_wait", pack), float),
     "repos.yaml:repos[].shipped": (None, lambda repo: _run("pack", "shipped", repo), lambda value: value is not False),
@@ -467,7 +467,7 @@ PROBES = {
     "repos.yaml:repos[].base": (
         None,
         lambda repo: _run(
-            "gitpush",
+            "git_push",
             "repo_branch",
             {**BASE, "base_branch": "trunk", "repos": {"repos": [{"name": "api", **repo}]}},
             "api",
@@ -519,7 +519,7 @@ PINNED = {
 def _packs(name, block, value):
     """(what the reader is given, the block the key sits in, the pack other keys are looked up in) for one written
     value: the plain pack and each variant. A probe with no block reads the block itself (a repo, a helper)."""
-    key = packkeys.segments(packkeys.split(name)[1])[-1]
+    key = pack_keys.segments(pack_keys.split(name)[1])[-1]
     if block is None:
         holder = {} if value is ABSENT else {key: value}
         return [(holder, holder, {**BASE, "base_branch": "trunk"})]
@@ -540,8 +540,8 @@ def _packs(name, block, value):
 def test_the_registry_resolves_an_unset_key_as_its_reader_does(name, monkeypatch, tmp_path):
     monkeypatch.setenv("COCKPIT_WORKSPACE", str(tmp_path))
     block, reader, expected = PROBES[name]
-    entry = packkeys.find(name)
-    key = packkeys.segments(entry["path"])[-1]
+    entry = pack_keys.find(name)
+    key = pack_keys.segments(entry["path"])[-1]
     assert "default" in entry and "example" in entry
     for value in (*UNSET, entry["example"]):
         for given, holder, pack in _packs(name, block, value):
@@ -558,7 +558,7 @@ def test_the_registry_resolves_an_unset_key_as_its_reader_does(name, monkeypatch
 def test_the_records_folder_resolves_as_the_path_lookup_reads_it(monkeypatch, tmp_path):
     from cockpitlib.paths import records_name
 
-    entry = packkeys.find("records_dir")
+    entry = pack_keys.find("records_dir")
     for index, value in enumerate((*UNSET, entry["example"], " notes ")):
         path = tmp_path / f"pack-{index}.yaml"
         path.write_text(yaml.safe_dump({} if value is ABSENT else {"records_dir": value}), encoding="utf-8")
@@ -580,13 +580,13 @@ def _source(file, function) -> str:
 
 def _agrees(entry, hit) -> bool:
     """A found default says what the entry says: the same rule for an unset key, and the same value."""
-    if (hit["form"] == "get") != (entry["when"] == packkeys.ABSENT):
+    if (hit["form"] == "get") != (entry["when"] == pack_keys.ABSENT):
         return False
     default = entry["default"]
-    if isinstance(default, packkeys.Ref):
+    if isinstance(default, pack_keys.Ref):
         return default.target.split(":")[1] in hit["fallback"]
-    if isinstance(default, packkeys.Key):
-        return repr(packkeys.segments(default.path)[-1]) in hit["fallback"]
+    if isinstance(default, pack_keys.Key):
+        return repr(pack_keys.segments(default.path)[-1]) in hit["fallback"]
     try:
         return ast.literal_eval(hit["fallback"].split(" or ")[0]) == default
     except (ValueError, SyntaxError):
@@ -598,10 +598,10 @@ def test_every_default_with_a_reading_place_is_held_against_that_place():
     the same default in the same form (the scan), or the words that give it are still in the function (PINNED)."""
     hits = scan(trivial=True)
     unproven = []
-    for entry in packkeys.ENTRIES:
+    for entry in pack_keys.ENTRIES:
         if "site" not in entry:
             continue
-        name = packkeys.label(entry)
+        name = pack_keys.label(entry)
         module, _, function = entry["site"].partition(".")
         assert function in functions_of(module + ".py"), f"{name}: no {entry['site']}"
         found = [hit for hit in hits if (hit["file"], hit["function"], hit["key"]) == (module + ".py", function, name)]
@@ -614,25 +614,27 @@ def test_every_default_with_a_reading_place_is_held_against_that_place():
         if not found and name not in PROBES and name not in PINNED and name != "records_dir":
             unproven.append(name)
     assert unproven == []
-    assert set(PROBES) | set(PINNED) <= {packkeys.label(entry) for entry in packkeys.ENTRIES if "site" in entry}
+    assert set(PROBES) | set(PINNED) <= {pack_keys.label(entry) for entry in pack_keys.ENTRIES if "site" in entry}
 
 
 def test_a_default_names_the_readers_constant_and_never_a_copy():
-    from cockpitlib import boardview, prwatch, testflow
+    from cockpitlib import board_view, pr_watch, test_flow
 
-    assert packkeys.default_of(packkeys.find("finding_labels")) == list(prwatch.DEFAULT_TAGS)
-    assert packkeys.default_of(packkeys.find("testflow.review_mark")) is testflow.REVIEW_MARK
-    assert packkeys.default_of(packkeys.find("testflow.run_dir")) is testflow.DEFAULT_RUN_DIR
-    assert packkeys.default_of(packkeys.find("forge.rereview_job")) is prwatch.REREVIEW_JOB
-    assert packkeys.default_of(packkeys.find("board_done_days")) is boardview.DONE_DAYS
-    assert packkeys.default_of(packkeys.find("hours.rereview_quiet_minutes")) == prwatch.QUIET_SECONDS / 60
-    assert repr(packkeys.find("hours.rereview_quiet_minutes")["default"]) == "Ref('prwatch:QUIET_SECONDS', per=60)"
-    assert repr(packkeys.find("testflow.run_dir")["default"]) == "Ref('testflow:DEFAULT_RUN_DIR')"
-    other = packkeys.default_of(packkeys.find("forge.org"))  # with nothing to look the other key up in, it stays a name
-    assert isinstance(other, packkeys.Key) and repr(other) == "Key('github_org')"
-    assert packkeys.default_of(packkeys.find("forge.org"), {"github_org": "example-org"}.get) == "example-org"
-    assert packkeys.default_of(packkeys.find("name")) is None and not packkeys.defaulted(
-        packkeys.find("name"), False, None
+    assert pack_keys.default_of(pack_keys.find("finding_labels")) == list(pr_watch.DEFAULT_TAGS)
+    assert pack_keys.default_of(pack_keys.find("testflow.review_mark")) is test_flow.REVIEW_MARK
+    assert pack_keys.default_of(pack_keys.find("testflow.run_dir")) is test_flow.DEFAULT_RUN_DIR
+    assert pack_keys.default_of(pack_keys.find("forge.rereview_job")) is pr_watch.REREVIEW_JOB
+    assert pack_keys.default_of(pack_keys.find("board_done_days")) is board_view.DONE_DAYS
+    assert pack_keys.default_of(pack_keys.find("hours.rereview_quiet_minutes")) == pr_watch.QUIET_SECONDS / 60
+    assert repr(pack_keys.find("hours.rereview_quiet_minutes")["default"]) == "Ref('pr_watch:QUIET_SECONDS', per=60)"
+    assert repr(pack_keys.find("testflow.run_dir")["default"]) == "Ref('test_flow:DEFAULT_RUN_DIR')"
+    other = pack_keys.default_of(
+        pack_keys.find("forge.org")
+    )  # with nothing to look the other key up in, it stays a name
+    assert isinstance(other, pack_keys.Key) and repr(other) == "Key('github_org')"
+    assert pack_keys.default_of(pack_keys.find("forge.org"), {"github_org": "example-org"}.get) == "example-org"
+    assert pack_keys.default_of(pack_keys.find("name")) is None and not pack_keys.defaulted(
+        pack_keys.find("name"), False, None
     )
 
 
@@ -641,11 +643,11 @@ def test_the_registry_imports_no_reader_until_a_default_is_asked_for():
     import sys
 
     code = (
-        "import sys; sys.path.insert(0, 'kernel'); import cockpitlib.packkeys as keys; "
+        "import sys; sys.path.insert(0, 'kernel'); import cockpitlib.pack_keys as keys; "
         "print(sorted(name for name in sys.modules if name.startswith('cockpitlib.')))"
     )
     done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
-    assert done.stdout.strip() == "['cockpitlib.packkeys']"
+    assert done.stdout.strip() == "['cockpitlib.pack_keys']"
     assert (
-        "packkeys" not in open(os.path.join(KERNEL, "pack.py"), encoding="utf-8").read()
+        "pack_keys" not in open(os.path.join(KERNEL, "pack.py"), encoding="utf-8").read()
     )  # a load never pays for the table

@@ -225,9 +225,9 @@ def place(directory: str = "", as_is: bool = False) -> dict:
 
 
 def _doc(file: str, path: str) -> str:
-    from . import packkeys
+    from . import pack_keys
 
-    entry = packkeys.find(path if file == packkeys.PACK else f"{file}:{path}")
+    entry = pack_keys.find(path if file == pack_keys.PACK else f"{file}:{path}")
     return entry["doc"] if entry else ""
 
 
@@ -293,7 +293,7 @@ def _tracker(found: dict) -> dict:
 
 def files_for(found: dict) -> dict:
     """{file name: text} of the pack for what was detected and answered."""
-    from . import packkeys
+    from . import pack_keys
 
     name = found["name"]
     skills = found.get("starter_skills") or []
@@ -380,8 +380,8 @@ def files_for(found: dict) -> dict:
             "Not answered yet. Doctor stays red until this lists production, or no_production_hosts: true says there is none."
         ]
     files = {
-        packkeys.PACK: _text(
-            packkeys.PACK,
+        pack_keys.PACK: _text(
+            pack_keys.PACK,
             pack,
             notes,
             head=(
@@ -389,19 +389,19 @@ def files_for(found: dict) -> dict:
                 "Every key: cockpit pack explain <key>. The settings in force: cockpit pack effective.",
             ),
         ),
-        packkeys.REPOS: _text(
-            packkeys.REPOS,
+        pack_keys.REPOS: _text(
+            pack_keys.REPOS,
             {"repos": repos},
             repo_notes,
             head=("The repositories a ticket may touch. A relative path starts at the workspace's parent.",),
         ),
-        packkeys.SKILLS: _text(
-            packkeys.SKILLS,
+        pack_keys.SKILLS: _text(
+            pack_keys.SKILLS,
             skills_file,
             head=("Which skills a card loads. cockpit:<name> is one of cockpit's own; a bare name is in skills_dir.",),
         ),
-        packkeys.EGRESS: _text(
-            packkeys.EGRESS,
+        pack_keys.EGRESS: _text(
+            pack_keys.EGRESS,
             egress,
             egress_notes,
             head=(
@@ -410,8 +410,8 @@ def files_for(found: dict) -> dict:
         ),
     }
     if found.get("staging_origin"):
-        files[packkeys.STAGING] = _text(
-            packkeys.STAGING,
+        files[pack_keys.STAGING] = _text(
+            pack_keys.STAGING,
             {"origins": {"app": found["staging_origin"]}},
             head=("Where the lanes test: never production.",),
         )

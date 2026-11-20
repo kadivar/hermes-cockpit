@@ -511,8 +511,8 @@ def test_the_router_adds_one_skill(env, pack_file):
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import extra_skills
     from cockpitlib.plan import append
-    from cockpitlib.skilllog import append as load_skill
-    from cockpitlib.skilllog import log_path
+    from cockpitlib.skill_log import append as load_skill
+    from cockpitlib.skill_log import log_path
 
     ticket = "TASK-8920"
     assert load_skill(ticket, "worker-1", "cockpit:outbox") == "cockpit:outbox"

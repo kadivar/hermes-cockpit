@@ -17,7 +17,7 @@ import re
 import time
 
 from .errors import CockpitError
-from .selfupdate import _git, _out, _read_check, _root, _write_check
+from .self_update import _git, _out, _read_check, _root, _write_check
 
 # fmt: off
 INCOMING = "rehome-incoming"   # the new remote's name until the trees are known to be equal
@@ -50,7 +50,7 @@ class _Moves:
 
 def _checkout(root: str) -> dict:
     """{head, branch, tree, status}: the checkout as it stands, refused when it has local edits or is on no branch."""
-    from .selfupdate import status
+    from .self_update import status
 
     seen = status(root)
     if seen.get("error"):
@@ -144,7 +144,7 @@ def _set_config(root: str, key: str, value: str) -> None:
 
 def _hermes(op: dict, what: str) -> dict:
     """One op of the plugins helper, in Hermes's own environment. A helper that fails or answers an error raises."""
-    from .hermesrt import run_helper
+    from .hermes_runtime import run_helper
 
     try:
         results = run_helper("plugins", {"ops": [op]}).get("results") or []
@@ -159,7 +159,7 @@ def _hermes(op: dict, what: str) -> dict:
 
 
 def _launcher(root: str) -> str:
-    from .afterupdate import launcher
+    from .after_update import launcher
 
     return launcher("cockpit", root)
 
@@ -303,7 +303,7 @@ def rehome(url: str, branch: str = "", dry_run: bool = False, root: str = "", no
         if failed:
             raise CockpitError(f"{exc}; and taking the move back failed at: " + "; ".join(failed)) from exc
         raise
-    from .afterupdate import after
+    from .after_update import after
 
     # no code changed, so the gateway keeps running what it runs: the line is the seats and doctor
     found.update(

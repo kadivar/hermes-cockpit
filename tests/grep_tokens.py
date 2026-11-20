@@ -40,7 +40,7 @@ SCAN = (
     "hooks",
     "bin",
     "prompts",
-    "hermes_side",
+    "hermes_bridge",
     "scripts",
     "cron",
 )
@@ -97,7 +97,7 @@ WORD_HOMES = (
     "desktop/",
     "hooks/",
     "cron/",
-    "hermes_side/",
+    "hermes_bridge/",
     "scripts/",
     "bin/",
     "souls/",

@@ -13,7 +13,7 @@ import subprocess
 import pytest
 import yaml
 
-from cockpitlib import cli, doctor, hermesrt, notify
+from cockpitlib import cli, doctor, hermes_runtime, notify
 from cockpitlib.errors import PackError
 from cockpitlib.lanes import profile_dir, seats_from
 from cockpitlib.pack import _egress, load
@@ -248,7 +248,7 @@ def _soul_edited(pack, env, monkeypatch, tmp_path):
 def _newer_hermes_changed_its_hooks(pack, env, monkeypatch, tmp_path):
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.24.0")
     monkeypatch.setenv("COCKPIT_STUB_HOOKS", "no-block")
-    monkeypatch.setattr(hermesrt, "_published", {})
+    monkeypatch.setattr(hermes_runtime, "_published", {})
 
 
 # Two of these stand in for the kernel's own deny function (a push that passes cannot be made without replacing it), and
@@ -665,7 +665,7 @@ def test_an_old_hermes_is_an_error_and_an_accepted_newer_one_is_a_note(env, pack
     assert [(item["id"], item["severity"], item["security"]) for item in old] == [("hermes.version", "error", False)]
     assert old[0]["fix"] == "install Hermes 0.22 or 0.23 and put `hermes` on PATH"
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.24.0")
-    monkeypatch.setattr(hermesrt, "_published", {})
+    monkeypatch.setattr(hermes_runtime, "_published", {})
     newer = [item for item in doctor.findings(pack) if item["id"].startswith("hermes.")]
     assert [(item["id"], item["severity"]) for item in newer] == [("hermes.note", "info")] and newer[0][
         "message"

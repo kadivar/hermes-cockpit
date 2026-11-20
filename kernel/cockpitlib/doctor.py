@@ -24,7 +24,7 @@ from .store import read_db
 
 # The Hermes minor versions whose hook, board, delegation, and config shapes this plugin was checked against
 # (recorded under tests/contract). A newer Hermes may change them, so doctor asks for a check before trusting it:
-# a newer minor is accepted, with a note, only when a live probe of its hooks answers the recorded shapes (hookprobe).
+# a newer minor is accepted, with a note, only when a live probe of its hooks answers the recorded shapes (hook_probe).
 HERMES_VERIFIED = ("0.22", "0.23")
 
 
@@ -85,7 +85,7 @@ def _hermes() -> dict:
             "problem": unchecked,
             "note": "",
         }  # older, or another major: no probe makes up for that
-    from .hookprobe import probe
+    from .hook_probe import probe
 
     why = probe()
     if why:
@@ -253,7 +253,7 @@ def _dependencies(plugin) -> list:
 def _same_provider(configured: str, used: str) -> bool:
     """Hermes resolves an alias (a short name) to its canonical id when it records the session; ask it whether two names are
     one provider. When Hermes cannot answer, they are taken as different."""
-    from .hermesrt import run_helper
+    from .hermes_runtime import run_helper
 
     try:
         found = (
@@ -272,7 +272,7 @@ def _same_provider(configured: str, used: str) -> bool:
 def provider_problems(pack) -> list:
     """A seat runs on the provider its config names, and its provider plugins' dependencies are installed where Hermes runs.
     A provider whose dependency is missing fails only when a card first reaches it."""
-    from .hermesrt import run_helper
+    from .hermes_runtime import run_helper
     from .setup import _config_data
 
     problems = []
@@ -452,7 +452,7 @@ def egress_key_problems(pack) -> list:
     list is a rule that does not apply, silently."""
     import difflib
 
-    from .packkeys import EGRESS, entries, segments
+    from .pack_keys import EGRESS, entries, segments
 
     egress = pack.get("egress")
     if not isinstance(egress, dict):
@@ -988,7 +988,7 @@ def _collect(pack, online: bool) -> tuple:
         add("repos.path-missing", f"repo {name}: missing {path}", name)
     for line in _python_problems():
         add("python.yaml-missing", line)
-    from .prwatch import finding_labels_problem
+    from .pr_watch import finding_labels_problem
 
     labels_problem = finding_labels_problem(pack)
     if labels_problem:

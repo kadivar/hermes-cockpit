@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cockpitlib.pack import load
-from dashboard.cockpit.api import router
+from dashboard.cockpit.router import router
 
 
 def _client():
@@ -101,7 +101,7 @@ def test_an_intent_pane_is_the_list_row_with_what_leaves_its_log_and_its_brief(e
         "a comment on the tracker issue TASK-100" in shown["brief"] and "waiting for the gatekeeper" in shown["brief"]
     )
     assert client.get("/intent", params={"id": "TASK-100/099-push-branch"}).status_code == 404
-    from cockpitlib.intentview import adf_of, brief_fields, plan_one_liner
+    from cockpitlib.intent_view import adf_of, brief_fields, plan_one_liner
 
     assert (
         adf_of('{"type": "doc", "content": []}') == {"type": "doc", "content": []}
@@ -224,7 +224,7 @@ def test_the_diff_pane_reads_the_checkout_against_the_base_and_against_origin(en
 
 
 def test_the_staging_login_comes_from_a_seat_store_when_the_sealed_store_cannot_open_here(bare, monkeypatch):
-    from cockpitlib import lanevault
+    from cockpitlib import lane_vault
     from cockpitlib import vault as own
 
     pack = load(os.environ["COCKPIT_PACK"])
@@ -242,13 +242,14 @@ def test_the_staging_login_comes_from_a_seat_store_when_the_sealed_store_cannot_
             for op in ops
         ]
 
-    monkeypatch.setattr(lanevault, "_run", fake_run)
-    assert lanevault.secret_for(pack, origin, "qa@example.test") == "pw-from-tester"
+    monkeypatch.setattr(lane_vault, "_run", fake_run)
+    assert lane_vault.secret_for(pack, origin, "qa@example.test") == "pw-from-tester"
     assert [op["home"].rsplit("/", 1)[-1] for op in calls[0]][:1] == ["tester-1"] and all(
         op["op"] == "secret" for op in calls[0]
     )
     assert (
-        lanevault.secret_for(pack, origin, "nobody@example.test") == "" and lanevault.secret_for(pack, origin, "") == ""
+        lane_vault.secret_for(pack, origin, "nobody@example.test") == ""
+        and lane_vault.secret_for(pack, origin, "") == ""
     )
     monkeypatch.setattr(own, "_previous", lambda origin, email, scope="": None)  # the sealed store answers nothing here
     assert own.human_secret(origin, "qa@example.test", pack) == "pw-from-tester"
@@ -270,12 +271,12 @@ def test_the_staging_login_comes_from_a_seat_store_when_the_sealed_store_cannot_
 
 
 def test_the_standup_note_has_its_sections_per_ticket(env, monkeypatch):
-    from cockpitlib import standupnote
+    from cockpitlib import standup_note
     from cockpitlib.intents import load as load_intent
     from cockpitlib.intents import save
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import create
-    from cockpitlib.prwatch import record_path
+    from cockpitlib.pr_watch import record_path
 
     pack = load(os.environ["COCKPIT_PACK"])
     now = time.time()
@@ -325,7 +326,7 @@ def test_the_standup_note_has_its_sections_per_ticket(env, monkeypatch):
             {"repo": repo, "number": number, "url": f"https://forge.test/org/{repo}/pull/{number}", **data},
             open(path, "w", encoding="utf-8"),
         )
-    acts = standupnote.collect(since, now + 1)
+    acts = standup_note.collect(since, now + 1)
     assert [a["what"] for a in acts["TASK-100"]["developed"]] == ["PR opened (api#7)"] and acts["TASK-100"]["tested"][
         0
     ]["what"] == "test_run_001 finished"
@@ -333,12 +334,12 @@ def test_the_standup_note_has_its_sections_per_ticket(env, monkeypatch):
         acts["TASK-200"]["reviewed"][0]["what"] == "web#9 changes requested"
         and acts["TASK-300"]["merged"][0]["what"] == "api#3 merged (our PR)"
     )
-    open_ = standupnote.open_work(pack)
-    assert {row["ticket"] for row in open_} == {"TASK-100", "TASK-200", "TASK-300"} and standupnote.mine(
+    open_ = standup_note.open_work(pack)
+    assert {row["ticket"] for row in open_} == {"TASK-100", "TASK-200", "TASK-300"} and standup_note.mine(
         acts, open_
     ) >= {"TASK-100", "TASK-300"}
-    monkeypatch.setattr(standupnote, "_statuses", lambda pack, keys: {"TASK-300": "In Review"})
-    built = standupnote.draft(pack, since, now + 1)
+    monkeypatch.setattr(standup_note, "_statuses", lambda pack, keys: {"TASK-300": "In Review"})
+    built = standup_note.draft(pack, since, now + 1)
     text = built["markdown"]
     assert (
         text.startswith("**Standup ")
@@ -378,6 +379,6 @@ def test_the_standup_note_has_its_sections_per_ticket(env, monkeypatch):
 
     assert open(os.path.join(platform_dir(), "standup.slack"), encoding="utf-8").read().startswith("*Standup ")
     # turned off in the pack: the draft that is there is not shown, so the Inbox has no standup row
-    monkeypatch.setattr("dashboard.cockpit.routes._guard", lambda: {**pack, "standup_enabled": False})
+    monkeypatch.setattr("dashboard.cockpit.routes.pages._guard", lambda: {**pack, "standup_enabled": False})
     hidden = _client().get("/standup").json()
     assert hidden["status"] == "" and hidden["draft"] == ""

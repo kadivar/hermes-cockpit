@@ -154,7 +154,8 @@ def test_gate_in_the_background_prints_the_run_it_started(bare, monkeypatch, cap
 
     asked = []
     monkeypatch.setattr(
-        "cockpitlib.gates.start_background", lambda pack, repo, baseline: asked.append((repo, baseline)) or "run-42"
+        "cockpitlib.repo_gates.start_background",
+        lambda pack, repo, baseline: asked.append((repo, baseline)) or "run-42",
     )
     assert cmd_gate(["api", "--background", "--baseline"]) == 0
     assert capsys.readouterr().out.strip() == "run-42" and asked == [("api", True)]
@@ -633,14 +634,14 @@ def test_lane_sessions_come_from_the_boards_cards_and_a_failure_shows_none(bare,
     monkeypatch.setattr(chat, "_lane_glob", lambda: "/somewhere/{card}/*.jsonl")
     seen = []
     monkeypatch.setattr(
-        "cockpitlib.lanetranscripts.sessions", lambda cards: seen.append(cards) or [{"id": "lane-1", "mtime": 5}]
+        "cockpitlib.lane_transcripts.sessions", lambda cards: seen.append(cards) or [{"id": "lane-1", "mtime": 5}]
     )
     assert chat._lane_sessions() == [{"id": "lane-1", "mtime": 5}] and isinstance(seen[0], list)
 
     def broken(cards):
         raise RuntimeError("the tool moved its folder")
 
-    monkeypatch.setattr("cockpitlib.lanetranscripts.sessions", broken)
+    monkeypatch.setattr("cockpitlib.lane_transcripts.sessions", broken)
     assert chat._lane_sessions() == []
 
 
@@ -705,7 +706,7 @@ def test_a_reviewers_write_is_not_noted_as_a_read(bare, monkeypatch):
 
     noted = []
     monkeypatch.setenv("COCKPIT_LANE", "reviewer-1")
-    monkeypatch.setattr("cockpitlib.skilllog.current_ticket", lambda: "TASK-330")
+    monkeypatch.setattr("cockpitlib.skill_log.current_ticket", lambda: "TASK-330")
     monkeypatch.setattr("cockpitlib.outbox.note_read", lambda ticket, where: noted.append((ticket, where)))
     egress._note_review_read("write_file", {"path": "src/a.py", "line": 4})
     assert noted == []
@@ -756,7 +757,7 @@ def _client():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from dashboard.cockpit.api import router
+    from dashboard.cockpit.router import router
 
     app = FastAPI()
     app.include_router(router)
@@ -764,7 +765,7 @@ def _client():
 
 
 def test_a_stored_login_in_a_text_is_a_secret_and_an_empty_text_is_not(monkeypatch):
-    from dashboard.cockpit import routes
+    from dashboard.cockpit.routes import pages as routes
 
     monkeypatch.setattr("cockpitlib.vault._items", lambda: ["loose", {"secret": "hunter2-long", "otp": ""}])
     assert routes._vault_secret("") is False
@@ -774,14 +775,14 @@ def test_a_stored_login_in_a_text_is_a_secret_and_an_empty_text_is_not(monkeypat
 
 def test_a_tickets_chat_record_is_named_after_it(bare):
     from cockpitlib.paths import chat_dir
-    from dashboard.cockpit import routes
+    from dashboard.cockpit.routes import pages as routes
 
     assert routes._chat_path("TASK-340") == os.path.join(chat_dir(), "TASK-340.json")
 
 
 def test_card_detail_is_empty_without_a_board_and_when_the_board_fails(bare, monkeypatch):
     from cockpitlib.kanban import place_card
-    from dashboard.cockpit import routes
+    from dashboard.cockpit.routes import pages as routes
 
     pack = _pack()
     assert routes._card_detail(dict(pack, board="no-such-board"), "c1") == routes._empty_card("c1")
@@ -798,7 +799,7 @@ def test_apply_note_needs_its_id_echoed_and_reports_the_commit(bare, monkeypatch
     client = _client()
     assert client.post("/apply-note", json={"id": "n1", "confirm": "other"}).status_code == 400
     monkeypatch.setattr(
-        "cockpitlib.infranote.apply",
+        "cockpitlib.infra_note.apply",
         lambda pack, note: {"commit": "abcdef1234567890", "files": ["a", "b"], "push": "held"},
     )
     done = client.post("/apply-note", json={"id": "n1", "confirm": "n1"}).json()
@@ -807,7 +808,7 @@ def test_apply_note_needs_its_id_echoed_and_reports_the_commit(bare, monkeypatch
     def refused(pack, note):
         raise CockpitError("the patch does not apply")
 
-    monkeypatch.setattr("cockpitlib.infranote.apply", refused)
+    monkeypatch.setattr("cockpitlib.infra_note.apply", refused)
     answer = client.post("/apply-note", json={"id": "n1", "confirm": "n1"})
     assert answer.status_code == 400 and answer.json()["detail"] == "the patch does not apply"
 
@@ -825,7 +826,7 @@ def test_a_reply_that_stopped_part_way_is_not_ok(bare, monkeypatch):
 
 def test_an_uploaded_text_over_the_limit_is_refused(bare, monkeypatch):
     from cockpitlib.paths import qa
-    from dashboard.cockpit import routes
+    from dashboard.cockpit.routes import pages as routes
 
     monkeypatch.setattr(routes, "MAX_BYTES", 8)
     answer = _client().post("/upload", json={"ticket": "TASK-342", "name": "note.txt", "text": "more than eight bytes"})
@@ -919,24 +920,24 @@ def test_lane_runs_skips_a_log_that_cannot_be_read(bare):
 
 
 def test_new_comments_are_one_inbox_row_per_pull_request(monkeypatch):
-    from dashboard.cockpit import screen
+    from dashboard.cockpit import payload
 
     monkeypatch.setattr(
-        "cockpitlib.prwatch.inbox_rows",
+        "cockpitlib.pr_watch.inbox_rows",
         lambda: [{"repo": "api", "number": 4, "ticket": "TASK-347", "new": [{"id": 1}, {"id": 2}]}],
     )
-    rows = screen._comment_rows()
+    rows = payload._comment_rows()
     assert [(row["kind"], row["id"], row["ticket"], row["summary"]) for row in rows] == [
         ("new comments", "api#4", "TASK-347", "2 new comments on api#4")
     ]
 
 
 def test_open_cards_are_counted_per_lane_and_an_unassigned_one_is_left_out(monkeypatch):
-    from dashboard.cockpit import screen
+    from dashboard.cockpit import payload
 
-    status = sorted(screen.OPEN)[0]
+    status = sorted(payload.OPEN)[0]
     monkeypatch.setattr(
-        screen,
+        payload,
         "_cards",
         lambda slug: [
             {"id": "a", "lane": "worker-1", "status": status},
@@ -945,7 +946,7 @@ def test_open_cards_are_counted_per_lane_and_an_unassigned_one_is_left_out(monke
             {"id": "d", "lane": "tester-1", "status": "done"},
         ],
     )
-    assert screen._card_counts("any") == {"worker-1": 2}
+    assert payload._card_counts("any") == {"worker-1": 2}
 
 
 # -------------------------------------------------------------------------------------------------------------- setup
@@ -1086,7 +1087,7 @@ def test_a_tester_sent_back_for_a_missing_video_is_told_how_to_record_it(bare, m
     row = {"id": card, "status": "blocked", "assignee": "tester-1", "not_ready": ["3·video"], "blocked_at": 0}
     monkeypatch.setattr("cockpitlib.kanban.open_card_rows", lambda slug, pack: [row])
     monkeypatch.setattr(housekeeping, "_owned_cards", lambda pack: {})
-    monkeypatch.setattr("cockpitlib.testflow.video_refusal", lambda pack, card, lane: f"Record row 3 again ({lane}).")
+    monkeypatch.setattr("cockpitlib.test_flow.video_refusal", lambda pack, card, lane: f"Record row 3 again ({lane}).")
     assert housekeeping._send_back_testers(pack) == 1
     said = _comments(pack["board"], card)[-1]
     assert "Not ready for the human's review: 3 video." in said and said.endswith("Record row 3 again (tester-1).")
@@ -1228,7 +1229,7 @@ def test_the_collection_reports_its_count_even_when_the_recorder_sweep_fails(bar
 
 def test_a_gate_running_elsewhere_is_found_through_proc(monkeypatch, tmp_path):
     """A machine with /proc: the gate command counts only when its process works inside one of the checkouts."""
-    from cockpitlib import gates
+    from cockpitlib import repo_gates
 
     checkout = tmp_path / "wt" / "api"
     checkout.mkdir(parents=True)
@@ -1261,22 +1262,22 @@ def test_a_gate_running_elsewhere_is_found_through_proc(monkeypatch, tmp_path):
         patch.setattr(os.path, "isdir", lambda path: True if path == "/proc" else real_isdir(path))
         patch.setattr(os, "listdir", lambda path: list(table) if path == "/proc" else real_listdir(path))
         patch.setattr(os, "readlink", lambda path: table[path.split(os.sep)[2]][1])
-        patch.setattr(gates, "open", opened, raising=False)
+        patch.setattr(repo_gates, "open", opened, raising=False)
         assert (
-            gates._outside("make test", [str(checkout)]) is False
+            repo_gates._outside("make test", [str(checkout)]) is False
         )  # this process itself, another folder, another command
         table["14"] = (b"bash\0-c\0make test\0", str(checkout / "."))
-        assert gates._outside("make test", [str(checkout)]) is True
+        assert repo_gates._outside("make test", [str(checkout)]) is True
 
 
 def test_ps_lines_without_a_pid_are_not_processes(monkeypatch):
-    from cockpitlib import gates
+    from cockpitlib import repo_gates
 
     class Done:
         stdout = "  41 make test\nUSER COMMAND\n42\n  43 bash -c make  test all\n"
 
-    monkeypatch.setattr(gates.subprocess, "run", lambda *a, **k: Done())
-    assert gates._ps_processes() == [(41, ["make", "test"]), (43, ["bash", "-c", "make  test all"])]
+    monkeypatch.setattr(repo_gates.subprocess, "run", lambda *a, **k: Done())
+    assert repo_gates._ps_processes() == [(41, ["make", "test"]), (43, ["bash", "-c", "make  test all"])]
 
 
 # -------------------------------------------------------------------------------------------------------------- slots
@@ -1438,42 +1439,48 @@ def test_doctor_names_each_thing_that_is_wrong(bare, monkeypatch):
 
 
 def test_start_card_refuses_repos_that_are_not_a_list():
-    from cockpitlib.api import start_card
+    from cockpitlib.plugin_api import start_card
 
     with pytest.raises(CockpitError, match="repos is a list of repo names, not 5"):
         start_card("dev", "TASK-370", repos=5, pack={"name": "acme"})
 
 
 def test_a_card_without_a_lane_has_no_other_seat_to_go_to(bare, monkeypatch):
-    from cockpitlib import api
+    from cockpitlib import plugin_api
 
-    monkeypatch.setattr("cockpitlib.lanefeed.card", lambda pack, card: {})
-    assert api.hand_over_card("c1", pack=_pack()) == ""
+    monkeypatch.setattr("cockpitlib.lane_feed.card", lambda pack, card: {})
+    assert plugin_api.hand_over_card("c1", pack=_pack()) == ""
 
 
 def test_a_push_to_a_protected_branch_stays_with_the_human(bare, monkeypatch):
-    from cockpitlib import api
+    from cockpitlib import plugin_api
 
     pack = _pack()
-    monkeypatch.setattr("cockpitlib.gitpush.protected", lambda pack, repo: ["main", "release"])
-    assert api._protected_target({"type": "push-branch", "payload": {"repo": "api", "branch": "release"}}, pack) is True
+    monkeypatch.setattr("cockpitlib.git_push.protected", lambda pack, repo: ["main", "release"])
     assert (
-        api._protected_target(
+        plugin_api._protected_target({"type": "push-branch", "payload": {"repo": "api", "branch": "release"}}, pack)
+        is True
+    )
+    assert (
+        plugin_api._protected_target(
             {"type": "push-branch", "payload": {"repo": "api", "branch": "work/x", "publish_as": "main"}}, pack
         )
         is True
     )
-    assert api._protected_target({"type": "push-branch", "payload": {"repo": "api", "branch": "work/x"}}, pack) is False
+    assert (
+        plugin_api._protected_target({"type": "push-branch", "payload": {"repo": "api", "branch": "work/x"}}, pack)
+        is False
+    )
 
     def unreadable(pack=None):
         raise RuntimeError("no pack")
 
-    monkeypatch.setattr(api, "_pack", unreadable)
-    assert api._protected_target({"type": "jira-comment", "payload": {}}) is True  # unknown: the human decides
+    monkeypatch.setattr(plugin_api, "_pack", unreadable)
+    assert plugin_api._protected_target({"type": "jira-comment", "payload": {}}) is True  # unknown: the human decides
 
 
 def test_a_held_item_is_sent_back_by_name_and_another_decision_is_refused(bare, monkeypatch):
-    from cockpitlib import api
+    from cockpitlib import plugin_api
 
     held = {"id": "i-1", "status": "held", "type": "jira-comment", "payload": {}}
     monkeypatch.setattr("cockpitlib.outbox.load", lambda iid: dict(held))
@@ -1482,11 +1489,11 @@ def test_a_held_item_is_sent_back_by_name_and_another_decision_is_refused(bare, 
         "cockpitlib.gate.return_intent",
         lambda pack, iid, note, actor="": sent.append((iid, note, actor)) or {"id": iid, "status": "returned"},
     )
-    assert api.decide_intent("i-1", "send_back", by="bumps", pack=_pack())["status"] == "returned"
-    assert api.decide_intent("i-1", "send_back", note="wrong base", by="bumps", pack=_pack())["id"] == "i-1"
+    assert plugin_api.decide_intent("i-1", "send_back", by="bumps", pack=_pack())["status"] == "returned"
+    assert plugin_api.decide_intent("i-1", "send_back", note="wrong base", by="bumps", pack=_pack())["id"] == "i-1"
     assert sent == [("i-1", "sent back by bumps", "bumps"), ("i-1", "wrong base", "bumps")]
     with pytest.raises(CockpitError, match="decision is confirm, send_back or drop"):
-        api.decide_intent("i-1", "approve", pack=_pack())
+        plugin_api.decide_intent("i-1", "approve", pack=_pack())
 
 
 # ------------------------------------------------------------------------------------------------- the smaller modules
@@ -1567,7 +1574,7 @@ def test_a_forge_pause_that_cannot_be_written_does_not_fail_the_call(monkeypatch
 
 
 def test_ci_watches_the_heads_of_open_pull_requests_and_counts_flaky_runs_per_repo(bare):
-    from cockpitlib import ciwatch
+    from cockpitlib import ci_watch
 
     folder = os.path.join(_qa("TASK-382"), "pr")
     os.makedirs(folder)
@@ -1576,8 +1583,8 @@ def test_ci_watches_the_heads_of_open_pull_requests_and_counts_flaky_runs_per_re
         {"repo": "api", "head_sha": "abc", "rows": []}, open(os.path.join(folder, "api-2.json"), "w")
     )  # another record kind
     json.dump({"repo": "api", "head_sha": "def", "head": "work/382"}, open(os.path.join(folder, "api-3.json"), "w"))
-    assert ciwatch.commits(_pack()) == [("TASK-382", "api", "def", "work/382")]
-    runs = ciwatch._folder("TASK-382")
+    assert ci_watch.commits(_pack()) == [("TASK-382", "api", "def", "work/382")]
+    runs = ci_watch._folder("TASK-382")
     os.makedirs(runs)
     json.dump(
         {"repo": "web", "runs": [{"name": "build", "passed_after_rerun": True}]},
@@ -1590,7 +1597,7 @@ def test_ci_watches_the_heads_of_open_pull_requests_and_counts_flaky_runs_per_re
         },
         open(os.path.join(runs, "api-1.json"), "w"),
     )
-    assert ciwatch._flaky("TASK-382", "api", "build") == 1
+    assert ci_watch._flaky("TASK-382", "api", "build") == 1
 
 
 def test_the_first_stage_of_a_bump_batch_waits_for_nothing(bare, monkeypatch):
@@ -1651,14 +1658,14 @@ def test_an_auto_send_that_is_refused_is_recorded_on_the_intent(bare, monkeypatc
 
 
 def test_a_card_the_board_does_not_know_is_no_test_run_and_no_results_means_no_videos_owed(bare, monkeypatch):
-    from cockpitlib import testflow
+    from cockpitlib import test_flow
 
     def unknown(pack, card):
         raise RuntimeError("no index")
 
-    monkeypatch.setattr("cockpitlib.browsercard.facts", unknown)
-    assert testflow.run_card(_pack(), "c-unknown") is False
-    assert testflow.failure_videos(_pack(), "TASK-386") == {"run": "", "missing": [], "waived": []}
+    monkeypatch.setattr("cockpitlib.browser_card.facts", unknown)
+    assert test_flow.run_card(_pack(), "c-unknown") is False
+    assert test_flow.failure_videos(_pack(), "TASK-386") == {"run": "", "missing": [], "waived": []}
 
 
 class _FakeForge:
@@ -1703,16 +1710,16 @@ class _FakeForge:
 
 
 def test_a_review_still_being_written_is_not_a_comment_yet():
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
 
-    rows = prwatch._comments(_FakeForge(), "api", 4)
+    rows = pr_watch._comments(_FakeForge(), "api", 4)
     assert [row["id"] for row in rows] == ["issue:5", "review:8"]
 
 
 def test_kept_comments_are_read_again_once_each_and_one_gone_from_the_forge_keeps_its_text(bare, monkeypatch):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
 
-    path = prwatch.record_path("TASK-387", "api", 4)
+    path = pr_watch.record_path("TASK-387", "api", 4)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(
         {
@@ -1731,9 +1738,9 @@ def test_kept_comments_are_read_again_once_each_and_one_gone_from_the_forge_keep
         },
         open(path, "w", encoding="utf-8"),
     )
-    monkeypatch.setattr(prwatch, "_skip", lambda pack, me, comment, closed=None: "")
-    monkeypatch.setattr(prwatch, "_since_review", lambda forge, repo, record, previous: {})
-    record = prwatch.read(_pack(), _FakeForge(), "TASK-387", "api", 4, time.time())
+    monkeypatch.setattr(pr_watch, "_skip", lambda pack, me, comment, closed=None: "")
+    monkeypatch.setattr(pr_watch, "_since_review", lambda forge, repo, record, previous: {})
+    record = pr_watch.read(_pack(), _FakeForge(), "TASK-387", "api", 4, time.time())
     assert [(row["id"], row["kind"], row["body"]) for row in record["new"]] == [
         ("issue:5", "comment", "Why this default?"),
         ("inline:9", "inline", "This line was deleted since."),
@@ -1741,49 +1748,53 @@ def test_kept_comments_are_read_again_once_each_and_one_gone_from_the_forge_keep
 
 
 def test_a_ticket_no_longer_owed_its_done_row_leaves_the_owed_list(bare, monkeypatch):
-    from cockpitlib import prwatch
+    from cockpitlib import pr_watch
     from cockpitlib.paths import watch_dir
 
     os.makedirs(watch_dir(), exist_ok=True)
     owed = os.path.join(watch_dir(), "ticket-done-owed.json")
     json.dump({"tickets": ["TASK-388"]}, open(owed, "w", encoding="utf-8"))
     monkeypatch.setattr("cockpitlib.publish.forge_for", lambda pack: _FakeForge())
-    monkeypatch.setattr(prwatch, "discover", lambda pack, forge: None)
-    monkeypatch.setattr(prwatch, "watched", lambda: [])
-    result = prwatch.watch(_pack(), now=1000.0)
+    monkeypatch.setattr(pr_watch, "discover", lambda pack, forge: None)
+    monkeypatch.setattr(pr_watch, "watched", lambda: [])
+    result = pr_watch.watch(_pack(), now=1000.0)
     assert result == {"rows": [], "cards": [], "done": [], "errors": []}
     assert json.load(open(owed, encoding="utf-8"))["tickets"] == []
 
 
 def test_a_migration_without_a_login_exporter_counts_and_imports_nothing(bare):
-    from cockpitlib import migration
+    from cockpitlib import pack_migration
 
     pack = _pack()
-    assert migration._count(pack, {"exporters": {}}) == 0
-    assert migration._import_vault(pack, {}, None) == {"imported": 0, "kept": 0}
+    assert pack_migration._count(pack, {"exporters": {}}) == 0
+    assert pack_migration._import_vault(pack, {}, None) == {"imported": 0, "kept": 0}
 
 
 def test_a_move_inside_one_repo_is_seen_even_when_its_source_folder_is_gone(env, tmp_path):
-    from cockpitlib import migration
+    from cockpitlib import pack_migration
 
     repo = str(env["root"] / "repos" / "api")
-    found = migration._same_repo(os.path.join(repo, "gone", "deeper", "note.md"), os.path.join(repo, "qa", "note.md"))
+    found = pack_migration._same_repo(
+        os.path.join(repo, "gone", "deeper", "note.md"), os.path.join(repo, "qa", "note.md")
+    )
     assert found and os.path.samefile(found, repo)
     assert (
-        migration._same_repo(os.path.join(repo, "gone", "deeper", "note.md"), str(tmp_path / "elsewhere" / "note.md"))
+        pack_migration._same_repo(
+            os.path.join(repo, "gone", "deeper", "note.md"), str(tmp_path / "elsewhere" / "note.md")
+        )
         == ""
     )
 
 
 def test_only_readable_intent_files_are_converted(bare, tmp_path):
-    from cockpitlib import migration
+    from cockpitlib import pack_migration
 
     folder = tmp_path / "outbox"
     folder.mkdir()
     (folder / "1-comment.md").write_text("the comment body kept beside its intent\n")
     (folder / "2-broken.json").write_text("{not json")
-    journal = migration.Journal(str(tmp_path))
-    assert migration._convert_intents(str(folder), journal) == 0
+    journal = pack_migration.Journal(str(tmp_path))
+    assert pack_migration._convert_intents(str(folder), journal) == 0
     assert journal.rows == [{"action": "intents", "folder": str(folder), "converted": 0, "skipped": 0}]
     assert (folder / "2-broken.json").read_text() == "{not json"
 
@@ -1791,19 +1802,19 @@ def test_only_readable_intent_files_are_converted(bare, tmp_path):
 def test_rolling_back_puts_the_snapshots_board_in_place_without_the_newer_write_log(bare):
     import shutil
 
-    from cockpitlib import migration
+    from cockpitlib import pack_migration
     from cockpitlib.kanban import db_path, place_card
 
     pack = _pack()
     card = place_card(pack["board"], "TASK-389: work", "worker-1", "ready")
     board = db_path(pack["board"])
-    folder = os.path.join(migration.snapshots_dir(), "20261117-1200")
+    folder = os.path.join(pack_migration.snapshots_dir(), "20261117-1200")
     os.makedirs(folder)
     shutil.copy2(board, os.path.join(folder, "board.db"))
     place_card(pack["board"], "TASK-390: later", "worker-1", "ready")
     for suffix in ("-wal", "-shm"):
         open(board + suffix, "wb").write(b"newer pages")
-    restored = migration.rollback(pack, "20261117-1200")
+    restored = pack_migration.rollback(pack, "20261117-1200")
     assert board in restored and not os.path.exists(board + "-wal") and not os.path.exists(board + "-shm")
     connection = sqlite3.connect(board)
     titles = [row[0] for row in connection.execute("select title from tasks")]

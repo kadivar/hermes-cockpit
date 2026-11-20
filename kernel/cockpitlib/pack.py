@@ -1160,7 +1160,7 @@ def _testflow_words(raw) -> None:
     given = [banners[key] for key in BANNER_KEYS if banners.get(key) is not None]
     if not all(line(value) for value in given):
         raise PackError("testflow.banners: each of ok, not_ok and in_progress is one line of text")
-    from .testflow import banners as in_force
+    from .test_flow import banners as in_force
 
     words = list(in_force({"testflow": {"banners": banners}}).values())
     if len(set(words)) != len(words):
@@ -1187,7 +1187,7 @@ def _testflow(data) -> None:
             raise PackError(
                 f"testflow.{key} is one file or folder name inside a run's folder (letters, digits, dot, dash, underscore)"
             )
-    from .testflow import evidence_dir, plan_file, results_file
+    from .test_flow import evidence_dir, plan_file, results_file
 
     names = [reader({"testflow": raw}) for reader in (evidence_dir, plan_file, results_file)]
     if len(set(names)) != len(names):
@@ -1553,7 +1553,7 @@ def _standup(data) -> None:
     raw = data.get("standup")
     if raw is None:
         return
-    from .standupnote import LABELS, ORDER
+    from .standup_note import LABELS, ORDER
 
     if not isinstance(raw, dict) or set(raw) - {"sections", "order", "chat_file"}:
         raise PackError("standup takes sections, order and chat_file")

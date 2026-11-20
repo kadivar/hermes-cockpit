@@ -13,7 +13,7 @@ import tomllib
 
 import pytest
 
-from cockpitlib import selfupdate
+from cockpitlib import self_update
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # the distribution each imported module comes from, and the modules Hermes's own interpreter provides
@@ -31,7 +31,7 @@ LOCAL = {
     "dashboard",
     "tests",
     "hooks",
-    "hermes_side",
+    "hermes_bridge",
     "_boot",
     "replay_support",
     "driver",
@@ -114,9 +114,9 @@ def test_what_only_the_tests_import_is_in_the_test_extra():
 
 @pytest.mark.structure
 def test_the_helper_that_runs_in_hermes_works_without_packaging_so_it_is_not_declared():
-    imported = _third_party(("hermes_side",))
-    assert set(imported) - HERMES == {"packaging"} and set(imported["packaging"]) == {"hermes_side/plugins.py"}
-    tree = ast.parse(open(os.path.join(ROOT, "hermes_side", "plugins.py"), encoding="utf-8").read())
+    imported = _third_party(("hermes_bridge",))
+    assert set(imported) - HERMES == {"packaging"} and set(imported["packaging"]) == {"hermes_bridge/plugins.py"}
+    tree = ast.parse(open(os.path.join(ROOT, "hermes_bridge", "plugins.py"), encoding="utf-8").read())
     guarded = [
         node
         for node in ast.walk(tree)
@@ -303,7 +303,7 @@ def _beside(name):
 def made(tmp_path, monkeypatch):
     found = _beside("updatekit").install(tmp_path)
     monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", found["plugin"])
-    monkeypatch.setattr(selfupdate, "_record_hermes_revision", lambda name, revision: "")
+    monkeypatch.setattr(self_update, "_record_hermes_revision", lambda name, revision: "")
     log = tmp_path / "pip.log"
     tool = os.path.join(found["plugin"], ".venv", "bin", "pip")
     os.makedirs(os.path.dirname(tool))
@@ -324,27 +324,28 @@ def test_an_update_whose_tree_has_a_lock_installs_from_it_with_hashes_and_then_t
         "a lock arrives",
         {"pyproject.toml": "[project]\nname = 'x'\ndependencies = ['alpha']\n", "requirements.lock": "alpha==1.0\n"},
     )
-    done = selfupdate.apply(made["plugin"], restart=False)
+    done = self_update.apply(made["plugin"], restart=False)
     assert done["pip"] == "dependencies refreshed"
     assert made["calls"]() == ["install -q --require-hashes -r requirements.lock", "install -q --no-deps -e ."]
     # a change of the lock alone refreshes too; a change of neither file asks pip for nothing
     made["commit"]("a newer pin", {"requirements.lock": "alpha==1.1\n"})
     assert (
-        selfupdate.apply(made["plugin"], restart=False)["pip"] == "dependencies refreshed" and len(made["calls"]()) == 4
+        self_update.apply(made["plugin"], restart=False)["pip"] == "dependencies refreshed"
+        and len(made["calls"]()) == 4
     )
     made["commit"]("code only")
-    assert selfupdate.apply(made["plugin"], restart=False)["pip"] == "" and len(made["calls"]()) == 4
+    assert self_update.apply(made["plugin"], restart=False)["pip"] == "" and len(made["calls"]()) == 4
 
 
 def test_a_locked_install_that_fails_is_said_and_the_plugin_is_not_installed_over_it(made):
     made["pip"](fails_on="require-hashes")
     made["commit"]("a lock whose hashes are wrong", {"requirements.lock": "alpha==1.0\n"})
-    done = selfupdate.apply(made["plugin"], restart=False)
+    done = self_update.apply(made["plugin"], restart=False)
     assert done["pip"] == "pip failed: ERROR: hashes do not match" and done["changed"] is True
     assert made["calls"]() == ["install -q --require-hashes -r requirements.lock"]
 
 
 def test_an_update_whose_tree_has_no_lock_installs_as_it_always_did(made):
     made["commit"]("dependencies change", {"pyproject.toml": "[project]\nname = 'x'\ndependencies = ['alpha']\n"})
-    assert selfupdate.apply(made["plugin"], restart=False)["pip"] == "dependencies refreshed"
+    assert self_update.apply(made["plugin"], restart=False)["pip"] == "dependencies refreshed"
     assert made["calls"]() == ["install -q -e ."]

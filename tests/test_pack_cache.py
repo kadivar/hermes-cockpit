@@ -163,7 +163,7 @@ def test_a_board_reads_its_kinds_once_however_many_cards_it_has(bare, monkeypatc
 
 def test_a_list_reads_the_record_of_a_pr_once_for_all_the_intents_that_name_it(monkeypatch):
     from cockpitlib import outbox
-    from dashboard.cockpit import api
+    from dashboard.cockpit import router as web
 
     reads = []
     record = {"repo": "api", "number": 12, "state": "open", "merged": False, "title": "Fix", "approvals": ["lead"]}
@@ -181,10 +181,10 @@ def test_a_list_reads_the_record_of_a_pr_once_for_all_the_intents_that_name_it(m
     }
     seen = {}
     inbox = [{"ticket": "TASK-100", "repo": "api", "number": 12, "new": [{"id": 1}]}]
-    rows = [api._with_new_comments(item, inbox, seen) for item in (first, first, stored, stored)]
+    rows = [web._with_new_comments(item, inbox, seen) for item in (first, first, stored, stored)]
     assert reads == [("TASK-100", "api", 12), ("TASK-100", "api", 13)]
     assert (
-        rows[0] == rows[1] == api._with_new_comments(first, inbox)
+        rows[0] == rows[1] == web._with_new_comments(first, inbox)
         and rows[0] is not rows[1]
         and rows[0]["new_count"] == 1
     )

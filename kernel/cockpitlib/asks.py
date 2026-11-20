@@ -41,7 +41,7 @@ def approve(pack, card_id: str, timeout: int = 600) -> dict:
 
     from .acts import answer_card
     from .kanban import block_reason, db_path, ticket_of
-    from .skilllog import card_of
+    from .skill_log import card_of
 
     card = card_of(str(pack["board"]), card_id)
     if not card:

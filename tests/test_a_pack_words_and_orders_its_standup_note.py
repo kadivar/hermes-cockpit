@@ -11,7 +11,7 @@ import shutil
 import pytest
 import yaml
 
-from cockpitlib import acts, ops, packkeys, standupnote
+from cockpitlib import acts, ops, pack_keys, standup_note
 from cockpitlib.errors import PackError
 from cockpitlib.pack import load, tracker_project
 from cockpitlib.paths import platform_dir
@@ -45,7 +45,7 @@ def _with(pack_file, tmp_path, monkeypatch, block) -> dict:
 def _lines(pack, fmt="md") -> list:
     given = sample(tracker_project(pack))
     touched = set(given["acts"]) | {row["ticket"] for row in given["open"]}
-    return standupnote.sections(pack, given["acts"], given["titles"], fmt, given["open"], given["statuses"], touched)
+    return standup_note.sections(pack, given["acts"], given["titles"], fmt, given["open"], given["statuses"], touched)
 
 
 def _heads(lines) -> list:
@@ -63,8 +63,8 @@ def test_a_pack_without_the_block_gets_the_note_it_always_got(pack_file):
     assert any(line.startswith("- Review: ") for line in KEPT[name]["md"]) and any(
         line.startswith("- Test: ") for line in KEPT[name]["md"]
     )
-    assert standupnote.labels(pack) == standupnote.LABELS and standupnote.order(pack) == list(standupnote.ORDER)
-    assert standupnote.chat_file(pack) == "standup.slack" == standupnote.chat_file(None)
+    assert standup_note.labels(pack) == standup_note.LABELS and standup_note.order(pack) == list(standup_note.ORDER)
+    assert standup_note.chat_file(pack) == "standup.slack" == standup_note.chat_file(None)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -73,7 +73,7 @@ def test_a_block_that_writes_out_todays_words_changes_nothing(pack_file, tmp_pat
         pack_file,
         tmp_path,
         monkeypatch,
-        {"sections": dict(standupnote.LABELS), "order": list(standupnote.ORDER), "chat_file": "standup.slack"},
+        {"sections": dict(standup_note.LABELS), "order": list(standup_note.ORDER), "chat_file": "standup.slack"},
     )
     name = os.path.basename(os.path.dirname(pack_file))
     assert _lines(pack, "md") == KEPT[name]["md"] and _lines(pack, "slack") == KEPT[name]["slack"]
@@ -151,7 +151,7 @@ def test_the_chat_formatted_note_is_written_to_and_sent_from_the_file_the_pack_n
         "waiting": {},
         "statuses": {},
     }
-    monkeypatch.setattr(standupnote, "draft", lambda pack, since, until: built)
+    monkeypatch.setattr(standup_note, "draft", lambda pack, since, until: built)
     ops.standup_draft(pack)
     folder = platform_dir()
     assert open(os.path.join(folder, "standup.chat"), encoding="utf-8").read() == "*note*\n"
@@ -197,17 +197,17 @@ def test_a_block_of_the_wrong_shape_is_refused_with_the_right_one(pack_file, tmp
 
 
 def test_the_registry_gives_each_section_the_heading_the_note_prints():
-    for name, heading in standupnote.LABELS.items():
-        entry = packkeys.find(f"standup.sections.{name}")
-        assert entry["default"] == heading and entry["when"] == packkeys.NONE, name
+    for name, heading in standup_note.LABELS.items():
+        entry = pack_keys.find(f"standup.sections.{name}")
+        assert entry["default"] == heading and entry["when"] == pack_keys.NONE, name
         for value, shown in ((None, heading), ("", ""), ("Mine:", "Mine:")):  # the registry's rule is the reader's
-            resolved = packkeys.default_of(entry) if packkeys.defaulted(entry, True, value) else value
-            assert standupnote.labels({"standup": {"sections": {name: value}}})[name] == resolved == shown
+            resolved = pack_keys.default_of(entry) if pack_keys.defaulted(entry, True, value) else value
+            assert standup_note.labels({"standup": {"sections": {name: value}}})[name] == resolved == shown
     listed = {
-        packkeys.segments(entry["path"])[-1]
-        for entry in packkeys.ENTRIES
+        pack_keys.segments(entry["path"])[-1]
+        for entry in pack_keys.ENTRIES
         if entry["path"].startswith("standup.sections.")
     }
-    assert listed == set(standupnote.LABELS) and set(standupnote.ORDER) < set(standupnote.LABELS)
-    assert packkeys.default_of(packkeys.find("standup.order")) == list(standupnote.ORDER)
-    assert packkeys.default_of(packkeys.find("standup.chat_file")) is standupnote.CHAT_FILE
+    assert listed == set(standup_note.LABELS) and set(standup_note.ORDER) < set(standup_note.LABELS)
+    assert pack_keys.default_of(pack_keys.find("standup.order")) == list(standup_note.ORDER)
+    assert pack_keys.default_of(pack_keys.find("standup.chat_file")) is standup_note.CHAT_FILE

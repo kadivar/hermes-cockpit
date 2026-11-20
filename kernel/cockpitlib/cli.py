@@ -185,7 +185,7 @@ def main(argv=None) -> int:
         if argv[0] in ZERO_ARGS and argv[1:] and argv[:2] != ["watch-base", "verdict"]:
             _header("stray argument", EXAMPLES.get(argv[0], "cockpit " + argv[0]))
             return 2
-        from .vaultkey import at_terminal, human_present
+        from .vault_key import at_terminal, human_present
 
         with human_present(
             at_terminal()
@@ -219,7 +219,7 @@ def cmd_pack(argv) -> int:
             return 2
         if _fits(words, 1, 1, usage):
             return 2
-        from .packpin import render as render_pin
+        from .pack_pin import render as render_pin
 
         text = render_pin(_pack(), every="--all" in flags, as_json="--json" in flags)
         if text:
@@ -231,7 +231,7 @@ def cmd_pack(argv) -> int:
     if words[:1] == ["effective"]:
         if _fits(words, 1, 1, "cockpit pack effective [--json] [--sources]"):
             return 2
-        from .packeffective import render
+        from .pack_effective import render
 
         print(render(_pack(), sources="--sources" in flags, as_json="--json" in flags))
         return 0
@@ -242,7 +242,7 @@ def cmd_pack(argv) -> int:
             return 2
         if _fits(words, 2, 2, usage):
             return 2
-        from .packeffective import explain, render_explain
+        from .pack_effective import explain, render_explain
 
         print(render_explain(explain(_pack(), words[1]), as_json="--json" in flags))
         return 0
@@ -387,8 +387,8 @@ def cmd_init(argv) -> int:
             + ("none: no_production_hosts" if found["no_production"] else ", ".join(hosts) if hosts else "NOT ANSWERED")
         )
         for repo in found["repos"]:
-            gates = f", gates suggested: {'; '.join(repo['suggested'])}" if repo["suggested"] else ""
-            print(f"repo        {repo['name']} at {repo['path']}, base {repo['base']}{gates}")
+            repo_gates = f", gates suggested: {'; '.join(repo['suggested'])}" if repo["suggested"] else ""
+            print(f"repo        {repo['name']} at {repo['path']}, base {repo['base']}{repo_gates}")
         binding = planned["binding"]
         print(
             "binding     "
@@ -451,7 +451,7 @@ def cmd_demo(argv) -> int:
 def cmd_update(argv) -> int:
     """cockpit update check | status | apply [--to <commit>] [--no-restart] | rollback [--to <commit>] [--no-restart] |
     rehome <url> [--branch <name>] [--dry-run] | rehome --undo: the plugin against its own repository."""
-    from .selfupdate import apply, check, rollback, status
+    from .self_update import apply, check, rollback, status
 
     words, valued, index = [], {}, 0
     while index < len(argv):
@@ -560,7 +560,7 @@ def cmd_setup(argv) -> int:
         print(line, file=sys.stderr)
     if errors:  # a warning is printed and never fails setup; an error does, as every doctor line did before the tiers
         return 1
-    from .mapbuild import MISSING, map_yaml_path
+    from .map_build import MISSING, map_yaml_path
 
     if not os.path.isfile(map_yaml_path(data)):
         print(MISSING)
@@ -1131,7 +1131,7 @@ def _own_ticket(ticket: str) -> None:
     """A lane acts only on the ticket of the card it runs; the human (no lane) on any."""
     if not os.environ.get("COCKPIT_LANE"):
         return
-    from .skilllog import current_ticket
+    from .skill_log import current_ticket
 
     mine = current_ticket()
     if mine != ticket:
@@ -1160,7 +1160,7 @@ def cmd_test(argv) -> int:
     if argv[0] == "fail":
         print(json.dumps(record_fail(argv[1], argv[2], argv[3])))
         return 0
-    from .testflow import next_run_dir
+    from .test_flow import next_run_dir
 
     folder = qa_of(argv[1])
     print(next_run_dir(_pack(), folder))
@@ -1256,20 +1256,20 @@ def cmd_migrate(argv) -> int:
     if argv[0] in ("plan", "apply", "verify"):
         if _fits(argv, 1, 1, EXAMPLES["migrate"]):
             return 2
-        from . import migration
+        from . import pack_migration
 
         if argv[0] == "verify":
-            lines = migration.verify(_pack())
+            lines = pack_migration.verify(_pack())
             for ok, line, evidence in lines:
                 print(f"{'ok  ' if ok else 'FAIL'} {line}: {evidence}")
             return 0 if all(ok for ok, _line, _evidence in lines) else 1
-        print(json.dumps(getattr(migration, argv[0])(_pack()), indent=1))
+        print(json.dumps(getattr(pack_migration, argv[0])(_pack()), indent=1))
         return 0
     if argv[0] == "rollback":
         if _fits(argv, 2, 2, EXAMPLES["migrate"]):
             return 2
-        from .migration import rollback as roll_back
-        from .migration import snapshots_dir
+        from .pack_migration import rollback as roll_back
+        from .pack_migration import snapshots_dir
 
         if os.path.isdir(os.path.join(snapshots_dir(), argv[1])):
             print("\n".join(roll_back(_pack(), argv[1])))
@@ -1302,13 +1302,13 @@ def _watching(run, example, argv) -> int:
 
 
 def cmd_live(argv) -> int:
-    from .livecli import run_live
+    from .live_cli import run_live
 
     return _watching(run_live, EXAMPLES["live"], argv)
 
 
 def cmd_board(argv) -> int:
-    from .livecli import run_board
+    from .live_cli import run_board
 
     return _watching(run_board, EXAMPLES["board"], argv)
 
@@ -1720,7 +1720,7 @@ def cmd_vault(argv) -> int:
         if argv[1:] not in ([], ["--fix"]):
             _header("stray argument", "cockpit vault audit --fix")
             return 2
-        from .lanevault import audit
+        from .lane_vault import audit
 
         findings = audit(_pack(), fix=argv[1:] == ["--fix"])
         print("\n".join(findings) if findings else "vault audit: clean")
@@ -1774,7 +1774,7 @@ def cmd_vault(argv) -> int:
     if argv[0] in ("status", "unlock", "lock"):
         if _fits(argv, 1, 1, f"cockpit vault {argv[0]}"):
             return 2
-        from .vaultbook import VaultBook
+        from .vault_book import VaultBook
 
         book = VaultBook(pack=_pack())
         if argv[0] == "status":
@@ -1800,7 +1800,7 @@ def cmd_vault(argv) -> int:
     if argv[0] == "scopes":
         if _fits(argv, 1, 1, "cockpit vault scopes"):
             return 2
-        from .vaultbook import VaultBook
+        from .vault_book import VaultBook
 
         for row in VaultBook(pack=_pack()).vaults():
             print(f"{row['name']} {row['count']}{' (built in)' if row['builtin'] else ''}")
@@ -1808,14 +1808,14 @@ def cmd_vault(argv) -> int:
     if argv[0] == "rm":
         if _fits(argv, 3, 3, "cockpit vault rm <origin> <email>"):
             return 2
-        from .vaultbook import VaultBook
+        from .vault_book import VaultBook
 
         print(VaultBook(pack=_pack()).remove_login(argv[1], argv[2]))
         return 0
     if argv[0] == "reindex":
         if _fits(argv, 1, 1, "cockpit vault reindex"):
             return 2
-        from .vaultbook import VaultBook
+        from .vault_book import VaultBook
 
         print(VaultBook(pack=_pack()).reindex())
         return 0
@@ -2007,7 +2007,7 @@ def cmd_map(argv) -> int:
         return 2
     if _fits(argv, 1, 1, EXAMPLES["map"]):
         return 2
-    from .mapbuild import map_check, map_nodes_text
+    from .map_build import map_check, map_nodes_text
     from .ops import map_build
 
     pack = _pack()
@@ -2045,19 +2045,19 @@ def cmd_gate(argv) -> int:
         _header("stray argument", GATE_USAGE)
         return 2
     repo = options.get("--repo") or (words[0] if words else "")
-    from . import gates
+    from . import repo_gates
 
     if "--wait" in options:
-        code, lines = gates.wait(options["--wait"])
+        code, lines = repo_gates.wait(options["--wait"])
     elif "--background" in switches:
-        started = gates.start_background(_pack(), repo, "--baseline" in switches)
+        started = repo_gates.start_background(_pack(), repo, "--baseline" in switches)
         if not started:
             print("gate already running")
             return 1
         print(started)
         return 0
     else:
-        code, lines = gates.run_gates(_pack(), repo, "--baseline" in switches, options.get("--run-id", ""))
+        code, lines = repo_gates.run_gates(_pack(), repo, "--baseline" in switches, options.get("--run-id", ""))
     print("\n".join(lines))
     return code
 

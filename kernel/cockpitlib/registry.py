@@ -4,7 +4,7 @@
 kickoff modes and plugin pages.
 
 Cockpit's own kinds and modes are here. A plugin beside cockpit adds its own, either in its process
-(cockpitlib.api.register_card_kind / register_kickoff_mode) or in the pack block cockpit hands it
+(cockpitlib.plugin_api.register_card_kind / register_kickoff_mode) or in the pack block cockpit hands it
 (plugins.<name>.card_kinds and plugins.<name>.kickoff_modes), so another process such as the command line sees
 them too. A kind a plugin adds is owned by that plugin: housekeeping leaves its cards to it.
 """
