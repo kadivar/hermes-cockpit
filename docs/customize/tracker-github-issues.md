@@ -97,7 +97,7 @@ when you give none).
 ```sh
 cockpit pack check                         # the pack loads: tracker.repo names a repo of repos.yaml
 cockpit outbox new GH-12 tracker-comment --card t_1 --summary "say it is tested" --issue GH-12 --body "Tested and Ok."
-cockpit publish --id GH-12/001-jira-comment --dry-run     # what would be sent; the issue is read, nothing is written
+cockpit publish --id GH-12/001-tracker-comment --dry-run     # what would be sent; the issue is read, nothing is written
 ```
 
 A real publish is yours to run, from the Inbox or your own terminal. To try it with no account at all, set

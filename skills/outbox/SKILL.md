@@ -23,13 +23,13 @@ Attachments (`--attach`, repeatable) stay where they are and must live under the
 |---|---|
 | `push-branch` | `--repo --branch` · `--rebase-only` for a pure rebase pushed on its own, then the content push `--after` it |
 | `open-pr` | `--repo --branch --title --body-file` · `--base --labels a,b --ready` |
-| `pr-edit` | `--repo --number` and any of `--base --title / --title-append --body-file --labels --add-labels --remove-labels --assignee me --ready` · `{key}` in a title takes the key of `--issue-from <the jira-create intent>` at publish |
+| `pr-edit` | `--repo --number` and any of `--base --title / --title-append --body-file --labels --add-labels --remove-labels --assignee me --ready` · `{key}` in a title takes the key of `--issue-from <the tracker-create intent>` at publish |
 | `pr-patch-apply` | `--repo --number --branch --threads-file <manifest>`: the push, then one row per judged thread |
 | `pr-comment` | `--repo --number --body-file` · a thread reply: `--in-reply-to <comment id> [--thread <node id> --resolve] [--react]` |
 | `pr-review-submit` | `--repo --number --sha <reviewed head> --threads-file --body-file --event` · add to your pending review: `--review-id` |
-| `jira-comment` (also accepted as `tracker-comment`) | `--body-file` (`.json` is a ready document) · `--issue --attach --probe-title --comment-id --comment-from` |
-| `jira-create` (also accepted as `tracker-create`) | `--summary` · `--body-file --labels --component --sprint active --assignee me --transition` |
-| `jira-transition` (also accepted as `tracker-transition`) | `--to` · `--issue` or `--issue-from <the jira-create intent>` · `--assignee me` |
+| `tracker-comment` | `--body-file` (`.json` is a ready document) · `--issue --attach --probe-title --comment-id --comment-from` |
+| `tracker-create` | `--summary` · `--body-file --labels --component --sprint active --assignee me --transition` |
+| `tracker-transition` | `--to` · `--issue` or `--issue-from <the tracker-create intent>` · `--assignee me` |
 | `ci-rerun` | `--repo --run-id <the failed run>` |
 
 A push records its commits, files and the remote's tip (the lease) when you write it; amend after the branch moves.

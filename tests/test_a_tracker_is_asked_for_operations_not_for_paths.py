@@ -80,33 +80,33 @@ def test_a_tracker_that_answers_nothing_refuses_each_operation_by_the_capability
 
 
 def test_an_intent_names_what_it_needs_of_the_tracker():
-    assert base.needs("jira-comment", {"body": "x"}) == [base.COMMENT]
-    assert base.needs("jira-comment", {"attach": ["a.png"], "probe_title": "Run"}) == [
+    assert base.needs("tracker-comment", {"body": "x"}) == [base.COMMENT]
+    assert base.needs("tracker-comment", {"attach": ["a.png"], "probe_title": "Run"}) == [
         base.COMMENT,
         base.ATTACHMENTS,
         base.EDIT_COMMENT,
     ]
-    assert base.needs("jira-comment", {"comment_from": "TASK-100/001-jira-comment"}) == [
+    assert base.needs("tracker-comment", {"comment_from": "TASK-100/001-tracker-comment"}) == [
         base.COMMENT,
         base.EDIT_COMMENT,
     ]
-    assert base.needs("jira-create", {"summary": "x"}) == [base.CREATE]
+    assert base.needs("tracker-create", {"summary": "x"}) == [base.CREATE]
     assert base.needs(
-        "jira-create", {"component": "Core", "sprint": "active", "assignee": "me", "transition": "Doing"}
+        "tracker-create", {"component": "Core", "sprint": "active", "assignee": "me", "transition": "Doing"}
     ) == [base.CREATE, base.COMPONENT, base.SPRINT, base.ASSIGNEE, base.TRANSITION]
-    assert base.needs("jira-transition", {"to": "Done"}) == [base.TRANSITION]
-    assert base.needs("jira-transition", {"to": "Done", "assignee": "me"}) == [base.TRANSITION, base.ASSIGNEE]
-    assert base.needs("open-pr", {}) == [] and base.needs("jira-comment", None) == [base.COMMENT]
-    assert base.missing(LocalTracker.offers({}), "jira-create", {"component": "Core", "sprint": "active"}) == [
+    assert base.needs("tracker-transition", {"to": "Done"}) == [base.TRANSITION]
+    assert base.needs("tracker-transition", {"to": "Done", "assignee": "me"}) == [base.TRANSITION, base.ASSIGNEE]
+    assert base.needs("open-pr", {}) == [] and base.needs("tracker-comment", None) == [base.COMMENT]
+    assert base.missing(LocalTracker.offers({}), "tracker-create", {"component": "Core", "sprint": "active"}) == [
         base.COMPONENT,
         base.SPRINT,
     ]
     for kind in ("jira", "connector", "command"):  # what an existing pack's tracker took before, it takes now
         have = trackers.offers({"kind": kind, "command": ["bin/tracker"]})
         for intent, payload in (
-            ("jira-comment", {"attach": ["a"], "comment_id": "1", "probe_title": "t"}),
-            ("jira-create", {"component": "c", "sprint": "active", "assignee": "me", "transition": "x"}),
-            ("jira-transition", {"to": "x", "assignee": "me"}),
+            ("tracker-comment", {"attach": ["a"], "comment_id": "1", "probe_title": "t"}),
+            ("tracker-create", {"component": "c", "sprint": "active", "assignee": "me", "transition": "x"}),
+            ("tracker-transition", {"to": "x", "assignee": "me"}),
         ):
             assert base.missing(have, intent, payload) == [], (kind, intent)
 
@@ -299,7 +299,7 @@ def test_an_intent_the_packs_tracker_cannot_publish_is_refused_when_it_is_writte
     ticket = f"{plain['jira_project']}-2302"
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     assert create(
-        plain, ticket, "jira-create", "c", "a ticket", {"summary": "x", "component": "Core", "sprint": "active"}
+        plain, ticket, "tracker-create", "c", "a ticket", {"summary": "x", "component": "Core", "sprint": "active"}
     )["id"], "as before"
     file = _pack_with(tmp_path, pack_file, kind="local", auth_env=None)
     monkeypatch.setenv("COCKPIT_PACK", file)
@@ -311,7 +311,7 @@ def test_an_intent_the_packs_tracker_cannot_publish_is_refused_when_it_is_writte
     ):
         with pytest.raises(
             CockpitError,
-            match=rf"the pack's tracker \(local\) has no {lacking}: this jira-create cannot be published to it",
+            match=rf"the pack's tracker \(local\) has no {lacking}: this tracker-create cannot be published to it",
         ):
-            create(pack, ticket, "jira-create", "c", "a ticket", payload)
-    assert create(pack, ticket, "jira-create", "c", "a ticket", {"summary": "x", "assignee": "me"})["id"]
+            create(pack, ticket, "tracker-create", "c", "a ticket", payload)
+    assert create(pack, ticket, "tracker-create", "c", "a ticket", {"summary": "x", "assignee": "me"})["id"]

@@ -52,11 +52,11 @@ def _attached(pack, monkeypatch, number=4101):
         sent.append({path: open(os.path.join(workspace(), path), "rb").read() for path in intent["payload"]["attach"]})
         return "https://tracker.example.test/browse/1", "sent"
 
-    monkeypatch.setitem(publish.TRACKER, "jira-comment", publisher)
+    monkeypatch.setitem(publish.TRACKER, "tracker-comment", publisher)
     ticket = f"{pack['jira_project']}-{number}"
     folder = f"{pack['records_dir']}/qa/{ticket}"
     shot, video = _file(f"{folder}/row-1.png", b"the screenshot"), _file(f"{folder}/row-1.mp4", b"the video")
-    row = _ready(pack, ticket, "jira-comment", {"issue": ticket, "body": "the run", "attach": [shot, video]})
+    row = _ready(pack, ticket, "tracker-comment", {"issue": ticket, "body": "the run", "attach": [shot, video]})
     return row, sent, (f"{folder}/row-1.png", f"{folder}/row-1.mp4")
 
 
@@ -133,7 +133,7 @@ def test_an_intent_with_no_attachment_keeps_no_attachment_digests(env, pack_file
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-4102"
-    row = _ready(pack, ticket, "jira-comment", {"issue": ticket, "body": "inline"})
+    row = _ready(pack, ticket, "tracker-comment", {"issue": ticket, "body": "inline"})
     assert "attachments" not in row["endorsement"]
     assert changed_attachments(row) == [] and changed_attachments({"payload": {"attach": ["x"]}}) == []
     assert changed_attachments({"payload": {"attach": ["x"]}, "endorsement": {"attachments": "not a table"}}) == []
@@ -272,13 +272,13 @@ def test_a_relinked_intent_keeps_its_digests_and_is_still_held_to_them(env, pack
         sent.append((publish._text(intent["payload"]), sorted(intent["payload"].get("attach") or [])))
         return "https://tracker.example.test/browse/1", "sent"
 
-    monkeypatch.setitem(publish.TRACKER, "jira-comment", publisher)
+    monkeypatch.setitem(publish.TRACKER, "tracker-comment", publisher)
     ticket = f"{pack['jira_project']}-4105"
     folder = f"{pack['records_dir']}/qa/{ticket}"
     shot = _file(f"{folder}/row-2.png", b"the screenshot")
     draft = _file("second.md", b"the reviewed words")
-    first = _ready(pack, ticket, "jira-comment", {"issue": ticket, "body": "the first"})
-    second = _ready(pack, ticket, "jira-comment", {"issue": ticket, "body_file": draft, "attach": [shot]})
+    first = _ready(pack, ticket, "tracker-comment", {"issue": ticket, "body": "the first"})
+    second = _ready(pack, ticket, "tracker-comment", {"issue": ticket, "body_file": draft, "attach": [shot]})
     before = dict(second["endorsement"])
     assert before["files"] == {"body_file": _sha(b"the reviewed words")} and before["attachments"] == {
         f"{folder}/row-2.png": _sha(b"the screenshot")

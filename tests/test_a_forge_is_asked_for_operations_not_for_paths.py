@@ -286,6 +286,6 @@ def test_an_intent_type_names_the_capabilities_it_needs():
     assert (
         base.needs("ci-rerun", {}) == [base.RERUN]
         and base.needs("push-branch", None) == []
-        and base.needs("jira-comment", {}) == []
+        and base.needs("tracker-comment", {}) == []
     )
     assert base.missing(GitHubForge({}), "ci-rerun", {}) == []

@@ -512,7 +512,7 @@ def post_problems(pack, intent) -> list:
     """Why a test results comment may not leave yet: a row still open, or a banner the rows do not call for. With the pack's
     `testflow.test_run_posts: kickoff`, a Test Run report also needs a Test kickoff card on the ticket (a dev ticket reports on
     its card) and, once rows are done, the human's go on the newest review."""
-    if (intent or {}).get("type") != "jira-comment":
+    if (intent or {}).get("type") != "tracker-comment":
         return []
     from .outbox import _body_text
 

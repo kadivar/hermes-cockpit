@@ -53,8 +53,7 @@ comment watch stays off for it).
 Implemented in `kernel/cockpitlib/trackers/command.py` (`CommandTracker`).
 
 - **When:** a tracker intent is published (`tracker-comment`, `tracker-create`, `tracker-transition`), and when cockpit
-  needs a ticket's title. An intent is stored under the type's first name (`jira-comment`, `jira-create`,
-  `jira-transition`), whatever your tracker is: that is the `type` your script reads and the name in an intent's id.
+  needs a ticket's title. The type is the `type` your script reads and the name in an intent's id.
 - **Arguments:** the command as written, nothing added.
 - **Environment:** the caller's, plus `COCKPIT_TRACKER_ACTION`: `comment`, `create`, `transition` or `summary`, and
   the reads named in `tracker.reads`: `comments`, `me`, `status`.
@@ -134,7 +133,7 @@ print(json.dumps(answer))
 Run the script as the kernel would:
 
 ```sh
-echo '{"ticket": "TASK-100", "type": "jira-comment", "payload": {"issue": "TASK-100", "body_file": "note.md"}}' | \
+echo '{"ticket": "TASK-100", "type": "tracker-comment", "payload": {"issue": "TASK-100", "body_file": "note.md"}}' | \
   COCKPIT_TRACKER_ACTION=comment bin/tracker
 # {"url": "https://tracker.example.test/browse/TASK-100", "id": "..."}
 ```
@@ -142,7 +141,7 @@ echo '{"ticket": "TASK-100", "type": "jira-comment", "payload": {"issue": "TASK-
 Then `cockpit pack check`, and with a tracker intent in the outbox:
 
 ```sh
-cockpit publish --id TASK-100/002-jira-comment --dry-run     # what would be sent; the command is not called
+cockpit publish --id TASK-100/002-tracker-comment --dry-run     # what would be sent; the command is not called
 ```
 
 A real publish is yours to run, from the Inbox or your own terminal.

@@ -12,7 +12,6 @@ from .intents import (
     TYPES,
     advance,
     all_intents,
-    canonical,
     check_ticket,
     load,
     release_seq,
@@ -38,7 +37,7 @@ def _payload_text(payload) -> str:
     return "\n".join(parts)
 
 
-CHAINABLE = ("open-pr", "pr-comment", "pr-edit", "jira-transition")
+CHAINABLE = ("open-pr", "pr-comment", "pr-edit", "tracker-transition")
 CLAIMS_FIX = re.compile(r"^\s*(fixed|done|addressed|resolved)\b", re.I)
 
 
@@ -65,16 +64,16 @@ def implied_after(ticket: str, kind: str, payload, self_id: str = "") -> str:
     if kind not in CHAINABLE:
         return ""
     rows = [row for row in all_intents(ticket) if row["id"] != self_id and row.get("status") in OPEN_STATUSES]
-    if kind == "jira-transition":
+    if kind == "tracker-transition":
         names = {payload.get("issue"), payload.get("issue_from")} - {None, ""}
         earlier = [
             row
             for row in rows
             if (
-                row.get("type") == "jira-transition"
+                row.get("type") == "tracker-transition"
                 and ((row.get("payload") or {}).get("issue") or (row.get("payload") or {}).get("issue_from")) in names
             )
-            or (row.get("type") == "jira-create" and row["id"] == payload.get("issue_from"))
+            or (row.get("type") == "tracker-create" and row["id"] == payload.get("issue_from"))
         ]
         return earlier[-1]["id"] if earlier else ""
     pushes = [
@@ -232,33 +231,33 @@ def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> No
             raise CockpitError("--patch-comments and --review-body-update need --review-id <pending review id>")
     if kind == "pr-edit" and payload.get("title") and payload.get("title_append"):
         raise CockpitError("--title replaces and --title-append appends: pick one")
-    if kind == "jira-comment":
+    if kind == "tracker-comment":
         payload.setdefault("issue", ticket)
         if payload.get("comment_id"):
             payload.pop("probe_title", None)
         if payload.get("comment_from"):
             source = _load_or_refuse(payload["comment_from"])
-            if source["type"] != "jira-comment" or (source.get("payload") or {}).get("issue") != payload["issue"]:
-                raise CockpitError("--comment-from names a jira-comment intent on the same issue")
-    if kind == "jira-create":
+            if source["type"] != "tracker-comment" or (source.get("payload") or {}).get("issue") != payload["issue"]:
+                raise CockpitError("--comment-from names a tracker-comment intent on the same issue")
+    if kind == "tracker-create":
         limit = ((pack or {}).get("tracker") or {}).get("summary_max")
         if limit and len(payload["summary"]) > int(limit):
             raise CockpitError(f"the summary is {len(payload['summary'])} characters; this tracker takes {limit}")
     if kind == "pr-edit" and "{key}" in str(payload.get("title") or "") + str(payload.get("title_append") or ""):
-        if not payload.get("issue_from") or _load_or_refuse(payload["issue_from"])["type"] != "jira-create":
+        if not payload.get("issue_from") or _load_or_refuse(payload["issue_from"])["type"] != "tracker-create":
             raise CockpitError(
-                "a title with {key} needs --issue-from <the jira-create intent>: the key is read from its receipt at publish"
+                "a title with {key} needs --issue-from <the tracker-create intent>: the key is read from its receipt at publish"
             )
-    if kind == "jira-transition":
+    if kind == "tracker-transition":
         if not payload.get("issue") and not payload.get("issue_from"):
             payload["issue"] = ticket
-        if payload.get("issue_from") and _load_or_refuse(payload["issue_from"])["type"] != "jira-create":
-            raise CockpitError("--issue-from names the jira-create intent that makes the ticket")
+        if payload.get("issue_from") and _load_or_refuse(payload["issue_from"])["type"] != "tracker-create":
+            raise CockpitError("--issue-from names the tracker-create intent that makes the ticket")
     if payload.get("after"):
         earlier = _load_or_refuse(payload["after"])
-        if kind == "jira-transition":
-            if earlier["type"] not in ("pr-review-submit", "push-branch", "jira-transition", "jira-create"):
-                raise CockpitError("--after on a jira-transition names the review, push, create or move it follows")
+        if kind == "tracker-transition":
+            if earlier["type"] not in ("pr-review-submit", "push-branch", "tracker-transition", "tracker-create"):
+                raise CockpitError("--after on a tracker-transition names the review, push, create or move it follows")
         elif earlier["type"] not in PUSHES or not (earlier.get("payload") or {}).get("sha"):
             raise CockpitError(f"--after names a push intent with a sha ({payload['after']})")
         elif kind in PUSHES or kind == "open-pr":
@@ -303,7 +302,7 @@ def _attach_failed(pack, ticket: str, kind: str, payload: dict, created_by: str 
     """Under the pack's `testflow.attach: failed`, a Test Run results post attaches the failed rows' screenshots and videos
     and nothing else: the author reads the failures, not every pass. A lane's own --attach outside that set is refused; the
     human's extra files ride along after them."""
-    if kind != "jira-comment" or str(((pack or {}).get("testflow") or {}).get("attach") or "") != "failed":
+    if kind != "tracker-comment" or str(((pack or {}).get("testflow") or {}).get("attach") or "") != "failed":
         return
     from .test_flow import failed_media, results_post
 
@@ -412,7 +411,6 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
     from .halt import refuse
 
     refuse(ticket)
-    kind = canonical(kind)
     if kind not in TYPES:
         raise CockpitError(f"unknown type {kind}")
     if kind == "pr-review-submit":

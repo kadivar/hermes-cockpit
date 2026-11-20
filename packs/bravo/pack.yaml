@@ -30,7 +30,7 @@ bump_sequence:
     - {name: push, intent: push-branch}
     - {name: title, intent: pr-edit, field: title_append}
     - {name: owner, intent: pr-edit, field: assignee}
-    - {name: move, intent: jira-transition, after: [owner, title]}
+    - {name: move, intent: tracker-transition, after: [owner, title]}
   barrier: title
 advisories:
   sources: [osv, php.net, nginx, hn]

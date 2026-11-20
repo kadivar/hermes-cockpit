@@ -43,7 +43,7 @@ INTENT_SKILLS = {
     "open-pr": ("open-pr",),
     "pr-review-submit": ("pr-review",),
     "pr-comment": ("pr-review",),
-    "jira-comment": ("tracker-notes",),
+    "tracker-comment": ("tracker-notes",),
 }
 PLACEHOLDER_MODEL = "set-a-model"
 REMOTE = re.compile(

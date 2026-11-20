@@ -77,7 +77,7 @@ def test_a_refusal_waits_for_its_card_then_is_sent_back_or_dismissed(env, pack_f
     made = next(item for item in board_cards(pack["board"]) if item["id"] == answer["card_id"])
     assert "the body names no plan" in made["body"] and "Human: add the plan link" in made["body"] and answer["out"]
     assert refusals.unresolved(pack) == []  # sent back: the row leaves
-    refusals.record(ticket, "jira-comment", "", "tester-1", "no results")
+    refusals.record(ticket, "tracker-comment", "", "tester-1", "no results")
     key = refusals.unresolved(pack)[0]["key"]
     assert _client().post("/refusal-dismiss", json={"key": key}).json()["ok"] is True and refusals.find(key) == {}
     assert refusals.dismiss("missing") is False

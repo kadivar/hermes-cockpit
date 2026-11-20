@@ -73,7 +73,7 @@ def test_an_intent_pane_is_the_list_row_with_what_leaves_its_log_and_its_brief(e
     comment = create(
         pack,
         "TASK-100",
-        "jira-comment",
+        "tracker-comment",
         "c1",
         "tell the tracker",
         {"issue": "TASK-100", "body_file": os.path.relpath(note, os.environ["COCKPIT_WORKSPACE"])},
@@ -219,7 +219,7 @@ def test_the_diff_pane_reads_the_checkout_against_the_base_and_against_origin(en
     )
     with pytest.raises(Exception):
         diffs.intent_diff(
-            pack, {"type": "jira-comment", "ticket": "TASK-100", "payload": {"issue": "TASK-100"}}, [], "rc"
+            pack, {"type": "tracker-comment", "ticket": "TASK-100", "payload": {"issue": "TASK-100"}}, [], "rc"
         )
 
 

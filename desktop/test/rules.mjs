@@ -295,7 +295,7 @@ test('board: a Done stack shows the ticket\'s tracker title (else the newest car
 })
 test('outbox: What leaves shows the rendered preview first and the source (JSON / Markdown) as a second tab', () => {
   const adf = '{"type":"doc","version":1,"content":[]}'
-  const jc = detail(full({ type: 'jira-comment', payload: { issue: 'TASK-500', body_file: 'b' }, files: { body_file: '/ws/outbox/TASK-500/002-body.json' },
+  const jc = detail(full({ type: 'tracker-comment', payload: { issue: 'TASK-500', body_file: 'b' }, files: { body_file: '/ws/outbox/TASK-500/002-body.json' },
     file_contents: { body_file: adf }, file_html: { body_file: '<div class="cockpit-doc"><div class="cockpit-doc-panel cockpit-doc-success"><p>Tested and Ok</p></div></div>' } }))
   const leaves = jc.slice(jc.indexOf('What leaves'))
   assert.match(leaves, />Preview</); assert.match(leaves, />JSON</); assert.match(leaves, /cockpit-doc-panel cockpit-doc-success/)
@@ -561,7 +561,7 @@ test('outbox: ticket-done rows first, then by digest number', () => {
 })
 test('outbox: the type cell is coloured by family', () => {
   const fam = { 'ticket-done': GOOD, 'push-branch': ACCENT, 'open-pr': ACCENT, 'pr-edit': ACCENT, 'pr-comment': '#a78bfa', 'pr-review-submit': '#a78bfa',
-    'jira-comment': '#22d3ee', 'jira-create': '#22d3ee', 'jira-transition': '#22d3ee', 'ci-rerun': WARN, 'ci-dispatch': WARN, 'infra-change': 'var(--ui-text-secondary)' }
+    'tracker-comment': '#22d3ee', 'tracker-create': '#22d3ee', 'tracker-transition': '#22d3ee', 'ci-rerun': WARN, 'ci-dispatch': WARN, 'infra-change': 'var(--ui-text-secondary)' }
   const t = outbox(Object.keys(fam).map((type) => intent({ type, status: 'pending' })))
   const got = Object.fromEntries(t.rows.map((r) => [r[4].text, r[4].color]))
   assert.deepEqual(got, fam, JSON.stringify(t.rows.map((r) => r.map((c) => c.text))))
@@ -659,7 +659,7 @@ const assertSections = (html, mustHave) => {
   for (const x of s) assert.equal(x.open, OPEN_BY_DEFAULT.test(x.title), `section "${x.title}" is ${x.open ? 'open' : 'collapsed'}`)
   return s
 }
-for (const [type, payload] of [['pr-comment', { repo: 'web', number: 77, body_file: 'b' }], ['pr-review-submit', { repo: 'web', number: 77, event: 'COMMENT', body_file: 'b' }], ['jira-comment', { issue: 'TASK-500', body_file: 'b' }], ['pr-patch-apply', { repo: 'web', number: 77, branch: 'feature/x', sha: 'abc1234', threads_file: 't', body_file: 'b' }]]) {
+for (const [type, payload] of [['pr-comment', { repo: 'web', number: 77, body_file: 'b' }], ['pr-review-submit', { repo: 'web', number: 77, event: 'COMMENT', body_file: 'b' }], ['tracker-comment', { issue: 'TASK-500', body_file: 'b' }], ['pr-patch-apply', { repo: 'web', number: 77, branch: 'feature/x', sha: 'abc1234', threads_file: 't', body_file: 'b' }]]) {
   test(`detail (${type}): Brief and What leaves open, every other section collapsed`, () => {
     const html = detail(full({ type, payload }))
     const s = assertSections(html, ['Brief', 'What leaves · TASK-500/001-body.md', 'gatekeeper check', 'Details', 'threads · TASK-500/001-threads.json', 'History · log', 'Demo · slot 3'])
@@ -1169,10 +1169,10 @@ test('inbox: a failing watcher\'s pane says why and offers Run now', () => {
 })
 
 test('inbox: a refusal nothing fixed is a red row; its pane shows the gate\'s reason and offers Send back and Dismiss', () => {
-  const r = { key: 'TASK-130|jira-comment|t_81|', ticket: 'TASK-130', type: 'jira-comment', card: 't_81', card_title: 'TASK-130: test on staging', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'a staging Test results post waits for the human: rows 1-16 are blocked', time: '2026-10-16T12:14:17+02:00' }
+  const r = { key: 'TASK-130|tracker-comment|t_81|', ticket: 'TASK-130', type: 'tracker-comment', card: 't_81', card_title: 'TASK-130: test on staging', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'a staging Test results post waits for the human: rows 1-16 are blocked', time: '2026-10-16T12:14:17+02:00' }
   setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false }, refusals: { refusals: [r] } })
   const t = table(render(createElement(OutboxPage, { initialView: 'inbox' }))); assert.equal(t.rows.length, 1)
-  const [tk, a, w] = t.rows[0]; assert.ok(tk.text === 'TASK-130' && a.text.endsWith('refused') && w.text.startsWith('jira-comment refused for TASK-130 and nothing fixed it: a staging Test results post'), a.text + ' | ' + w.text)
+  const [tk, a, w] = t.rows[0]; assert.ok(tk.text === 'TASK-130' && a.text.endsWith('refused') && w.text.startsWith('tracker-comment refused for TASK-130 and nothing fixed it: a staging Test results post'), a.text + ' | ' + w.text)
   const pane = render(createElement(RefusalPanel, { r, onDone() {} }))
   assert.ok(pane.includes('rows 1-16 are blocked') && pane.includes('ended done without fixing it') && pane.includes('Nothing reached the forge or tracker'))
   assert.equal(buttons(pane, 'Send back to the lane').length, 1); assert.equal(buttons(pane, 'Dismiss').length, 1)
@@ -1263,7 +1263,7 @@ test('inbox: a tracker note names the tracker only when the pack\'s tracker is J
   }
 })
 test('inbox: a refusal\'s reason renders as markdown when the backend sends reason_html', () => {
-  const r = { key: 'TASK-131|jira-comment|t_82|', ticket: 'TASK-131', type: 'jira-comment', card: 't_82', card_title: 'TASK-131: test', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'no `Summary` table', reason_html: '<p>no <code>Summary</code> table</p>', time: '2026-10-28T12:14:17+02:00' }
+  const r = { key: 'TASK-131|tracker-comment|t_82|', ticket: 'TASK-131', type: 'tracker-comment', card: 't_82', card_title: 'TASK-131: test', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'no `Summary` table', reason_html: '<p>no <code>Summary</code> table</p>', time: '2026-10-28T12:14:17+02:00' }
   const pane = render(createElement(RefusalPanel, { r, onDone() {} }))
   assert.match(pane, /no <code>Summary<\/code> table/); assert.equal(buttons(pane, 'Send back to the lane').length, 1)
 })

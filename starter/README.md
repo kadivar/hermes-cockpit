@@ -22,7 +22,7 @@ with no condition and no notice to keep, so a pack made from the starter is your
 | `skills/open-pr` | A push and a pull request as intents, written from the commits | `kickoff.rework`, `intent.open-pr` |
 | `skills/pr-review` | Severity, `file:line`, the threads file, one review intent | `kickoff.review`, `intent.pr-review-submit` |
 | `skills/test-plan` | A happy/unhappy/edge table, the run folder, the results file | `kickoff.test` |
-| `skills/tracker-notes` | A comment that reads cold, with evidence, as an intent | `kickoff.test`, `intent.jira-comment` |
+| `skills/tracker-notes` | A comment that reads cold, with evidence, as an intent | `kickoff.test`, `intent.tracker-comment` |
 | `souls/common.md` | Working rules added to every seat's soul | `pack.yaml` `seat_config._common.soul` |
 | `bin/notify` | Example: keeps each message in a file | `pack.yaml` `notify.<event>` |
 | `bin/tracker` | Example: a tracker kept in one JSON file | `pack.yaml` `tracker: {kind: command}` |

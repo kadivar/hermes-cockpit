@@ -491,7 +491,7 @@ def test_an_in_progress_init_may_post_before_the_rows_are_done(env, pack_file, m
     pack = load(pack_file)
     monkeypatch.setattr("cockpitlib.outbox._body_text", lambda payload: payload.get("body") or "")
     intent = {
-        "type": "jira-comment",
+        "type": "tracker-comment",
         "ticket": f"{pack['jira_project']}-1610",
         "payload": {"body": "## Test Run\n\nIn progress"},
     }

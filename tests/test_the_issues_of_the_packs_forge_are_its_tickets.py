@@ -261,11 +261,11 @@ def test_tracker_intents_are_published_to_the_issues_and_the_ticket_one_makes_is
     first = _ready(
         pack,
         ticket,
-        "jira-create",
+        "tracker-create",
         {"summary": f"Made for {pack['name']}", "body": "What is wrong.", "labels": ["bug"]},
     )
     moved = endorse(
-        create(pack, ticket, "jira-transition", "c", "m", {"to": "In Review", "issue_from": first["id"]})["id"],
+        create(pack, ticket, "tracker-transition", "c", "m", {"to": "In Review", "issue_from": first["id"]})["id"],
         "low",
         "",
         "gatekeeper",
@@ -294,8 +294,8 @@ def test_tracker_intents_are_published_to_the_issues_and_the_ticket_one_makes_is
         ["bug", "in review"],
         "open",
     )
-    unmade = _ready(pack, ticket, "jira-create", {"summary": "later"})
-    early = create(pack, ticket, "jira-transition", "c", "m", {"to": "Done", "issue_from": unmade["id"]})
+    unmade = _ready(pack, ticket, "tracker-create", {"summary": "later"})
+    early = create(pack, ticket, "tracker-transition", "c", "m", {"to": "Done", "issue_from": unmade["id"]})
     early["payload"]["after"] = ""
     early = endorse(early["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     early["payload"]["after"] = ""
@@ -303,7 +303,7 @@ def test_tracker_intents_are_published_to_the_issues_and_the_ticket_one_makes_is
     # a comment in Markdown, as written; then the same comment edited in place by the intent that follows it
     note = env["workspace"] / "note.md"
     note.write_text("Run for the first build: **Not Ok**\n\n- [ ] the header\n", encoding="utf-8")
-    said = _ready(pack, ticket, "jira-comment", {"issue": key, "body_file": str(note), "probe_title": "Run for"})
+    said = _ready(pack, ticket, "tracker-comment", {"issue": key, "body_file": str(note), "probe_title": "Run for"})
     posted = execute(said, pack=pack)
     made_id = load_intent(said["id"])["receipt_steps"]["comment"]["value"]
     assert (
@@ -313,7 +313,7 @@ def test_tracker_intents_are_published_to_the_issues_and_the_ticket_one_makes_is
     )
     assert [row["text"] for row in made.comments(key)] == ["Run for the first build: **Not Ok**\n\n- [ ] the header"]
     twin = execute(
-        _ready(pack, ticket, "jira-comment", {"issue": key, "body": "Run for it again", "probe_title": "run for"}),
+        _ready(pack, ticket, "tracker-comment", {"issue": key, "body": "Run for it again", "probe_title": "run for"}),
         pack=pack,
     )
     assert not twin["ok"] and f"{key} already has a comment starting with 'run for' (id {made_id})" in twin["error"]
@@ -321,7 +321,7 @@ def test_tracker_intents_are_published_to_the_issues_and_the_ticket_one_makes_is
         _ready(
             pack,
             ticket,
-            "jira-comment",
+            "tracker-comment",
             {"issue": key, "body": "Run for the second build: Ok", "comment_from": said["id"]},
         ),
         pack=pack,
@@ -329,9 +329,11 @@ def test_tracker_intents_are_published_to_the_issues_and_the_ticket_one_makes_is
     assert again["ok"] and again["output"] == f"updated on {key} (comment {made_id}, read back)"
     assert [(row["id"], row["text"]) for row in made.comments(key)] == [(made_id, "Run for the second build: Ok")]
     assert made.find_comment(key, "run for") == made_id and made.find_comment(key, "Nothing like it") == ""
-    gone = execute(_ready(pack, ticket, "jira-comment", {"issue": key, "body": "x", "comment_id": "999999"}), pack=pack)
+    gone = execute(
+        _ready(pack, ticket, "tracker-comment", {"issue": key, "body": "x", "comment_id": "999999"}), pack=pack
+    )
     assert not gone["ok"] and f"{key} has no comment 999999" in gone["error"]
-    dry = execute(_ready(pack, ticket, "jira-transition", {"issue": key, "to": "Done"}), pack=pack, dry_run=True)
+    dry = execute(_ready(pack, ticket, "tracker-transition", {"issue": key, "to": "Done"}), pack=pack, dry_run=True)
     assert (
         dry["ok"]
         and dry["output"] == f"would move {key} → Done"
@@ -373,9 +375,9 @@ def test_an_intent_that_needs_what_issues_do_not_have_is_refused_when_it_is_writ
         )
     )
     for kind, payload, capability in (
-        ("jira-comment", {"issue": key, "body": "See row-1.png", "attach": [str(evidence)]}, base.ATTACHMENTS),
-        ("jira-create", {"summary": "In a sprint", "sprint": "active"}, base.SPRINT),
-        ("jira-create", {"summary": "Of a component", "component": "export"}, base.COMPONENT),
+        ("tracker-comment", {"issue": key, "body": "See row-1.png", "attach": [str(evidence)]}, base.ATTACHMENTS),
+        ("tracker-create", {"summary": "In a sprint", "sprint": "active"}, base.SPRINT),
+        ("tracker-create", {"summary": "Of a component", "component": "export"}, base.COMPONENT),
     ):
         with pytest.raises(
             CockpitError,

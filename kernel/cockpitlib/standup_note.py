@@ -159,7 +159,7 @@ def collect(since: float, until: float, pack=None) -> dict:
             pr = _pr_of(intent)
             receipt = intent.get("receipt") or {}
             if batch:
-                if kind in ("push-branch", "pr-edit", "pr-review-submit", "jira-create", "jira-transition"):
+                if kind in ("push-branch", "pr-edit", "pr-review-submit", "tracker-create", "tracker-transition"):
                     add(ticket, "bumps", f"{pr['repo']}#{pr['number']}" if pr["number"] else kind, pr["url"], at)
             elif kind in ("push-branch", "open-pr", "pr-patch-apply"):
                 what = {
@@ -181,12 +181,12 @@ def collect(since: float, until: float, pack=None) -> dict:
                 )
                 add(ticket, "reviewed", f"{pr['repo']}#{pr['number']} {verdict}".strip(), pr["url"], at)
             elif (
-                kind == "jira-comment"
+                kind == "tracker-comment"
                 and (payload.get("comment_from") or payload.get("comment_id"))
                 and _runs(pack, ticket)
             ):
                 add(ticket, "tested", "test results posted on the tracker", receipt.get("url") or "", at)
-            elif kind == "jira-create":
+            elif kind == "tracker-create":
                 key = receipt.get("key") or str(receipt.get("url") or "").rsplit("/", 1)[-1]
                 add(
                     ticket,
@@ -197,11 +197,11 @@ def collect(since: float, until: float, pack=None) -> dict:
                 )
             elif kind == "ticket-done":
                 add(ticket, "done", "ticket closed", "", at)
-            elif kind in ("pr-comment", "jira-comment", "jira-transition", "pr-edit", "ci-rerun"):
+            elif kind in ("pr-comment", "tracker-comment", "tracker-transition", "pr-edit", "ci-rerun"):
                 what = {
                     "pr-comment": "PR comment",
-                    "jira-comment": "tracker comment",
-                    "jira-transition": f"tracker moved to {payload.get('to') or payload.get('transition') or '…'}",
+                    "tracker-comment": "tracker comment",
+                    "tracker-transition": f"tracker moved to {payload.get('to') or payload.get('transition') or '…'}",
                     "pr-edit": "PR edited",
                     "ci-rerun": "CI rerun",
                 }[kind]

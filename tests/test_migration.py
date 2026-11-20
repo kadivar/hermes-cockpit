@@ -158,7 +158,7 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
         *spec["legacy"]["crons"]["replace"],
     ]  # cockpit's own job of a replaced name stays
     ticket = f"{pack['jira_project']}-501"
-    kept = load_intent(f"{ticket}/001-jira-comment")
+    kept = load_intent(f"{ticket}/001-tracker-comment")
     assert kept["payload"] == {"body": "kept"} and kept["legacy"] == {
         "lane_mood": "calm",
         "payload.legacy_channel": "x",
@@ -192,7 +192,7 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
     from cockpitlib.intents import all_intents
 
     assert {row["id"] for row in all_intents(ticket)} == {
-        f"{ticket}/001-jira-comment",
+        f"{ticket}/001-tracker-comment",
         f"{ticket}/002-infra-note",
         f"{ticket}/003-infra-note",
     }

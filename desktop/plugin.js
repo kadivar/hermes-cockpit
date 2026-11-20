@@ -1989,7 +1989,7 @@ var pickCells = (cells, compact) => {
   const o = [cells[0], cells[4], cells[2], cells[3], cells[1], cells[5], cells[6], cells[7]];
   return compact ? [o[0], o[1], o[2], o[4]] : o;
 };
-var typeColor = (t) => t === "ticket-done" ? "var(--ui-success, #2a9d5c)" : t === "push-branch" || t === "open-pr" || t === "pr-edit" || t === "pr-patch-apply" ? "var(--ui-accent)" : t === "pr-comment" || t === "pr-review-submit" ? "#a78bfa" : t.startsWith("jira") ? "#22d3ee" : t === "ci-rerun" || t === "ci-dispatch" ? "var(--ui-warning, #c98a00)" : "var(--ui-text-secondary)";
+var typeColor = (t) => t === "ticket-done" ? "var(--ui-success, #2a9d5c)" : t === "push-branch" || t === "open-pr" || t === "pr-edit" || t === "pr-patch-apply" ? "var(--ui-accent)" : t === "pr-comment" || t === "pr-review-submit" ? "#a78bfa" : t.startsWith("tracker") ? "#22d3ee" : t === "ci-rerun" || t === "ci-dispatch" ? "var(--ui-warning, #c98a00)" : "var(--ui-text-secondary)";
 var typeCell = (r, extra) => h("div", { key: "ty", className: "whitespace-nowrap overflow-hidden font-medium", style: { color: typeColor(r.type) }, title: r.skills && !r.skills.ok ? "produced without skill " + r.skills.missing.join(", ") : "" }, extra || r.type, rebaseBadge(r), r.skills && !r.skills.ok ? h("span", { style: { color: "var(--ui-danger, #d33)" } }, " \u25CF") : null);
 var prCell = (r) => h(
   "div",

@@ -58,7 +58,7 @@ def _table(pack, *rows) -> str:
 
 
 def _post(body, **payload) -> dict:
-    return {"type": "jira-comment", "ticket": TICKET, "payload": {"body": body, **payload}}
+    return {"type": "tracker-comment", "ticket": TICKET, "payload": {"body": body, **payload}}
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

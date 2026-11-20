@@ -432,8 +432,8 @@ def test_staging_writes_the_lent_browser_and_local_references(env, pack_file, mo
         (f"see {records_name()}/watch/ci.json", "a records path"),
     ):
         with pytest.raises(CockpitError, match=f"local reference: {reason}"):
-            create(pack, ticket, "jira-comment", "c", "x", {"body": body})
-    fine = create(pack, ticket, "jira-comment", "c", "x", {"body": f"built on {other['domain']}"})
+            create(pack, ticket, "tracker-comment", "c", "x", {"body": body})
+    fine = create(pack, ticket, "tracker-comment", "c", "x", {"body": f"built on {other['domain']}"})
     fine["payload"]["body"] = f"built on {own['domain']}"
     assert "local reference: a local domain" in verify(intent=fine)
 
@@ -611,10 +611,10 @@ def test_a_tracker_body_refuses_loopback_and_home(env, pack_file):
     assert not find_local_refs(f"https://app.{pack['name']}.test/ok")
     assert other["name"] not in loopback
     with pytest.raises(CockpitError, match="local reference"):
-        create(pack, "TASK-879", "jira-comment", "c", "tracker", {"body": loopback})
+        create(pack, "TASK-879", "tracker-comment", "c", "tracker", {"body": loopback})
     with pytest.raises(CockpitError, match="local reference"):
-        create(pack, "TASK-879", "jira-comment", "c", "tracker", {"body": home})
-    made = create(pack, "TASK-879", "jira-comment", "c", "tracker", {"body": f"https://app.{pack['name']}.test/ok"})
+        create(pack, "TASK-879", "tracker-comment", "c", "tracker", {"body": home})
+    made = create(pack, "TASK-879", "tracker-comment", "c", "tracker", {"body": f"https://app.{pack['name']}.test/ok"})
     made["payload"]["body"] = loopback
     save(made)
     assert any(item.startswith("local reference") for item in verify(made["id"]))
@@ -760,7 +760,7 @@ def test_a_dry_run_prints_the_full_write_and_sends_nothing(env, pack_file, monke
     printed = execute(push, pack=pack, dry_run=True)
     assert printed["output"].startswith("would push (fast-forward)") and fake_gh.remote(repo, "work/TASK-1002") == ""
     assert push["payload"]["sha"] == sha
-    tracker = create(pack, "TASK-1002", "jira-create", "c", "ticket", {"summary": f"open {pack['name']}"})
+    tracker = create(pack, "TASK-1002", "tracker-create", "c", "ticket", {"summary": f"open {pack['name']}"})
     tracker = endorse(tracker["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     filed = execute(tracker, pack=pack, dry_run=True)
     assert filed["actions"][0]["body"]["fields"]["summary"] == f"open {pack['name']}"

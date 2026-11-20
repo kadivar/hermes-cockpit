@@ -813,7 +813,7 @@ def test_an_inbox_row_carries_the_prs_current_state_and_only_the_watchs_new_comm
     assert web._with_new_comments(opened, [])["number"] == 12 and web._with_new_comments(opened, [])["approvals"]
     # no PR named anywhere: nothing
     assert (
-        web._with_new_comments({"ticket": "TASK-100", "type": "jira-comment", "payload": {"issue": "TASK-100"}}, [])
+        web._with_new_comments({"ticket": "TASK-100", "type": "tracker-comment", "payload": {"issue": "TASK-100"}}, [])
         is None
     )
     # a PR the watch never recorded keeps what the intent carried, without the old count; a merged PR's comments are no rows
@@ -952,14 +952,14 @@ def test_a_live_tickets_cards_stay_on_the_board_whatever_their_age(env, monkeypa
         connection.execute("update tasks set completed_at = ? where id = ?", (int(time.time()) - 9 * 86400, card))
     connection.commit()
     connection.close()
-    create(pack, "TASK-201", "jira-comment", "c", "a note", {"body": "x"})  # waiting for publish
+    create(pack, "TASK-201", "tracker-comment", "c", "a note", {"body": "x"})  # waiting for publish
     os.makedirs(os.path.join(qa(), "TASK-202", "pr"), exist_ok=True)  # waiting for merge
     json.dump(
         {"repo": "api", "number": 7, "state": "open"},
         open(os.path.join(qa(), "TASK-202", "pr", "api-7.json"), "w", encoding="utf-8"),
     )
     create(pack, "TASK-203", "ticket-done", "", "done", {"body": "shipped"})  # waiting for your confirm
-    create(pack, "TASK-PLATFORM", "jira-comment", "c", "a note", {"body": "x"})  # a group, not a ticket
+    create(pack, "TASK-PLATFORM", "tracker-comment", "c", "a note", {"body": "x"})  # a group, not a ticket
     shown = board(pack)
     ids = {card["id"] for card in shown["cards"]}
     assert {old["TASK-201"], old["TASK-202"], old["TASK-203"]} <= ids

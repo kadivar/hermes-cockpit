@@ -174,7 +174,7 @@ def check_it_says_what_it_is_and_what_it_has(world):
     lacking = [
         name for name in (base.ATTACHMENTS,) if name not in tracker.capabilities()
     ]  # the one of these a tracker may lack
-    assert base.missing(tracker.capabilities(), "jira-comment", {"attach": ["a.png"], "comment_id": "7"}) == lacking
+    assert base.missing(tracker.capabilities(), "tracker-comment", {"attach": ["a.png"], "comment_id": "7"}) == lacking
     assert tracker.noun and isinstance(tracker.writes, list)
 
 

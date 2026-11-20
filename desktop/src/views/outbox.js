@@ -179,7 +179,7 @@ const pickCells = (cells, compact) => { const o = [cells[0], cells[4], cells[2],
 const typeColor = (t) => t === 'ticket-done' ? 'var(--ui-success, #2a9d5c)'
   : t === 'push-branch' || t === 'open-pr' || t === 'pr-edit' || t === 'pr-patch-apply' ? 'var(--ui-accent)'
   : t === 'pr-comment' || t === 'pr-review-submit' ? '#a78bfa'
-  : t.startsWith('jira') ? '#22d3ee'
+  : t.startsWith('tracker') ? '#22d3ee'
   : t === 'ci-rerun' || t === 'ci-dispatch' ? 'var(--ui-warning, #c98a00)'
   : 'var(--ui-text-secondary)'
 // the cells every row of the unified list shares (an intent, or an item that carries one): type, PR, CI

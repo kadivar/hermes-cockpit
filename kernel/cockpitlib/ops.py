@@ -556,7 +556,7 @@ def perf_sync(pack) -> str:
     for row in all_intents():
         payload = row.get("payload") or {}
         kind = str(row.get("type") or "")
-        if kind.startswith("jira-"):
+        if kind.startswith("tracker-"):
             tracker.append({"ticket": row.get("ticket") or "", "type": kind})
         if kind == "open-pr":
             pull_requests.append(

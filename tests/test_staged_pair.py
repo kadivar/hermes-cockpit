@@ -29,8 +29,8 @@ def test_an_amend_without_after_or_one_that_leaves_the_stage_is_taken(monkeypatc
     assert outbox.staged_pair_refusal("TASK-9/004-open-pr", {"after": "TASK-9/003-push-branch", "waits_for": ""}) == ""
     _intent(monkeypatch, "")
     assert outbox.staged_pair_refusal("TASK-9/004-open-pr", {"after": "TASK-9/003-push-branch"}) == ""
-    assert "waits for TASK-9/001-jira-create" in outbox.staged_pair_refusal(
-        "TASK-9/004-open-pr", {"after": "x", "waits_for": "TASK-9/001-jira-create"}
+    assert "waits for TASK-9/001-tracker-create" in outbox.staged_pair_refusal(
+        "TASK-9/004-open-pr", {"after": "x", "waits_for": "TASK-9/001-tracker-create"}
     )
 
     def gone(_iid):

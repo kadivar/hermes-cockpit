@@ -76,15 +76,15 @@ def build(pack, spec, origin: str) -> dict:
             os.makedirs(os.path.join(source, ticket), exist_ok=True)
             json.dump(
                 {
-                    "id": f"{ticket}/001-jira-comment",
+                    "id": f"{ticket}/001-tracker-comment",
                     "ticket": ticket,
-                    "type": "jira-comment",
+                    "type": "tracker-comment",
                     "status": "pending",
                     "summary": "old",
                     "payload": {"body": "kept", "legacy_channel": "x"},
                     "lane_mood": "calm",
                 },
-                open(os.path.join(source, ticket, "001-jira-comment.json"), "w", encoding="utf-8"),
+                open(os.path.join(source, ticket, "001-tracker-comment.json"), "w", encoding="utf-8"),
             )
             json.dump(
                 {

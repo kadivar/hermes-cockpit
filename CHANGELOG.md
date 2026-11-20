@@ -49,8 +49,7 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   workspace last, once the pack loads.
 - **A starter pack** under `starter/`: seven generic skills, a common soul and one working script for each of five
   command contracts (notify, tracker, verify, helper, slot). `cockpit init` copies it into the new pack.
-- **Neutral spellings.** A pack may write `forge.org`, `tracker.url` and `tracker.project`; an intent may be typed
-  `tracker-comment`, `tracker-create` or `tracker-transition`; the tracker kind for Jira's REST API is `jira`; and a
+- **Neutral spellings.** A pack may write `forge.org`, `tracker.url` and `tracker.project`; the tracker kind for Jira's REST API is `jira`; and a
   diff may be asked against `base`. Every older spelling stays accepted and means the same, and a value given twice
   with two answers is a doctor error.
 - **Doctor checks for a first installation**, each a warning: the coding tool's program, the programs a failure video
@@ -100,6 +99,9 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 
 ### Changed
 
+- **The tracker intent types are `tracker-comment`, `tracker-create` and `tracker-transition`**, in the command line,
+  an intent's id and file name, and every pack key that names an intent type. `skills.yaml` refuses a key under
+  `intent` that is no intent type.
 - **The licence is AGPL-3.0-or-later.** The project is open source under the GNU Affero General Public License,
   version 3 or any later version, in place of the noncommercial licence it carried before publication; a commercial
   licence is available on request (`COMMERCIAL.md`). `LICENSE` is the licence's own text, `NOTICE` names the copyright

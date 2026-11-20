@@ -712,7 +712,7 @@ def test_a_test_kickoff_publishes_only_on_the_second_go(env, pack_file):
     posted = post_test_plan(pack, ticket, f"plan for {pack['name']}\n")
     tracker = load_intent(posted["intent"])
     assert tracker["status"] != "published"
-    assert tracker["type"] == "jira-comment"
+    assert tracker["type"] == "tracker-comment"
     from cockpitlib.acts import run_listed
 
     listed = f"plan for {pack['name']}"

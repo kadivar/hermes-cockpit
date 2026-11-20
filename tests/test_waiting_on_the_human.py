@@ -50,9 +50,9 @@ def test_the_board_has_a_card_for_a_ticket_whose_outbox_waits_and_no_lane_works_
 
     rows = [
         {
-            "id": "BATCH-1/001-jira-create",
+            "id": "BATCH-1/001-tracker-create",
             "ticket": "BATCH-1",
-            "type": "jira-create",
+            "type": "tracker-create",
             "status": "endorsed",
             "created_at": "2026-01-02T00:00:00Z",
         },
@@ -102,10 +102,10 @@ def test_the_board_has_a_card_for_a_ticket_whose_outbox_waits_and_no_lane_works_
         and card["created"] == "2026-01-01T00:00:00Z"
     )
     assert card["question"] == "1 for you now · 1 later stage(s) · 1 with the gatekeeper"
-    assert [(item["id"][-11:], item["when"]) for item in card["items"]] == [
-        ("jira-create", "now"),
+    assert [(item["id"].split("/", 1)[1], item["when"]) for item in card["items"]] == [
+        ("001-tracker-create", "now"),
         ("002-pr-edit", "later"),
-        ("push-branch", "gate"),
+        ("003-push-branch", "gate"),
     ]
 
 
