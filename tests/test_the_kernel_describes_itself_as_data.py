@@ -8,6 +8,8 @@ import os
 import subprocess
 import sys
 
+import pytest
+
 from cockpitlib import cli, describe, intents, lend, pack, plugin_api, registry, test_flow
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,11 +39,9 @@ def test_every_value_is_the_one_the_kernel_runs_on(capsys):
     for name, entry in found["verbs"].items():
         assert entry["flags"] == sorted(cli.FLAGS.get(name, ())) and entry["zero_args"] is (name in cli.ZERO_ARGS)
         assert entry["self_parsed"] is (name in cli.SELF_PARSED) and entry["example"] == cli.EXAMPLES.get(name, "")
-    assert found["verb_aliases"] == cli.VERB_ALIASES and all(
-        new in cli.COMMANDS for new in found["verb_aliases"].values()
-    )
     assert found["intent_types"] == intents.TYPES
-    assert found["kickoff_modes"] == registry.KICKOFF_MODES and found["kickoff_mode_aliases"] == registry.MODE_ALIASES
+    assert found["kickoff_modes"] == registry.KICKOFF_MODES
+    assert "verb_aliases" not in found and "kickoff_mode_aliases" not in found
     assert found["card_kinds"] == registry.CARD_KINDS
     assert found["roles"] == list(pack.ROLES) and found["seat_kinds"] == list(registry.ROLES)
     assert found["marks"] == {
@@ -100,9 +100,10 @@ def test_describe_refuses_a_stray_argument_and_an_unknown_flag(capsys):
     assert cli.main(["describe"]) == 0 and json.loads(capsys.readouterr().out)["api_version"] == plugin_api.API_VERSION
 
 
-def test_the_older_verb_names_still_run_the_verb_they_name(capsys):
-    assert cli.main(["watch-rc", "--nope"]) == 2 and "cockpit watch-base" in capsys.readouterr().err
-    assert cli.main(["state-commit", "--nope"]) == 2 and "cockpit workspace-watch" in capsys.readouterr().err
+@pytest.mark.parametrize("name", ("watch-rc", "state-commit", "watch_base"))
+def test_a_verb_has_one_name_and_any_other_is_an_unknown_command(capsys, name):
+    assert name not in cli.COMMANDS and cli.main([name]) == 2
+    assert f"unknown command {name}" in capsys.readouterr().err
 
 
 def test_the_help_line_names_the_verb(capsys):

@@ -81,8 +81,7 @@ def test_every_command_is_on_the_command_page_with_its_example_and_options(gen):
             assert f"`{flag}`" in section, (name, flag)
         for line in cli.EXAMPLES.get(name, "").split(" | "):
             assert line in section, (name, line)
-    for old in cli.VERB_ALIASES:
-        assert f"`{old}`" in page
+    assert "still accepted" not in page
 
 
 def test_every_intent_type_and_field_is_on_the_intents_page(gen):

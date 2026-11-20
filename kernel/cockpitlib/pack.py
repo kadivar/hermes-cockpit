@@ -40,7 +40,6 @@ KNOWN = {
     "working_days",
     "scratch",
     "hours",
-    "standup_hour",
     "standup_enabled",
     "standup",
     "grooming",
@@ -83,30 +82,27 @@ KNOWN = {
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
 DESKTOP_OVERRIDES = ("opaque-window",)
 DESKTOP_KEYS = ("overrides", "mermaid_url", "live_jobs", "done_recent_hours", "diff_held_suffix", "hints")
-# Help text of the Desktop pages that names a team's way of working (its review skill, its bump routine): the default
-# of each desktop.hints key. The page prints what the route sends, so a pack with other skills says so in its own words.
+# Help text of the Desktop pages on how a review and a bump batch go: the default of each desktop.hints key. The page
+# prints what the route sends, so a pack names its own skills and steps in its own words.
 DESKTOP_HINTS = {
-    "bumps_tab": "Bumps → reviewer (organize-bumps on a repo)",
+    "bumps_tab": "Bumps → reviewer",
     "review": (
-        "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review → judge → moderate) against the real "
-        "code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing "
+        "The reviewer checks each PR head out in a worktree, reviews it against the real code, leaves the "
+        "findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing "
         "reaches the forge before that."
     ),
     "bumps": (
-        "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch "
-        "confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), "
-        "and the approval once CI is green — every write comes back here for you to publish. The weekday scan offers the candidates "
-        "in the Inbox by itself."
+        "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you "
+        "which; every write it then prepares comes back here for you to publish. The weekday scan offers the "
+        "candidates in the Inbox by itself."
     ),
     "rereview": (
-        "the reviewer lane runs your pr-review skill's open verify on your threads (sufficient / insufficient / deferred), reviews "
-        "only the diff since your last review with local-review and finding-moderation, and writes one review intent for your "
-        "publish"
+        "the reviewer lane checks whether each of your threads was answered, reviews only the diff since "
+        "your last review, and writes one review intent for your publish"
     ),
     "bumps_start": (
-        "Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget "
-        "onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to "
-        "publish. Dismiss what a colleague takes."
+        "Nothing has started. Pick the batch and Start: a reviewer card works through it, and every write "
+        "comes back here for you to publish. Dismiss what a colleague takes."
     ),
 }
 
@@ -1131,7 +1127,7 @@ def _testflow_words(raw) -> None:
 
 def _testflow(data) -> None:
     """testflow: {never_write: [patterns], run_dir, review_mark}. A pattern is matched against "METHOD URL"; review_mark is the
-    words a tester's block uses to ask for the review of its run (default "ready for your review"). title, banners,
+    words a tester's block uses to ask for the review of its run (default "ready for review"). title, banners,
     evidence_dir, plan_file and results_file name a test report and a run's files (defaults: the kernel's own)."""
     raw = data.get("testflow")
     if raw is None:
@@ -1154,12 +1150,10 @@ def _testflow(data) -> None:
         raise PackError(f"testflow.evidence_dir, plan_file and results_file must be three names ({', '.join(names)})")
     if raw.get("attach") not in (None, "failed"):
         raise PackError(
-            "testflow.attach is failed (a Test Run results post attaches the failed rows' screenshots and videos, those only)"
+            "testflow.attach is failed (a test report's results post attaches the failed rows' screenshots and videos, those only)"
         )
     if raw.get("test_run_posts") not in (None, "kickoff"):
-        raise PackError(
-            "testflow.test_run_posts is kickoff (a Test Run report needs a Test kickoff and the human's go)"
-        )
+        raise PackError("testflow.test_run_posts is kickoff (a test report needs a test kickoff and the human's go)")
     if "send_back" in raw and not isinstance(raw["send_back"], int):
         raise PackError(
             "testflow.send_back is the seconds a tester's review request of an unfinished run waits before housekeeping sends it back"
@@ -1794,7 +1788,6 @@ TRACKER_KEYS = {
 }
 TRACKER_KINDS = (
     "connector",
-    "rest",
     "jira",
     "command",
     "local",

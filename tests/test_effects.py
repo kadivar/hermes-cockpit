@@ -211,7 +211,7 @@ def test_branches_fetch_and_worktrees(env):
     qa.mkdir(parents=True)
     (qa / "plan.md").write_text("## Issue\n", encoding="utf-8")
     (qa / "pass-01").mkdir()
-    (qa / "test_run_2").write_text("an old single file", encoding="utf-8")
+    (qa / "pass-02").write_text("a file, not a run", encoding="utf-8")
     (qa / "pr").mkdir()
     (qa / "pr" / "bad.json").write_text("{", encoding="utf-8")
     (qa / "pr" / "api-1.json").write_text(json.dumps({"number": 1, "repo": "api"}), encoding="utf-8")
@@ -427,9 +427,7 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     assert kickoff_text(pack, "TASK-100", "intake", "").startswith("TASK-100")
     with pytest.raises(CockpitError, match="watcher"):
         run_watcher("nope")
-    monkeypatch.setitem(
-        __import__("cockpitlib.acts", fromlist=["WATCHER_ALIASES"]).WATCHER_ALIASES, "ghost", "ghost.sh"
-    )
+    monkeypatch.setitem(__import__("cockpitlib.acts", fromlist=["RECORD_JOBS"]).RECORD_JOBS, "ghost", "ghost.sh")
     with pytest.raises(CockpitError, match="no watcher script"):
         run_watcher("ghost")
     assert run_watcher("ci-watch")["script"] == "ci-watch.sh"

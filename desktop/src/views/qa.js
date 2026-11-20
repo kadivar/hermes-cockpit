@@ -5,7 +5,7 @@ import { useQuery, CTX, h, sub, mono, stroke, btn, ago, openFile, trow, SplitLis
 import { RichMd } from '../lib/markdown.js'
 import { runNames, evidenceRel } from '../lib/packwords.js'
 
-// ---------- QA evidence (qa/<ticket>/test_run_NNN: results table + screenshots/videos/pdf preview) ----------
+// ---------- QA evidence (qa/<ticket>/<run>: results table + screenshots/videos/pdf preview) ----------
 const fmtSize = (n) => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n > 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' B'
 const verdictMark = (v) => v === 'pass' ? { t: '✅ pass', c: 'var(--ui-success, #2a9d5c)' } : v === 'fail' ? { t: '❌ fail', c: 'var(--ui-danger, #d33)' } : v === 'warn' ? { t: '⚠ partial', c: 'var(--ui-warning, #c98a00)' } : { t: v, c: 'var(--ui-text-tertiary)' }
 const blobCache = new Map()
@@ -44,7 +44,7 @@ function Run({ run, ticket, onView, selected, names }) {
   const media = run.files.filter((f) => f.kind === 'image' || f.kind === 'video' || f.kind === 'pdf')
   return h('div', { className: 'rounded border', style: { borderColor: stroke } },
     h('div', { className: 'flex items-center gap-2 px-2 py-1 text-xs cursor-pointer', onClick: () => setOpen(!open), style: { background: 'rgba(127,127,127,.08)' } },
-      h('span', null, open ? '▾' : '▸'), h('span', { className: 'font-medium' }, run.name.replace('test_run_', named.title + ' ')),
+      h('span', null, open ? '▾' : '▸'), h('span', { className: 'font-medium' }, run.name),
       r ? h('span', { style: sub, title: r.date_detail || '' }, r.date || '') : h('span', { style: sub }, 'no ' + named.results),
       counts ? h(Counts, { c: counts, total: r.rows.length }) : null,
       h('span', { className: 'ml-auto', style: sub }, `${run.files.length} files · ${media.length} media`),

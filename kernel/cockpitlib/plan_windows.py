@@ -32,7 +32,8 @@ URL = TOOL["url"]
 BETA = "oauth-2025-04-20"
 TIMEOUT = 15.0
 LIMIT_LABELS = {"session": "Current session", "weekly_all": "Current week"}
-LEGACY = (
+# The response's own field per window, read when it lists no `limits`: (field, label, scope).
+WINDOW_FIELDS = (
     ("five_hour", "Current session", "account"),
     ("seven_day", "Current week", "account"),
     ("seven_day_opus", "Opus week", "model"),
@@ -123,7 +124,7 @@ def windows_of(payload) -> list:
                 }
             )
         return found
-    for key, label, scope in LEGACY:
+    for key, label, scope in WINDOW_FIELDS:
         window = payload.get(key)
         used = _percent(window.get("utilization"), fraction=True) if isinstance(window, dict) else None
         if used is not None:

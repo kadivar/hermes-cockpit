@@ -442,7 +442,7 @@ def test_a_pack_writes_its_own_re_review_job(env, pack_file, monkeypatch, tmp_pa
 
     body = next(item for item in board_cards(pack["board"]) if item["id"] == card)["body"]
     assert "Load `local-review`; diff ddddddddd..ccccccccc on api#9" in body and "pr-review" not in body
-    assert "Load skill `pr-review`" in pr_watch.REREVIEW_JOB
+    assert "skill" not in pr_watch.REREVIEW_JOB and "git diff {since}..{head}" in pr_watch.REREVIEW_JOB
     with pytest.raises(PackError, match="rereview_job"):
         load(
             _copy_pack(

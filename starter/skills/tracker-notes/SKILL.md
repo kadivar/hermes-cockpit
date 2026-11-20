@@ -10,7 +10,7 @@ and file an intent; you do not write to the tracker yourself.
 
 ## 1. The shape of a comment
 
-1. **The verdict first,** in one line: what is true now. "Tested and Not Ok: 3 of 4 rows pass; the empty export has
+1. **The verdict first,** in one line: what is true now. "Failed: 3 of 4 rows pass; the empty export has
    no header."
 2. **What was done,** in a short list or a table: the rows run, the commits pushed, the question answered.
 3. **What it means for the reader:** the one thing they should do next, or that nothing is needed.

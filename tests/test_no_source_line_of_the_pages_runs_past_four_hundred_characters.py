@@ -13,9 +13,8 @@ pytestmark = pytest.mark.structure
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIMIT = 400
 FOLDERS = ("desktop/src", "dashboard/src")
-# the help texts the page shows for a kernel that sends none: one text per line, each the kernel's own sentence, and
-# tests/test_the_pages_help_texts_are_the_packs_own_words.py compares the lines with the kernel's
-WHOLE_SENTENCES = ("desktop/src/lib/packwords.js",)
+# a source that may hold a line past the limit: none; the page's own help texts, one text a line, fit as well
+WHOLE_SENTENCES = ()
 
 
 def too_long(text: str, limit: int = LIMIT) -> list:
@@ -39,10 +38,10 @@ def test_both_pages_have_sources_to_measure():
     assert any(name.startswith("dashboard/src/") for name in names)
 
 
-def test_the_one_file_left_out_exists_and_is_the_table_of_help_texts():
-    for name in WHOLE_SENTENCES:
-        text = open(os.path.join(ROOT, name), encoding="utf-8").read()
-        assert "HINTS" in text and too_long(text), name
+def test_no_file_is_left_out_and_the_table_of_help_texts_is_measured_too():
+    assert WHOLE_SENTENCES == () and "desktop/src/lib/packwords.js" in _sources()
+    text = open(os.path.join(ROOT, "desktop/src/lib/packwords.js"), encoding="utf-8").read()
+    assert "HINTS" in text and too_long(text) == []
 
 
 def test_no_line_of_a_page_source_runs_past_the_limit():

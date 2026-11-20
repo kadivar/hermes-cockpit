@@ -18,6 +18,7 @@ import pytest
 
 from cockpitlib.errors import CockpitError, Conflict
 from cockpitlib.pack import load
+from tests.support import words
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
@@ -366,7 +367,7 @@ def test_record_refuses_every_card_but_a_test_kickoff_and_keeps_to_its_run_folde
     ticket = f"{pack['tracker']['project']}-431"
     card = _test_kickoff(pack, ticket, chrome=False)
     run = _run_dir(pack, ticket)
-    videos = os.path.join(run, "evidences", "videos")
+    videos = os.path.join(run, words.evidence(pack), "videos")
     good = os.path.relpath(os.path.join(videos, "s3-save-button-repro.mp4"), workspace())
     chain = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready", kind="tester", ticket=ticket, pack=pack)
     release = place_card(
@@ -392,15 +393,18 @@ def test_record_refuses_every_card_but_a_test_kickoff_and_keeps_to_its_run_folde
     session = f"tester-1-{ticket}"
     for out, why in (
         ("../outside.mp4", "under the records"),
-        (os.path.join(qa(), ticket, "x.mp4"), "evidences/videos"),
+        (os.path.join(qa(), ticket, "x.mp4"), words.evidence(pack) + "/videos"),
         (os.path.join(videos, "save-button.mp4"), "named <scenario>-<slug>-repro.mp4"),
-        (os.path.join(qa(), ticket, "notarun", "evidences", "videos", "s3-x-repro.mp4"), "not a test run folder"),
+        (
+            os.path.join(qa(), ticket, "notarun", words.evidence(pack), "videos", "s3-x-repro.mp4"),
+            "not a test run folder",
+        ),
         (
             os.path.join(
                 qa(),
                 f"{pack['tracker']['project']}-999",
                 os.path.basename(run),
-                "evidences",
+                words.evidence(pack),
                 "videos",
                 "s3-x-repro.mp4",
             ),
@@ -481,7 +485,7 @@ def test_record_start_and_stop_make_a_playable_video_and_its_readme_line(env, pa
     session = f"tester-1-{ticket}"
     _session_browser("tester-1", session, target.port)
     _on_card(monkeypatch, pack, card)
-    out = os.path.relpath(os.path.join(run, "evidences", "videos", "s7-totals-wrong-repro.mp4"), workspace())
+    out = os.path.relpath(os.path.join(run, words.evidence(pack), "videos", "s7-totals-wrong-repro.mp4"), workspace())
     try:
         started = record.start(pack, session, out, "order 4711", "the saved order with the form open", max_seconds=30)
         assert started["tab"] == "https://app.test/editor" and started["recording"] == out
@@ -566,7 +570,7 @@ def test_a_comment_never_makes_a_card_external_and_record_needs_the_running_loan
     _on_card(monkeypatch, pack, plain)
     assert "test kickoff only" in check_tool("mcp__chrome__click", {"uid": "1"})
     run = _run_dir(pack, ticket)
-    out = os.path.relpath(os.path.join(run, "evidences", "videos", "s1-x-repro.mp4"), workspace())
+    out = os.path.relpath(os.path.join(run, words.evidence(pack), "videos", "s1-x-repro.mp4"), workspace())
     with pytest.raises(CockpitError, match="no live built-in browser"):  # the built-in browser, never the external one
         record.start(pack, f"tester-1-{ticket}", out, "order 1", "the editor")
     # a legit external card: no loan, then an expired loan -> refused before anything is recorded
@@ -576,7 +580,9 @@ def test_a_comment_never_makes_a_card_external_and_record_needs_the_running_loan
     path = os.path.join(watch_dir(), "shared-chrome.json")
     loan = json.load(open(path, encoding="utf-8"))
     os.remove(path)
-    out = os.path.relpath(os.path.join(_run_dir(pack, other), "evidences", "videos", "s1-x-repro.mp4"), workspace())
+    out = os.path.relpath(
+        os.path.join(_run_dir(pack, other), words.evidence(pack), "videos", "s1-x-repro.mp4"), workspace()
+    )
     with pytest.raises(CockpitError, match="not lent"):
         record.start(pack, f"tester-1-{other}", out, "order 1", "the editor")
     json.dump({**loan, "at": 1, "until": 1}, open(path, "w", encoding="utf-8"))

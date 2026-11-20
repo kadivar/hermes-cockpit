@@ -30,8 +30,6 @@ def pack_standup(pack) -> tuple:
     if value is None:
         value = hours.get("standup")
     if value is None:
-        value = (pack or {}).get("standup_hour")
-    if value is None:
         raise CockpitError("pack has no standup hour")
     days = (pack or {}).get("working_days")
     if not days:

@@ -6,7 +6,6 @@ against the validator's own key set, both fixture packs, a load of the example, 
 import ast
 import copy
 import os
-import re
 import shutil
 import time
 
@@ -322,19 +321,20 @@ def _after(module, function, data, read):
 BASE = {
     "tracker": {"project": "TASK", "url": "https://tracker.example.test/"},
     "forge": {"org": "example-org"},
-    "standup_hour": 9,
+    "hours": {"standup": 9},
     "working_days": [0],
     "seats": {"slots": 1},
 }
 REPO = {"repos": {"repos": [{"name": "api"}]}}
+SAMPLE_TAGS = ("B", "Q", "CS", "X")  # lines a review comment may start with: the pack's tags decide which ask for work
 
 # name -> (the block of the pack the key sits in, how the pack is made from that block, the reader, what the reader
 # should answer for the value the registry resolves). An extra pack per probe shows a default that depends on another key.
 PROBES = {
     "finding_labels": (
         "",
-        lambda pack: _run("pr_watch", "_tag_pattern", pack).pattern.rsplit("(?:", 2)[1].rsplit(")", 1)[0],
-        lambda value: "|".join(re.escape(str(tag)) for tag in value),
+        lambda pack: [tag for tag in SAMPLE_TAGS if _run("pr_watch", "_tag_pattern", pack).search(f"{tag}: a finding")],
+        lambda value: [tag for tag in SAMPLE_TAGS if tag in [str(given) for given in value]],
     ),
     "testflow.run_dir": ("testflow", lambda pack: _run("test_flow", "run_pattern", pack), str),
     "testflow.review_mark": (
@@ -359,10 +359,9 @@ PROBES = {
     "tracker.kind": (
         "tracker",
         lambda pack: _run("tracker", "tracker_kind", _run("tracker", "_config", pack)),
-        lambda value: "rest" if value in ("rest", "jira") else value,
+        lambda value: value,
     ),
     "hours.standup_window": ("hours", lambda pack: _run("window", "pack_standup", pack), _standup),
-    "hours.standup": ("hours", lambda pack: _run("window", "pack_standup", pack), _standup),
     "hours.ci_settle_minutes": (
         "hours",
         lambda pack: _run("ci_watch", "_minutes", pack, "ci_settle_minutes", _const("ci_watch", "SETTLE_MINUTES")),
@@ -606,7 +605,7 @@ def test_every_default_with_a_reading_place_is_held_against_that_place():
 def test_a_default_names_the_readers_constant_and_never_a_copy():
     from cockpitlib import board_view, pr_watch, test_flow
 
-    assert pack_keys.default_of(pack_keys.find("finding_labels")) == list(pr_watch.DEFAULT_TAGS)
+    assert pack_keys.default_of(pack_keys.find("finding_labels")) == []
     assert pack_keys.default_of(pack_keys.find("testflow.review_mark")) is test_flow.REVIEW_MARK
     assert pack_keys.default_of(pack_keys.find("testflow.run_dir")) is test_flow.DEFAULT_RUN_DIR
     assert pack_keys.default_of(pack_keys.find("forge.rereview_job")) is pr_watch.REREVIEW_JOB

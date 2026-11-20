@@ -246,11 +246,11 @@
   },
   "kernel/cockpitlib/diffs.py::intent_diff": {
    "complexity": 48,
-   "lines": 183
+   "lines": 182
   },
   "kernel/cockpitlib/doctor.py::_collect": {
-   "complexity": 81,
-   "lines": 211
+   "complexity": 80,
+   "lines": 207
   },
   "kernel/cockpitlib/doctor.py::pack_read_problems": {
    "complexity": 20,
@@ -442,7 +442,7 @@
   },
   "kernel/cockpitlib/kickoff.py::start": {
    "complexity": 73,
-   "lines": 231
+   "lines": 230
   },
   "kernel/cockpitlib/lane_feed.py::job_stream": {
    "complexity": 19,
@@ -590,7 +590,7 @@
   },
   "kernel/cockpitlib/pack.py::_testflow": {
    "complexity": 25,
-   "lines": 49
+   "lines": 47
   },
   "kernel/cockpitlib/pack.py::_tracker": {
    "complexity": 71,
@@ -665,8 +665,8 @@
    "lines": 99
   },
   "kernel/cockpitlib/pr_watch.py::watch_id_prefixes": {
-   "complexity": 18,
-   "lines": 48
+   "complexity": 16,
+   "lines": 43
   },
   "kernel/cockpitlib/pr_watch.py::watched": {
    "complexity": 25,
@@ -727,10 +727,6 @@
   "kernel/cockpitlib/record.py::start": {
    "complexity": 18,
    "lines": 86
-  },
-  "kernel/cockpitlib/record.py::video_path": {
-   "complexity": 17,
-   "lines": 41
   },
   "kernel/cockpitlib/refusals.py::unresolved": {
    "complexity": 18,
@@ -805,8 +801,8 @@
    "lines": 41
   },
   "kernel/cockpitlib/setup.py::cron_schedule": {
-   "complexity": 23,
-   "lines": 30
+   "complexity": 20,
+   "lines": 28
   },
   "kernel/cockpitlib/skill_log.py::missing": {
    "complexity": 19,

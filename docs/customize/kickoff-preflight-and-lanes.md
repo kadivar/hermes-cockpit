@@ -35,8 +35,6 @@ There is no script: the contract is the kernel's table of modes (`kernel/cockpit
 | `bumps` | reviewer | `bumps` |
 | `analyst` | analyst | (none) |
 
-Older names still accepted: `worker` for `rework`, `tester` for `test`, `reviewer` for `review`.
-
 The steps, run in the order listed, before the card is made:
 
 | Step | What it checks |

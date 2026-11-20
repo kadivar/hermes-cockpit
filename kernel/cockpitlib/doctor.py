@@ -745,7 +745,7 @@ def _notify_problems(pack) -> list:
 def _tracker_env_problems(pack) -> list:
     """A REST tracker reads its email and token from two named environment variables: the ones that are not set."""
     tracker = pack.get("tracker") or {}
-    if not isinstance(tracker, dict) or tracker.get("kind") not in ("rest", "jira"):
+    if not isinstance(tracker, dict) or tracker.get("kind") != "jira":
         return []
     return [str(name) for name in tracker.get("auth_env") or [] if not os.environ.get(str(name))]
 

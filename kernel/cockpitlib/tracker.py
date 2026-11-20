@@ -30,14 +30,9 @@ def _config(pack) -> dict:
     return tracker
 
 
-# jira is the kind's documented name and rest another name it is accepted under; this module's callers know both as "rest"
-REST_KINDS = ("rest", "jira")
-
-
 def tracker_kind(config) -> str:
     """connector unless the pack says otherwise; a pack that only names its command keeps meaning the command."""
-    kind = trackers.kind_of(config)
-    return "rest" if kind in REST_KINDS else kind
+    return trackers.kind_of(config)
 
 
 def _made(pack, config, *more):

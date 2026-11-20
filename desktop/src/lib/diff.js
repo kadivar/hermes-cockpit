@@ -35,8 +35,8 @@ function DiffFile({ f, repoDir, ticket, startOpen }) {
     open ? h('div', null, ...f.lines.map((l, i) => h('div', { key: i, className: 'l ' + l.k },
       h('span', { className: 'no' }, l.k === 'hk' ? '' : (l.o ?? '')), h('span', { className: 'no' }, l.k === 'hk' ? '' : (l.n ?? '')), h('span', { className: 't' }, l.t)))) : null)
 }
-// the commits a rebase brings under the branch: commits_base, or commits_rc from a kernel older than that name
-const baseCommits = (data) => data.commits_base || data.commits_rc || []
+// the commits a rebase brings under the branch
+const baseCommits = (data) => data.commits_base || []
 function DiffView({ data, onFetch }) {
   // code files first (in diff order), every test file after them: the change reads top-down, the tests wait at the end
   const codeFirst = (fs) => [...fs.filter((f) => !isTestFile(f.path)), ...fs.filter((f) => isTestFile(f.path))]

@@ -357,10 +357,16 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
         open(os.path.join(changes, "skipped.json"), "w", encoding="utf-8"),
     )
     assert _client().post("/standup-update", json={}).status_code == 200
+    from cockpitlib.standup_note import labels
+
     again = _client().get("/standup").json()
     assert again["status"] == "draft"
     assert "TASK-1012" not in again["draft"]  # published before the window
-    assert "TASK-1013" in again["draft"] and "branch pushed" in again["draft"] and "**Developments:**" in again["draft"]
+    assert (
+        "TASK-1013" in again["draft"]
+        and "branch pushed" in again["draft"]
+        and f"**{labels(pack)['developments']}**" in again["draft"]
+    )
     assert (
         "Receipts" not in again["draft"] and "receipt new" not in again["draft"]
     )  # the receipt log is not a section of the note
@@ -762,7 +768,7 @@ def test_run_now_runs_a_watcher_once_at_a_time(env, monkeypatch):
             "script": "ci-watch.sh",
             "already": True,
         }
-        assert run_watcher("housekeeping")["already"], "an alias runs the same script"
+        assert run_watcher("housekeeping")["already"], "the housekeeping record is written by the same job"
     assert not run_watcher("ci-watch").get("already"), "free again once the first run ends"
 
 

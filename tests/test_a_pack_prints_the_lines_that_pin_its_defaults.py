@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit pack pin` prints the lines that write out each value a pack takes from a default that is listed for change.
 It writes nothing. A pack that adds the lines means exactly what it meant, with those sources moved from the default to
-the pack, and has nothing left to pin."""
+the pack, and has nothing left to pin. No default is listed today, so the tests list three of their own."""
 
 import json
 import os
@@ -20,6 +20,22 @@ from cockpitlib.pack_effective import effective
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
+# Defaults both fixture packs take, listed as if a later release would change them.
+LISTED = [
+    {"key": "forge.rereview_job", "planned": "Review it again.", "reason": "a shorter text"},
+    {"key": "hours.pr_stale_hours", "planned": 48, "reason": "a shorter wait"},
+    {"key": "testflow.results_file", "planned": "results.md", "reason": "a shorter name"},
+]
+SHIPPED = pack_pin.PENDING_FILE
+
+
+@pytest.fixture(autouse=True)
+def listed(monkeypatch, tmp_path):
+    """The list of pending defaults the tests run by: three keys of their own, in a file of their own."""
+    path = tmp_path / "pending_defaults.json"
+    path.write_text(json.dumps({"pending": LISTED}), encoding="utf-8")
+    monkeypatch.setattr(pack_pin, "PENDING_FILE", str(path))
+    return path
 
 
 @pytest.fixture
@@ -185,11 +201,12 @@ def test_a_key_written_with_an_unset_value_is_still_printed(bound, pack_file, ca
     """A pack that names the key with nothing in it takes the default as much as one that leaves it out."""
     copied = bound.copy(pack_file)
     data = yaml.safe_load(open(copied, encoding="utf-8"))
-    data["finding_labels"] = []
+    data["forge"]["rereview_job"] = None
     open(copied, "w", encoding="utf-8").write(yaml.safe_dump(data))
     rows = effective(bound(copied), sources=True)
-    assert rows["finding_labels"] == {"value": ["B", "CS", "Q", "PP", "NTH"], "source": "default-falsy"}
-    assert "finding_labels" in [line["key"] for line in json.loads(_out(capsys, ["pack", "pin", "--json"]))]
+    entry = pack_keys.find("forge.rereview_job")
+    assert rows["forge.rereview_job"] == {"value": pack_keys.default_of(entry), "source": "default-falsy"}
+    assert "forge.rereview_job" in [line["key"] for line in json.loads(_out(capsys, ["pack", "pin", "--json"]))]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -206,7 +223,7 @@ def test_the_text_dump_says_which_values_come_from_a_default_that_will_change(bo
         != set()
     )
     found = json.loads(_out(capsys, ["pack", "effective", "--json", "--sources"]))
-    assert all(set(row) <= {"value", "source", "aliases"} for row in found.values())
+    assert all(set(row) == {"value", "source"} for row in found.values())
     assert all(found[key]["source"] in ("default", "default-falsy") for key in marked)
     for line in _out(capsys, ["pack", "effective", "--sources"]).splitlines():
         key = line.split(" = ")[0]
@@ -217,7 +234,20 @@ def test_the_text_dump_says_which_values_come_from_a_default_that_will_change(bo
     assert "this default will change" not in _out(capsys, ["pack", "effective"])
 
 
-def test_every_listed_default_is_a_registry_key_with_a_default_and_a_reason():
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_no_default_is_listed_today_and_a_pack_has_nothing_to_pin(bound, pack_file, capsys, monkeypatch):
+    monkeypatch.setattr(pack_pin, "PENDING_FILE", SHIPPED)
+    assert json.load(open(SHIPPED, encoding="utf-8")) == {"pending": []} and pack_pin.pending() == {}
+    pack = bound(pack_file)
+    assert pack_pin.lines(pack) == [] and pack_pin.lines(pack, every=True)
+    assert _out(capsys, ["pack", "pin"]) == "" and json.loads(_out(capsys, ["pack", "pin", "--json"])) == []
+    assert "this default will change" not in _out(capsys, ["pack", "effective", "--sources"])
+
+
+@pytest.mark.parametrize("file", ("shipped", "listed"))
+def test_every_listed_default_is_a_registry_key_with_a_default_and_a_reason(file, monkeypatch):
+    if file == "shipped":
+        monkeypatch.setattr(pack_pin, "PENDING_FILE", SHIPPED)
     listed = pack_pin.pending()
     rows = json.load(open(pack_pin.PENDING_FILE, encoding="utf-8"))["pending"]
     assert [row["key"] for row in rows] == sorted(listed) and len(rows) == len(listed)

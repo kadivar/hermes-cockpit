@@ -28,8 +28,8 @@ def test_a_ticket_s_own_idle_slot_is_the_seat_of_its_next_card(env, pack_file, m
     write_ticket(1, ticket)
     # the only slot is the ticket's: another ticket's card has no seat, the ticket's own next card has
     with pytest.raises(Conflict, match="no free dev seat"):
-        plugin_api.start_card("worker", other, policy="release")
-    started = plugin_api.start_card("worker", ticket, policy="release")
+        plugin_api.start_card("rework", other, policy="release")
+    started = plugin_api.start_card("rework", ticket, policy="release")
     assert started["lane"].startswith("worker")
     # while a card of the ticket is working in it, the slot is taken
     running = place_card(pack["board"], f"{ticket}: tester", "tester-1", kind="tester")
@@ -91,7 +91,7 @@ def test_a_release_worker_card_takes_the_free_slot_and_one_slot_runs_one_ticket(
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
     first, second = f"{pack['tracker']['project']}-1510", f"{pack['tracker']['project']}-1511"
     assert free_slots(1) == [1]
-    started = plugin_api.start_card("worker", first, body="unit 1", policy="release")
+    started = plugin_api.start_card("rework", first, body="unit 1", policy="release")
     # (1) the slot is the ticket's, in slot status, the Slots pane and the capacity pane, and its seat owns it
     assert slot_of(first, 1) == 1 and read_owner(1) == started["lane"] and started["lane"] == "worker-1"
     assert _slot_rows(pack) == [(1, first)] and free_slots(1) == []
@@ -102,15 +102,15 @@ def test_a_release_worker_card_takes_the_free_slot_and_one_slot_runs_one_ticket(
     )
     # (2) another ticket's worker card has no seat while the ticket holds the only slot: the same tick, and later
     with pytest.raises(Conflict, match="no free dev seat"):
-        plugin_api.start_card("worker", second, body="unit 2", policy="release")
+        plugin_api.start_card("rework", second, body="unit 2", policy="release")
     assert plugin_api.board_cards(second) == [] and _slot_rows(pack) == [(1, first)]
     _card_status(pack, started["card_id"], "running")
     with pytest.raises(Conflict, match="no free dev seat"):
-        plugin_api.start_card("worker", second, body="unit 2", policy="release")
+        plugin_api.start_card("rework", second, body="unit 2", policy="release")
     # (3) the first card is done: the ticket's own next worker card is seated by its idle slot, which it keeps
     _card_status(pack, started["card_id"], "done")
     following = plugin_api.start_card(
-        "worker", first, body="unit 1 fix", policy="release", idempotency_key=f"{pack['name']}-1510-fix"
+        "rework", first, body="unit 1 fix", policy="release", idempotency_key=f"{pack['name']}-1510-fix"
     )
     assert following["card_id"] != started["card_id"] and slot_of(first, 1) == 1 and _slot_rows(pack) == [(1, first)]
     # an open card of the ticket keeps the slot from slot gc, idle or not
@@ -118,14 +118,14 @@ def test_a_release_worker_card_takes_the_free_slot_and_one_slot_runs_one_ticket(
     open(os.path.join(state_dir(1), "last_activity"), "w", encoding="utf-8").write(str(old))
     assert slot_gc(pack) == "slot-gc 0" and slot_of(first, 1) == 1
     with pytest.raises(Conflict, match="no free dev seat"):
-        plugin_api.start_card("worker", second, body="unit 2", policy="release")
+        plugin_api.start_card("rework", second, body="unit 2", policy="release")
     # (4) every card of the ticket done and the slot idle past idle_minutes: gc frees it and the other ticket starts
     _card_status(pack, following["card_id"], "done")
     open(os.path.join(state_dir(1), "last_activity"), "w", encoding="utf-8").write(str(time.time()))
     assert slot_gc(pack) == "slot-gc 0" and slot_of(first, 1) == 1  # recently active: kept
     open(os.path.join(state_dir(1), "last_activity"), "w", encoding="utf-8").write(str(old))
     assert slot_gc(pack) == "slot-gc 1" and slot_of(first, 1) == 0 and free_slots(1) == [1]
-    other = plugin_api.start_card("worker", second, body="unit 2", policy="release")
+    other = plugin_api.start_card("rework", second, body="unit 2", policy="release")
     assert slot_of(second, 1) == 1 and _slot_rows(pack) == [(1, second)] and other["lane"] == "worker-1"
 
 
@@ -156,7 +156,7 @@ def test_release_cards_of_other_lanes_and_kickoff_worker_cards_take_no_slot(env,
     assert free_slots(1) == [1] and _slot_rows(pack) == [(1, "")]
     # a release worker card now holds the slot; the release reviewer card of another ticket still starts
     held = f"{pack['tracker']['project']}-1524"
-    plugin_api.start_card("worker", held, policy="release")
+    plugin_api.start_card("rework", held, policy="release")
     assert slot_of(held, 1) == 1
     from cockpitlib.acts import archive_card
 
@@ -192,11 +192,11 @@ def test_a_worktree_pack_with_three_slots_works_its_kickoff_flow_as_before(env, 
     plugin_api.start_card("rework", f"{project}-1531")
     assert slot_of(f"{project}-1531", 3) == 0 and free_slots(3) == [2, 3]
     for number, ticket in ((2, f"{project}-1532"), (3, f"{project}-1533")):
-        plugin_api.start_card("worker", ticket, policy="release")
+        plugin_api.start_card("rework", ticket, policy="release")
         assert slot_of(ticket, 3) == number
     assert free_slots(3) == []
     with pytest.raises(Conflict, match="no free dev seat"):
-        plugin_api.start_card("worker", f"{project}-1534", policy="release")
+        plugin_api.start_card("rework", f"{project}-1534", policy="release")
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -320,7 +320,7 @@ def test_a_release_worker_card_whose_slot_is_still_warming_elsewhere_waits(env, 
     ticket = f"{pack['tracker']['project']}-1520"
     monkeypatch.setattr(slots, "lock_busy", lambda slot: True)
     with pytest.raises(Conflict, match="no free dev seat"):
-        plugin_api.start_card("worker", ticket, body="unit", policy="release")
+        plugin_api.start_card("rework", ticket, body="unit", policy="release")
     assert plugin_api.board_cards(ticket) == [] and slots.slot_of(ticket, 1) == 0
 
 
@@ -361,21 +361,21 @@ def test_a_release_ticket_done_with_its_slot_hands_it_to_the_next_release_ticket
             open(os.path.join(state_dir(1), name), "w", encoding="utf-8").write(stamp)
 
     assert 30 < RELEASE_GRACE_SECONDS < 200
-    started = plugin_api.start_card("worker", first, body="unit 1", policy="release")
+    started = plugin_api.start_card("rework", first, body="unit 1", policy="release")
     assert open(mark, encoding="utf-8").read().strip() == first  # the mark names the claiming ticket
     idle(200)
     for status in ("ready", "claimed", "in_progress", "running", "blocked"):  # an open card keeps the slot
         _card_status(pack, started["card_id"], status)
         with pytest.raises(Conflict, match="no free dev seat"):
-            plugin_api.start_card("worker", second, body="unit 2", policy="release")
+            plugin_api.start_card("rework", second, body="unit 2", policy="release")
         assert slot_of(first, 1) == 1
     _card_status(pack, started["card_id"], "done")
     idle(30)  # done, but used 30 s ago: its next step (the tester card on the next tick) keeps it
     with pytest.raises(Conflict, match="no free dev seat"):
-        plugin_api.start_card("worker", second, body="unit 2", policy="release")
+        plugin_api.start_card("rework", second, body="unit 2", policy="release")
     assert slot_of(first, 1) == 1
     idle(200)
-    other = plugin_api.start_card("worker", second, body="unit 2", policy="release")  # no gc in between
+    other = plugin_api.start_card("rework", second, body="unit 2", policy="release")  # no gc in between
     assert slot_of(second, 1) == 1 and slot_of(first, 1) == 0 and other["card_id"]
     assert open(mark, encoding="utf-8").read().strip() == second
     # the 'claim' stamp went with the free: an old one would hide the slot from free_slots for ten minutes
@@ -387,19 +387,19 @@ def test_a_release_ticket_done_with_its_slot_hands_it_to_the_next_release_ticket
     _card_status(pack, intake["card_id"], "done")
     idle(200)
     with pytest.raises(Conflict, match="no free dev seat"):
-        plugin_api.start_card("worker", fourth, body="unit 4", policy="release")
+        plugin_api.start_card("rework", fourth, body="unit 4", policy="release")
     assert slot_of(third, 1) == 1
     # a stale mark naming another ticket than the slot's is not a release claim of this ticket
     open(mark, "w", encoding="utf-8").write(first + "\n")
     with pytest.raises(Conflict, match="no free dev seat"):
-        plugin_api.start_card("worker", fourth, body="unit 4", policy="release")
+        plugin_api.start_card("rework", fourth, body="unit 4", policy="release")
     assert read_ticket(1) == third
     # a human's slot is never handed over, even with a matching mark
     write_owner(1, "human")
     write_ticket(1, third)
     open(mark, "w", encoding="utf-8").write(third + "\n")
     with pytest.raises(Conflict, match="no free dev seat"):
-        plugin_api.start_card("worker", fourth, body="unit 4", policy="release")
+        plugin_api.start_card("rework", fourth, body="unit 4", policy="release")
     assert read_ticket(1) == third
 
 
@@ -420,7 +420,7 @@ def test_a_release_slot_handover_skips_a_locked_or_failing_slot_and_frees_only_o
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
     a, b, c, d = (f"{pack['tracker']['project']}-{n}" for n in (1540, 1541, 1542, 1543))
-    cards = [plugin_api.start_card("worker", ticket, body=f"unit {ticket}", policy="release") for ticket in (a, b)]
+    cards = [plugin_api.start_card("rework", ticket, body=f"unit {ticket}", policy="release") for ticket in (a, b)]
     assert slot_of(a, 2) == 1 and slot_of(b, 2) == 2
     for card in cards:
         _card_status(pack, card["card_id"], "done")
@@ -432,7 +432,7 @@ def test_a_release_slot_handover_skips_a_locked_or_failing_slot_and_frees_only_o
         for slot in (1, 2):
             open(os.path.join(state_dir(slot), "lock"), "w", encoding="utf-8").write(f"{holder.pid}:0")
         with pytest.raises(Conflict, match="no free dev seat"):
-            plugin_api.start_card("worker", c, body="unit c", policy="release")
+            plugin_api.start_card("rework", c, body="unit c", policy="release")
         assert slot_of(a, 2) == 1 and slot_of(b, 2) == 2
     finally:
         holder.kill()
@@ -448,12 +448,12 @@ def test_a_release_slot_handover_skips_a_locked_or_failing_slot_and_frees_only_o
     slots.NoneProvider.down = slots.CommandProvider.down = broken
     try:
         with pytest.raises(Conflict, match="no free dev seat"):
-            plugin_api.start_card("worker", c, body="unit c", policy="release")
+            plugin_api.start_card("rework", c, body="unit c", policy="release")
     finally:
         slots.NoneProvider.down, slots.CommandProvider.down = downs
     assert slot_of(a, 2) == 1 and slot_of(b, 2) == 2
     # two slots could go: only the first is handed over, the other ticket keeps its slot
-    started = plugin_api.start_card("worker", c, body="unit c", policy="release")
+    started = plugin_api.start_card("rework", c, body="unit c", policy="release")
     assert started["card_id"] and slot_of(c, 2) == 1 and slot_of(a, 2) == 0 and slot_of(b, 2) == 2
 
 

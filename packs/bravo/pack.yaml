@@ -33,7 +33,6 @@ advisories:
   sources: [osv, php.net, nginx, hn]
   alert: {exploited: false, high_days: 0}
   minutes: 45
-standup_hour: 8
 working_days: [0, 1, 2, 3]
 hours:
   standup: 8
@@ -169,7 +168,7 @@ helpers: helpers.yaml
 tracker:
   url: https://jira.north.test
   project: NORTH
-  kind: rest   # Jira's REST API with the auth_env credentials (jira is this kind's documented name, rest another name for it); omit for Hermes's Jira connector
+  kind: jira   # Jira's REST API with the auth_env credentials; omit for Hermes's Jira connector
   auth_env: [NORTH_TICKETS_USER, NORTH_TICKETS_KEY]
   issue_type: Chore
 forge:

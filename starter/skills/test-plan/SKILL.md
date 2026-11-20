@@ -50,7 +50,7 @@ Put everything of the run there:
 
 - `test-results.md`: the results table (below).
 - `test-data.md`: what you created for the run (records, accounts, files), so it can be found and removed.
-- `evidences/`: one screenshot per verdict row, named for its row. Videos of failed rows go in `evidences/videos/`.
+- `evidence/`: one screenshot per verdict row, named for its row. Videos of failed rows go in `evidence/videos/`.
 
 A second run gets a new folder. An earlier run's folder is never edited.
 
@@ -71,15 +71,15 @@ product: a failure is a result.
 
 `test-results.md` starts with one of three lines, then the table:
 
-- `Tested and Ok` when every row passed.
-- `Tested and Not Ok` when a row failed.
+- `Passed` when every row passed.
+- `Failed` when a row failed.
 - `In progress` while a row is open.
 
 | # | Scenario | Result | Evidence | Note |
 |---|---|---|---|---|
-| 1 | Export a list with rows | ✅ Pass | `evidences/1-export-rows.png` | |
-| 2 | Export with an empty name | ✅ Pass | `evidences/2-empty-name.png` | |
-| 3 | Export a list with no rows | ❌ Fail | `evidences/3-no-rows.png` | The file is empty: no header row |
+| 1 | Export a list with rows | ✅ Pass | `evidence/1-export-rows.png` | |
+| 2 | Export with an empty name | ✅ Pass | `evidence/2-empty-name.png` | |
+| 3 | Export a list with no rows | ❌ Fail | `evidence/3-no-rows.png` | The file is empty: no header row |
 | 4 | 👤 Opens in a spreadsheet program | Not run | | waiting on the human |
 
 - ✅ and ❌ are the marks the pages read. Use them in the Result cell of a row, and nowhere else in a row.

@@ -53,19 +53,19 @@ def test_a_plugin_card_records_its_repos(env, pack_file, tmp_path, monkeypatch):
 
     for bad in ("api", [1], {own: True}, b"api"):
         with pytest.raises(CockpitError, match="repos is a list of repo names"):
-            plugin_api.start_card("worker", f"{pack['tracker']['project']}-1400", policy="release", repos=bad)
+            plugin_api.start_card("rework", f"{pack['tracker']['project']}-1400", policy="release", repos=bad)
     # a name that resolves to no repo is refused, not dropped (the fence would fail open), and starts no card
     with pytest.raises(CockpitError, match="no-such-repo is not a repo of this pack"):
         plugin_api.start_card(
-            "worker", f"{pack['tracker']['project']}-1403", policy="release", repos=[own, "no-such-repo"]
+            "rework", f"{pack['tracker']['project']}-1403", policy="release", repos=[own, "no-such-repo"]
         )
     assert plugin_api.board_cards(f"{pack['tracker']['project']}-1403") == []
     # without repos: one card, no repos recorded, as before
-    plain = plugin_api.start_card("worker", f"{pack['tracker']['project']}-1401", body="unit 0", policy="release")
+    plain = plugin_api.start_card("rework", f"{pack['tracker']['project']}-1401", body="unit 0", policy="release")
     assert "repos" not in card_entry(board, plain["card_id"]) and "cards" not in plain and "repos" not in plain
     ticket = f"{pack['tracker']['project']}-1402"
     started = plugin_api.start_card(
-        "worker", ticket, body="unit 1", policy="release", max_runtime_seconds=900, repos=(name for name in [own])
+        "rework", ticket, body="unit 1", policy="release", max_runtime_seconds=900, repos=(name for name in [own])
     )  # a generator is read once, then checked
     assert "cards" not in started and len(plugin_api.board_cards(ticket)) == 1  # one card, not one per repo
     assert started["repos"] == [own]  # the resolved names come back
@@ -552,7 +552,7 @@ def test_a_plugin_starts_and_follows_cards_through_cockpits_policy(env, pack_fil
     with pytest.raises(CockpitError, match="unknown kickoff policy"):
         plugin_api.start_card("rework", ticket, policy="whenever")
     started = plugin_api.start_card(
-        "worker",
+        "rework",
         ticket,
         body=f"unit 1 of {pack['name']}",
         policy="release",
@@ -813,7 +813,7 @@ def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_beha
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['tracker']['project']}-801"
-    started = plugin_api.start_card("worker", ticket, body="x", policy="release")
+    started = plugin_api.start_card("rework", ticket, body="x", policy="release")
     plugin_api.comment(started["card_id"], "## Report\\nthe cause is X", author="analyst")
     plugin_api.block(started["card_id"], "waiting for go", pack=pack)
     thread = plugin_api.card_thread(started["card_id"])

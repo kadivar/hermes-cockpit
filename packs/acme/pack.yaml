@@ -37,7 +37,6 @@ advisories:
   sources: [osv, kev, nodejs]
   alert: {high_days: 7}
   minutes: 20
-standup_hour: 11
 working_days: [0, 1, 2, 3, 4]
 hours:
   standup: 11
@@ -112,6 +111,23 @@ board_workdir: "{workspace}"
 testflow:
   never_write: ["/billing/"]
   run_dir: "pass-{n:02d}"
+  title: "Test Run"
+  banners: {ok: "Tested and Ok", not_ok: "Tested and Not Ok"}
+  evidence_dir: evidences
+  plan_file: test-scenarios.md
+  review_mark: "ready for your review"
+finding_labels: [B, CS, Q, PP, NTH]
+desktop:
+  diff_held_suffix: "-wt"
+standup:
+  chat_file: standup.wall
+  sections:
+    testings: "Testings:"
+    developments: "Developments:"
+    opened: "Opened PRs:"
+    reviews: "PR reviews:"
+    created: "Tickets created:"
+    waiting: "Waiting on colleagues:"
 slots:
   provider: command
   ports: {app: 8100, browser: 9300}
@@ -172,7 +188,7 @@ helpers: helpers.yaml
 tracker:
   url: https://jira.acme.test
   project: TASK
-  kind: rest   # Jira's REST API with the auth_env credentials (jira is this kind's documented name, rest another name for it); omit for Hermes's Jira connector
+  kind: jira   # Jira's REST API with the auth_env credentials; omit for Hermes's Jira connector
   auth_env: [ACME_TRACKER_EMAIL, ACME_TRACKER_TOKEN]
   issue_type: Task
   summary_max: 72

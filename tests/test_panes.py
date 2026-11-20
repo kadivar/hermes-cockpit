@@ -156,7 +156,7 @@ def test_the_diff_pane_reads_the_checkout_against_the_base_and_against_origin(en
         {"repo": "api", "branch": "work/TASK-100", "sha": sha, "base": "origin/main"},
     )
     client = _client()
-    shown = client.get("/diff", params={"id": pushed["id"], "mode": "rc"}).json()
+    shown = client.get("/diff", params={"id": pushed["id"], "mode": "base"}).json()
     assert (
         shown["head"] == sha
         and shown["merge_base"]
@@ -213,13 +213,14 @@ def test_the_diff_pane_reads_the_checkout_against_the_base_and_against_origin(en
     assert missing["diff"] == "" and missing["commits"] == [] and missing["note"].startswith("no worktree")
     assert client.get("/diff", params={"ticket": "../x", "repo": "api"}).status_code == 400
     assert (
-        diffs.remote_branch_of("work/x-wt") == "work/x"
+        diffs.remote_branch_of("work/x-wt") == "work/x-wt"
+        and diffs.remote_branch_of("work/x-wt", "", {"desktop": {"diff_held_suffix": "-wt"}}) == "work/x"
         and diffs.remote_branch_of("work/x-wt", "pub") == "pub"
         and diffs.ref_ok("a..b") is False
     )
     with pytest.raises(Exception):
         diffs.intent_diff(
-            pack, {"type": "jira-comment", "ticket": "TASK-100", "payload": {"issue": "TASK-100"}}, [], "rc"
+            pack, {"type": "jira-comment", "ticket": "TASK-100", "payload": {"issue": "TASK-100"}}, [], "base"
         )
 
 
@@ -282,8 +283,8 @@ def test_the_standup_note_has_its_sections_per_ticket(env, monkeypatch):
     now = time.time()
     since = now - 3600
     folder = os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "qa", "TASK-100")
-    os.makedirs(os.path.join(folder, "test_run_001"), exist_ok=True)
-    open(os.path.join(folder, "test_run_001", "test-results.md"), "w", encoding="utf-8").write("# run\n")
+    os.makedirs(os.path.join(folder, "pass-01"), exist_ok=True)
+    open(os.path.join(folder, "pass-01", "test-results.md"), "w", encoding="utf-8").write("# run\n")
     # ours: a dev card, a published PR, a merged PR of ours; a colleague's: a review we posted
     place_card(pack["board"], "TASK-100: implement", "worker-1", "ready")
     opened = create(
@@ -326,10 +327,10 @@ def test_the_standup_note_has_its_sections_per_ticket(env, monkeypatch):
             {"repo": repo, "number": number, "url": f"https://forge.test/org/{repo}/pull/{number}", **data},
             open(path, "w", encoding="utf-8"),
         )
-    acts = standup_note.collect(since, now + 1)
+    acts = standup_note.collect(since, now + 1, pack)
     assert [a["what"] for a in acts["TASK-100"]["developed"]] == ["PR opened (api#7)"] and acts["TASK-100"]["tested"][
         0
-    ]["what"] == "test_run_001 finished"
+    ]["what"] == "pass-01 finished"
     assert (
         acts["TASK-200"]["reviewed"][0]["what"] == "web#9 changes requested"
         and acts["TASK-300"]["merged"][0]["what"] == "api#3 merged (our PR)"
@@ -346,7 +347,7 @@ def test_the_standup_note_has_its_sections_per_ticket(env, monkeypatch):
         and "**Developments:**\nOpened PRs:\n- [TASK-100](" in text
         and "PR opened (api#7)](https://forge.test/org/api/pull/7)" in text
     )
-    assert "test_run_001 finished" in text  # our own test run rides on the development line
+    assert "pass-01 finished" in text  # our own test run rides on the development line
     assert "**PR reviews:**\n- [TASK-200](" in text and "web#9 changes requested" in text
     assert "Merged:\n- [TASK-300](" in text and "api#3 merged](https://forge.test/org/api/pull/3)" in text
     assert (
@@ -377,7 +378,11 @@ def test_the_standup_note_has_its_sections_per_ticket(env, monkeypatch):
     )
     from cockpitlib.paths import platform_dir
 
-    assert open(os.path.join(platform_dir(), "standup.slack"), encoding="utf-8").read().startswith("*Standup ")
+    assert (
+        open(os.path.join(platform_dir(), standup_note.chat_file(pack)), encoding="utf-8")
+        .read()
+        .startswith("*Standup ")
+    )
     # turned off in the pack: the draft that is there is not shown, so the Inbox has no standup row
     monkeypatch.setattr("dashboard.cockpit.routes.pages._guard", lambda: {**pack, "standup_enabled": False})
     hidden = _client().get("/standup").json()

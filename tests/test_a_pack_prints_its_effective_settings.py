@@ -90,7 +90,7 @@ def test_a_falsy_value_that_means_the_default_says_so(bound, pack_file, tmp_path
         data["budget"] = None
 
     found = effective(bound(_copy(pack_file, tmp_path, change)), sources=True)
-    assert found["finding_labels"]["source"] == "default-falsy"
+    assert found["finding_labels"] == {"value": [], "source": "default-falsy"}
     assert found["forge.rereview_job"]["source"] == "default-falsy"
     assert found["budget"] == {"value": None, "source": "pack"}  # a block written empty: its keys are all defaults
     assert found["budget.monthly_usd"]["source"] == "default"
@@ -180,9 +180,8 @@ def test_explain_gives_one_key_its_value_its_source_and_its_meaning(bound, pack_
     assert text.splitlines()[0] == f"forge.bump_batch = {json.dumps(pack['forge']['bump_batch'])}  [pack]"
     assert entry["doc"] in text and 'default "{project}-BUMPS" when falsy' in text
     labels = json.loads(_out(capsys, ["pack", "explain", "finding_labels", "--json"]))
-    assert (
-        labels["default"] == "Ref('pr_watch:DEFAULT_TAGS')"
-        and labels["values"]["finding_labels"]["source"] == "default"
+    assert labels["default"] == [] and labels["values"]["finding_labels"]["source"] == (
+        "pack" if "finding_labels" in pack else "default"
     )
     passes = _out(capsys, ["pack", "explain", "outbox.sweep_passes"])
     assert "min 1" in passes and "max 10" in passes and "security true" in passes

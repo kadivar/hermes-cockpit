@@ -54,10 +54,9 @@ def marks() -> dict:
 
 
 def describe() -> dict:
-    """{api_version, api_min_supported, version, verbs, verb_aliases, intent_types, intent_type_aliases, kickoff_modes, kickoff_mode_aliases,
+    """{api_version, api_min_supported, version, verbs, intent_types, intent_type_aliases, kickoff_modes,
     card_kinds, marks, roles, seat_kinds}: cockpit's own, before any pack."""
     from . import plugin_api, registry
-    from .cli import VERB_ALIASES
     from .intents import ALIASES, TYPES
     from .pack import ROLES
 
@@ -66,11 +65,9 @@ def describe() -> dict:
         "api_min_supported": plugin_api.API_MIN_SUPPORTED,
         "version": _version(),
         "verbs": verbs(),
-        "verb_aliases": dict(VERB_ALIASES),
         "intent_types": list(TYPES),
         "intent_type_aliases": dict(ALIASES),
         "kickoff_modes": {name: dict(entry) for name, entry in registry.KICKOFF_MODES.items()},
-        "kickoff_mode_aliases": dict(registry.MODE_ALIASES),
         "card_kinds": {name: dict(entry) for name, entry in registry.CARD_KINDS.items()},
         "marks": marks(),
         "roles": list(ROLES),

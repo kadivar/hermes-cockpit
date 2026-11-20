@@ -511,7 +511,7 @@ def test_the_checks_born_with_the_tiers_warn_and_are_not_in_the_lines_that_alway
     pack["notify"] = {**(pack.get("notify") or {}), "ci_grene": ["true"], "ready": ["true"], "ci_failed": ["true"]}
     pack["tracker"] = {
         **pack["tracker"],
-        "kind": "rest",
+        "kind": "jira",
         "auth_env": ["EXAMPLE_TRACKER_EMAIL", "EXAMPLE_TRACKER_TOKEN"],
     }
     monkeypatch.setenv("EXAMPLE_TRACKER_EMAIL", "human@example.test")

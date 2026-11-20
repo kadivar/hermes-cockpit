@@ -93,8 +93,8 @@ def test_a_value_written_empty_is_empty_and_never_the_text_none(empty):
 
 
 def test_a_value_the_pack_gives_is_kept_but_for_the_addresses_last_slash():
-    given = {"tracker": {"url": "https://tracker.example.test//", "project": "TASK", "kind": "rest"}}
-    assert tracker._config(given) == {"url": "https://tracker.example.test", "project": "TASK", "kind": "rest"}
+    given = {"tracker": {"url": "https://tracker.example.test//", "project": "TASK", "kind": "jira"}}
+    assert tracker._config(given) == {"url": "https://tracker.example.test", "project": "TASK", "kind": "jira"}
     assert packs.tracker_url(given) == "https://tracker.example.test//", "the accessor answers what the pack wrote"
 
 

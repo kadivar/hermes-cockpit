@@ -94,8 +94,6 @@ def cron_schedule(pack, name: str, default: str) -> str:
         if key in hours and hours.get(key) is not None:
             hour = hours.get(key)
             break
-    if hour is None and name == "standup":
-        hour = (pack or {}).get("standup_hour")
     if hour is None:
         return default
     days = (pack or {}).get("working_days")
@@ -221,7 +219,6 @@ def setup(pack, rerender=False, seat="") -> list:
         _link_plugin(hermes_home())
     _root_plugins(pack)
     written.append(_crons(pack))
-    _retire_crons()
     written.append(_gateway_marker())
     written.append(_allow_hook(pack))
     hooked = _cursor_hook(pack)
@@ -689,9 +686,10 @@ def _soul(pack, lane, kind) -> str:
     slot = lane.rsplit("-", 1)[1] if kind in ("worker", "tester") and "-" in lane else ""
     from .paths import records_name
     from .prompts import resolve
+    from .test_flow import evidence_dir
 
     text = "\n".join(parts).replace("{{LANE}}", lane).replace("{{SLOT}}", slot).replace("{{RECORDS}}", records_name())
-    return resolve(pack, text)
+    return resolve(pack, text.replace("{{EVIDENCE}}", evidence_dir(pack)))
 
 
 def _board_flags(pack) -> str:
@@ -931,10 +929,6 @@ def _crons(pack=None) -> str:
         for name in os.listdir(source):
             if os.path.isfile(os.path.join(source, name)):
                 _copy_script(source, dest, name)
-    for stale in ("rc-watch.sh", "state-commit.sh"):
-        path = os.path.join(dest, stale)
-        if os.path.isfile(path) and not os.path.isfile(os.path.join(source, stale)):
-            os.remove(path)
     for name, _schedule, script in CRON_JOBS:
         if name not in SEAT_JOBS or not os.path.isdir(cron_home(pack, name)):
             continue
@@ -1035,47 +1029,9 @@ def cron_plan(jobs, pack) -> list:
     return planned
 
 
-RETIRED_CRONS = ("rc-watch", "state-commit")
-
-
 def standup_enabled(pack) -> bool:
     """The daily standup note (its cron and its Inbox row): on unless the pack says standup_enabled: false."""
     return (pack or {}).get("standup_enabled", True) is not False
-
-
-def retired_job_ids(path, names=RETIRED_CRONS) -> list:
-    if not os.path.isfile(path):
-        return []
-    try:
-        data = json.loads(open(path, encoding="utf-8").read())
-    except json.JSONDecodeError:
-        return []
-    jobs = data.get("jobs") if isinstance(data, dict) else data
-    if not isinstance(jobs, list):
-        return []
-    return [str(job["id"]) for job in jobs if isinstance(job, dict) and job.get("name") in names and job.get("id")]
-
-
-def retire_named(home, runner) -> list:
-    ids = retired_job_ids(os.path.join(home, "cron", "jobs.json"))
-    for job_id in ids:
-        runner(["hermes", "cron", "remove", job_id])
-    return ids
-
-
-def _retire_crons() -> None:
-    if os.environ.get("PYTEST_CURRENT_TEST"):
-        return
-    hermes = shutil.which("hermes")
-    if not hermes:
-        return
-    env = os.environ.copy()
-    env["HERMES_HOME"] = hermes_home()
-
-    def runner(argv):
-        subprocess.run([hermes, *argv[1:]], env=env, check=False, capture_output=True, text=True)
-
-    retire_named(hermes_home(), runner)
 
 
 def _register_crons(pack=None) -> None:

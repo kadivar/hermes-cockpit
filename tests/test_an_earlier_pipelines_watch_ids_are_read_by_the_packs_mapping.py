@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """A watch record an earlier pipeline wrote names its comments by that pipeline's prefixes. The mapping is the pack's
-(migrate.yaml records.watch_id_prefixes), by default the three the kernel has always read. A migrate.yaml that is
+(migrate.yaml records.watch_id_prefixes); a pack that names none has none. A migrate.yaml that is
 there and cannot be read stops the watcher pass with a health line: a pass run with no mapping would announce every
 comment such a record knows as new."""
 
@@ -38,37 +38,44 @@ def _copy(pack_file, tmp_path, monkeypatch, change=None, text=None) -> dict:
     return load(str(folder / "pack.yaml"))
 
 
-@pytest.mark.parametrize("pack_file", PACKS)
-def test_a_pack_that_names_no_mapping_reads_the_three_prefixes_the_kernel_always_read(pack_file):
-    pack = load(pack_file)
+def test_a_pack_that_names_its_prefixes_has_an_earlier_pipelines_ids_read_by_them():
+    pack = load(PACKS[0])
+    assert pack_migration.load_spec(pack)["records"]["watch_id_prefixes"] == dict(OWN)
+    prefixes = pr_watch.watch_id_prefixes(pack)
+    assert prefixes == OWN
+    assert [
+        pr_watch.own_id(value, prefixes) for value in ("rc123", "ic7", "rv9", "inline:5", "rsABC", "", "rc", "rcx1")
+    ] == ["inline:123", "issue:7", "review:9", "inline:5", "rsABC", "", "rc", "rcx1"]
+    assert pr_watch.known_ids(RECORD, prefixes) == {"inline:1", "review:2", "issue:3", "old4"}
+    assert pr_watch.first_baseline(RECORD, ["inline:1"], False, 0.0, 10.0, prefixes) == {
+        "inline:1",
+        "review:2",
+        "issue:3",
+        "old4",
+    }
+
+
+def test_a_pack_that_names_no_mapping_reads_every_id_as_it_is_written():
+    pack = load(PACKS[1])
     assert "watch_id_prefixes" not in (pack_migration.load_spec(pack).get("records") or {})
-    assert pr_watch.watch_id_prefixes(pack) == OWN == tuple(pr_watch.LEGACY_IDS.items())
-    assert pack_keys.default_of(pack_keys.find("migrate.yaml:records.watch_id_prefixes")) is pr_watch.LEGACY_IDS
-    for prefixes in (None, pr_watch.watch_id_prefixes(pack)):
-        assert [
-            pr_watch.legacy_id(value, prefixes)
-            for value in ("rc123", "ic7", "rv9", "inline:5", "rsABC", "", "rc", "rcx1")
-        ] == ["inline:123", "issue:7", "review:9", "inline:5", "rsABC", "", "rc", "rcx1"]
-        assert pr_watch.known_ids(RECORD, prefixes) == {"inline:1", "review:2", "issue:3", "old4"}
-        assert pr_watch.first_baseline(RECORD, ["inline:1"], False, 0.0, 10.0, prefixes) == {
-            "inline:1",
-            "review:2",
-            "issue:3",
-            "old4",
-        }
+    assert pr_watch.watch_id_prefixes(pack) == ()
+    assert pack_keys.default_of(pack_keys.find("migrate.yaml:records.watch_id_prefixes")) == {}
+    assert [pr_watch.own_id(value) for value in ("rc123", "inline:5", "")] == ["rc123", "inline:5", ""]
+    assert pr_watch.known_ids(RECORD) == {"inline:1", "rv2", "old4", "ic3"}
+    assert pr_watch.first_baseline(RECORD, ["inline:1"], False, 0.0, 10.0) == {"inline:1", "rv2", "old4", "ic3"}
     # a pack with no folder, and one with no migrate.yaml, have nothing to read a mapping from
-    assert pr_watch.watch_id_prefixes(None) == OWN == pr_watch.watch_id_prefixes({})
+    assert pr_watch.watch_id_prefixes(None) == () == pr_watch.watch_id_prefixes({})
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_pack_without_a_migrate_file_reads_the_kernels_own(pack_file, tmp_path, monkeypatch):
+def test_a_pack_without_a_migrate_file_has_no_prefix(pack_file, tmp_path, monkeypatch):
     pack = _copy(pack_file, tmp_path, monkeypatch)
     os.remove(os.path.join(pack["_dir"], "migrate.yaml"))
-    assert pr_watch.watch_id_prefixes(pack) == OWN
+    assert pr_watch.watch_id_prefixes(pack) == ()
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_packs_mapping_replaces_the_kernels_and_an_empty_one_means_none(pack_file, tmp_path, monkeypatch):
+def test_the_packs_mapping_is_the_one_read_and_an_empty_one_means_none(pack_file, tmp_path, monkeypatch):
     pack = _copy(
         pack_file,
         tmp_path,
@@ -95,17 +102,19 @@ def test_the_packs_mapping_replaces_the_kernels_and_an_empty_one_means_none(pack
         monkeypatch,
         lambda data: data.setdefault("records", {}).update(watch_id_prefixes=None),
     )
-    assert pr_watch.watch_id_prefixes(null) == OWN, "a key named with no value is an unset key"
+    assert pr_watch.watch_id_prefixes(null) == (), "a key named with no value is an unset key"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_file_is_read_once_until_it_changes(pack_file, tmp_path, monkeypatch):
     pack = _copy(pack_file, tmp_path, monkeypatch)
+    first = pr_watch.watch_id_prefixes(pack)
+    pr_watch._PREFIXES.clear()
     reads = []
     real = yaml.safe_load
     monkeypatch.setattr(yaml, "safe_load", lambda stream: reads.append(1) or real(stream))
     for _ in range(3):
-        assert pr_watch.watch_id_prefixes(pack) == OWN
+        assert pr_watch.watch_id_prefixes(pack) == first
     assert len(reads) == 1
     path = os.path.join(pack["_dir"], "migrate.yaml")
     data = real(open(path, encoding="utf-8"))

@@ -563,7 +563,7 @@ def test_flaky_reruns_and_real_reopens_intake(env, pack_file, monkeypatch):
     assert (
         shown["status"] == "ready" and f"at def in {repo}" in shown["body"] and "block for go" in shown["body"]
     )  # intake proposes first
-    refused = client.post("/kickoff", json={"ticket": "TASK-981", "mode": "worker"})
+    refused = client.post("/kickoff", json={"ticket": "TASK-981", "mode": "rework"})
     assert refused.status_code == 409 and "waiting for go" in refused.text
     assert (
         client.post("/ci-mark", json={"ticket": "TASK-981", "sha": "def", "verdict": "real"}).json()["created"] is False
@@ -612,7 +612,7 @@ def test_a_real_failure_is_a_comment_on_an_open_intake_card(env, pack_file, monk
     assert len(said) == 1 and f"at abc in {pack['repos']['repos'][0]['name']}" in said[0]
     again = mark_ci(pack, ticket, "abc", "real", pack["repos"]["repos"][0]["name"])
     assert again["created"] is False and again["card_id"] == ready
-    refused = _client().post("/kickoff", json={"ticket": ticket, "mode": "worker"})
+    refused = _client().post("/kickoff", json={"ticket": ticket, "mode": "rework"})
     assert refused.status_code == 409
     assert "waiting for go" in refused.text
 
@@ -968,45 +968,39 @@ def test_the_qa_page_and_the_standup_note_read_the_runs_where_the_pack_writes_th
 
     ticket = f"{pack['tracker']['project']}-72"
     folder = os.path.join(qa(), ticket)
-    own = next_run_dir(pack, folder)  # the pack's own pattern (acme pass-01, bravo run-1), never the legacy name
-    for run in (own, os.path.join(folder, "test_run_003"), os.path.join(folder, "test_run_extra")):
+    own = next_run_dir(pack, folder)  # the pack's own pattern (acme pass-01, bravo round1)
+    plain = os.path.join(folder, "run-7")  # the kernel's own pattern, which neither pack names
+    for run in (own, plain, os.path.join(folder, "some_other_folder")):
         os.makedirs(run)
         open(os.path.join(run, "test-results.md"), "w", encoding="utf-8").write(QA_RUN)
     name = os.path.basename(own)
-    assert not name.startswith("test_run_")
     client = _client()
     row = next(item for item in client.get("/qa").json()["tickets"] if item["ticket"] == ticket)
-    assert (
-        row["runs"] == 3 and row["last_run"] == "test_run_extra" and row["counts"]["pass"] == 1
-    )  # by number; an unnumbered one last
+    assert row["runs"] == 1 and row["last_run"] == name and row["counts"]["pass"] == 1
     shown = client.get("/qa", params={"ticket": ticket}).json()
-    assert [run["name"] for run in shown["runs"]] == ["test_run_extra", "test_run_003", name]
+    assert [run["name"] for run in shown["runs"]] == [name]
     tested = sorted(act["what"] for act in standup_note.collect(0, 4e9, pack)[ticket]["tested"])
-    assert tested == sorted([f"{name} finished", "test_run_003 finished", "test_run_extra finished"])
-    legacy = sorted(
-        act["what"] for act in standup_note.collect(0, 4e9)[ticket]["tested"]
-    )  # no pack: the legacy glob, as before
-    assert legacy == ["test_run_003 finished", "test_run_extra finished"]
+    assert tested == [f"{name} finished"]
+    without = sorted(act["what"] for act in standup_note.collect(0, 4e9)[ticket]["tested"])
+    assert without == ["run-7 finished"], "with no pack the runs are read by the kernel's own pattern"
     import cockpitlib.plugin_api
 
     def broken(pack=None):
         raise CockpitError("the pack does not load")
 
-    monkeypatch.setattr(
-        cockpitlib.plugin_api, "_pack", broken
-    )  # a pack that does not load: the page shows what it always did
-    assert [run["name"] for run in qa_view.ticket(ticket)["runs"]] == ["test_run_extra", "test_run_003"]
-    assert next(item for item in qa_view.index()["tickets"] if item["ticket"] == ticket)["runs"] == 2
+    monkeypatch.setattr(cockpitlib.plugin_api, "_pack", broken)  # a pack that does not load: the kernel's own pattern
+    assert [run["name"] for run in qa_view.ticket(ticket)["runs"]] == ["run-7"]
+    assert next(item for item in qa_view.index()["tickets"] if item["ticket"] == ticket)["runs"] == 1
 
 
-def test_a_pack_on_the_legacy_name_sees_the_same_runs_in_the_same_order(env, tmp_path):
+def test_the_runs_of_a_padded_pattern_are_listed_by_number_and_a_file_is_no_run(env, tmp_path):
     from cockpitlib.paths import qa
-    from cockpitlib.test_flow import shown_runs
+    from cockpitlib.test_flow import run_folders
 
     folder = os.path.join(qa(), "TASK-73")
-    for name in ("test_run_002", "test_run_010", "test_run_001"):
+    for name in ("check_002", "check_010", "check_001"):
         os.makedirs(os.path.join(folder, name))
-    open(os.path.join(folder, "test_run_009"), "w", encoding="utf-8").write("a file, not a run\n")
-    padded = {"testflow": {"run_dir": "test_run_{n:03d}"}}
-    assert shown_runs(padded, folder) == shown_runs(None, folder) == ["test_run_001", "test_run_002", "test_run_010"]
-    assert shown_runs(padded, str(tmp_path / "none")) == []
+    open(os.path.join(folder, "check_009"), "w", encoding="utf-8").write("a file, not a run\n")
+    padded = {"testflow": {"run_dir": "check_{n:03d}"}}
+    assert run_folders(padded, folder) == ["check_001", "check_002", "check_010"]
+    assert run_folders(None, folder) == [] and run_folders(padded, str(tmp_path / "none")) == []

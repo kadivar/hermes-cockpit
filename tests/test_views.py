@@ -198,7 +198,7 @@ All **fine** otherwise.
 
 def test_qa_reads_the_runs_their_results_and_the_evidence(bare):
     folder = _qa("TASK-100")
-    run = os.path.join(folder, "test_run_001")
+    run = os.path.join(folder, "pass-01")
     os.makedirs(os.path.join(run, "evidences", "videos"), exist_ok=True)
     open(os.path.join(run, "test-results.md"), "w", encoding="utf-8").write(RESULTS)
     open(os.path.join(run, "evidences", "one.png"), "wb").write(b"\x89PNG\r\n\x1a\n")
@@ -210,7 +210,7 @@ def test_qa_reads_the_runs_their_results_and_the_evidence(bare):
     client = _client()
     index = client.get("/qa").json()["tickets"]
     assert [row["ticket"] for row in index] == ["TASK-100"]
-    assert index[0]["runs"] == 1 and index[0]["last_run"] == "test_run_001" and index[0]["date"] == "2026-10-11"
+    assert index[0]["runs"] == 1 and index[0]["last_run"] == "pass-01" and index[0]["date"] == "2026-10-11"
     assert index[0]["counts"] == {"pass": 1, "fail": 1, "warn": 1} and index[0]["scenarios"] == 3
     shown = client.get("/qa?ticket=TASK-100").json()
     assert (

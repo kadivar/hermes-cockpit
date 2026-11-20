@@ -24,20 +24,18 @@ from .time_util import iso
 QUIET_SECONDS = 2 * 3600
 STALE_HOURS = 72
 PRAISE = ("lgtm", "looks good", "nice", "thanks", "thank you")
-# A comment asks for work only the team's way: a finding tag at the start of a line (one of DEFAULT_TAGS
-# followed by a colon, bold or not, in a list or a quote) or a suggestion block. A verdict's own body without one is informational: "looks good to me", "a few
+# A comment asks for work only the team's way: a finding tag at the start of a line (one of the pack's finding_labels
+# followed by a colon, bold or not, in a list or a quote) or a suggestion block. A pack that names no tags is asked for
+# work by a suggestion block only. A verdict's own body without either is informational: "looks good to me", "a few
 # questions there" point at the inline comments, which are counted on their own. An acknowledgement closes a thread.
-DEFAULT_TAGS = ("B", "CS", "Q", "PP", "NTH")
 SUGGESTION = re.compile(r"```suggestion\b")
 ACK = re.compile(
     r"^\s*(`?@[\w-]+`?[,:]?\s*)?(thanks|thank you|thx|got it|acknowledged|noted|lgtm|resolved|sounds good|makes sense)\b|learnings added|<summary>.{0,10}learnings",
     re.I | re.S,
 )
-# How an earlier pipeline wrote a comment id in a watch record, by its prefix: the default of migrate.yaml's
-# records.watch_id_prefixes. Installations hold records written that way.
-LEGACY_IDS = {"rc": "inline:", "ic": "issue:", "rv": "review:"}
+# The kinds of comment id a watch record holds. An earlier pipeline's own prefix for one is named by the pack
+# (migrate.yaml's records.watch_id_prefixes) and read as that kind.
 ID_KINDS = ("inline:", "issue:", "review:")
-_LEGACY_IDS = tuple(LEGACY_IDS.items())
 _PREFIXES = {}  # migrate.yaml path -> (its stamp, the mapping read from it)
 
 
@@ -45,19 +43,26 @@ class SpecUnreadable(CockpitError):
     """migrate.yaml is there and its watch id prefixes cannot be read: no pass may run as if there were none."""
 
 
+def _prefix_map(given) -> bool:
+    """True for a mapping of a prefix of letters to one of ID_KINDS."""
+    return isinstance(given, dict) and all(
+        isinstance(old, str) and old.isalpha() and ours in ID_KINDS for old, ours in given.items()
+    )
+
+
 def watch_id_prefixes(pack) -> tuple:
     """((prefix, this watch's prefix), …) for the comment ids an earlier pipeline wrote: migrate.yaml's
-    records.watch_id_prefixes, else the kernel's own three. Read once per change of the file. A file that is there and
+    records.watch_id_prefixes, none for a pack that names none. Read once per change of the file. A file that is there and
     cannot be read, or whose mapping is not one, raises: read as "no mapping", every comment such a record knows
     would be announced again as new."""
     folder = (pack or {}).get("_dir")
     if not folder:
-        return _LEGACY_IDS
+        return ()
     path = os.path.join(folder, "migrate.yaml")
     try:
         seen = os.stat(path)
     except FileNotFoundError:
-        return _LEGACY_IDS
+        return ()
     except OSError as exc:
         raise SpecUnreadable(
             f"{path} cannot be read ({exc}), so the watch id prefixes it may give are unknown"
@@ -81,23 +86,20 @@ def watch_id_prefixes(pack) -> tuple:
         raise SpecUnreadable(
             f"{path} is not a mapping with a records block, so the watch id prefixes it may give are unknown"
         )
-    if given is None:
-        found = _LEGACY_IDS
-    elif not isinstance(given, dict) or not all(
-        isinstance(old, str) and old.isalpha() and ours in ID_KINDS for old, ours in given.items()
-    ):
+    if given is not None and not _prefix_map(given):
         raise SpecUnreadable(
             f"{path} records.watch_id_prefixes maps a prefix of letters to one of {', '.join(ID_KINDS)}"
         )
-    else:
-        found = tuple(given.items())
+    found = tuple((given or {}).items())
     _PREFIXES[path] = (stamp, found)
     return found
 
 
 def _tag_pattern(pack) -> "re.Pattern":
     labels = (pack or {}).get("finding_labels")
-    tags = [str(label) for label in labels] if isinstance(labels, (list, tuple)) and labels else list(DEFAULT_TAGS)
+    tags = [str(label) for label in labels] if isinstance(labels, (list, tuple)) else []
+    if not tags:
+        return NO_TAG
     return re.compile(
         r"(?m)^[ \t]*(?:[-*>][ \t]*)?(?:\*\*)?[ \t]*(?:"
         + "|".join(re.escape(tag) for tag in tags)
@@ -105,20 +107,21 @@ def _tag_pattern(pack) -> "re.Pattern":
     )
 
 
+NO_TAG = re.compile(r"(?!)")  # what a pack with no finding_labels is read by: no line is a tagged finding
 TAG_MAX = 16  # a tag is a few letters before a colon; a longer one is a sentence that slipped in
 
 
 def finding_labels_problem(pack) -> str:
     """What is wrong with the pack's finding_labels, as the words after the key's name, or "": it is a list of short texts. An empty list, like no key,
-    means the kernel's own tags. A value of another shape still loads, as it always did, and is read as it always was
-    (no list: the kernel's own tags; an item that is no text: its text), so this says what the pack probably meant."""
+    means no tags. A value of another shape still loads and is read as written (no list: no tags; an item that is
+    no text: its text), so this says what the pack probably meant."""
     labels = (pack or {}).get("finding_labels")
     if labels is None or labels == []:
         return ""
     if not isinstance(labels, list):
         return (
-            f"is {type(labels).__name__} {str(labels)[:40]!r}, not a list, so the kernel's own tags "
-            f"({', '.join(DEFAULT_TAGS)}) are used"
+            f"is {type(labels).__name__} {str(labels)[:40]!r}, not a list, so no tag marks a finding "
+            "(only a suggestion block asks for work)"
         )
     odd = [
         label
@@ -133,22 +136,22 @@ def finding_labels_problem(pack) -> str:
     return ""
 
 
-def legacy_id(value: str, prefixes=None) -> str:
-    """A comment id as an earlier pipeline wrote it (rc<n>, ic<n>, rv<n>) in this watch's form; others unchanged. The
-    prefixes are the pack's (watch_id_prefixes), else the kernel's own."""
+def own_id(value: str, prefixes=()) -> str:
+    """A comment id an earlier pipeline wrote under one of the pack's prefixes (watch_id_prefixes), in this watch's
+    form; every other id unchanged."""
     text = str(value or "")
-    for prefix, ours in _LEGACY_IDS if prefixes is None else prefixes:
+    for prefix, ours in prefixes:
         if text.startswith(prefix) and text[len(prefix) :].isdigit():
             return ours + text[len(prefix) :]
     return text
 
 
-def known_ids(previous: dict, prefixes=None) -> set:
+def known_ids(previous: dict, prefixes=()) -> set:
     """Every comment id the record already knows: its ids and the baseline an earlier pipeline kept, in this watch's form."""
     found = set()
     for key in ("ids", "baseline"):
         for value in previous.get(key) or []:
-            found.add(legacy_id(value, prefixes))
+            found.add(own_id(value, prefixes))
     return found
 
 
@@ -502,7 +505,7 @@ def opened_here(ticket: str, repo: str, number) -> bool:
     return False
 
 
-def first_baseline(previous: dict, ids: list, opened: bool, created: float, now: float, prefixes=None) -> set:
+def first_baseline(previous: dict, ids: list, opened: bool, created: float, now: float, prefixes=()) -> set:
     """The comment ids that are not news on this read.
 
     At first sight of a PR someone else opened, or the human opened by hand, what is on it is what the pipeline worked
@@ -565,7 +568,7 @@ def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     for comment in [*(previous.get("new") or []), *news]:
         if not isinstance(comment, dict):
             continue
-        cid = legacy_id(comment.get("id"), prefixes)
+        cid = own_id(comment.get("id"), prefixes)
         if cid in seen_ids:
             continue
         seen_ids.add(cid)
@@ -638,14 +641,15 @@ def _review_alive(ticket: str, record: dict) -> bool:
 
 # The "Your job" text of a re-review card; a pack names its own review skills with forge.rereview_job (same fields).
 REREVIEW_JOB = (
-    "Refresh the checkout to the PR head (`cockpit worktree add {ticket} {repo} --from {head_ref}`). "
-    "Load skill `pr-review`.\n1. `open verify` on YOUR threads: for each, is the patch or reply sufficient? (sufficient ✅ / insufficient ❌ "
-    "with a one-clause reason / acknowledged deferral —). Run `finding-moderation` on every ❌.\n"
-    "2. Review ONLY what changed since your review: `git diff {since}..{head}` (and `local-review` on it): new B:/CS:/Q: findings only for new "
-    "code, never re-judge what you already accepted.\n"
-    "3. Post the sufficiency table and the new findings as a comment on this card, then write ONE pr-review-submit intent "
-    "(`cockpit outbox new {ticket} pr-review-submit --repo {repo} --number {number} --sha {head_sha} "
-    "--event ... --body-file ... --threads-file ...`, with `--review-id <your pending review id>` to append to a pending review).\n"
+    "Refresh the checkout to the PR head (`cockpit worktree add {ticket} {repo} --from {head_ref}`).\n"
+    "1. For each of YOUR threads: is the patch or the reply sufficient? Say so per thread, with a "
+    "one-clause reason where it is not.\n"
+    "2. Review ONLY what changed since your review: `git diff {since}..{head}`. New findings only for "
+    "new code; never re-judge what you already accepted.\n"
+    "3. Post the table and the new findings as a comment on this card, then write ONE pr-review-submit "
+    "intent (`cockpit outbox new {ticket} pr-review-submit --repo {repo} --number {number} --sha "
+    "{head_sha} --event ... --body-file ... --threads-file ...`, with `--review-id <your pending review "
+    "id>` to append to a pending review).\n"
 )
 
 

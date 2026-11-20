@@ -548,13 +548,14 @@ def test_tracker_evidence_is_attached_as_public_links(env, pack_file, monkeypatc
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
     from cockpitlib.paths import qa
+    from cockpitlib.test_flow import evidence_dir
 
     ticket = "TASK-881"
     posted = post_test_plan(pack, ticket, f"plan {pack['name']}\n")
     repo = pack["repos"]["repos"][0]["name"]
     assert repo != other["repos"]["repos"][0]["name"]
     create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "branch": "main"})
-    shots = os.path.join(qa(), ticket, "evidences")
+    shots = os.path.join(qa(), ticket, evidence_dir(pack))
     os.makedirs(shots, exist_ok=True)
     open(os.path.join(shots, "row.png"), "wb").write(pack["name"].encode())
     created = keep_created(ticket, "ada", {"id": 1}, pack)
@@ -590,7 +591,7 @@ def test_tracker_evidence_is_attached_as_public_links(env, pack_file, monkeypatc
         attach_evidence(pack, ticket)
     other_ticket = "TASK-882"
     post_test_plan(pack, other_ticket, f"plan {pack['name']}\n")
-    other_shots = os.path.join(qa(), other_ticket, "evidences")
+    other_shots = os.path.join(qa(), other_ticket, evidence_dir(pack))
     os.makedirs(other_shots, exist_ok=True)
     open(os.path.join(other_shots, "localhost.png"), "wb").write(b"png")
     with pytest.raises(CockpitError, match="local reference"):

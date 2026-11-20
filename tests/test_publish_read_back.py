@@ -11,6 +11,7 @@ import pytest
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
+from tests.support import words
 from tests.support.both_packs import PACKS, _LyingForge, _other, _thread_nodes
 
 
@@ -1022,7 +1023,7 @@ def test_a_pack_may_send_tracker_writes_to_its_own_command(env, pack_file, monke
         ({"kind": "command"}, "needs tracker.command"),
         ({"command": "tickets"}, "argv list"),
         ({"auth_env": ["ONE"]}, "names two environment variables"),
-        ({"kind": "mail"}, "tracker.kind is one of connector, rest, jira, command"),
+        ({"kind": "mail"}, "tracker.kind is one of connector, jira, command"),
         ({"summary_max": 0}, "positive whole number"),
         ({"colour": 1}, "tracker takes"),
     ):
@@ -1065,7 +1066,7 @@ def test_a_test_results_comment_leaves_only_when_the_rows_agree_with_its_banner(
 
     def post(text):
         return endorse(
-            create(pack, ticket, "jira-comment", "c", "results", {"body": text})["id"],
+            create(pack, ticket, "jira-comment", "c", "results", {"body": words.worded(pack, text)})["id"],
             "low",
             "",
             "gatekeeper",
@@ -1077,17 +1078,20 @@ def test_a_test_results_comment_leaves_only_when_the_rows_agree_with_its_banner(
     run = os.path.join(folder, next_run_dir(pack, folder))
     os.makedirs(run)
     results = os.path.join(run, "test-results.md")
-    open(results, "w", encoding="utf-8").write("| 1 | login | ✅ evidences/1.png |\n| 2 | export | Not run |\n")
+    open(results, "w", encoding="utf-8").write(
+        words.worded(pack, "| 1 | login | ✅ evidences/1.png |\n| 2 | export | Not run |\n")
+    )
     assert "still open" in execute(post("Tested and Ok"), pack=pack)["error"]
     open(results, "w", encoding="utf-8").write(
-        "| 1 | login | ✅ evidences/1.png |\n| 2 | export | ❌ evidences/2.png |\n"
+        words.worded(pack, "| 1 | login | ✅ evidences/1.png |\n| 2 | export | ❌ evidences/2.png |\n")
     )
     wrong = execute(post(f"Tested and Ok\n\n{pack['name']} rows"), pack=pack)
-    assert "the post says 'Tested and Ok' but the rows call for 'Tested and Not Ok'" in wrong["error"]
+    said = words.worded(pack, "the post says 'Tested and Ok' but the rows call for 'Tested and Not Ok'")
+    assert said in wrong["error"]
     assert "In progress" in execute(post("In progress, then Tested and Not Ok"), pack=pack)["error"]
     assert execute(post(f"Tested and Not Ok\n\n{pack['name']}: row 2 failed"), pack=pack)["ok"]
     assert post_problems(pack, {"type": "jira-comment", "ticket": ticket, "payload": {"body": "a plain comment"}}) == []
-    assert post_problems(pack, {"type": "pr-comment", "ticket": ticket, "payload": {"body": "Tested and Ok"}}) == []
+    assert post_problems(pack, {"type": "pr-comment", "ticket": ticket, "payload": {"body": words.ok(pack)}}) == []
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -1648,11 +1652,11 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
     monkeypatch.setattr(
         trackers,
         "_config",
-        lambda pack: {"kind": "rest", "url": f"http://127.0.0.1:{port}", "auth_env": pack["tracker"]["auth_env"]},
+        lambda pack: {"kind": "jira", "url": f"http://127.0.0.1:{port}", "auth_env": pack["tracker"]["auth_env"]},
     )
     with pytest.raises(CockpitError, match="tracker GET"):
         trackers.tracker_for(pack).find_comment(ticket, "x")
-    monkeypatch.setattr(trackers, "_config", lambda pack: {"kind": "rest", "url": jira.url})
+    monkeypatch.setattr(trackers, "_config", lambda pack: {"kind": "jira", "url": jira.url})
     with pytest.raises(CockpitError, match="names the two environment variables"):
         trackers.tracker_for(pack).find_comment(ticket, "x")
     command = trackers.CommandTracker({"command": [str(env["root"] / "absent-tickets")]})

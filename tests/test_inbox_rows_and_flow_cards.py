@@ -13,6 +13,7 @@ import yaml
 
 from cockpitlib.errors import CockpitError, Conflict
 from cockpitlib.pack import load
+from tests.support import words
 from tests.support.boards import put_card, raw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -147,14 +148,14 @@ def test_a_tester_asking_for_review_of_an_unfinished_run_gets_send_back_not_go(e
     from cockpitlib.test_flow import run_not_ready
 
     ticket = f"{pack['tracker']['project']}-504"
-    asks = "Run 001 ready for your review: 1 pass, 1 fail"
+    asks = words.worded(pack, "Run 001 ready for your review: 1 pass, 1 fail")
     assert run_not_ready(pack, ticket, "where is the account?") == []
     assert run_not_ready(pack, ticket, asks) == ["(no results table)"]
     _results(
         ticket,
         [
-            "| 1 | login | ✅ | [s](evidences/1-login.png) |",
-            "| 2 | report | ❌ | [n](evidences/2.md) |",
+            f"| 1 | login | ✅ | [s]({words.evidence(pack)}/1-login.png) |",
+            f"| 2 | report | ❌ | [n]({words.evidence(pack)}/2.md) |",
             "| 3 | export | Not run | |",
         ],
         pack,
@@ -170,15 +171,20 @@ def test_a_tester_asking_for_review_of_an_unfinished_run_gets_send_back_not_go(e
     with pytest.raises(Conflict, match="not ready for your go"):
         answer_card(pack, card, "go")
     _results(
-        ticket, ["| 1 | login | ✅ | [s](evidences/1-login.png) |", "| 2 | report | ❌ | [n](evidences/2.md) |"], pack
+        ticket,
+        [
+            f"| 1 | login | ✅ | [s]({words.evidence(pack)}/1-login.png) |",
+            f"| 2 | report | ❌ | [n]({words.evidence(pack)}/2.md) |",
+        ],
+        pack,
     )
     with pytest.raises(Conflict, match="2·video"):  # waiving the screenshots does not waive the video
         answer_card(pack, card, "go without screenshots")
     _results(
         ticket,
         [
-            "| 1 | login | ✅ | [s](evidences/1-login.png) |",
-            "| 2 | report | ❌ video: not possible — no browser target | [n](evidences/2.md) |",
+            f"| 1 | login | ✅ | [s]({words.evidence(pack)}/1-login.png) |",
+            f"| 2 | report | ❌ video: not possible — no browser target | [n]({words.evidence(pack)}/2.md) |",
         ],
         pack,
     )

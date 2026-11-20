@@ -280,9 +280,9 @@ _TOP = (
         "finding_labels",
         "list",
         "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; "
-        "an empty list, like a value that is no list, means the kernel's own tags.",
+        "with none, as with a value that is no list, only a suggestion block asks for work.",
         ["B", "Q"],
-        default=Ref("pr_watch:DEFAULT_TAGS"),
+        default=[],
         when=NOT_LIST,
         site="pr_watch._tag_pattern",
     ),
@@ -515,9 +515,6 @@ _TOP = (
         "time",
         "When the standup note is drafted; also the start of its window when no standup_window is set.",
         11,
-        default=Key("standup_hour"),
-        when=NONE,
-        site="window.pack_standup",
     ),
     _k(
         "hours.standup_window",
@@ -574,7 +571,6 @@ _TOP = (
         when=FALSY,
         site="ops._once",
     ),
-    _k("standup_hour", "time", "The older spelling of hours.standup, read when hours names no standup time.", 11),
     _k(
         "standup_enabled",
         "bool",
@@ -601,7 +597,7 @@ _TOP = (
         "str",
         "The standup note's heading for tickets tested for someone else; empty hides the section.",
         "Tested:",
-        default="Testings:",
+        default="Tested:",
         when=NONE,
     ),
     _k(
@@ -609,7 +605,7 @@ _TOP = (
         "str",
         "The standup note's heading for the human's own tickets with a push or a pull request; empty hides the section.",
         "Built:",
-        default="Developments:",
+        default="Developed:",
         when=NONE,
     ),
     _k(
@@ -617,7 +613,7 @@ _TOP = (
         "str",
         "The standup note's heading for the opened half of the developments; empty hides the section.",
         "Opened:",
-        default="Opened PRs:",
+        default="Opened:",
         when=NONE,
     ),
     _k(
@@ -633,7 +629,7 @@ _TOP = (
         "str",
         "The standup note's heading for pull requests reviewed; empty hides the section.",
         "Reviewed:",
-        default="PR reviews:",
+        default="Reviewed:",
         when=NONE,
     ),
     _k(
@@ -649,7 +645,7 @@ _TOP = (
         "str",
         "The standup note's heading for tracker tickets created; empty hides the section.",
         "Tickets opened:",
-        default="Tickets created:",
+        default="Created:",
         when=NONE,
     ),
     _k(
@@ -673,7 +669,7 @@ _TOP = (
         "str",
         "The standup note's heading for what waits on a colleague; empty hides the section.",
         "Waiting on others:",
-        default="Waiting on colleagues:",
+        default="Waiting on others:",
         when=NONE,
     ),
     _k(
@@ -894,7 +890,7 @@ _TOP = (
     _k(
         "testflow.test_run_posts",
         "str",
-        "A Test Run report needs a Test kickoff and the human's go.",
+        "A test report needs a test kickoff and the human's go.",
         "kickoff",
         enum=("kickoff",),
         security=True,
@@ -902,7 +898,7 @@ _TOP = (
     _k(
         "testflow.attach",
         "str",
-        "A Test Run results post attaches the failed rows' screenshots and videos only.",
+        "A test report's results post attaches the failed rows' screenshots and videos only.",
         "failed",
         enum=("failed",),
     ),
@@ -1196,10 +1192,9 @@ _TOP = (
     _k(
         "tracker.kind",
         "str",
-        "How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name "
-        "for it), the pack's command, tickets kept in files (local), or the issues of the pack's forge (github-issues).",
+        "How the tracker is reached: Hermes's connector, Jira's REST API (jira), the pack's command, tickets kept in files (local), or the issues of the pack's forge (github-issues).",
         "jira",
-        enum=("connector", "rest", "jira", "command", "local", "github-issues"),
+        enum=("connector", "jira", "command", "local", "github-issues"),
         default=Ref("trackers:DEFAULT"),
         cases=(("tracker.command", TRUTHY, "command"),),
         when=FALSY,
@@ -1754,7 +1749,7 @@ _TOP = (
         "The end of a branch name the diff pane takes off to find the remote branch, for a repo that "
         "names no branch_suffix_when_held; empty for none.",
         "-held",
-        default=Ref("diffs:LEGACY_HELD_SUFFIX"),
+        default="",
         when=NONE,
     ),
     _k(
@@ -2276,9 +2271,9 @@ _MIGRATE = _in(
         "records.watch_id_prefixes",
         "map",
         "How an earlier pipeline wrote a comment id in a watch record: its prefix, and which of "
-        "inline:, issue: or review: it stands for; an empty map means no such record is left.",
+        "inline:, issue: or review: it stands for; without it no such record is expected.",
         {"rc": "inline:"},
-        default=Ref("pr_watch:LEGACY_IDS"),
+        default={},
         when=NONE,
         open=True,
     ),

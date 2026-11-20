@@ -217,7 +217,7 @@ def brief_fields(row: dict, pack=None) -> list:
 
 
 def enrich(row: dict, pack=None) -> dict:
-    """The list row with its files' text (what leaves is shown whole: a Test Run comment is easily 50 kB and a cut body
+    """The list row with its files' text (what leaves is shown whole: a test report is easily 50 kB and a cut body
     neither parses nor tells the truth; the other files keep the short read and say when they are cut), the markdown
     and tracker-document renderings, the receipt log lines, the Brief and which file is the outgoing one."""
     from .board_view import brief_html

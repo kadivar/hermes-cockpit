@@ -15,6 +15,7 @@ import yaml
 
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
+from tests.support import words
 from tests.support.boards import put_card
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -249,15 +250,15 @@ def test_a_denied_privileged_request_blocks_or_resumes_as_the_pack_says(env, pac
         load(bad)
 
 
-def test_human_rows_covered_rows_and_api_proofs_count_as_the_old_pipeline_counted_them():
+def test_human_rows_covered_rows_and_api_proofs_count_as_done():
     from cockpitlib.test_flow import results_still_open, unfinished
 
     rows = [
-        {"n": "1", "result": "✅ Pass", "scenario": "login", "evidence": "evidences/1.png"},
+        {"n": "1", "result": "✅ Pass", "scenario": "login", "evidence": "evidence/1.png"},
         {"n": "2", "result": "✅ Pass", "scenario": "👤 email arrives", "evidence": ""},  # the human's proof
         {"n": "3", "result": "Not run (covered by row 1)", "scenario": "same page", "note": "", "evidence": ""},
-        {"n": "4", "result": "✅ Pass", "scenario": "api", "evidence": "evidences/4-call.mcp.json"},
-        {"n": "5", "result": "✅ Pass", "scenario": "ui", "evidence": "evidences/5.md"},
+        {"n": "4", "result": "✅ Pass", "scenario": "api", "evidence": "evidence/4-call.mcp.json"},
+        {"n": "5", "result": "✅ Pass", "scenario": "ui", "evidence": "evidence/5.md"},
         {"n": "6", "result": "Not run", "scenario": "x", "note": "covered by row 2", "evidence": ""},
         {"n": "7", "result": "Blocked", "scenario": "y", "evidence": ""},
     ]
@@ -292,7 +293,7 @@ def test_an_unfinished_review_is_sent_back_when_the_pack_says_how_long_to_wait(e
         "# r\n\n## Summary\n\n| # | Scenario | Result | Evidence |\n|---|---|---|---|\n| 1 | a | Not run | |\n"
     )
     card = put_card(pack["board"], f"{ticket}: test", "tester-1", "ready")
-    _block(pack["board"], card, "Run 001 ready for your review: 0 pass")
+    _block(pack["board"], card, words.worded(pack, "Run 001 ready for your review: 0 pass"))
     assert _send_back_testers(pack) == 1
     assert _status(pack["board"], card) in ("ready", "todo") and any(
         "Not ready for the human's review" in text for text in _comments(pack["board"], card)
@@ -314,7 +315,11 @@ def test_a_test_run_report_needs_a_test_kickoff_and_the_humans_go_when_the_pack_
     )
     monkeypatch.setenv("COCKPIT_PACK", pack_path)
     pack = load(pack_path)
-    intent = {"type": "jira-comment", "ticket": ticket, "payload": {"body": "## Test Run\n\nTested and Ok"}}
+    intent = {
+        "type": "jira-comment",
+        "ticket": ticket,
+        "payload": {"body": words.worded(pack, "## Test Run\n\nTested and Ok")},
+    }
     monkeypatch.setattr("cockpitlib.outbox._body_text", lambda payload: payload.get("body") or "")
     assert "belongs to a Test kickoff" in post_problems(pack, intent)[0]
     assert (
@@ -324,7 +329,7 @@ def test_a_test_run_report_needs_a_test_kickoff_and_the_humans_go_when_the_pack_
     card = put_card(pack["board"], f"{ticket}: test", "tester-1", "ready")
     assert [row[0] for row in _test_cards(pack, ticket)] == [card] and not human_go_after_review(pack, ticket)
     assert 'no "go"' in post_problems(pack, intent)[0]
-    _block(pack["board"], card, "Run 001 ready for your review: all pass")
+    _block(pack["board"], card, words.worded(pack, "Run 001 ready for your review: all pass"))
     assert not human_go_after_review(pack, ticket)
     writes = BoardWrites(pack["board"])
     writes.comment(card, "human", "Human: go")
@@ -717,7 +722,7 @@ def test_the_first_batchs_edges_fail_quietly_and_say_why(env, pack_file, monkeyp
         _block(
             sent_pack["board"],
             put_card(sent_pack["board"], f"{done}: test", "tester-2", "ready"),
-            "Run 001 ready for your review: all pass",
+            words.worded(pack, "Run 001 ready for your review: all pass"),
         )
         assert _send_back_testers(sent_pack) == 0
     # the pack's state folder is only a mirror: a folder that cannot be made is skipped, the slot's own state still holds

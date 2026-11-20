@@ -14,6 +14,7 @@ import yaml
 
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
+from tests.support import words
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
@@ -103,7 +104,7 @@ def test_a_rereview_waits_the_packs_quiet_time_and_its_card_carries_the_job(env,
     card = {row["id"]: row for row in board_cards(pack["board"], pack)}[made[0]]
     body = card["body"]
     assert "Re-review request" in body and f"{repo}#5" in body and "git diff bbbbbbbbb..bbbbbbbbb" in body
-    assert "--review-id" in body and "open verify" in body and "1 resolved" in body
+    assert "--review-id" in body and "For each of YOUR threads" in body and "1 resolved" in body
     assert "re-review started" in _notified() and "|rereview|" in _notified()
 
 
@@ -493,10 +494,10 @@ def test_an_in_progress_init_may_post_before_the_rows_are_done(env, pack_file, m
     intent = {
         "type": "jira-comment",
         "ticket": f"{pack['tracker']['project']}-1610",
-        "payload": {"body": "## Test Run\n\nIn progress"},
+        "payload": {"body": words.worded(pack, "## Test Run\n\nIn progress")},
     }
     assert post_problems(pack, intent) == []  # no rows yet: the init leaves
-    final = {**intent, "payload": {"body": "## Test Run\n\nTested and Ok"}}
+    final = {**intent, "payload": {"body": words.worded(pack, "## Test Run\n\nTested and Ok")}}
     assert post_problems(pack, final) == [
         "the ticket has no test results to post"
     ]  # a final banner is still held to its rows

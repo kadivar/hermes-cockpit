@@ -174,7 +174,7 @@ def test_the_rebase_view_shows_the_step_against_origin_with_its_proof(rebased):
     )
     assert [item["state"] for item in out["dropped"]] == ["replaced"] and "Add the feature" in out["dropped"][0]["line"]
     assert len(out["commits"]) == 1 and "Add the feature" in out["commits"][0]
-    assert len(out["commits_rc"]) == 1 and "Move the base" in out["commits_rc"][0]
+    assert len(out["commits_base"]) == 1 and "Move the base" in out["commits_base"][0]
     proof = out["rebase"]
     assert proof["proof"] == "patch ids match" and proof["commits"] == 1 and proof["step"] == "ACME-1/001-push-branch"
     assert proof["base_before"] == rebased["first"][:9] and proof["base_after"] == rebased["moved"][:9]
@@ -490,18 +490,18 @@ def test_a_results_table_without_a_scenario_column_still_gives_its_rows_dates_an
 def test_the_qa_index_skips_underscore_folders_and_loose_files(tmp_path, monkeypatch):
     from cockpitlib import paths
 
-    (tmp_path / "_archive" / "test_run_001").mkdir(parents=True)
+    (tmp_path / "_archive" / "run-1").mkdir(parents=True)
     (tmp_path / "README.md").write_text("notes\n", encoding="utf-8")
-    (tmp_path / "ACME-7" / "test_run_001").mkdir(parents=True)
+    (tmp_path / "ACME-7" / "run-1").mkdir(parents=True)
     monkeypatch.setattr(paths, "qa", lambda: str(tmp_path))
     monkeypatch.setattr(
         qa_view,
         "_runs_of",
-        lambda folder, _pack=None: sorted(name for name in os.listdir(folder) if name.startswith("test_run_")),
+        lambda folder, _pack=None: sorted(name for name in os.listdir(folder) if name.startswith("run-")),
     )
     found = qa_view.index({})["tickets"]
     assert [(item["ticket"], item["runs"], item["last_run"], item["scenarios"]) for item in found] == [
-        ("ACME-7", 1, "test_run_001", 0)
+        ("ACME-7", 1, "run-1", 0)
     ]
 
 

@@ -444,7 +444,7 @@
       }
     },
     "finding_labels": {
-      "description": "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; an empty list, like a value that is no list, means the kernel's own tags.",
+      "description": "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; with none, as with a value that is no list, only a suggestion block asks for work.",
       "type": [
         "array",
         "null"
@@ -639,8 +639,7 @@
           "description": "When the standup note is drafted; also the start of its window when no standup_window is set.",
           "type": [
             "integer",
-            "string",
-            "null"
+            "string"
           ]
         },
         "standup_window": {
@@ -1503,13 +1502,6 @@
       "description": "The daily standup note, its cron and its Inbox row: on unless the pack says false.",
       "type": "boolean"
     },
-    "standup_hour": {
-      "description": "The older spelling of hours.standup, read when hours names no standup time.",
-      "type": [
-        "integer",
-        "string"
-      ]
-    },
     "stores": {
       "description": "The data stores a slot's baseline remembers, as the provider's snapshot lists them.",
       "type": "array",
@@ -1554,7 +1546,7 @@
       "type": "object",
       "properties": {
         "attach": {
-          "description": "A Test Run results post attaches the failed rows' screenshots and videos only.",
+          "description": "A test report's results post attaches the failed rows' screenshots and videos only.",
           "type": "string",
           "enum": [
             "failed"
@@ -1634,7 +1626,7 @@
           "type": "integer"
         },
         "test_run_posts": {
-          "description": "A Test Run report needs a Test kickoff and the human's go.",
+          "description": "A test report needs a test kickoff and the human's go.",
           "type": "string",
           "enum": [
             "kickoff"
@@ -1694,14 +1686,13 @@
           ]
         },
         "kind": {
-          "description": "How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name for it), the pack's command, tickets kept in files (local), or the issues of the pack's forge (github-issues).",
+          "description": "How the tracker is reached: Hermes's connector, Jira's REST API (jira), the pack's command, tickets kept in files (local), or the issues of the pack's forge (github-issues).",
           "type": [
             "string",
             "null"
           ],
           "enum": [
             "connector",
-            "rest",
             "jira",
             "command",
             "local",

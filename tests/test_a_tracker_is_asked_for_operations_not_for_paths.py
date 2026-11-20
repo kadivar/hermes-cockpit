@@ -31,25 +31,24 @@ def _pack_with(tmp_path, pack_file, **changes) -> str:
     return str(folder / "pack.yaml")
 
 
-def test_the_kind_picks_the_implementation_and_rest_is_jira_by_another_name():
+def test_the_kind_picks_the_implementation():
     assert trackers.kind_of({}) == "connector" and trackers.kind_of({"command": ["bin/tracker"]}) == "command"
-    assert trackers.kind_of({"kind": "rest"}) == trackers.kind_of({"kind": "jira"}) == "jira"
-    assert trackers.implementation("rest") is trackers.implementation("jira") is JiraTracker
+    assert trackers.kind_of({"kind": "jira"}) == "jira" and trackers.implementation("jira") is JiraTracker
     assert (
         trackers.implementation("connector") is ConnectorTracker
         and trackers.implementation("command") is CommandTracker
     )
     assert trackers.implementation("local") is LocalTracker
-    with pytest.raises(PackError, match="tracker.kind is one of connector, rest, jira, command, local"):
+    with pytest.raises(PackError, match="tracker.kind is one of connector, jira, command, local"):
         trackers.implementation("spreadsheet")
     assert (
         set(trackers.NAMES) == set(packs.TRACKER_KINDS)
         and tuple(LocalTracker({}).moves) == packs.TRACKER_LOCAL_STATUSES
     )
     assert tuple(base.BROWSE_FIELDS) == packs.TRACKER_PAGE_FIELDS
-    made = trackers.make({"kind": "rest", "url": "https://tracker.example.test"}, dry_run=True)
+    made = trackers.make({"kind": "jira", "url": "https://tracker.example.test"}, dry_run=True)
     assert type(made) is JiraTracker and made.dry_run and made.kind == "jira"
-    assert tracker.tracker_kind({"kind": "jira"}) == "rest" and tracker.tracker_kind({"kind": "local"}) == "local"
+    assert tracker.tracker_kind({"kind": "jira"}) == "jira" and tracker.tracker_kind({"kind": "local"}) == "local"
     # the older module still hands out every name code imported from it
     assert (
         tracker.JiraTracker is JiraTracker

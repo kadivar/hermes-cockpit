@@ -124,9 +124,9 @@ def test_a_row_covered_by_a_row_that_did_not_pass_is_still_open():
     from cockpitlib.test_flow import unfinished
 
     rows = [
-        {"n": "1", "result": "❌ Fail", "evidence": "evidences/1.png"},
+        {"n": "1", "result": "❌ Fail", "evidence": "evidence/1.png"},
         {"n": "2", "result": "Not run (covered by row 1)", "evidence": ""},
-        {"n": "3", "result": "✅ Pass", "evidence": "evidences/3.png"},
+        {"n": "3", "result": "✅ Pass", "evidence": "evidence/3.png"},
         {"n": "4", "result": "Not run", "note": "covered by row 3", "evidence": ""},
     ]
     assert unfinished(rows) == ["2·open"]

@@ -300,7 +300,7 @@ def _probe(pack, ticket: str, kind: str, payload: dict) -> list:
 
 
 def _attach_failed(pack, ticket: str, kind: str, payload: dict, created_by: str = "") -> None:
-    """Under the pack's `testflow.attach: failed`, a Test Run results post attaches the failed rows' screenshots and videos
+    """Under the pack's `testflow.attach: failed`, a test report's results post attaches the failed rows' screenshots and videos
     and nothing else: the author reads the failures, not every pass. A lane's own --attach outside that set is refused; the
     human's extra files ride along after them."""
     if kind != "jira-comment" or str(((pack or {}).get("testflow") or {}).get("attach") or "") != "failed":
@@ -314,7 +314,7 @@ def _attach_failed(pack, ticket: str, kind: str, payload: dict, created_by: str 
     stray = [item for item in given if item not in wanted]
     if stray and created_by and created_by != "human":
         raise CockpitError(
-            f"--attach {stray[0]}: a Test Run post attaches only the failed rows' screenshots and videos "
+            f"--attach {stray[0]}: a test report attaches only the failed rows' screenshots and videos "
             "(testflow.attach: failed); the outbox adds them from the run's results"
         )
     payload["attach"] = wanted + stray

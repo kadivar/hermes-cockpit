@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""QA evidence as the page reads it: each ticket's test runs (qa/<ticket>/<testflow.run_dir>, and legacy test_run_NNN),
+"""QA evidence as the page reads it: each ticket's test runs (qa/<ticket>/<testflow.run_dir>),
 the results table of a run, its evidence files, the review files and the test plan. Read-only."""
 
 import base64
@@ -191,7 +191,7 @@ def parse_results(path: str) -> dict:
 
 
 def _bound_pack():
-    """The bound pack, or None when it does not load: the page then shows the legacy test_run_* folders, as it always did."""
+    """The bound pack, or None when it does not load: the page then reads the run folders by the kernel's own pattern."""
     try:
         from .plugin_api import _pack
 
@@ -201,9 +201,9 @@ def _bound_pack():
 
 
 def _runs_of(folder: str, pack=None) -> list:
-    from .test_flow import shown_runs
+    from .test_flow import run_folders
 
-    return shown_runs(pack if pack is not None else _bound_pack(), folder)
+    return run_folders(pack if pack is not None else _bound_pack(), folder)
 
 
 def _counts(result) -> dict:

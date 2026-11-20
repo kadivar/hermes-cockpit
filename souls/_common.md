@@ -26,6 +26,6 @@ Your browser is Hermes's built-in one: `browser_exec` runs Python with its helpe
 
 Sign in: `new_tab` to the login page, type the email with `fill_input`, then `browser_vault` (`list`, then `fill` with the handle; `enter_code` for an automatic 2FA step), and confirm in the page who is signed in before the first step. Never type a password or a code yourself, and never ask for one.
 
-A screenshot is `capture_screenshot()` in your session: copy the file it prints into the run's `evidences/`.
+A screenshot is `capture_screenshot()` in your session: copy the file it prints into the run's `{{EVIDENCE}}/`.
 
 The external browser (Chrome on its DevTools port, driven by Chrome MCP) belongs only to a test kickoff the human started with it: its card says `browser: external`. Every other card, a tester card inside another flow and every supervisor card included, uses the built-in browser only; the fence refuses Chrome MCP there.

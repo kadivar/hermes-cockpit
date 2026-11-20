@@ -51,7 +51,7 @@ Every `cockpit` command. A wrong argument prints the reason, the usage and an ex
 | [`test`](#test) | `cockpit test plan TASK-100 plan.md \| test fail TASK-100 3 'what broke' \| test run-dir TASK-100` |
 | [`flow`](#flow) | `cockpit flow decompose TASK-100 breakdown.json \| flow reopen TASK-100 'what changed'` |
 | [`pace`](#pace) | `cockpit pace --json [--days 0,1,2,3,4] [--start HH:MM] [--end HH:MM] [--peak] [--fresh]` |
-| [`record`](#record) | `cockpit record start --session tester-1-TASK-100 --out hermes/qa/TASK-100/test_run_001/evidences/videos/s3-save-button-repro.mp4 --record-id 'order 4711' --on-screen 'the saved order, form open' [--max-seconds 180] [--url-contains /orders] \| record stop --session tester-1-TASK-100 \| record status` |
+| [`record`](#record) | `cockpit record start --session tester-1-TASK-100 --out hermes/qa/TASK-100/run-1/evidence/videos/s3-save-button-repro.mp4 --record-id 'order 4711' --on-screen 'the saved order, form open' [--max-seconds 180] [--url-contains /orders] \| record stop --session tester-1-TASK-100 \| record status` |
 
 ## fence-check
 
@@ -359,7 +359,7 @@ Example:
 cockpit watch-base
 ```
 
-Options: `--file`. It takes no argument. Older name, still accepted: `watch-rc`.
+Options: `--file`. It takes no argument.
 
 ## bumps
 
@@ -467,7 +467,7 @@ Example:
 cockpit workspace-watch
 ```
 
-It takes no argument. Older name, still accepted: `state-commit`.
+It takes no argument.
 
 ## export
 
@@ -602,7 +602,7 @@ cockpit record start|stop|status: one reproduction video of a failed scenario on
 Example:
 
 ```
-cockpit record start --session tester-1-TASK-100 --out hermes/qa/TASK-100/test_run_001/evidences/videos/s3-save-button-repro.mp4 --record-id 'order 4711' --on-screen 'the saved order, form open' [--max-seconds 180] [--url-contains /orders]
+cockpit record start --session tester-1-TASK-100 --out hermes/qa/TASK-100/run-1/evidence/videos/s3-save-button-repro.mp4 --record-id 'order 4711' --on-screen 'the saved order, form open' [--max-seconds 180] [--url-contains /orders]
 record stop --session tester-1-TASK-100
 record status
 ```

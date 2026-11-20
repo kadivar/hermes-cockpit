@@ -288,9 +288,6 @@ def cli_md() -> str:
         verb = name[: -len("_USAGE")].lower().replace("_", "-")
         if name.endswith("_USAGE") and verb in cli.COMMANDS and isinstance(getattr(cli, name), str):
             usages[verb] = getattr(cli, name)
-    aliases = {}
-    for old, new in sorted(cli.VERB_ALIASES.items()):
-        aliases.setdefault(new, []).append(old)
     out = [
         _header("kernel/cockpitlib/cli.py (COMMANDS, EXAMPLES, FLAGS and each command's docstring)"),
         "# Command line\n",
@@ -320,8 +317,6 @@ def cli_md() -> str:
             facts.append("It checks its own options (the usage above lists them).")
         if row["zero_args"]:
             facts.append("It takes no argument.")
-        if name in aliases:
-            facts.append("Older name, still accepted: " + ", ".join(f"`{old}`" for old in aliases[name]) + ".")
         if facts:
             out.append(" ".join(facts) + "\n")
     return "\n".join(out)

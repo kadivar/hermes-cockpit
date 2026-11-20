@@ -59,7 +59,7 @@ def test_intake_finish_writes_the_proposal_and_blocks_for_go(env, pack_file, mon
     write_ticket(1, "")
     with pytest.raises(CockpitError, match="no decision"):
         require_decision(ticket)
-    blocked = client.post("/kickoff", json={"ticket": ticket, "mode": "worker"})
+    blocked = client.post("/kickoff", json={"ticket": ticket, "mode": "rework"})
     assert blocked.status_code == 409 and "waiting for go" in blocked.text
     assert client.post("/answer", json={"id": card, "text": "go"}).status_code == 200
     plan = show(ticket)

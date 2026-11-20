@@ -96,12 +96,14 @@ def _seed(pack) -> dict:
     endorsed = create(pack, two, "push-branch", "c", "ship the second", {"repo": repo, "branch": "main"})
     endorse(endorsed["id"], "low", "fine **as is**", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
     folder = os.path.join(qa(), one)
-    run = os.path.join(folder, "test_run_001")
-    os.makedirs(os.path.join(run, "evidences"), exist_ok=True)
-    open(os.path.join(run, "test-results.md"), "w", encoding="utf-8").write(RESULTS)
-    open(os.path.join(run, "evidences", "one.png"), "wb").write(b"\x89PNG\r\n\x1a\n")
-    open(os.path.join(run, "evidences", "long.webm"), "wb").write(b"\0" * (3 << 20))  # over the test's sparse limit
-    open(os.path.join(folder, "test-scenarios.md"), "w", encoding="utf-8").write(
+    from cockpitlib import test_flow
+
+    run, kept = test_flow.next_run_dir(pack, folder), test_flow.evidence_dir(pack)  # by the pack's own names
+    os.makedirs(os.path.join(run, kept), exist_ok=True)
+    open(os.path.join(run, "test-results.md"), "w", encoding="utf-8").write(RESULTS.replace("evidences/", kept + "/"))
+    open(os.path.join(run, kept, "one.png"), "wb").write(b"\x89PNG\r\n\x1a\n")
+    open(os.path.join(run, kept, "long.webm"), "wb").write(b"\0" * (3 << 20))  # over the test's sparse limit
+    open(os.path.join(folder, test_flow.plan_file(pack)), "w", encoding="utf-8").write(
         "# Plan\n\n## Brief\n\nthe box\n\n1. box\n"
     )
     record = {
