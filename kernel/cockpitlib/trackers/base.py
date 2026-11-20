@@ -65,7 +65,7 @@ class Unsupported(CockpitError):
 def needs(intent_type: str, payload: dict) -> list:
     """The capabilities an intent of that type (its stored name) and payload needs of the tracker it is published to."""
     payload = payload or {}
-    if intent_type == "jira-comment":
+    if intent_type == "tracker-comment":
         return [
             COMMENT,
             *([ATTACHMENTS] if payload.get("attach") else []),
@@ -75,7 +75,7 @@ def needs(intent_type: str, payload: dict) -> list:
                 else []
             ),
         ]
-    if intent_type == "jira-create":
+    if intent_type == "tracker-create":
         return [
             CREATE,
             *([COMPONENT] if payload.get("component") else []),
@@ -83,7 +83,7 @@ def needs(intent_type: str, payload: dict) -> list:
             *([ASSIGNEE] if payload.get("assignee") else []),
             *([TRANSITION] if payload.get("transition") else []),
         ]
-    if intent_type == "jira-transition":
+    if intent_type == "tracker-transition":
         return [TRANSITION, *([ASSIGNEE] if payload.get("assignee") else [])]
     return []
 

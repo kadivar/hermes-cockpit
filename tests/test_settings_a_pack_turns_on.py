@@ -192,7 +192,7 @@ def test_a_second_instruction_for_an_intent_goes_onto_the_card_that_already_carr
     assert any("say what changed" in line for line in _comments(pack["board"], first))
     assert refusals.unresolved(pack) == []
     # a refusal at create has no intent: a card as before
-    refusals.record(ticket, "jira-comment", "", "tester-2", "no table")
+    refusals.record(ticket, "tracker-comment", "", "tester-2", "no table")
     key = refusals.unresolved(pack)[0]["key"]
     made = _client().post("/refusal-send-back", json={"key": key}).json()["card_id"]
     assert made != first and _status(pack["board"], made) in ("ready", "todo")
@@ -575,7 +575,7 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
         create(
             pack,
             ticket,
-            "jira-comment",
+            "tracker-comment",
             "t_1",
             "results",
             {"body_file": str(body), "probe_title": "Test Run", "attach": [rel("1-login.png")]},
@@ -584,7 +584,7 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
     made = create(
         pack,
         ticket,
-        "jira-comment",
+        "tracker-comment",
         "t_1",
         "results",
         {"body_file": str(body), "probe_title": "Test Run"},
@@ -595,7 +595,7 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
     kept = create(
         pack,
         ticket,
-        "jira-comment",
+        "tracker-comment",
         "t_1",
         "init",
         {"body_file": str(init), "probe_title": "Test Run", "attach": [rel("1-login.png")]},
@@ -606,7 +606,7 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
     human = create(
         pack,
         ticket,
-        "jira-comment",
+        "tracker-comment",
         "",
         "results",
         {"body_file": str(body), "probe_title": "Test Run", "attach": [rel("1-login.png")]},
@@ -639,7 +639,7 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
     before = create(
         plain,
         ticket,
-        "jira-comment",
+        "tracker-comment",
         "t_1",
         "results",
         {"body_file": str(body), "probe_title": "Test Run", "attach": [rel("3-print.mov"), rel("1-login.png")]},
@@ -910,7 +910,7 @@ def test_the_page_gets_lane_written_markdown_rendered_beside_the_text(env, pack_
     row = next(item for item in client.get("/list").json()["rows"] if item["id"] == plain["id"])
     assert row["hold_html"] == {} and row["returned_html"] == {} and row["endorsed_html"] == {}
     # a refusal's reason
-    refusals.record(ticket, "jira-comment", "", "tester-2", "no `Summary` table")
+    refusals.record(ticket, "tracker-comment", "", "tester-2", "no `Summary` table")
     shown = refusals.unresolved(pack)[0]
     assert shown["reason"] == "no `Summary` table" and "<code>Summary</code>" in shown["reason_html"]
     # a plugin row's brief and what it said

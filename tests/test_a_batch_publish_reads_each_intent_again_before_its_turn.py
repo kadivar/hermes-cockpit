@@ -19,7 +19,7 @@ def _two_moves(pack, jira, number: int) -> tuple:
     jira.issue(ticket)
     made = []
     for to in ("In Progress", "In Review"):
-        row = create(pack, ticket, "jira-transition", "c", f"move to {to}", {"issue": ticket, "to": to})
+        row = create(pack, ticket, "tracker-transition", "c", f"move to {to}", {"issue": ticket, "to": to})
         made.append(endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large"))
     return ticket, made[0], made[1]
 

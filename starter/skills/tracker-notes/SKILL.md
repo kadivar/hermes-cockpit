@@ -37,7 +37,7 @@ Do not attach a file you have not opened. Do not attach from outside the workspa
 ## 3. The intent
 
 ```sh
-cockpit outbox new TASK-100 jira-comment --card <card id> --summary "post the test results of run 1" --issue TASK-100 --body-file note.md --attach evidences/3-no-rows.png
+cockpit outbox new TASK-100 tracker-comment --card <card id> --summary "post the test results of run 1" --issue TASK-100 --body-file note.md --attach evidences/3-no-rows.png
 ```
 
 - `--body-file` is the comment. `--issue` names the ticket when it is not the card's own.

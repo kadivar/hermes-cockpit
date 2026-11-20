@@ -312,8 +312,8 @@ def test_the_brief_names_what_leaves_for_each_kind_of_intent():
         == "a comment on api#4 as a reply in a review thread, resolving it"
     )
     assert _what("pr-edit", {}, target="api#4") == "PR metadata on api#4"
-    assert _what("jira-create", {"summary": "Flaky export"}) == "a new tracker ticket: Flaky export"
-    assert _what("jira-transition", {"to": "In Review"}, ticket="ACME-5") == "tracker issue ACME-5 → In Review"
+    assert _what("tracker-create", {"summary": "Flaky export"}) == "a new tracker ticket: Flaky export"
+    assert _what("tracker-transition", {"to": "In Review"}, ticket="ACME-5") == "tracker issue ACME-5 → In Review"
     assert _what("ci-rerun", {"repo": "api", "run_id": 77}) == "a rerun of CI run 77 on api (flaky verdict)"
     assert _what("infra-note", {}, target="the CI workflow") == "the CI workflow"
     pushed = _what(
@@ -403,12 +403,14 @@ def test_an_enriched_intent_renders_a_tracker_document_and_keeps_its_receipt_lin
     notes = tmp_path / "001-notes.md"
     notes.write_text("# Notes\n", encoding="utf-8")
     receipts = tmp_path / "_published.log"
-    receipts.write_text("POSTED ACME-5/001-jira-comment ok\nPOSTED ACME-5/002-jira-comment ok\n", encoding="utf-8")
+    receipts.write_text(
+        "POSTED ACME-5/001-tracker-comment ok\nPOSTED ACME-5/002-tracker-comment ok\n", encoding="utf-8"
+    )
     monkeypatch.setattr(paths, "receipt_log", lambda: str(receipts))
     row = {
-        "id": "ACME-5/001-jira-comment",
+        "id": "ACME-5/001-tracker-comment",
         "ticket": "ACME-5",
-        "type": "jira-comment",
+        "type": "tracker-comment",
         "status": "pending",
         "summary": "Report the run",
         "payload": {"issue": "ACME-5"},
@@ -422,7 +424,7 @@ def test_an_enriched_intent_renders_a_tracker_document_and_keeps_its_receipt_lin
     )
     assert out["file_contents"]["gone"].startswith("(unreadable: ") and out["file_truncated"] == []
     assert (
-        out["log"] == ["POSTED ACME-5/001-jira-comment ok"]
+        out["log"] == ["POSTED ACME-5/001-tracker-comment ok"]
         and out["outgoing"] == "body_file"
         and out["ci_override_allowed"] is False
     )

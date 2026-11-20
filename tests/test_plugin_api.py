@@ -605,7 +605,12 @@ def test_a_plugin_starts_and_follows_cards_through_cockpits_policy(env, pack_fil
     assert plugin_api.answer(started["card_id"], f"carry on, {pack['name']}")["ok"]
     assert [c["status"] for c in plugin_api.board_cards(ticket)] == ["ready"]
     intent = plugin_api.outbox_create(
-        ticket, "jira-comment", started["card_id"], f"summary {pack['name']}", {"body": "done"}, created_by="worker-1"
+        ticket,
+        "tracker-comment",
+        started["card_id"],
+        f"summary {pack['name']}",
+        {"body": "done"},
+        created_by="worker-1",
     )
     assert intent["ticket"] == ticket and intent["created_by"] == "worker-1"
 
@@ -820,8 +825,8 @@ def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_beha
         and thread["blocked_at"]
         and thread["comments"][-1]["body"].startswith("## Report")
     )
-    first = create(pack, ticket, "jira-comment", started["card_id"], "a note", {"body": "x"})
-    second = create(pack, ticket, "jira-comment", started["card_id"], "another", {"body": "y"})
+    first = create(pack, ticket, "tracker-comment", started["card_id"], "a note", {"body": "x"})
+    second = create(pack, ticket, "tracker-comment", started["card_id"], "another", {"body": "y"})
     for row in (first, second):
         hold(row["id"], "the pushed range has commits by someone@x: confirm they belong", waits="human")
     listed = plugin_api.held_intents([ticket])

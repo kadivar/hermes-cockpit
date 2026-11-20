@@ -30,7 +30,7 @@ grooming:
   - ticket
 bump_sequence:
   stages:
-    - {name: ticket, intent: jira-create}
+    - {name: ticket, intent: tracker-create}
     - {name: retarget, intent: pr-edit, field: [base, title_append]}
     - {name: push, intent: push-branch}
     - {name: approve, intent: pr-review-submit, event: APPROVE}

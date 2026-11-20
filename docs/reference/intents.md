@@ -14,16 +14,14 @@ An intent is one outward act, written as a file in the outbox. A lane writes it 
 | `pr-patch-apply` | `--repo`, `--number`, `--branch`, `--threads-file` | `--publish-as`, `--sha`, `--base`, `--waits-for` |  | `--repo api --number 12 --branch work/TASK-1 --threads-file plan.json` |
 | `pr-comment` | `--repo`, `--number` | `--body`, `--body-file`, `--in-reply-to`, `--thread`, `--react`, `--resolve`, `--after`, `--sha`, `--waits-for` |  | `--repo api --number 12 --in-reply-to 4001 --thread PRRT_1 --body-file reply.md --resolve` |
 | `pr-review-submit` | `--repo`, `--number`, `--sha` | `--event`, `--body`, `--body-file`, `--threads-file`, `--review-id`, `--patch-comments`, `--review-body-update`, `--after`, `--waits-for` |  | `--repo api --number 12 --sha <reviewed head> --threads-file review.json --body-file summary.md` |
-| `jira-comment` |  | `--issue`, `--body`, `--body-file`, `--comment-id`, `--comment-from`, `--probe-title`, `--attach`, `--run`, `--waits-for` | `--body`, `--body-file` | `--issue TASK-1 --body-file run.md --attach evidence/row-1.mp4` |
-| `jira-create` | `--summary` | `--project`, `--issue-type`, `--body`, `--body-file`, `--labels`, `--component`, `--sprint`, `--assignee`, `--transition`, `--waits-for` |  | `--summary 'Bump the parser' --labels deps --transition 'In Progress'` |
-| `jira-transition` | `--to` | `--issue`, `--issue-from`, `--assignee`, `--after`, `--waits-for` |  | `--issue TASK-1 --to 'In Review'` |
+| `tracker-comment` |  | `--issue`, `--body`, `--body-file`, `--comment-id`, `--comment-from`, `--probe-title`, `--attach`, `--run`, `--waits-for` | `--body`, `--body-file` | `--issue TASK-1 --body-file run.md --attach evidence/row-1.mp4` |
+| `tracker-create` | `--summary` | `--project`, `--issue-type`, `--body`, `--body-file`, `--labels`, `--component`, `--sprint`, `--assignee`, `--transition`, `--waits-for` |  | `--summary 'Bump the parser' --labels deps --transition 'In Progress'` |
+| `tracker-transition` | `--to` | `--issue`, `--issue-from`, `--assignee`, `--after`, `--waits-for` |  | `--issue TASK-1 --to 'In Review'` |
 | `infra-note` |  | `--repo`, `--body`, `--body-file`, `--branch`, `--patch-file`, `--number`, `--waits-for` |  | `--body-file note.md` |
 | `ci-rerun` | `--repo`, `--run-id` | `--workflow`, `--sha`, `--waits-for` |  | `--repo api --run-id 42` |
 | `ticket-done` |  | `--repo`, `--number`, `--merged-at`, `--url`, `--numbers`, `--waits-for` |  |  |
 
 Never published by cockpit (the human acts and acknowledges): `infra-note`, `ticket-done`. Pushes (a verify command runs on their range): `push-branch`, `pr-patch-apply`.
-
-A type is also accepted under another name, wherever a type is named (the command line, `skills.yaml`, `outbox.auto`): `tracker-comment` for `jira-comment`, `tracker-create` for `jira-create`, `tracker-transition` for `jira-transition`. The intent is stored, and shown, under the name in the table.
 
 ## Payload fields
 

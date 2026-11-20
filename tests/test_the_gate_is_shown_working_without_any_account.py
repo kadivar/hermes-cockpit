@@ -97,7 +97,7 @@ def test_the_demo_leaves_a_bound_workspace_as_it_was_and_keep_leaves_the_sandbox
     assert [row["body"] for row in ticket["comments"]] == ["The pull request is open: one file, as asked."]
     assert sorted(
         name for name in os.listdir(base / "ws" / "hermes" / "outbox" / "DEMO-1") if name.endswith(".json")
-    ) == ["001-push-branch.json", "002-open-pr.json", "003-jira-comment.json"]
+    ) == ["001-push-branch.json", "002-open-pr.json", "003-tracker-comment.json"]
 
 
 def test_the_verb_takes_gate_and_its_two_switches_and_nothing_else(capsys):

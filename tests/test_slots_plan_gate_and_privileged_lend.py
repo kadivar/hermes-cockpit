@@ -314,7 +314,7 @@ def test_a_test_run_report_needs_a_test_kickoff_and_the_humans_go_when_the_pack_
     )
     monkeypatch.setenv("COCKPIT_PACK", pack_path)
     pack = load(pack_path)
-    intent = {"type": "jira-comment", "ticket": ticket, "payload": {"body": "## Test Run\n\nTested and Ok"}}
+    intent = {"type": "tracker-comment", "ticket": ticket, "payload": {"body": "## Test Run\n\nTested and Ok"}}
     monkeypatch.setattr("cockpitlib.outbox._body_text", lambda payload: payload.get("body") or "")
     assert "belongs to a Test kickoff" in post_problems(pack, intent)[0]
     assert (
@@ -641,7 +641,7 @@ def test_a_demo_login_without_a_password_stores_nothing_and_a_refusal_goes_back_
     monkeypatch.setattr("cockpitlib.slots.provider_for", lambda *a, **k: Provider())
     assert _client().post("/demo-login", json={"ticket": "T-1", "user": "u"}).status_code == 409
     ticket = f"{pack['jira_project']}-63"
-    refusals.record(ticket, "jira-comment", "", "tester-2", "no table")
+    refusals.record(ticket, "tracker-comment", "", "tester-2", "no table")
     key = refusals.unresolved(pack)[0]["key"]
     answer = _client().post("/refusal-send-back", json={"key": key}).json()
     made = next(item for item in board_cards(pack["board"]) if item["id"] == answer["card_id"])

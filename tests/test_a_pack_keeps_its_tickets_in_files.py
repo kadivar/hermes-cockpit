@@ -55,7 +55,7 @@ def test_tracker_intents_are_published_to_the_local_tracker_and_read_back(env, p
 
     receipt = execute(
         ready(
-            "jira-create",
+            "tracker-create",
             {
                 "summary": f"A ticket of {pack['name']}",
                 "body": "What is wrong.",
@@ -87,7 +87,7 @@ def test_tracker_intents_are_published_to_the_local_tracker_and_read_back(env, p
     note.write_text("Run for the first build: Not Ok, see row-1.png\n", encoding="utf-8")
     first = execute(
         ready(
-            "jira-comment",
+            "tracker-comment",
             {"issue": ticket, "body_file": str(note), "attach": [str(evidence)], "probe_title": "Run for"},
         ),
         pack=pack,
@@ -95,26 +95,26 @@ def test_tracker_intents_are_published_to_the_local_tracker_and_read_back(env, p
     assert first["ok"] and first["output"] == f"posted on {ticket} (comment 1, read back) · attached row-1.png", first
     assert [(row["name"], row["size"]) for row in made.attachments(ticket)] == [("row-1.png", 7)]
     twin = execute(
-        ready("jira-comment", {"issue": ticket, "body_file": str(note), "probe_title": "Run for"}), pack=pack
+        ready("tracker-comment", {"issue": ticket, "body_file": str(note), "probe_title": "Run for"}), pack=pack
     )
     assert not twin["ok"] and "already has a comment starting with 'Run for' (id 1)" in twin["error"]
     note.write_text("Run for the second build: Ok\n", encoding="utf-8")
-    again = execute(ready("jira-comment", {"issue": ticket, "body_file": str(note), "comment_id": "1"}), pack=pack)
+    again = execute(ready("tracker-comment", {"issue": ticket, "body_file": str(note), "comment_id": "1"}), pack=pack)
     assert again["ok"] and again["output"] == f"updated on {ticket} (comment 1, read back)"
     assert [row["text"] for row in made.comments(ticket)] == ["Run for the second build: Ok"] and made.find_comment(
         ticket, "run for"
     ) == "1"
     assert made.find_comment(ticket, "Nothing like it") == ""
-    gone = execute(ready("jira-comment", {"issue": ticket, "body": "x", "comment_id": "9"}), pack=pack)
+    gone = execute(ready("tracker-comment", {"issue": ticket, "body": "x", "comment_id": "9"}), pack=pack)
     assert not gone["ok"] and f"{ticket} has no comment 9" in gone["error"]
-    moved = execute(ready("jira-transition", {"issue": ticket, "to": "Done", "assignee": "ann"}), pack=pack)
+    moved = execute(ready("tracker-transition", {"issue": ticket, "to": "Done", "assignee": "ann"}), pack=pack)
     assert (
         moved["ok"]
         and moved["output"] == "Done → Done (status now Done); assigned ann"
         and made.status(ticket) == "Done"
     )
     assert json.load(open(os.path.join(made.root(), f"{ticket}.json"), encoding="utf-8"))["assignee"] == "ann"
-    dry = execute(ready("jira-transition", {"issue": ticket, "to": "To Do"}), pack=pack, dry_run=True)
+    dry = execute(ready("tracker-transition", {"issue": ticket, "to": "To Do"}), pack=pack, dry_run=True)
     assert dry["ok"] and dry["output"] == f"would move {ticket} → To Do" and made.status(ticket) == "Done"
     assert dry["actions"] == [
         {"method": "transition", "path": f"local tracker {ticket}", "body": {"to": "To Do", "through": []}}

@@ -367,13 +367,6 @@ def intents_md() -> str:
         + ", ".join(f"`{name}`" for name in intents.PUSHES)
         + ".\n"
     )
-    if intents.ALIASES:
-        out.append(
-            "A type is also accepted under another name, wherever a type is named (the command line, `skills.yaml`, "
-            "`outbox.auto`): "
-            + ", ".join(f"`{other}` for `{kind}`" for other, kind in intents.ALIASES.items())
-            + ". The intent is stored, and shown, under the name in the table.\n"
-        )
     out.append("## Payload fields\n")
     shapes = {
         "text": "a text",

@@ -19,9 +19,9 @@ TYPES = [
     "pr-patch-apply",
     "pr-comment",
     "pr-review-submit",
-    "jira-comment",
-    "jira-create",
-    "jira-transition",
+    "tracker-comment",
+    "tracker-create",
+    "tracker-transition",
     "infra-note",
     "ci-rerun",
     "ticket-done",
@@ -36,18 +36,15 @@ ORDER = {
             "pr-patch-apply",
             "pr-comment",
             "pr-review-submit",
-            "jira-create",
-            "jira-comment",
-            "jira-transition",
+            "tracker-create",
+            "tracker-comment",
+            "tracker-transition",
             "ci-rerun",
             "infra-note",
             "ticket-done",
         ]
     )
 }
-# Other names a type is accepted under, wherever a type comes in from outside (the command line, a pack, a plugin).
-# The type itself, in memory and in every file name, id and `type` field written, is the one named on the right.
-ALIASES = {"tracker-comment": "jira-comment", "tracker-create": "jira-create", "tracker-transition": "jira-transition"}
 MANUAL_TYPES = ("infra-note", "ticket-done")
 PUSHES = ("push-branch", "pr-patch-apply")
 OPEN_STATUSES = ("pending", "endorsed", "held", "returned", "posted")
@@ -166,17 +163,17 @@ SCHEMAS = {
         ("event", "body", "body_file", "threads_file", "review_id", "patch_comments", "review_body_update", "after"),
         (),
     ),
-    "jira-comment": (
+    "tracker-comment": (
         (),
         ("issue", "body", "body_file", "comment_id", "comment_from", "probe_title", "attach", "run"),
         ("body", "body_file"),
     ),
-    "jira-create": (
+    "tracker-create": (
         ("summary",),
         ("project", "issue_type", "body", "body_file", "labels", "component", "sprint", "assignee", "transition"),
         (),
     ),
-    "jira-transition": (("to",), ("issue", "issue_from", "assignee", "after"), ()),
+    "tracker-transition": (("to",), ("issue", "issue_from", "assignee", "after"), ()),
     # with repo, branch and patch_file the note is a change the human applies (cockpitlib.infra_note)
     "infra-note": ((), ("repo", "body", "body_file", "branch", "patch_file", "number"), ()),
     "ci-rerun": (("repo", "run_id"), ("workflow", "sha"), ()),
@@ -189,9 +186,9 @@ EXAMPLES = {
     "pr-patch-apply": "--repo api --number 12 --branch work/TASK-1 --threads-file plan.json",
     "pr-comment": "--repo api --number 12 --in-reply-to 4001 --thread PRRT_1 --body-file reply.md --resolve",
     "pr-review-submit": "--repo api --number 12 --sha <reviewed head> --threads-file review.json --body-file summary.md",
-    "jira-comment": "--issue TASK-1 --body-file run.md --attach evidence/row-1.mp4",
-    "jira-create": "--summary 'Bump the parser' --labels deps --transition 'In Progress'",
-    "jira-transition": "--issue TASK-1 --to 'In Review'",
+    "tracker-comment": "--issue TASK-1 --body-file run.md --attach evidence/row-1.mp4",
+    "tracker-create": "--summary 'Bump the parser' --labels deps --transition 'In Progress'",
+    "tracker-transition": "--issue TASK-1 --to 'In Review'",
     "infra-note": "--body-file note.md",
     "ci-rerun": "--repo api --run-id 42",
     "ticket-done": "",
@@ -199,11 +196,6 @@ EXAMPLES = {
 ID_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+/[0-9]{3}-[a-z-]+$")
 TICKET_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$")
 FILE_KEYS = ("body_file", "threads_file", "patch_file", "patch_comments", "review_body_update")
-
-
-def canonical(kind):
-    """The type a name stands for: itself, or the type an accepted other name maps to. What is no name is left as it is."""
-    return ALIASES.get(kind, kind) if isinstance(kind, str) else kind
 
 
 def is_intent_file(name: str) -> bool:
@@ -417,7 +409,6 @@ def ticket_folder(root: str, ticket: str, pack=None) -> str:
 
 def check_payload(kind: str, payload) -> dict:
     """The payload this type takes, in its shapes. A missing or misshapen field is refused with an example."""
-    kind = canonical(kind)
     if kind not in SCHEMAS:
         raise CockpitError(f"unknown type {kind}")
     required, optional, one_of = SCHEMAS[kind]

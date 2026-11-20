@@ -822,29 +822,29 @@ def test_the_window_collects_bumps_tests_created_tickets_and_the_small_acts(env,
         {
             "BUMPS-2026W42": [
                 _intent("pr-edit", {"repo": "api", "number": 7, "url": pull}),
-                _intent("jira-transition", {"to": "In Review"}),
+                _intent("tracker-transition", {"to": "In Review"}),
                 _intent("pr-comment", {"repo": "api", "number": 7}),
             ],
             "ACME-1": [
                 _intent(
-                    "jira-comment", {"comment_id": "10"}, {"url": "https://tracker.example.test/browse/ACME-1?c=10"}
+                    "tracker-comment", {"comment_id": "10"}, {"url": "https://tracker.example.test/browse/ACME-1?c=10"}
                 ),
                 _intent(
-                    "jira-create",
+                    "tracker-create",
                     {"summary": "Follow-up for the export"},
                     {"url": "https://tracker.example.test/browse/ACME-9"},
                 ),
                 _intent(
                     "pr-comment", {"repo": "web", "number": 3, "url": "https://forge.example.test/acme/web/pull/3"}
                 ),
-                _intent("jira-transition", {"to": "In Review"}),
+                _intent("tracker-transition", {"to": "In Review"}),
                 _intent("ci-rerun"),
                 _intent("ticket-done"),
                 _intent("pr-edit", at=DAY - 5),
                 _intent("pr-edit", status="queued"),
                 {"status": "published", "type": "pr-edit", "created_at": "last tuesday"},
             ],
-            "ACME-2": [_intent("jira-comment", {"body": "a note"})],
+            "ACME-2": [_intent("tracker-comment", {"body": "a note"})],
         },
     )
     _legacy_run("ACME-1")
@@ -857,7 +857,7 @@ def test_the_window_collects_bumps_tests_created_tickets_and_the_small_acts(env,
     acts = standup_note.collect(DAY, DAY + 3600, _pack())
     assert [(act["what"], act["url"]) for act in acts["BUMPS-2026W42"]["bumps"]] == [
         ("api#7", pull),
-        ("jira-transition", ""),
+        ("tracker-transition", ""),
         ("api#7 merged", pull),
     ]
     assert list(acts["BUMPS-2026W42"]) == ["bumps"]  # a batch's PR comment is no line of its own

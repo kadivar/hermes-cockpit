@@ -126,7 +126,7 @@ def test_the_morning_digest_is_one_screen_of_local_records(env, pack_file, monke
     place_card(pack["board"], f"{ticket}: blocked {pack['name']}", "worker-1", "blocked")
     put_card(pack["board"], f"{ticket}: review {pack['name']}", "reviewer", "review")
     create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "branch": "main"})
-    create(pack, ticket, "jira-comment", "c", "note", {"body": f"tracker {pack['name']}"})
+    create(pack, ticket, "tracker-comment", "c", "note", {"body": f"tracker {pack['name']}"})
     create(
         pack, ticket, "open-pr", "c", "open", {"repo": repo, "branch": f"work/{ticket}", "number": 4, "title": ticket}
     )
@@ -147,7 +147,7 @@ def test_the_morning_digest_is_one_screen_of_local_records(env, pack_file, monke
     assert other_repo not in text
     assert perf_sync(pack) == "perf"
     record = json.load(open(os.path.join(platform_dir(), "perf.json"), encoding="utf-8"))
-    assert any(row["type"] == "jira-comment" for row in record["tracker"])
+    assert any(row["type"] == "tracker-comment" for row in record["tracker"])
     assert any(row["repo"] == repo and row["number"] == 4 for row in record["pull_requests"])
     assert any(row["sha"] == f"sha-{pack['name']}" and row["repo"] == repo for row in record["approvals"])
     assert all(row["repo"] != other_repo for row in record["pull_requests"] + record["approvals"])

@@ -426,7 +426,7 @@ def _pr_review_submit(pack, intent, forge, dry_run):
 
 
 def _comment_source(intent) -> str:
-    """The comment an earlier jira-comment intent made, which this one updates."""
+    """The comment an earlier tracker-comment intent made, which this one updates."""
     from .intents import load
 
     payload = intent["payload"]
@@ -445,7 +445,7 @@ def _comment_source(intent) -> str:
     return str(made)
 
 
-def _jira_comment(pack, intent, forge, dry_run, tracker):
+def _tracker_comment(pack, intent, forge, dry_run, tracker):
     from .test_flow import post_problems
 
     problems = post_problems(pack, intent)
@@ -464,7 +464,7 @@ def _jira_comment(pack, intent, forge, dry_run, tracker):
     return url, out
 
 
-def _jira_create(pack, intent, forge, dry_run, tracker):
+def _tracker_create(pack, intent, forge, dry_run, tracker):
     steps = {}
     url, out, made = tracker.create(intent, steps)
     for key, value in made.items():
@@ -497,7 +497,7 @@ def _routes(tracker) -> bool:
     return has(tracker, base.TRANSITION_THROUGH)
 
 
-def _jira_transition(pack, intent, forge, dry_run, tracker):
+def _tracker_transition(pack, intent, forge, dry_run, tracker):
     issue = _issue_of(intent)
     out = ""
     if _routes(tracker) and not dry_run and tracker.reachable(issue, intent["payload"]["to"])[0] is None:
@@ -506,7 +506,7 @@ def _jira_transition(pack, intent, forge, dry_run, tracker):
         first = [
             row
             for row in all_intents(intent["ticket"])
-            if row["type"] == "jira-transition"
+            if row["type"] == "tracker-transition"
             and row["id"] != intent["id"]
             and row["status"] == "endorsed"
             and (row.get("payload") or {}).get("issue") == issue
@@ -544,7 +544,11 @@ FORGE = {
     "pr-review-submit": _pr_review_submit,
     "ci-rerun": _ci_rerun,
 }
-TRACKER = {"jira-comment": _jira_comment, "jira-create": _jira_create, "jira-transition": _jira_transition}
+TRACKER = {
+    "tracker-comment": _tracker_comment,
+    "tracker-create": _tracker_create,
+    "tracker-transition": _tracker_transition,
+}
 
 
 def _first(intent, by_id) -> dict:
@@ -645,7 +649,7 @@ def execute(
             save(first)
         if not earlier.get("ok"):
             return earlier
-    if intent["type"] == "jira-comment" and intent["payload"].get("comment_from"):
+    if intent["type"] == "tracker-comment" and intent["payload"].get("comment_from"):
         from .intents import load
 
         source = (by_id or {}).get(intent["payload"]["comment_from"]) or load(intent["payload"]["comment_from"])

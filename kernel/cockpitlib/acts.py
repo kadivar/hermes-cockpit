@@ -727,7 +727,7 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
         from .kanban import mark_card
 
         mark_card(pack["board"], card, run_card=run_card)  # the browser choice follows this run card only
-    intent = create(pack, ticket, "jira-comment", card, "tracker", {"body": "test kickoff started"})
+    intent = create(pack, ticket, "tracker-comment", card, "tracker", {"body": "test kickoff started"})
     return {"card": card, "intent": intent["id"], "blocked": True}
 
 
@@ -818,7 +818,7 @@ def attach_evidence(pack, ticket: str) -> list:
             if link not in links:
                 links.append(link)
     for intent in all_intents(ticket):
-        if intent.get("type") != "jira-comment":
+        if intent.get("type") != "tracker-comment":
             continue
         payload = dict(intent.get("payload") or {})
         hits = find_local_refs(str(payload.get("body") or ""), pack)

@@ -298,13 +298,10 @@ class Demo:
         return self._intent(kind)
 
     def _intent(self, kind: str) -> str:
-        from .intents import canonical
         from .paths import DEFAULT_RECORDS
 
         folder = os.path.join(self.env["COCKPIT_WORKSPACE"], DEFAULT_RECORDS, "outbox", TICKET)
-        name = sorted(item for item in os.listdir(folder) if item.endswith(f"-{canonical(kind)}.json"))[-1][
-            : -len(".json")
-        ]  # a record keeps the type's first name
+        name = sorted(item for item in os.listdir(folder) if item.endswith(f"-{kind}.json"))[-1][: -len(".json")]
         return f"{TICKET}/{name}"
 
 

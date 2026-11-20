@@ -9,7 +9,7 @@ import re
 
 BODY_LIMIT = 2_000_000
 FILE_LIMIT = 40_000
-OUTGOING = ("pr-comment", "pr-review-submit", "jira-comment", "jira-create", "pr-edit", "pr-patch-apply")
+OUTGOING = ("pr-comment", "pr-review-submit", "tracker-comment", "tracker-create", "pr-edit", "pr-patch-apply")
 PUSHES = ("push-branch", "pr-patch-apply")
 
 
@@ -121,11 +121,11 @@ def brief_fields(row: dict, pack=None) -> list:
         )
     elif kind == "pr-edit":
         what = f"PR metadata on {target}"
-    elif kind == "jira-comment":
+    elif kind == "tracker-comment":
         what = f"a comment on the tracker issue {payload.get('issue') or row.get('ticket')}"
-    elif kind == "jira-create":
+    elif kind == "tracker-create":
         what = f"a new tracker ticket: {payload.get('summary') or ''}"
-    elif kind == "jira-transition":
+    elif kind == "tracker-transition":
         what = f"tracker issue {payload.get('issue') or row.get('ticket')} → {payload.get('transition') or payload.get('to') or payload.get('status') or ''}"
     elif kind == "ci-rerun":
         what = f"a rerun of CI run {payload.get('run_id') or ''} on {payload.get('repo')} (flaky verdict)"

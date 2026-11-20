@@ -231,7 +231,7 @@ def test_the_live_page_streams_cards_jobs_and_lane_logs(env, pack_file, monkeypa
     writes = BoardWrites(pack["board"])
     writes.comment(card, "worker-1", f"progress on `{pack['name']}`")
     writes.flush()
-    create(pack, ticket, "jira-comment", card, "note", {"body": f"tracker {pack['name']}"})
+    create(pack, ticket, "tracker-comment", card, "note", {"body": f"tracker {pack['name']}"})
     client = _client()
     shown = client.get(f"/card?id={card}").json()
     assert (
@@ -302,7 +302,7 @@ def test_a_ticket_shows_its_tracker_title_brief_plan_trail_and_activity(env, pac
     place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
     init(ticket, f"# Plan\n\n## Brief\n\nissue in {pack['name']} · fix the writer\n\n## Steps\n\n1. write", "go")
     append(ticket, "Delivered", "done **well**")
-    intent = create(pack, ticket, "jira-comment", "c", "note", {"body": "x"})
+    intent = create(pack, ticket, "tracker-comment", "c", "note", {"body": "x"})
     endorse(intent["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     hold(intent["id"], f"wait for {pack['name']}")
     client = _client()
@@ -363,7 +363,7 @@ def test_activity_reads_every_recorded_step_and_survives_a_broken_board(env, pac
     ticket = f"{pack['jira_project']}-64"
     assert ticket_activity({"board": "no-such-board"}, ticket) == []
     assert _stamp("not a time") == "" and _stamp(0) == "1970-01-01T00:00:00Z"
-    row = create(pack, ticket, "jira-comment", "c", "note", {"body": "x"})
+    row = create(pack, ticket, "tracker-comment", "c", "note", {"body": "x"})
     row.update(
         returned={"time": "2026-10-23T01:00:00Z", "by": "human", "instruction": f"again {pack['name']}"},
         human={"time": "2026-10-23T02:00:00Z", "decision": "drop", "note": "n"},

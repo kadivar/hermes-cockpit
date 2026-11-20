@@ -526,7 +526,7 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
     shot = env["workspace"] / pack["records_dir"] / "qa" / ticket / "s.png"
     shot.parent.mkdir(parents=True, exist_ok=True)
     shot.write_bytes(b"s")
-    filed = create(pack, ticket, "jira-comment", "c", "x", {"body_file": str(note), "attach": [str(shot)]})
+    filed = create(pack, ticket, "tracker-comment", "c", "x", {"body_file": str(note), "attach": [str(shot)]})
     stale = create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 5, "sha": "d" * 40})
     folder = os.path.join(qa(), ticket, "pr")
     os.makedirs(folder, exist_ok=True)
@@ -574,8 +574,8 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
 
 
 AUTO_TYPES = {
-    "acme": ["push-branch", "open-pr", "pr-comment", "jira-transition", "pr-review-submit"],
-    "bravo": ["push-branch", "pr-edit", "jira-transition", "pr-review-submit"],
+    "acme": ["push-branch", "open-pr", "pr-comment", "tracker-transition", "pr-review-submit"],
+    "bravo": ["push-branch", "pr-edit", "tracker-transition", "pr-review-submit"],
 }
 
 
@@ -629,7 +629,7 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
     move = create(
         pack,
         ticket,
-        "jira-transition",
+        "tracker-transition",
         started["card_id"],
         "start",
         {"issue": ticket, "to": "In Progress", "assignee": "me"},
@@ -743,9 +743,9 @@ def test_a_sequence_offers_and_publishes_one_stage_at_a_time(env, pack_file, mon
             "pr-edit",
             "c",
             "x",
-            {"repo": repo, "number": 5, "add_labels": ["x"], "waits_for": f"{ticket}/099-jira-create"},
+            {"repo": repo, "number": 5, "add_labels": ["x"], "waits_for": f"{ticket}/099-tracker-create"},
         )
-    made = ready("jira-create", {"summary": f"bump {pack['name']}"})
+    made = ready("tracker-create", {"summary": f"bump {pack['name']}"})
     retarget = ready(
         "pr-edit",
         {"repo": repo, "number": 5, "title_append": "[{key}]", "issue_from": made["id"], "waits_for": made["id"]},
@@ -757,7 +757,7 @@ def test_a_sequence_offers_and_publishes_one_stage_at_a_time(env, pack_file, mon
     assert [row["id"] for row in digest()] == [made["id"]]  # only the first stage is offered
     with pytest.raises(
         CockpitError,
-        match=re.escape(f"waits for {made['id']} (jira-create), which is endorsed: publish that stage first"),
+        match=re.escape(f"waits for {made['id']} (tracker-create), which is endorsed: publish that stage first"),
     ):
         execute(load_intent(retarget["id"]), pack=pack)
     assert execute(load_intent(made["id"]), pack=pack)["ok"]
@@ -883,8 +883,8 @@ def test_a_bump_batch_keeps_the_packs_stage_order_and_its_barrier(env, pack_file
     def payload_for(stage, number):
         pr = {"repo": repo, "number": number}
         return {
-            "jira-create": {"summary": f"bump {number}"},
-            "jira-transition": {"to": "In Review", "issue": ticket},
+            "tracker-create": {"summary": f"bump {number}"},
+            "tracker-transition": {"to": "In Review", "issue": ticket},
             "push-branch": {"repo": repo, "branch": f"bump/{number}", "sha": "a" * 40},
             "pr-review-submit": {**pr, "sha": "a" * 40, "event": stage["event"] or "COMMENT"},
             "pr-edit": {**pr, stage["fields"][0]: values[stage["fields"][0]]} if stage["fields"] else pr,

@@ -105,14 +105,16 @@ def test_an_intent_takes_typed_flags_and_keeps_its_own_copy_of_each_draft(env, p
     )
     assert "--body-file absent.md: no such file" in capsys.readouterr().err
     assert (
-        main([*base, "jira-comment", "--card", "t_1", "--summary", "x", "--body", "ok", "--attach", "/etc/hosts"]) == 1
+        main([*base, "tracker-comment", "--card", "t_1", "--summary", "x", "--body", "ok", "--attach", "/etc/hosts"])
+        == 1
     )
     assert "an attachment lives under the workspace" in capsys.readouterr().err
     evidence = env["workspace"] / pack["records_dir"] / "qa" / ticket / "row-1.png"
     evidence.parent.mkdir(parents=True, exist_ok=True)
     evidence.write_bytes(b"png")
     assert (
-        main([*base, "jira-comment", "--card", "t_1", "--summary", "x", "--body", "ok", "--attach", str(evidence)]) == 0
+        main([*base, "tracker-comment", "--card", "t_1", "--summary", "x", "--body", "ok", "--attach", str(evidence)])
+        == 0
     )
     attached = load_intent(capsys.readouterr().out.splitlines()[0])["payload"]
     assert attached["attach"] == [f"{pack['records_dir']}/qa/{ticket}/row-1.png"] and attached["issue"] == ticket
@@ -857,7 +859,7 @@ def test_the_tracker_gets_comments_issues_and_moves_and_each_is_read_back(env, p
         ),
         encoding="utf-8",
     )
-    first = ready("jira-comment", {"body_file": str(doc), "attach": [str(evidence)], "probe_title": "Run for"})
+    first = ready("tracker-comment", {"body_file": str(doc), "attach": [str(evidence)], "probe_title": "Run for"})
     receipt = execute(first, pack=pack)
     assert receipt["ok"], receipt
     issue = jira.issues[ticket]
@@ -875,26 +877,26 @@ def test_the_tracker_gets_comments_issues_and_moves_and_each_is_read_back(env, p
     # The results post updates the comment the first one made, after publishing it first when it was still waiting.
     note = env["workspace"] / "note.md"
     note.write_text(f"h3. Results for {pack['name']}\n", encoding="utf-8")
-    pending_first = ready("jira-comment", {"body": f"draft {pack['name']}"})
+    pending_first = ready("tracker-comment", {"body": f"draft {pack['name']}"})
     follow = ready(
-        "jira-comment", {"body_file": str(note), "comment_from": pending_first["id"], "attach": [str(evidence)]}
+        "tracker-comment", {"body_file": str(note), "comment_from": pending_first["id"], "attach": [str(evidence)]}
     )
     assert execute(follow, pack=pack)["ok"]
     made_by_first = load_intent(pending_first["id"])["receipt_steps"]["comment"]["value"]
     assert issue["comments"][made_by_first]["body"] == f"h3. Results for {pack['name']}\n\nAttachments: [^row-1.png]\n"
     assert len([row for row in jira.requests if row["path"].endswith("/attachments") and row["method"] == "POST"]) == 1
     # A second post under the same heading would be a duplicate: it is refused, naming the comment to update.
-    twin = ready("jira-comment", {"body_file": str(doc), "probe_title": "Run for"})
+    twin = ready("tracker-comment", {"body_file": str(doc), "probe_title": "Run for"})
     refused = execute(twin, pack=pack)
     assert not refused["ok"] and f"--comment-id {comment['id']}" in refused["error"]
     jira.flatten = True
-    flat = ready("jira-comment", {"body_file": str(doc)})
+    flat = ready("tracker-comment", {"body_file": str(doc)})
     assert "flattened" in execute(flat, pack=pack)["error"]
     jira.flatten = False
     # An issue: the component the project allows, the active sprint, the human as assignee; a field the tracker dropped is set again.
     jira.drop_on_create = {"components"}
     made = ready(
-        "jira-create",
+        "tracker-create",
         {
             "summary": f"bump {pack['name']}",
             "component": jira.components[1].lower(),
@@ -918,7 +920,7 @@ def test_the_tracker_gets_comments_issues_and_moves_and_each_is_read_back(env, p
         and "set again after create: components" in receipt["output"]
     )
     jira.drop_on_create = {"components", "assignee"}
-    stubborn = ready("jira-create", {"summary": "stubborn", "component": "Core", "assignee": "me"})
+    stubborn = ready("tracker-create", {"summary": "stubborn", "component": "Core", "assignee": "me"})
     original = jira.handle
 
     def ignores_put(method, path, body, raw):
@@ -930,25 +932,26 @@ def test_the_tracker_gets_comments_issues_and_moves_and_each_is_read_back(env, p
     assert "still empty" in execute(stubborn, pack=pack)["error"]
     monkeypatch.setattr(jira, "handle", original)
     assert (
-        "is not one of" in execute(ready("jira-create", {"summary": "x", "component": "Nowhere"}), pack=pack)["error"]
+        "is not one of"
+        in execute(ready("tracker-create", {"summary": "x", "component": "Nowhere"}), pack=pack)["error"]
     )
     # A move the workflow cannot make yet waits for the endorsed move that gets there; then both go, in order.
-    to_progress = ready("jira-transition", {"issue": ticket, "to": "In Progress"})
-    to_review = ready("jira-transition", {"issue": ticket, "to": "In Review", "assignee": "me"})
+    to_progress = ready("tracker-transition", {"issue": ticket, "to": "In Progress"})
+    to_review = ready("tracker-transition", {"issue": ticket, "to": "In Review", "assignee": "me"})
     assert to_review["payload"]["after"] == to_progress["id"]
     receipt = execute(to_review, pack=pack)
     assert (
         receipt["ok"] and issue["status"] == "In Review" and issue["fields"]["assignee"] == {"accountId": jira.account}
     )
     assert load_intent(to_progress["id"])["status"] == "published"
-    lost = ready("jira-transition", {"issue": ticket, "to": "Backlog"})
+    lost = ready("tracker-transition", {"issue": ticket, "to": "Backlog"})
     assert "no transition means 'Backlog' from 'In Review'" in execute(lost, pack=pack)["error"]
     jira.issue(f"{ticket}9", status="In Progress")
-    vague = ready("jira-transition", {"issue": f"{ticket}9", "to": "a"})
+    vague = ready("tracker-transition", {"issue": f"{ticket}9", "to": "a"})
     assert "is ambiguous" in execute(vague, pack=pack)["error"]
     for name in pack["tracker"]["auth_env"]:
         monkeypatch.delenv(name)
-    absent = ready("jira-comment", {"body": "late"})
+    absent = ready("tracker-comment", {"body": "late"})
     assert f"not in this shell ({', '.join(pack['tracker']['auth_env'])})" in execute(absent, pack=pack)["error"]
     assert _other(pack)["jira_project"] not in json.dumps(jira.requests)
 
@@ -987,7 +990,7 @@ def test_a_pack_may_send_tracker_writes_to_its_own_command(env, pack_file, monke
     assert pack["tracker"]["command"] == [str(copied / "bin" / "tickets")]
     ticket = f"{pack['jira_project']}-1110"
     made = endorse(
-        create(pack, ticket, "jira-create", "c", "t", {"summary": f"via {name}"})["id"],
+        create(pack, ticket, "tracker-create", "c", "t", {"summary": f"via {name}"})["id"],
         "low",
         "",
         "gatekeeper",
@@ -1000,7 +1003,7 @@ def test_a_pack_may_send_tracker_writes_to_its_own_command(env, pack_file, monke
     line = seen.read_text(encoding="utf-8").splitlines()[0]
     assert line.startswith("create ") and json.loads(line.split(" ", 1)[1])["payload"]["summary"] == f"via {name}"
     note = endorse(
-        create(pack, ticket, "jira-comment", "c", "t", {"body": "hi"})["id"],
+        create(pack, ticket, "tracker-comment", "c", "t", {"body": "hi"})["id"],
         "low",
         "",
         "gatekeeper",
@@ -1009,7 +1012,7 @@ def test_a_pack_may_send_tracker_writes_to_its_own_command(env, pack_file, monke
     )
     assert execute(note, pack=pack)["ok"] and load_intent(note["id"])["receipt_steps"]["comment"]["value"] == "55"
     move = endorse(
-        create(pack, ticket, "jira-transition", "c", "t", {"to": "Done"})["id"],
+        create(pack, ticket, "tracker-transition", "c", "t", {"to": "Done"})["id"],
         "low",
         "",
         "gatekeeper",
@@ -1060,7 +1063,7 @@ def test_a_test_results_comment_leaves_only_when_the_rows_agree_with_its_banner(
 
     def post(text):
         return endorse(
-            create(pack, ticket, "jira-comment", "c", "results", {"body": text})["id"],
+            create(pack, ticket, "tracker-comment", "c", "results", {"body": text})["id"],
             "low",
             "",
             "gatekeeper",
@@ -1081,7 +1084,9 @@ def test_a_test_results_comment_leaves_only_when_the_rows_agree_with_its_banner(
     assert "the post says 'Tested and Ok' but the rows call for 'Tested and Not Ok'" in wrong["error"]
     assert "In progress" in execute(post("In progress, then Tested and Not Ok"), pack=pack)["error"]
     assert execute(post(f"Tested and Not Ok\n\n{pack['name']}: row 2 failed"), pack=pack)["ok"]
-    assert post_problems(pack, {"type": "jira-comment", "ticket": ticket, "payload": {"body": "a plain comment"}}) == []
+    assert (
+        post_problems(pack, {"type": "tracker-comment", "ticket": ticket, "payload": {"body": "a plain comment"}}) == []
+    )
     assert post_problems(pack, {"type": "pr-comment", "ticket": ticket, "payload": {"body": "Tested and Ok"}}) == []
 
 
@@ -1292,9 +1297,9 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
         )
     )["ok"]  # the bound pack, when none is given
     # A comment that updates another follows that one's fate.
-    source = create(pack, ticket, "jira-comment", "c", "init", {"body": f"init {pack['name']}"})
+    source = create(pack, ticket, "tracker-comment", "c", "init", {"body": f"init {pack['name']}"})
     follow = endorse(
-        create(pack, ticket, "jira-comment", "c", "post", {"body": "post", "comment_from": source["id"]})["id"],
+        create(pack, ticket, "tracker-comment", "c", "post", {"body": "post", "comment_from": source["id"]})["id"],
         "low",
         "",
         "gatekeeper",
@@ -1304,12 +1309,12 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
     assert "publish or drop it first" in publish.execute(follow, pack=pack)["error"]
     drop(source["id"])
     assert publish.execute(load_intent(follow["id"]), pack=pack)["ok"]
-    silent = create(pack, ticket, "jira-comment", "c", "init", {"body": "init"})
+    silent = create(pack, ticket, "tracker-comment", "c", "init", {"body": "init"})
     silent = endorse(silent["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     silent["status"] = "published"
     save(silent)
     later = endorse(
-        create(pack, ticket, "jira-comment", "c", "post", {"body": "post", "comment_from": silent["id"]})["id"],
+        create(pack, ticket, "tracker-comment", "c", "post", {"body": "post", "comment_from": silent["id"]})["id"],
         "low",
         "",
         "gatekeeper",
@@ -1318,7 +1323,7 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
     )
     assert "recorded no comment id" in publish.execute(later, pack=pack)["error"]
     failing = endorse(
-        create(pack, ticket, "jira-comment", "c", "init", {"body": "init"})["id"],
+        create(pack, ticket, "tracker-comment", "c", "init", {"body": "init"})["id"],
         "low",
         "",
         "gatekeeper",
@@ -1326,7 +1331,7 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
         "fixture-large",
     )
     after_failing = endorse(
-        create(pack, ticket, "jira-comment", "c", "post", {"body": "post", "comment_from": failing["id"]})["id"],
+        create(pack, ticket, "tracker-comment", "c", "post", {"body": "post", "comment_from": failing["id"]})["id"],
         "low",
         "",
         "gatekeeper",
@@ -1338,7 +1343,7 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
     jira.fail = {}
     # A move by the issue an earlier create makes.
     made = endorse(
-        create(pack, ticket, "jira-create", "c", "c", {"summary": "made"})["id"],
+        create(pack, ticket, "tracker-create", "c", "c", {"summary": "made"})["id"],
         "low",
         "",
         "gatekeeper",
@@ -1346,7 +1351,7 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
         "fixture-large",
     )
     moved = endorse(
-        create(pack, ticket, "jira-transition", "c", "m", {"to": "In Progress", "issue_from": made["id"]})["id"],
+        create(pack, ticket, "tracker-transition", "c", "m", {"to": "In Progress", "issue_from": made["id"]})["id"],
         "low",
         "",
         "gatekeeper",
@@ -1359,14 +1364,14 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
     )
     key = load_intent(made["id"])["receipt_steps"]["key"]["value"]
     unmade = endorse(
-        create(pack, ticket, "jira-create", "c", "c", {"summary": "later"})["id"],
+        create(pack, ticket, "tracker-create", "c", "c", {"summary": "later"})["id"],
         "low",
         "",
         "gatekeeper",
         "fixture-a",
         "fixture-large",
     )
-    early = create(pack, ticket, "jira-transition", "c", "m", {"to": "In Progress", "issue_from": unmade["id"]})
+    early = create(pack, ticket, "tracker-transition", "c", "m", {"to": "In Progress", "issue_from": unmade["id"]})
     early["payload"]["after"] = ""
     early = endorse(early["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     early["payload"]["after"] = ""
@@ -1374,7 +1379,7 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
     assert jira.issues[key]["status"] == "In Progress"
     jira.issue(f"{ticket}8")
     first = endorse(
-        create(pack, ticket, "jira-transition", "c", "m", {"issue": f"{ticket}8", "to": "In Progress"})["id"],
+        create(pack, ticket, "tracker-transition", "c", "m", {"issue": f"{ticket}8", "to": "In Progress"})["id"],
         "low",
         "",
         "gatekeeper",
@@ -1382,7 +1387,7 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
         "fixture-large",
     )
     second = endorse(
-        create(pack, ticket, "jira-transition", "c", "m", {"issue": f"{ticket}8", "to": "In Review"})["id"],
+        create(pack, ticket, "tracker-transition", "c", "m", {"issue": f"{ticket}8", "to": "In Review"})["id"],
         "low",
         "",
         "gatekeeper",
@@ -1446,23 +1451,23 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
     repo = pack["repos"]["repos"][0]["name"]
     ticket = f"{pack['jira_project']}-1113"
     push = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": "main"})
-    comment = create(pack, ticket, "jira-comment", "c", "n", {"body": "x"})
+    comment = create(pack, ticket, "tracker-comment", "c", "n", {"body": "x"})
     refusals = (
         ("pr-edit", {"repo": repo, "number": 1, "title": "a", "title_append": "b"}, "pick one"),
-        ("jira-comment", {"body": "x", "issue": f"{ticket}9", "comment_from": comment["id"]}, "on the same issue"),
-        ("jira-comment", {"body": "x", "comment_from": push["id"]}, "on the same issue"),
-        ("jira-transition", {"to": "Done", "issue_from": comment["id"]}, "names the jira-create intent"),
-        ("jira-transition", {"to": "Done", "after": comment["id"]}, "names the review, push, create or move"),
+        ("tracker-comment", {"body": "x", "issue": f"{ticket}9", "comment_from": comment["id"]}, "on the same issue"),
+        ("tracker-comment", {"body": "x", "comment_from": push["id"]}, "on the same issue"),
+        ("tracker-transition", {"to": "Done", "issue_from": comment["id"]}, "names the tracker-create intent"),
+        ("tracker-transition", {"to": "Done", "after": comment["id"]}, "names the review, push, create or move"),
         (
             "pr-comment",
             {"repo": repo, "number": 1, "body": "x", "after": comment["id"]},
             "names a push intent with a sha",
         ),
-        ("jira-comment", {"body": "x", "attach": ["absent.png"]}, "absent.png: no such file"),
+        ("tracker-comment", {"body": "x", "attach": ["absent.png"]}, "absent.png: no such file"),
         (
-            "jira-comment",
-            {"body": "x", "comment_from": f"{ticket}/098-jira-comment"},
-            f"no intent {ticket}/098-jira-comment",
+            "tracker-comment",
+            {"body": "x", "comment_from": f"{ticket}/098-tracker-comment"},
+            f"no intent {ticket}/098-tracker-comment",
         ),
     )
     for kind, payload, message in refusals:
@@ -1470,8 +1475,8 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
             create(pack, ticket, kind, "c", "x", payload)
     if pack["tracker"].get("summary_max"):
         with pytest.raises(CockpitError, match=f"this tracker takes {pack['tracker']['summary_max']}"):
-            create(pack, ticket, "jira-create", "c", "x", {"summary": "s" * (pack["tracker"]["summary_max"] + 1)})
-    updates = create(pack, ticket, "jira-comment", "c", "x", {"body": "x", "comment_id": "5", "probe_title": "Run"})
+            create(pack, ticket, "tracker-create", "c", "x", {"summary": "s" * (pack["tracker"]["summary_max"] + 1)})
+    updates = create(pack, ticket, "tracker-comment", "c", "x", {"body": "x", "comment_id": "5", "probe_title": "Run"})
     assert "probe_title" not in updates["payload"]
     fake_gh.commit(repo, "work/later", name="later.txt")
     pushed = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": "work/later"})
@@ -1515,7 +1520,7 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
     shared = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": "work/shared"})
     assert amend(shared["id"], pack=pack)["status"] == "held"
     # Verify names what is missing or broken in the intent's own files.
-    broken = create(pack, ticket, "jira-comment", "c", "x", {"body": "x"})
+    broken = create(pack, ticket, "tracker-comment", "c", "x", {"body": "x"})
     broken["payload"].update(attach=["gone.png"], rebase_only=True, content_changed=True)
     save(broken)
     assert {"missing gone.png", "rebase mixed with content"} <= set(verify(broken["id"], pack=pack))

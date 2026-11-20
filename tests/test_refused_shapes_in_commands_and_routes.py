@@ -410,7 +410,7 @@ def test_acknowledge_closed_skips_intents_without_a_ticket_and_other_kinds(bare,
 
     intents = [
         {"id": "i1", "ticket": "", "type": "ticket-done", "status": "published", "payload": {}},
-        {"id": "i2", "ticket": "TASK-316", "type": "jira-comment", "status": "published", "payload": {}},
+        {"id": "i2", "ticket": "TASK-316", "type": "tracker-comment", "status": "published", "payload": {}},
         {"id": "i3", "ticket": "TASK-316", "type": "ticket-done", "status": "published", "payload": {}},
     ]
     acked = []
@@ -1476,13 +1476,15 @@ def test_a_push_to_a_protected_branch_stays_with_the_human(bare, monkeypatch):
         raise RuntimeError("no pack")
 
     monkeypatch.setattr(plugin_api, "_pack", unreadable)
-    assert plugin_api._protected_target({"type": "jira-comment", "payload": {}}) is True  # unknown: the human decides
+    assert (
+        plugin_api._protected_target({"type": "tracker-comment", "payload": {}}) is True
+    )  # unknown: the human decides
 
 
 def test_a_held_item_is_sent_back_by_name_and_another_decision_is_refused(bare, monkeypatch):
     from cockpitlib import plugin_api
 
-    held = {"id": "i-1", "status": "held", "type": "jira-comment", "payload": {}}
+    held = {"id": "i-1", "status": "held", "type": "tracker-comment", "payload": {}}
     monkeypatch.setattr("cockpitlib.outbox.load", lambda iid: dict(held))
     sent = []
     monkeypatch.setattr(
@@ -1643,8 +1645,8 @@ def test_an_auto_send_that_is_refused_is_recorded_on_the_intent(bare, monkeypatc
     from cockpitlib.intents import load
     from cockpitlib.outbox import create
 
-    pack = dict(_pack(), outbox={"auto": [{"scope": "release", "types": ["jira-comment"]}]})
-    row = create(pack, "TASK-385", "jira-comment", "c1", "say it", {"body": "Done."})
+    pack = dict(_pack(), outbox={"auto": [{"scope": "release", "types": ["tracker-comment"]}]})
+    row = create(pack, "TASK-385", "tracker-comment", "c1", "say it", {"body": "Done."})
     monkeypatch.setattr("cockpitlib.kanban.card_scope", lambda board, card: "release")
     monkeypatch.setattr(gate, "_auto_refusal", lambda pack, intent: "")
 

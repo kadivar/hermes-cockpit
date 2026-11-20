@@ -463,8 +463,8 @@ def test_a_pack_skill_and_a_cockpit_skill_of_one_name_both_resolve(env, pack_fil
         append(ticket, "tester-1", name)
     text = open(os.path.join(qa(), ticket, "skills", "tester-1.log"), encoding="utf-8").read()
     assert text.splitlines() == [f"skill:{name}" for name in loaded]
-    asks = {"skills": {"intent": {"jira-comment": ["outbox"], "pr-comment": ["test"]}}, "board": pack["board"]}
-    intent = {"type": "jira-comment", "ticket": "TASK-332", "created_by": "tester-1"}
+    asks = {"skills": {"intent": {"tracker-comment": ["outbox"], "pr-comment": ["test"]}}, "board": pack["board"]}
+    intent = {"type": "tracker-comment", "ticket": "TASK-332", "created_by": "tester-1"}
     append("TASK-332", "tester-1", "cockpit:outbox")
     append("TASK-332", "tester-1", "test-extra")
     assert missing(asks, intent) == ["outbox"]

@@ -153,7 +153,7 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     intent = create(pack, "TASK-700", "infra-note", "c", "note", {"body": "a note"})
     with pytest.raises(CockpitError, match="unknown type"):
         create(pack, "TASK-700", "nope", "c", "x", {})
-    jira = create(pack, "TASK-700", "jira-comment", "c", "body", {"body": "hello"})
+    jira = create(pack, "TASK-700", "tracker-comment", "c", "body", {"body": "hello"})
     os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "outbox", "TASK-700")
     from cockpitlib.intents import load as load_intent
     from cockpitlib.intents import save

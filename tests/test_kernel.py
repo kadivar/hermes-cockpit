@@ -143,7 +143,7 @@ def test_kanban_and_refusals(env):
     assert open_cards("acme")["intake"] == 1
     assert open_same("acme", "TASK-100: intake") == "t1"
     assert open_cards("missing") == {}
-    record("TASK-100", "jira-comment", "t1", "tester-1", "local reference")
+    record("TASK-100", "tracker-comment", "t1", "tester-1", "local reference")
     assert not counts("slot-assign")
     assert counts("comment")
 
@@ -151,7 +151,7 @@ def test_kanban_and_refusals(env):
 def test_outbox_publish_and_walk(env):
     pack = load(os.environ["COCKPIT_PACK"])
     with pytest.raises(Exception, match="local reference"):
-        create(pack, "TASK-100", "jira-comment", "c1", "note", {"body": "see qa/TASK-100/a"})
+        create(pack, "TASK-100", "tracker-comment", "c1", "note", {"body": "see qa/TASK-100/a"})
     sha = fake_gh.commit("api", "work/TASK-100")
     intent = create(
         pack, "TASK-100", "push-branch", "c1", "push", {"repo": "api", "branch": "work/TASK-100"}, "worker-1"
@@ -241,7 +241,7 @@ def test_publish_commands_and_chain(env, jira):
     endorse(rerun["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     assert execute(load_intent(rerun["id"]), pack=pack)["ok"]
     assert fake_gh.state()["repos"]["acme/api"]["runs"]["1"]["reruns"] == 1
-    ticket = create(pack, "TASK-300", "jira-create", "c", "ticket", {"summary": "hello"})
+    ticket = create(pack, "TASK-300", "tracker-create", "c", "ticket", {"summary": "hello"})
     endorse(ticket["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     assert execute(load_intent(ticket["id"]), pack=pack)["ok"] and list(jira.issues) == ["TASK-101"]
     done = create(pack, "TASK-300", "ticket-done", "c", "done", {})

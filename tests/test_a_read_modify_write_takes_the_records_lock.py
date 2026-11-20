@@ -191,9 +191,10 @@ def test_a_number_is_taken_by_an_empty_file_no_reader_takes_for_an_intent(bare):
 
 
 def test_a_refused_intent_gives_its_number_back(bare, monkeypatch):
+    from tests.both_packs import PACKS
+
     from cockpitlib import outbox as box
     from cockpitlib.pack import load as load_pack
-    from tests.both_packs import PACKS
 
     pack, real = load_pack(PACKS[0]), box._prepare
     for error in (CockpitError("not this one"), RuntimeError("the probe broke")):

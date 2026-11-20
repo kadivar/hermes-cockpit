@@ -422,14 +422,14 @@ def test_open_ide_finds_the_ticket_of_any_pane_and_says_when_it_has_no_worktree(
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-1601"
     repo = pack["repos"]["repos"][0]["name"]
-    made = create(pack, ticket, "jira-comment", "c", "note", {"body": f"hello {pack['name']}"})
+    made = create(pack, ticket, "tracker-comment", "c", "note", {"body": f"hello {pack['name']}"})
     client = _client()
     bare = client.post("/open-ide", json={"id": made["id"]}).json()
     assert (
         bare["out"] == f"{ticket} has no worktree yet: the IDE opens on it once a lane makes one"
         and bare["worktrees"] == []
     )
-    assert client.post("/open-ide", json={"id": f"{ticket}/099-jira-comment"}).status_code == 404
+    assert client.post("/open-ide", json={"id": f"{ticket}/099-tracker-comment"}).status_code == 404
     monkeypatch.setattr(
         worktree,
         "list_worktrees",
