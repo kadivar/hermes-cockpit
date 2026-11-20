@@ -53,7 +53,7 @@ def _attached(pack, monkeypatch, number=4101):
         return "https://tracker.example.test/browse/1", "sent"
 
     monkeypatch.setitem(publish.TRACKER, "jira-comment", publisher)
-    ticket = f"{pack['jira_project']}-{number}"
+    ticket = f"{pack['tracker']['project']}-{number}"
     folder = f"{pack['records_dir']}/qa/{ticket}"
     shot, video = _file(f"{folder}/row-1.png", b"the screenshot"), _file(f"{folder}/row-1.mp4", b"the video")
     row = _ready(pack, ticket, "jira-comment", {"issue": ticket, "body": "the run", "attach": [shot, video]})
@@ -132,7 +132,7 @@ def test_an_intent_endorsed_before_attachments_were_digested_publishes_as_before
 def test_an_intent_with_no_attachment_keeps_no_attachment_digests(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-4102"
+    ticket = f"{pack['tracker']['project']}-4102"
     row = _ready(pack, ticket, "jira-comment", {"issue": ticket, "body": "inline"})
     assert "attachments" not in row["endorsement"]
     assert changed_attachments(row) == [] and changed_attachments({"payload": {"attach": ["x"]}}) == []
@@ -147,9 +147,9 @@ def _review(pack, env, number=6):
     """A review with a drafted summary, endorsed and posted as a pending review (stage one)."""
     from tests.support import fake_gh
 
-    org, repo = pack["github_org"], pack["repos"]["repos"][0]["name"]
+    org, repo = pack["forge"]["org"], pack["repos"]["repos"][0]["name"]
     full = f"{org}/{repo}"
-    ticket = f"{pack['jira_project']}-4103"
+    ticket = f"{pack['tracker']['project']}-4103"
     head = "9" * 40
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     fake_gh.pull(full, number, f"work/{ticket}", head)
@@ -243,8 +243,8 @@ def test_a_review_with_an_inline_summary_keeps_no_digest_and_is_submitted(env, p
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    org, repo = pack["github_org"], pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-4104"
+    org, repo = pack["forge"]["org"], pack["repos"]["repos"][0]["name"]
+    ticket = f"{pack['tracker']['project']}-4104"
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[f"{org}/{repo}"])
     fake_gh.pull(f"{org}/{repo}", 8, f"work/{ticket}", "7" * 40)
     row = _ready(
@@ -273,7 +273,7 @@ def test_a_relinked_intent_keeps_its_digests_and_is_still_held_to_them(env, pack
         return "https://tracker.example.test/browse/1", "sent"
 
     monkeypatch.setitem(publish.TRACKER, "jira-comment", publisher)
-    ticket = f"{pack['jira_project']}-4105"
+    ticket = f"{pack['tracker']['project']}-4105"
     folder = f"{pack['records_dir']}/qa/{ticket}"
     shot = _file(f"{folder}/row-2.png", b"the screenshot")
     draft = _file("second.md", b"the reviewed words")

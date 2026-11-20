@@ -116,8 +116,8 @@ def test_a_pr_you_asked_changes_on_that_goes_quiet_is_pinged_once_when_the_pack_
     pack = load(path)
     me = pack["forge"]["human_login"]
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
-    ticket = f"{pack['jira_project']}-2101"
+    full = f"{pack['forge']['org']}/{repo}"
+    ticket = f"{pack['tracker']['project']}-2101"
     fake_gh.setup(me=me, repos=[full])
     fake_gh.pull(full, 5, "their-branch", "b" * 40, author="colleague")
     create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 5, "sha": "b" * 40})
@@ -148,7 +148,7 @@ def test_a_rerun_that_fails_after_a_finished_diagnosis_gets_its_own_card_when_th
     pack = load(path)
     plain = load(pack_file)
     monkeypatch.setattr(ci_watch, "_tail", lambda *_a, **_k: "the log")
-    ticket = f"{pack['jira_project']}-2102"
+    ticket = f"{pack['tracker']['project']}-2102"
     repo = pack["repos"]["repos"][0]["name"]
     run = {"id": 71, "name": "tests", "run_attempt": 1, "html_url": "https://forge.test/run/71"}
     first = ci_watch._card(pack, ticket, repo, "c" * 40, "work/x", run, None)
@@ -201,7 +201,7 @@ def test_a_session_on_a_slot_a_lane_holds_is_refused(bare, pack_file, monkeypatc
     monkeypatch.setattr("cockpitlib.slots.data_ready", lambda *_a, **_k: "ready")
     write_owner(1, "lane:worker-1")
     with pytest.raises(CockpitError, match="busy with the pipeline"):
-        session_open(pack, 1, f"{pack['jira_project']}-2103")
+        session_open(pack, 1, f"{pack['tracker']['project']}-2103")
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -225,7 +225,7 @@ def test_a_slot_demo_shows_the_slots_own_apps_with_start_where_the_checkout_exis
     path = _copy_pack(pack_file, tmp_path, change)
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
-    ticket = f"{pack['jira_project']}-2104"
+    ticket = f"{pack['tracker']['project']}-2104"
     os.makedirs(os.path.join(qa(), ticket))
     os.makedirs(os.path.join(wt(), ticket, repo))
     json.dump({"slot": 2}, open(os.path.join(qa(), ticket, "demo.json"), "w"))
@@ -355,9 +355,9 @@ def test_a_failed_branch_head_is_asked_every_pass_for_free_and_a_rerun_by_hand_i
     pack = load(pack_file)
     assert "ci_reread_minutes" not in (pack.get("hours") or {})
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
+    full = f"{pack['forge']['org']}/{repo}"
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
-    ticket = f"{pack['jira_project']}-1477"
+    ticket = f"{pack['tracker']['project']}-1477"
     branch = f"work/{ticket}"
     settle = float((pack.get("hours") or {}).get("ci_settle_minutes") or ci_watch.SETTLE_MINUTES) * 60
 

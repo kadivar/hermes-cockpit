@@ -43,7 +43,7 @@ def test_the_compatibility_module_still_names_the_github_forge_and_its_queries()
         and forge.THREADS
         and forge.GREEN
     )
-    assert isinstance(forges.make({"github_org": "example"}), GitHubForge) and forges.kind_of({}) == "github"
+    assert isinstance(forges.make({"forge": {"org": "example"}}), GitHubForge) and forges.kind_of({}) == "github"
     with pytest.raises(PackError, match="forge.kind is one of"):
         forges.implementation("nowhere")
 
@@ -59,7 +59,7 @@ def test_each_github_operation_is_the_call_it_was():
             "actions/runs?head_sha": {"workflow_runs": [{"id": 9}]},
         }
     )
-    forge = GitHubForge({"github_org": "example", "forge": {"human_login": "dev"}}, runner=runner)
+    forge = GitHubForge({"forge": {"org": "example", "human_login": "dev"}}, runner=runner)
     assert forge.review_requests() == [{"repo": "api", "number": 4, "title": "T"}]
     assert (
         forge.repo_labels("api") == ["Bug"]
@@ -117,7 +117,7 @@ def test_the_diffs_and_the_listing_are_the_commands_they_were(monkeypatch):
         return _Done("diff --git", 0)
 
     monkeypatch.setattr(subprocess, "run", run)
-    forge = GitHubForge({"github_org": "example"})
+    forge = GitHubForge({"forge": {"org": "example"}})
     assert (
         forge.compare_diff("example/api", "a", "b") == "diff --git" and forge.pr_diff("example/api", 7) == "diff --git"
     )

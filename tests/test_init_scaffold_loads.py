@@ -123,7 +123,7 @@ def _tokens() -> list:
     for name in ("forbidden-tokens.txt", "ui-vendor-names.txt"):
         words += [
             line.strip()
-            for line in open(os.path.join(ROOT, "tests", name), encoding="utf-8")
+            for line in open(os.path.join(ROOT, "tests", "guards", name), encoding="utf-8")
             if line.strip() and not line.startswith("#")
         ]
     return words
@@ -253,10 +253,7 @@ def test_the_pack_init_writes_for_a_project_whose_tickets_are_issues_loads_sets_
     pack = load(pack_path())
     check_repos(pack, root())
     check_known_providers(pack, hermes_home())
-    assert (
-        pack["tracker"] == {"kind": "github-issues", "project": project or "GH", "repo": names[0]}
-        and "jira_url" not in pack
-    )
+    assert pack["tracker"] == {"kind": "github-issues", "project": project or "GH", "repo": names[0]}
     written = open(pack_path(), encoding="utf-8").read()
     assert "kind: github-issues" in written and "tracker.example.test" not in written, (
         "no tracker URL is asked for or written"

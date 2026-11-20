@@ -65,7 +65,7 @@ def test_a_fail_row_needs_a_playable_video_before_the_run_card_closes(env, pack_
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-451"
+    ticket = f"{pack['tracker']['project']}-451"
     card = _test_kickoff(pack, ticket, chrome=False)
     run = _run_dir(pack, ticket)
     _results(run, RESULTS.format(ticket=ticket, note3="It shows 9 but it should 10"))
@@ -105,7 +105,7 @@ def test_a_run_without_a_fail_needs_no_video(env, pack_file, monkeypatch):
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-452"
+    ticket = f"{pack['tracker']['project']}-452"
     card = _test_kickoff(pack, ticket, chrome=False)
     _results(_run_dir(pack, ticket), ALL_PASS.format(ticket=ticket))
     _on_card(monkeypatch, pack, card)
@@ -120,7 +120,7 @@ def test_the_video_gate_leaves_a_dev_tester_and_a_supervisor_card_alone(env, pac
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-453"
+    ticket = f"{pack['tracker']['project']}-453"
     _results(_run_dir(pack, ticket), RESULTS.format(ticket=ticket, note3="It shows 9 but it should 10"))
     chain = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready", kind="tester", ticket=ticket, pack=pack)
     release = place_card(
@@ -153,7 +153,7 @@ def test_video_not_possible_closes_only_after_the_human_saw_why(env, pack_file, 
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-454"
+    ticket = f"{pack['tracker']['project']}-454"
     card = _test_kickoff(pack, ticket, chrome=False)
     run = _run_dir(pack, ticket)
     _results(

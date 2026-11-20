@@ -2,7 +2,7 @@
 
 # Pack keys
 
-Every key a pack may set, by file and by block. `*` stands for a name the pack chooses and `[]` for each item of a list. *Notes* says when a key is required, the values or range it takes, an older spelling that is still accepted, and `security` for a key the fence, the gate or the vault reads. *Default* is the value in force when the pack leaves the key out; a blank cell means there is none (the feature is off, or the key is required). `cockpit pack explain <key>` prints the same for one key of the bound pack, with the value in force.
+Every key a pack may set, by file and by block. `*` stands for a name the pack chooses and `[]` for each item of a list. *Notes* says when a key is required, the values or range it takes, and `security` for a key the fence, the gate or the vault reads. *Default* is the value in force when the pack leaves the key out; a blank cell means there is none (the feature is off, or the key is required). `cockpit pack explain <key>` prints the same for one key of the bound pack, with the value in force.
 
 ## pack.yaml
 
@@ -12,9 +12,6 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 |---|---|---|---|---|---|
 | `name` | str | required |  | The pack's name, which `pack check` prints and the pages show. | `example` |
 | `board` | str | required |  | The Hermes kanban board every card of this pack lives on. | `example` |
-| `github_org` | str | required |  | An accepted older spelling of forge.org: the forge organisation the pack's repos live under. | `example-org` |
-| `jira_url` | url | required; security |  | An accepted older spelling of tracker.url: the tracker's base URL, where a ticket's link starts and whose host is a tracker host for the fence. | `https://tracker.example.test` |
-| `jira_project` | str | required |  | An accepted older spelling of tracker.project: the tracker project key new tickets and the bump batch's ticket are made under. | `TASK` |
 | `ticket_pattern` | regex | security | `"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$"` (also when empty or 0) | The shape of a ticket key, never looser than the kernel's own. | `^TASK-[0-9]+$` |
 | `branch_prefix` | str |  | `"work"` (also when empty or 0) | The first part of a ticket's branch: <branch_prefix>/<ticket>. | `work` |
 | `commit_trailer` | str |  |  | A text the pack keeps for its own commit messages; no kernel code reads it. | `[{ticket}]` |
@@ -352,10 +349,10 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 
 | Key | Type | Notes | Default | What it does | Example |
 |---|---|---|---|---|---|
-| `tracker` | map | security |  | The tracker cockpit writes to and how it signs in. | `{"kind": "connector"}` |
+| `tracker` | map | required; security |  | The tracker cockpit writes to and how it signs in. | `{"kind": "connector", "project": "TASK", "url": "https://tracker.example.test"}` |
 | `tracker.kind` | str | one of `connector`, `rest`, `jira`, `command`, `local`, `github-issues`; security | `"connector"`; `"command"` when `tracker.command` is set (also when empty or 0) | How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name for it), the pack's command, tickets kept in files (local), or the issues of the pack's forge (github-issues). | `jira` |
-| `tracker.url` | url | older spelling: `jira_url`; security | the value of `jira_url` (also when empty or 0) | The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack gives it here or as jira_url. | `https://tracker.example.test` |
-| `tracker.project` | str | older spelling: `jira_project` | the value of `jira_project` (also when empty or 0) | The tracker project key new tickets and the bump batch's ticket are made under; a pack gives it here or as jira_project. | `TASK` |
+| `tracker.url` | url | required; security |  | The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence. A tracker whose tickets are pages of the forge needs none. | `https://tracker.example.test` |
+| `tracker.project` | str | required |  | The tracker project key new tickets and the bump batch's ticket are made under. | `TASK` |
 | `tracker.auth_env` | list | security |  | The two environment names that hold the email and the API token of a REST tracker. | `["TRACKER_EMAIL", "TRACKER_AUTH"]` |
 | `tracker.issue_type` | str |  | `"Task"` (also when empty or 0) | The issue type of a ticket an intent creates without naming one. | `Task` |
 | `tracker.command` | argv | security |  | The pack's own tracker command ({pack} filled in), which receives each intent. | `["{pack}/bin/tracker"]` |
@@ -375,12 +372,12 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 
 | Key | Type | Notes | Default | What it does | Example |
 |---|---|---|---|---|---|
-| `forge` | map |  |  | Who the human is on the forge and how reviews and bumps are handled there. | `{"human_login": "example-dev"}` |
+| `forge` | map | required |  | The forge the pack's repos live on: their organisation, who the human is there and how reviews and bumps are handled. | `{"human_login": "example-dev", "org": "example-org"}` |
 | `forge.kind` | str | one of `github`, `local`; security | `"github"` (also when empty or 0) | Which forge the pack publishes to. | `github` |
 | `forge.host` | str | security | `"github.com"` (also when empty or 0) | The forge's own host, for a GitHub Enterprise server: pages, `gh` and the fence use it. | `github.example.test` |
 | `forge.local` | map |  |  | The file-backed forge's own settings, for forge.kind local. | `{"root": "/srv/forge"}` |
 | `forge.local.root` | str | security |  | The folder the local forge keeps its pull requests and bare repositories in; forge/ in the records folder when unset. | `/srv/forge` |
-| `forge.org` | str | older spelling: `github_org` | the value of `github_org` (also when empty or 0) | The forge organisation the pack's repos live under; a pack gives it here or as github_org. | `example-org` |
+| `forge.org` | str | required |  | The forge organisation the pack's repos live under. | `example-org` |
 | `forge.human_login` | str |  | `""` (also when empty or 0) | The human's login on the forge: their PRs and comments are theirs. | `example-dev` |
 | `forge.human_emails` | list | security |  | The human's own author addresses besides the checkout's: a push with commits by them is not foreign. | `["dev@example.test"]` |
 | `forge.bots` | list |  |  | Logins whose comments are a bot's, counted only when they carry a mention tag. | `["example-ci-bot"]` |

@@ -31,7 +31,7 @@ def test_one_gatekeeper_card_sweeps_and_holds_on_the_lanes_come_back(env, pack_f
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-1201"
+    ticket = f"{pack['tracker']['project']}-1201"
     board = pack["board"]
     assert sweep(pack) == "0"
     first = create(pack, ticket, "pr-comment", "c", "note", {"repo": repo, "number": 1, "body": f"note {pack['name']}"})
@@ -41,7 +41,7 @@ def test_one_gatekeeper_card_sweeps_and_holds_on_the_lanes_come_back(env, pack_f
     assert (
         len(cards) == 1
         and cards[0]["assignee"] == "gatekeeper"
-        and cards[0]["ticket"] == f"{pack['jira_project']}-OUTBOX"
+        and cards[0]["ticket"] == f"{pack['tracker']['project']}-OUTBOX"
     )
     assert (
         first["id"] in cards[0]["body"] and second["id"] in cards[0]["body"] and "cockpit:outbox" in cards[0]["skills"]
@@ -162,8 +162,8 @@ def test_the_human_answers_the_digest_by_number(env, pack_file, monkeypatch, cap
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
-    ticket = f"{pack['jira_project']}-1202"
+    full = f"{pack['forge']['org']}/{repo}"
+    ticket = f"{pack['tracker']['project']}-1202"
     with pytest.raises(CockpitError, match="no digest numbering yet"):
         reply(pack, "publish all")
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
@@ -268,8 +268,8 @@ def test_reconcile_records_what_the_forge_already_has_and_ready_prs_are_announce
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
-    ticket = f"{pack['jira_project']}-1203"
+    full = f"{pack['forge']['org']}/{repo}"
+    ticket = f"{pack['tracker']['project']}-1203"
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     branch = f"work/{ticket}"
     sha = fake_gh.commit(repo, branch)
@@ -370,8 +370,8 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
-    ticket = f"{pack['jira_project']}-1204"
+    full = f"{pack['forge']['org']}/{repo}"
+    ticket = f"{pack['tracker']['project']}-1204"
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     row = create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 31})
     assert main(["outbox", "hold", row["id"]]) == 2 and "hold needs --reason" in capsys.readouterr().err
@@ -606,9 +606,9 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
     pack = load(str(copied / "pack.yaml"))
     assert auto_publish(load(pack_file)) == "0"  # the fixtures do not opt in; only this copy does
     repo = pack["repos"]["repos"][0]["name"]
-    full = f"{pack['github_org']}/{repo}"
+    full = f"{pack['forge']['org']}/{repo}"
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
-    ticket = f"{pack['jira_project']}-1301"
+    ticket = f"{pack['tracker']['project']}-1301"
     jira.issue(ticket)
     started = plugin_api.start_card("rework", ticket, policy="release", pack=pack)
     assert card_scope(pack["board"], started["card_id"]) == "release"
@@ -635,10 +635,15 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(
         {"issue": ticket, "to": "In Progress", "assignee": "me"},
         created_by=started["lane"],
     )
-    elsewhere = place_card(pack["board"], f"{pack['jira_project']}-1302: work", "worker-1", "ready", kind="work")
+    elsewhere = place_card(pack["board"], f"{pack['tracker']['project']}-1302: work", "worker-1", "ready", kind="work")
     fake_gh.commit(repo, f"{branch}-x")
     waits = create(
-        pack, f"{pack['jira_project']}-1302", "push-branch", elsewhere, "push", {"repo": repo, "branch": f"{branch}-x"}
+        pack,
+        f"{pack['tracker']['project']}-1302",
+        "push-branch",
+        elsewhere,
+        "push",
+        {"repo": repo, "branch": f"{branch}-x"},
     )
     fake_gh.pull(full, 4, branch, sha)
     approve = create(
@@ -724,8 +729,8 @@ def test_a_sequence_offers_and_publishes_one_stage_at_a_time(env, pack_file, mon
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    org, repo = pack["github_org"], pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-1201"
+    org, repo = pack["forge"]["org"], pack["repos"]["repos"][0]["name"]
+    ticket = f"{pack['tracker']['project']}-1201"
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[f"{org}/{repo}"])
     fake_gh.pull(f"{org}/{repo}", 5, f"bump/{pack['name']}", "a" * 40, title=f"bump {pack['name']}")
 
@@ -875,7 +880,7 @@ def test_a_bump_batch_keeps_the_packs_stage_order_and_its_barrier(env, pack_file
     ticket, repo = batch_key(pack), pack["repos"]["repos"][0]["name"]
     assert (
         is_batch(pack, ticket)
-        and not is_batch(pack, f"{pack['jira_project']}-1301")
+        and not is_batch(pack, f"{pack['tracker']['project']}-1301")
         and not is_batch(_other(pack), ticket)
     )
     values = {"base": "main", "title_append": "[deps]", "add_labels": ["deps"], "assignee": "me", "labels": ["deps"]}
@@ -938,7 +943,7 @@ def test_a_bump_batch_keeps_the_packs_stage_order_and_its_barrier(env, pack_file
         save(back)
     assert (
         waits(late, pack)["type"] == "batch"
-        and (waits({**late, "ticket": f"{pack['jira_project']}-1302"}, pack) or {}).get("type") != "batch"
+        and (waits({**late, "ticket": f"{pack['tracker']['project']}-1302"}, pack) or {}).get("type") != "batch"
     )
     assert (waits(load_intent(filed[(8, names[0])]), pack) or {}).get(
         "type"
@@ -980,7 +985,7 @@ def test_a_bump_batch_keeps_the_packs_stage_order_and_its_barrier(env, pack_file
         }
     with pytest.raises(CockpitError, match="are separate stages"):
         create(pack, ticket, "pr-edit", "c", "x", {**both, "waits_for": put(before, 9)})
-    assert create(pack, f"{pack['jira_project']}-1303", "pr-edit", "c", "x", payload_for(stage, 9))["status"] in (
+    assert create(pack, f"{pack['tracker']['project']}-1303", "pr-edit", "c", "x", payload_for(stage, 9))["status"] in (
         "pending",
         "held",
     )
@@ -1032,7 +1037,7 @@ def test_a_hold_on_another_authors_commits_is_confirmed_by_the_human_then_publis
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     name = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-1110"
+    ticket = f"{pack['tracker']['project']}-1110"
     shared = f"work/{ticket}"
     fake_gh.commit(name, shared, name="mine.txt")
     fake_gh.commit(name, shared, name="theirs.txt", email=f"me-at-work@{pack['name']}.test")
@@ -1042,11 +1047,11 @@ def test_a_hold_on_another_authors_commits_is_confirmed_by_the_human_then_publis
         confirm(
             create(
                 pack,
-                f"{pack['jira_project']}-1111",
+                f"{pack['tracker']['project']}-1111",
                 "push-branch",
                 "c",
                 "push",
-                {"repo": name, "branch": f"work/{pack['jira_project']}-1111"},
+                {"repo": name, "branch": f"work/{pack['tracker']['project']}-1111"},
             )["id"],
             pack=pack,
         )
@@ -1063,7 +1068,7 @@ def test_a_hold_on_another_authors_commits_is_confirmed_by_the_human_then_publis
     assert _client().post("/confirm", json={"id": held["id"]}).status_code == 400, "only a held intent is confirmed"
     # the human's other address is theirs: nothing to confirm
     mine = {**pack, "forge": {**(pack.get("forge") or {}), "human_emails": [f"me-at-work@{pack['name']}.test"]}}
-    other = f"{pack['jira_project']}-1112"
+    other = f"{pack['tracker']['project']}-1112"
     fake_gh.commit(name, f"work/{other}", name="a.txt")
     fake_gh.commit(name, f"work/{other}", name="b.txt", email=f"me-at-work@{pack['name']}.test")
     clean = create(mine, other, "push-branch", "c", "push", {"repo": name, "branch": f"work/{other}"})
@@ -1097,8 +1102,8 @@ def test_a_lane_never_asks_to_push_a_protected_branch_and_a_rerun_the_forge_call
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(str(copied / "pack.yaml"))
     repo = pack["repos"]["repos"][0]["name"]
-    fake_gh.setup(me=pack["forge"]["human_login"], repos=[f"{pack['github_org']}/{repo}"])
-    ticket = f"{pack['jira_project']}-1351"
+    fake_gh.setup(me=pack["forge"]["human_login"], repos=[f"{pack['forge']['org']}/{repo}"])
+    ticket = f"{pack['tracker']['project']}-1351"
     jira.issue(ticket)
     started = plugin_api.start_card("rework", ticket, policy="release", pack=pack)
     base = sorted(__import__("cockpitlib.git_push", fromlist=["protected"]).protected(pack, repo))[0]

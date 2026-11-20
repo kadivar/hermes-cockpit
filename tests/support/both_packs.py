@@ -69,7 +69,7 @@ class _LyingForge:
     """A forge whose reads disagree with what was written: every read-back must refuse."""
 
     def __init__(self, pack, pr=None, labels=(), threads=(), answers=None):
-        self.org = pack["github_org"]
+        self.org = pack["forge"]["org"]
         self.dry_run = False
         self.writes = []
         self._pr = pr or {}

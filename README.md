@@ -25,8 +25,8 @@ once, in a *pack*. It is for a developer who wants agents to do ticket work and 
 
 ## Status and licence
 
-Version 0.1, before 1.0, with one maintainer. Pack keys may change until 1.0; an older spelling stays accepted when one
-does.
+Version 0.1, before 1.0, with one maintainer. Pack keys may change until 1.0; the changelog names each one
+that does.
 
 Cockpit is open source under the GNU Affero General Public License, version 3 or any later version
 (`AGPL-3.0-or-later`): see [LICENSE](LICENSE) and [NOTICE](NOTICE). Commercial licences are available on request: see

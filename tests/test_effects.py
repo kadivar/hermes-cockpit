@@ -533,7 +533,7 @@ def test_remaining_act_branches(env, monkeypatch):
         "api"
         in scan_base(
             {
-                "github_org": "acme",
+                "forge": {"org": "acme"},
                 "base_branch": "main",
                 "repos": {"repos": [{"name": ""}, {"name": "api"}]},
                 "_dir": pack["_dir"],

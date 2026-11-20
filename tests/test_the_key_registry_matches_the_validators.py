@@ -74,12 +74,7 @@ def test_every_entry_is_whole_and_named_once():
         key = (entry["file"], entry["path"])
         assert key not in seen, key
         seen.add(key)
-        assert entry["file"] in pack_keys.FILES and isinstance(entry["aliases"], tuple)
-        assert all(
-            pack_keys.spelling_of(pack_keys.label({**entry, "path": alias})) is entry
-            and (entry["file"], alias) in pack_keys._BY_KEY
-            for alias in entry["aliases"]
-        ), key  # an older spelling is a key of its own, in the same file
+        assert entry["file"] in pack_keys.FILES
         assert entry["doc"].endswith(".") and "\n" not in entry["doc"], key
         assert entry["type"] in (
             "str",
@@ -325,9 +320,8 @@ def _after(module, function, data, read):
 
 
 BASE = {
-    "jira_project": "TASK",
-    "jira_url": "https://tracker.example.test/",
-    "github_org": "example-org",
+    "tracker": {"project": "TASK", "url": "https://tracker.example.test/"},
+    "forge": {"org": "example-org"},
     "standup_hour": 9,
     "working_days": [0],
     "seats": {"slots": 1},
@@ -361,19 +355,12 @@ PROBES = {
         ),
         lambda value: (_batch(None, value), True),
     ),
-    "forge.org": ("forge", lambda pack: _run("forge", "Forge", pack).org, lambda value: value or ""),
     "forge.human_login": ("forge", lambda pack: _run("forge", "Forge", pack).human_login, lambda value: value or ""),
     "tracker.kind": (
         "tracker",
         lambda pack: _run("tracker", "tracker_kind", _run("tracker", "_config", pack)),
         lambda value: "rest" if value in ("rest", "jira") else value,
     ),
-    "tracker.url": (
-        "tracker",
-        lambda pack: _run("tracker", "_config", pack)["url"],
-        lambda value: str(value).rstrip("/"),
-    ),
-    "tracker.project": ("tracker", lambda pack: _run("tracker", "_config", pack)["project"], lambda value: value),
     "hours.standup_window": ("hours", lambda pack: _run("window", "pack_standup", pack), _standup),
     "hours.standup": ("hours", lambda pack: _run("window", "pack_standup", pack), _standup),
     "hours.ci_settle_minutes": (
@@ -495,7 +482,6 @@ VARIANTS = {
     "tracker.kind": ({"tracker": {"command": ["bin/tracker"]}},),
     "slot_provider": ({"seats": {"slots": 0}},),
     "hours.standup_window": ({"hours": {"standup": "08:15"}},),
-    "forge.org": ({"github_org": ""},),
 }
 # A place that reads a key the scanner cannot follow and no probe above runs: the words of the source that give the default.
 PINNED = {
@@ -629,10 +615,10 @@ def test_a_default_names_the_readers_constant_and_never_a_copy():
     assert repr(pack_keys.find("hours.rereview_quiet_minutes")["default"]) == "Ref('pr_watch:QUIET_SECONDS', per=60)"
     assert repr(pack_keys.find("testflow.run_dir")["default"]) == "Ref('test_flow:DEFAULT_RUN_DIR')"
     other = pack_keys.default_of(
-        pack_keys.find("forge.org")
+        pack_keys.find("repos.yaml:repos[].base")
     )  # with nothing to look the other key up in, it stays a name
-    assert isinstance(other, pack_keys.Key) and repr(other) == "Key('github_org')"
-    assert pack_keys.default_of(pack_keys.find("forge.org"), {"github_org": "example-org"}.get) == "example-org"
+    assert isinstance(other, pack_keys.Key) and repr(other) == "Key('base_branch')"
+    assert pack_keys.default_of(pack_keys.find("repos.yaml:repos[].base"), {"base_branch": "main"}.get) == "main"
     assert pack_keys.default_of(pack_keys.find("name")) is None and not pack_keys.defaulted(
         pack_keys.find("name"), False, None
     )

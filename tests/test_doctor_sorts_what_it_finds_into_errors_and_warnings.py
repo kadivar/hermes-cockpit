@@ -509,7 +509,11 @@ def test_the_checks_born_with_the_tiers_warn_and_are_not_in_the_lines_that_alway
     )
     monkeypatch.setattr("cockpitlib.paths.PLUGIN_ROOT", str(tmp_path / "plugin-without-a-venv"))
     pack["notify"] = {**(pack.get("notify") or {}), "ci_grene": ["true"], "ready": ["true"], "ci_failed": ["true"]}
-    pack["tracker"] = {"kind": "rest", "auth_env": ["EXAMPLE_TRACKER_EMAIL", "EXAMPLE_TRACKER_TOKEN"]}
+    pack["tracker"] = {
+        **pack["tracker"],
+        "kind": "rest",
+        "auth_env": ["EXAMPLE_TRACKER_EMAIL", "EXAMPLE_TRACKER_TOKEN"],
+    }
     monkeypatch.setenv("EXAMPLE_TRACKER_EMAIL", "human@example.test")
     pack["repos"] = {
         "repos": [*pack["repos"]["repos"], {"name": "gone", "path": "repos/gone", "gates": []}, {"name": "pathless"}]

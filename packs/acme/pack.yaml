@@ -2,9 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 name: acme
 board: acme
-github_org: acme
-jira_url: https://jira.acme.test
-jira_project: TASK
 ticket_pattern: "^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$"
 branch_prefix: work
 commit_trailer: "[{ticket}]"
@@ -173,11 +170,14 @@ seat_config:
     soul: souls/root.md
 helpers: helpers.yaml
 tracker:
+  url: https://jira.acme.test
+  project: TASK
   kind: rest   # Jira's REST API with the auth_env credentials (jira is this kind's documented name, rest another name for it); omit for Hermes's Jira connector
   auth_env: [ACME_TRACKER_EMAIL, ACME_TRACKER_TOKEN]
   issue_type: Task
   summary_max: 72
 forge:
+  org: acme
   human_login: acme-dev
   bots: [acme-ci-bot]
   mention_tags: ["@acme-dev"]

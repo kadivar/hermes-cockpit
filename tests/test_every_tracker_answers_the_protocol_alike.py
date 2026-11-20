@@ -99,7 +99,6 @@ class IssuesWorld(World):
             **pack,
             "forge": {**(pack.get("forge") or {}), "kind": self.forge_kind},
             "tracker": {"kind": "github-issues", "project": self.project},
-            "jira_project": self.project,
         }
         self.config = tracker._config(self.pack)
         self.tracker = trackers.make(self.config, pack=self.pack)

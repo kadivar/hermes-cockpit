@@ -19,7 +19,9 @@ LANE = "COCKPIT_LANE"
 
 def _pending(pack, number: int) -> str:
     repo = pack["repos"]["repos"][0]["name"]
-    return create(pack, f"{pack['jira_project']}-{number}", "ci-rerun", "c", "rerun", {"repo": repo, "run_id": 7})["id"]
+    return create(
+        pack, f"{pack['tracker']['project']}-{number}", "ci-rerun", "c", "rerun", {"repo": repo, "run_id": 7}
+    )["id"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

@@ -84,19 +84,16 @@ def test_the_dump_names_no_folder_of_this_machine(bound, pack_file, capsys):
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_falsy_value_that_means_the_default_says_so(bound, pack_file, tmp_path):
-    from cockpitlib.pr_watch import DEFAULT_TAGS
-
     def change(data):
-        data["finding_labels"] = []
+        data["finding_labels"] = "B"
         data["forge"] = {**data["forge"], "rereview_job": None}
-        data["tracker"] = None
+        data["budget"] = None
 
     found = effective(bound(_copy(pack_file, tmp_path, change)), sources=True)
-    assert found["finding_labels"] == {"value": list(DEFAULT_TAGS), "source": "default-falsy"}
+    assert found["finding_labels"]["source"] == "default-falsy"
     assert found["forge.rereview_job"]["source"] == "default-falsy"
-    assert found["tracker"] == {"value": None, "source": "pack"}  # a block written empty: its keys are all defaults
-    assert found["tracker.kind"] == {"value": "connector", "source": "default"}
-    assert found["tracker.url"] == {"value": found["jira_url"]["value"], "source": "default"}
+    assert found["budget"] == {"value": None, "source": "pack"}  # a block written empty: its keys are all defaults
+    assert found["budget.monthly_usd"]["source"] == "default"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

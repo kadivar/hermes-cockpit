@@ -72,7 +72,7 @@ def build(pack, spec, origin: str) -> dict:
             os.makedirs(os.path.dirname(source), exist_ok=True)
             open(source, "w", encoding="utf-8").write(f"legacy notes {pack['name']}\n")
         elif row.get("kind") == "intents":
-            ticket = f"{pack['jira_project']}-501"
+            ticket = f"{pack['tracker']['project']}-501"
             os.makedirs(os.path.join(source, ticket), exist_ok=True)
             json.dump(
                 {
@@ -119,8 +119,8 @@ def build(pack, spec, origin: str) -> dict:
                 open(os.path.join(source, ticket, "001-body.json"), "w", encoding="utf-8"),
             )  # the comment body kept beside 001: not an intent
         else:
-            os.makedirs(os.path.join(source, f"{pack['jira_project']}-502"), exist_ok=True)
-            open(os.path.join(source, f"{pack['jira_project']}-502", "plan.md"), "w", encoding="utf-8").write(
+            os.makedirs(os.path.join(source, f"{pack['tracker']['project']}-502"), exist_ok=True)
+            open(os.path.join(source, f"{pack['tracker']['project']}-502", "plan.md"), "w", encoding="utf-8").write(
                 "legacy plan\n"
             )
         records.append(row)
@@ -128,25 +128,25 @@ def build(pack, spec, origin: str) -> dict:
         path = os.path.join(workspace(), row["from"].replace("{n}", "1"))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         open(path, "w", encoding="utf-8").write(
-            f"{pack['jira_project']}-503\n" if row["to"] == "ticket" else "worker-1\n"
+            f"{pack['tracker']['project']}-503\n" if row["to"] == "ticket" else "worker-1\n"
         )
     from cockpitlib.kanban import place_card
 
     place_card(
         pack["board"],
-        f"{pack['jira_project']}-505: work",
+        f"{pack['tracker']['project']}-505: work",
         "worker-2",
         "blocked",
         reason="waiting",
         kind="work",
-        ticket=f"{pack['jira_project']}-505",
+        ticket=f"{pack['tracker']['project']}-505",
         pack=pack,
     )  # makes the board
     connection = sqlite3.connect(db_path(pack["board"]))
     rewrite = (
         spec["board"]["rewrite"][0]["pattern"].split(" ")[0].replace("\\S+", "x").replace("(", "").replace(")", "")
     )
-    title = f"{pack['jira_project']}-504: " + ("relay-work" if pack["name"] == "acme" else "tide sweep")
+    title = f"{pack['tracker']['project']}-504: " + ("relay-work" if pack["name"] == "acme" else "tide sweep")
     connection.execute(
         "insert into tasks (id, title, body, assignee, status, created_at) values (?, ?, ?, ?, 'ready', ?)",
         ("t_legacy01", title, f"run {rewrite} 7 when done", "worker-1", int(time.time())),

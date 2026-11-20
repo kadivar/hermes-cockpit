@@ -53,15 +53,17 @@ def test_a_plugin_card_records_its_repos(env, pack_file, tmp_path, monkeypatch):
 
     for bad in ("api", [1], {own: True}, b"api"):
         with pytest.raises(CockpitError, match="repos is a list of repo names"):
-            plugin_api.start_card("worker", f"{pack['jira_project']}-1400", policy="release", repos=bad)
+            plugin_api.start_card("worker", f"{pack['tracker']['project']}-1400", policy="release", repos=bad)
     # a name that resolves to no repo is refused, not dropped (the fence would fail open), and starts no card
     with pytest.raises(CockpitError, match="no-such-repo is not a repo of this pack"):
-        plugin_api.start_card("worker", f"{pack['jira_project']}-1403", policy="release", repos=[own, "no-such-repo"])
-    assert plugin_api.board_cards(f"{pack['jira_project']}-1403") == []
+        plugin_api.start_card(
+            "worker", f"{pack['tracker']['project']}-1403", policy="release", repos=[own, "no-such-repo"]
+        )
+    assert plugin_api.board_cards(f"{pack['tracker']['project']}-1403") == []
     # without repos: one card, no repos recorded, as before
-    plain = plugin_api.start_card("worker", f"{pack['jira_project']}-1401", body="unit 0", policy="release")
+    plain = plugin_api.start_card("worker", f"{pack['tracker']['project']}-1401", body="unit 0", policy="release")
     assert "repos" not in card_entry(board, plain["card_id"]) and "cards" not in plain and "repos" not in plain
-    ticket = f"{pack['jira_project']}-1402"
+    ticket = f"{pack['tracker']['project']}-1402"
     started = plugin_api.start_card(
         "worker", ticket, body="unit 1", policy="release", max_runtime_seconds=900, repos=(name for name in [own])
     )  # a generator is read once, then checked
@@ -144,7 +146,7 @@ def test_a_plugin_mode_is_offered_and_lands_on_the_seat_the_pack_names(env, pack
         "owner": plugin,
     }
     assert modes["intake"]["owner"] == "" and modes["rework"]["lane_kind"] == "worker"
-    ticket = f"{pack['jira_project']}-501"
+    ticket = f"{pack['tracker']['project']}-501"
     started = client.post("/kickoff", json={"ticket": ticket, "mode": kind})
     assert started.status_code == 200, started.text
     assert started.json()["lane"].startswith(lane) and started.json()["title"] == title.format(ticket=ticket)
@@ -188,7 +190,7 @@ def test_a_plugin_card_reads_with_its_flow_and_one_key_makes_one_card(env, pack_
     monkeypatch.setenv("COCKPIT_PACK", plugged)
     pack = load(plugged)
     plugin, kind, title, flow, bucket, lane = PLUGIN_MODES[pack["name"]]
-    ticket = f"{pack['jira_project']}-502"
+    ticket = f"{pack['tracker']['project']}-502"
     assert card_title(kind, ticket, pack=pack) == title.format(ticket=ticket)
     key = f"{pack['name']}-unit-1"
     first = place_card(
@@ -239,7 +241,7 @@ def test_housekeeping_leaves_a_plugins_card_to_that_plugin_and_wakes_it(env, pac
     pack = load(plugged)
     plugin, kind, title, flow, bucket, lane = PLUGIN_MODES[pack["name"]]
     board = pack["board"]
-    ticket = f"{pack['jira_project']}-503"
+    ticket = f"{pack['tracker']['project']}-503"
     owned = place_card(board, title.format(ticket=ticket), "reviewer", kind=kind, ticket=ticket, pack=pack)
     mine = put_card(board, f"{ticket}: review", "reviewer", "review")
     db = sqlite3.connect(db_path(board))
@@ -323,7 +325,7 @@ def test_the_inbox_lists_cards_that_wait_on_the_human_and_other_plugins_rows(env
     plugin, kind, title, flow, bucket, lane = PLUGIN_MODES[pack["name"]]
     ask, row = INBOX_ASKS[pack["name"]]
     board = pack["board"]
-    ticket = f"{pack['jira_project']}-504"
+    ticket = f"{pack['tracker']['project']}-504"
     plan = place_card(
         board, f"{ticket}: analyst", "analyst", "blocked", reason=ask, kind="analyst", ticket=ticket, pack=pack
     )
@@ -544,7 +546,7 @@ def test_a_plugin_starts_and_follows_cards_through_cockpits_policy(env, pack_fil
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     assert plugin_api.records_root() == records() and plugin_api.plugin_block("absent") == {}
-    ticket = f"{pack['jira_project']}-505"
+    ticket = f"{pack['tracker']['project']}-505"
     with pytest.raises(CockpitError, match="plan has no decision"):
         plugin_api.start_card("rework", ticket)
     with pytest.raises(CockpitError, match="unknown kickoff policy"):
@@ -620,7 +622,7 @@ def test_a_review_or_test_of_work_the_pipeline_never_planned_starts_and_says_so(
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    outside = f"{pack['jira_project']}-606"
+    outside = f"{pack['tracker']['project']}-606"
     assert not os.path.isfile(plan_path(outside))
     started = plugin_api.start_card("review", outside, pack=pack)
     assert started["lane"].startswith("reviewer") and OUTSIDE_GO in show(outside) and "did not plan" in show(outside)
@@ -628,21 +630,21 @@ def test_a_review_or_test_of_work_the_pipeline_never_planned_starts_and_says_so(
 
     archive_card(pack, started["card_id"])  # the fixture's one review seat is free again
 
-    waiting = f"{pack['jira_project']}-607"
+    waiting = f"{pack['tracker']['project']}-607"
     os.makedirs(os.path.dirname(plan_path(waiting)), exist_ok=True)
     with open(plan_path(waiting), "w", encoding="utf-8") as handle:
         handle.write(f"# Plan {waiting}\n\nthe proposal, before the go\n")
     with pytest.raises(CockpitError, match="plan has no decision"):
         plugin_api.start_card("review", waiting, pack=pack)
     with pytest.raises(CockpitError, match="plan has no decision"):
-        plugin_api.start_card("rework", f"{pack['jira_project']}-608", pack=pack)
-    assert not os.path.isfile(plan_path(f"{pack['jira_project']}-608"))
+        plugin_api.start_card("rework", f"{pack['tracker']['project']}-608", pack=pack)
+    assert not os.path.isfile(plan_path(f"{pack['tracker']['project']}-608"))
 
-    tested = f"{pack['jira_project']}-609"
+    tested = f"{pack['tracker']['project']}-609"
     _decide_for_outside(tested, "test")
     assert decided(tested) and "this test was kicked off" in show(tested)
-    _decide_for_outside(f"{pack['jira_project']}-610", "analyst")
-    assert not os.path.isfile(plan_path(f"{pack['jira_project']}-610"))
+    _decide_for_outside(f"{pack['tracker']['project']}-610", "analyst")
+    assert not os.path.isfile(plan_path(f"{pack['tracker']['project']}-610"))
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -661,12 +663,12 @@ def test_a_plugin_registers_its_kind_and_mode_in_process_and_bad_ones_are_refuse
     plugin, kind, title, flow, bucket, lane = PLUGIN_MODES[pack["name"]]
     plugin_api.register_card_kind(kind, title, flow=flow, role="analyst", owner=plugin)
     plugin_api.register_kickoff_mode(kind, "analyst", capacity_bucket=bucket, text=f"{plugin} in process", owner=plugin)
-    ticket = f"{pack['jira_project']}-506"
+    ticket = f"{pack['tracker']['project']}-506"
     started = plugin_api.start_card(kind, ticket)
     assert started["lane"].startswith("analyst") and started["title"] == title.format(ticket=ticket)
     from cockpitlib.kanban import place_card
 
-    other = place_card(pack["board"], f"{pack['jira_project']}-507: analyst", "analyst", kind="analyst")
+    other = place_card(pack["board"], f"{pack['tracker']['project']}-507: analyst", "analyst", kind="analyst")
     assert [card["id"] for card in plugin_api.board_cards(ticket)] == [started["card_id"]] != [other]
     assert plugin_api.board_cards(ticket)[0]["flow"] == flow and registry.owned_kinds() == {kind: plugin}
     for bad, message in (
@@ -723,7 +725,7 @@ def test_a_real_ci_failure_on_a_ticket_a_plugin_runs_opens_no_intake_waiting_for
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    owned, other = f"{pack['jira_project']}-601", f"{pack['jira_project']}-602"
+    owned, other = f"{pack['tracker']['project']}-601", f"{pack['tracker']['project']}-602"
     assert plugin_api.ticket_owner(owned) == ""
     assert (
         plugin_api.own_tickets("supervisor", [owned, owned, " "]) == 1
@@ -759,7 +761,7 @@ def test_a_plugins_prs_get_a_merge_row_when_ready_and_their_tickets_a_done_ack_a
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    one, two = f"{pack['jira_project']}-701", f"{pack['jira_project']}-702"
+    one, two = f"{pack['tracker']['project']}-701", f"{pack['tracker']['project']}-702"
     prs = [
         {"ticket": one, "repo": "orders", "number": 119, "url": "https://x/orders/pull/119", "ready": False},
         {"ticket": two, "repo": "orders", "number": 119, "url": "https://x/orders/pull/119", "ready": False},
@@ -791,7 +793,7 @@ def test_a_plugins_prs_get_a_merge_row_when_ready_and_their_tickets_a_done_ack_a
     done_one = create(pack, one, "ticket-done", "pr-watch", "every PR merged", {"repo": "orders", "number": 119})
     done_two = create(pack, two, "ticket-done", "pr-watch", "every PR merged", {"repo": "orders", "number": 119})
     other = create(
-        pack, f"{pack['jira_project']}-703", "ticket-done", "pr-watch", "elsewhere", {"repo": "web", "number": 1}
+        pack, f"{pack['tracker']['project']}-703", "ticket-done", "pr-watch", "elsewhere", {"repo": "web", "number": 1}
     )
     assert {row["id"] for row in plugin_api.done_waiting([one, two])} == {done_one["id"], done_two["id"]}
     assert sorted(plugin_api.ack_tickets([one, two])) == sorted([done_one["id"], done_two["id"]])
@@ -810,7 +812,7 @@ def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_beha
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-801"
+    ticket = f"{pack['tracker']['project']}-801"
     started = plugin_api.start_card("worker", ticket, body="x", policy="release")
     plugin_api.comment(started["card_id"], "## Report\\nthe cause is X", author="analyst")
     plugin_api.block(started["card_id"], "waiting for go", pack=pack)

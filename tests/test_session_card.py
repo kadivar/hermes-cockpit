@@ -55,7 +55,7 @@ def test_the_card_shows_while_the_humans_session_is_open_with_the_slots_addresse
     path = _copy_pack(pack_file, tmp_path, _with_card)
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
-    ticket = f"{pack['jira_project']}-1801"
+    ticket = f"{pack['tracker']['project']}-1801"
     assert _client().get(f"/session-card?ticket={ticket}").json() == {"open": False, "ticket": ticket}
     write_ticket(1, ticket)
     write_owner(1, "lane:worker-1")
@@ -89,7 +89,7 @@ def test_get_password_sets_one_for_the_picked_user_on_the_sessions_slot(bare, pa
     path = _copy_pack(pack_file, tmp_path, _with_card)
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
-    ticket = f"{pack['jira_project']}-1802"
+    ticket = f"{pack['tracker']['project']}-1802"
     asked = []
 
     class Provider:
@@ -249,13 +249,14 @@ def test_jobs_are_newest_first_and_all_streams_the_packs_newest_jobs(env, pack_f
     path = _copy_pack(pack_file, tmp_path, lambda data: data.setdefault("desktop", {}).update(live_jobs=1))
     monkeypatch.setenv("COCKPIT_PACK", path)
     pack = load(path)
-    place_card(pack["board"], f"{pack['jira_project']}-1901: work", "worker-1", "ready")
-    place_card(pack["board"], f"{pack['jira_project']}-1902: work", "worker-1", "ready")
+    place_card(pack["board"], f"{pack['tracker']['project']}-1901: work", "worker-1", "ready")
+    place_card(pack["board"], f"{pack['tracker']['project']}-1902: work", "worker-1", "ready")
     listed = [row["ticket"] for row in lane_feed.jobs(pack)]
     lasts = [row["last"] for row in lane_feed.jobs(pack)]
-    assert set(listed) >= {f"{pack['jira_project']}-1901", f"{pack['jira_project']}-1902"} and lasts == sorted(
-        lasts, reverse=True
-    )
+    assert set(listed) >= {
+        f"{pack['tracker']['project']}-1901",
+        f"{pack['tracker']['project']}-1902",
+    } and lasts == sorted(lasts, reverse=True)
     assert _client().get("/jobs").json()["jobs"][0]["ticket"] == listed[0]
     monkeypatch.setattr(
         "cockpitlib.activity.ticket_activity",
@@ -356,7 +357,7 @@ def test_the_human_may_approve_despite_ci_unless_the_pack_forbids_it_for_that_co
     pack = load(pack_file)
     forbidden = load(path)
     repo = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-1950"
+    ticket = f"{pack['tracker']['project']}-1950"
     approve = create(
         pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 5, "sha": "a" * 40, "event": "APPROVE"}
     )

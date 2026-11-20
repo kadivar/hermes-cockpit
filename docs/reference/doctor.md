@@ -15,7 +15,6 @@ An error fails doctor and `cockpit setup`.
 | Check | Security | Line | What resolves it |
 |---|---|---|---|
 | `prompt.missing` |  | `prompt <name> missing: <path>` | `write that file, or correct the prompts entry in <pack>/pack.yaml` |
-| `pack.spelling-conflict` |  | `<block>.<field> is given twice with different values (<first> as <old> and <second> as <block>.<field>)` | `give <subject> once in <pack>/pack.yaml: under its newer spelling, or under its older one` |
 | `egress.push-blocked` | **security** | `git push NOT blocked` | `the kernel's own deny list is damaged: put the plugin's code back (cockpit update apply)` |
 | `egress.forge-write-blocked` | **security** | `gh pr create NOT blocked` | `the kernel's own deny list is damaged: put the plugin's code back (cockpit update apply)` |
 | `egress.read-allowed` |  | `git status blocked` | `the kernel's own deny list is damaged: put the plugin's code back (cockpit update apply)` |

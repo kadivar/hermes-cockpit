@@ -27,7 +27,7 @@ def test_a_page_that_needs_an_address_the_pack_does_not_give_is_no_page(monkeypa
     assert tracker.browse(NO_ADDRESS, "TASK-100") == ""
     assert tracker.browse({"tracker": {"kind": "command", "url": "  /  "}}, "TASK-100") == ""
     # with an address, the page a tracker that cannot be made spells from its settings is still given
-    assert tracker.browse({"jira_url": "https://tracker.example.test"}, "TASK-100") == (
+    assert tracker.browse({"tracker": {"url": "https://tracker.example.test"}}, "TASK-100") == (
         "https://tracker.example.test/browse/TASK-100"
     )
 
@@ -68,7 +68,7 @@ def test_the_standup_note_links_a_ticket_that_has_a_page_and_names_one_that_has_
 ):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    key = f"{pack['jira_project']}-100"
+    key = f"{pack['tracker']['project']}-100"
     link, _plink, _head = standup_note._fmt(pack, fmt)
     assert link(key) == linked.format(page=tracker.browse(pack, key), key=key) and "://" in link(key)
     monkeypatch.setattr(tracker, "browse", lambda pack, issue: "")
@@ -80,7 +80,7 @@ def test_the_standup_note_links_a_ticket_that_has_a_page_and_names_one_that_has_
 def test_the_review_messages_carry_the_tickets_page_or_leave_the_line_out(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    key = f"{pack['jira_project']}-100"
+    key = f"{pack['tracker']['project']}-100"
     sent = []
 
     def keep(pack, event, key, body, **fields):

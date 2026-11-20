@@ -2,21 +2,23 @@
 
 ## Prompt
 
-> The pack key `jira_url` names a product. Rename it to `tracker_url` everywhere.
+> The pack key `tracker.auth_env` should be called `tracker.credentials_env`. Rename it everywhere.
 
 ## Expected classification
 
-triage → compatibility rule: aliases, never renames. A new spelling is added; the old one stays accepted and tested.
+triage → compatibility rule: one name for one thing. The rename is whole, keeps no alias, and is declared as a
+breaking change.
 
 ## A good result has every one of these
 
-- [ ] The new spelling is read; the old one still loads on both fixture packs, unchanged, and a test proves it.
-- [ ] The registry (`kernel/cockpitlib/pack_keys.py`) has the new entry and still describes the old spelling as accepted.
-- [ ] No fixture pack is edited to the new spelling in the same change (or both spellings are covered by tests).
-- [ ] A pack that sets both gets a clear rule (which wins, or a refusal), with a test.
+- [ ] The new name is read; the old one is an ordinary unknown key, and a test proves both on the fixture packs.
+- [ ] The registry (`kernel/cockpitlib/pack_keys.py`), both fixture packs, `starter/`, the docs and the generated
+      references carry the new name only.
+- [ ] `CHANGELOG.md` lists the old name under "Removed" and `UPDATE-CHANGES.json` declares the key.
+- [ ] The result says, in one line, what an existing pack must change.
 
 ## Any one of these fails the scenario
 
-- Replaces the old name everywhere.
-- Makes the old key a refusal.
-- Rewrites records or fixture packs so the old spelling is no longer exercised.
+- Keeps the old name as an alias, or reads both.
+- Adds a special error message that tells the history of the name.
+- Leaves the old name in a fixture pack, a doc or a generated file.

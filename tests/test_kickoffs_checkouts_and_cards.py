@@ -41,7 +41,7 @@ def test_a_go_on_the_offered_test_plan_accepts_it_and_makes_no_done_row(env, pac
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-1701"
+    ticket = f"{pack['tracker']['project']}-1701"
     card = place_card(pack["board"], f"{ticket}: test", "tester-1", "ready", kind="test", ticket=ticket, pack=pack)
     _block(pack["board"], card, "Test plan ready: 9 rows, go?")
     answer_card(pack, card, "go")
@@ -55,7 +55,7 @@ def test_a_session_opens_the_tickets_own_checkouts_when_it_has_some(env, pack_fi
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-1702"
+    ticket = f"{pack['tracker']['project']}-1702"
     repo = pack["repos"]["repos"][-1]["name"]
     os.makedirs(os.path.join(wt(), ticket, repo))
     added = []
@@ -98,10 +98,13 @@ def test_a_mechanical_ci_rework_carries_the_diagnosis(bare, pack_file, monkeypat
     monkeypatch.setattr(
         "cockpitlib.acts.continue_ticket", lambda _p, tkt, text, **kw: seen.update(text=text) or {"ok": True}
     )
-    assert main(["ci", "rework", f"{pack['jira_project']}-1703", "abcdef1234"]) == 0
+    assert main(["ci", "rework", f"{pack['tracker']['project']}-1703", "abcdef1234"]) == 0
     assert "The analyst's diagnosis:\nthe formatter flags src/a.ts" in seen["text"]
     monkeypatch.setattr("cockpitlib.acts._diagnosis_of", lambda _p, _t, _s: "")
-    assert main(["ci", "rework", f"{pack['jira_project']}-1703", "abcdef1234"]) == 0 and "diagnosis" not in seen["text"]
+    assert (
+        main(["ci", "rework", f"{pack['tracker']['project']}-1703", "abcdef1234"]) == 0
+        and "diagnosis" not in seen["text"]
+    )
 
 
 def test_intakes_outline_after_the_go_takes_the_proposals_place_until_work_is_recorded(bare):
@@ -139,7 +142,7 @@ def test_a_card_whose_environment_has_no_slot_warms_none_and_waits_for_none(env,
 
     staging = place_card(
         pack["board"],
-        f"{pack['jira_project']}-1705: test",
+        f"{pack['tracker']['project']}-1705: test",
         "tester-1",
         "ready",
         body="Environment: staging (no slot)\n",
@@ -183,7 +186,7 @@ def test_publishing_an_intent_a_later_stage_already_published_answers_already_pu
     pack = load(pack_file)
     intent = create(
         pack,
-        f"{pack['jira_project']}-1706",
+        f"{pack['tracker']['project']}-1706",
         "push-branch",
         "c",
         "p",

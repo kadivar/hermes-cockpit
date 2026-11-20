@@ -487,9 +487,6 @@ REINSTALL = "the kernel's own deny list is damaged: put the plugin's code back (
 # {pack} (the pack's folder), {home} (the Hermes home), {plugin} (this plugin's folder) and {verified}.
 CHECKS = {
     "prompt.missing": _c(E, "write that file, or correct the prompts entry in {pack}/pack.yaml"),
-    "pack.spelling-conflict": _c(
-        E, "give {subject} once in {pack}/pack.yaml: under its newer spelling, or under its older one"
-    ),
     "egress.push-blocked": _c(E, REINSTALL, security=True),
     "egress.forge-write-blocked": _c(E, REINSTALL, security=True),
     "egress.read-allowed": _c(E, REINSTALL),
@@ -802,10 +799,6 @@ def _collect(pack, online: bool) -> tuple:
 
     for line in prompt_problems(pack):
         add("prompt.missing", line, line[len("prompt ") :].split(" missing: ", 1)[0])
-    from .pack import spelling_conflicts
-
-    for line in spelling_conflicts(pack):
-        add("pack.spelling-conflict", line, line.split(" is given twice", 1)[0])
     if not check("git push origin x"):
         add("egress.push-blocked", "git push NOT blocked")
     if not check("gh pr create -t x"):

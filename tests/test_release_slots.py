@@ -23,7 +23,7 @@ def test_a_ticket_s_own_idle_slot_is_the_seat_of_its_next_card(env, pack_file, m
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
-    ticket, other = f"{pack['jira_project']}-508", f"{pack['jira_project']}-509"
+    ticket, other = f"{pack['tracker']['project']}-508", f"{pack['tracker']['project']}-509"
     write_owner(1, "lane:worker-1")
     write_ticket(1, ticket)
     # the only slot is the ticket's: another ticket's card has no seat, the ticket's own next card has
@@ -89,7 +89,7 @@ def test_a_release_worker_card_takes_the_free_slot_and_one_slot_runs_one_ticket(
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
-    first, second = f"{pack['jira_project']}-1510", f"{pack['jira_project']}-1511"
+    first, second = f"{pack['tracker']['project']}-1510", f"{pack['tracker']['project']}-1511"
     assert free_slots(1) == [1]
     started = plugin_api.start_card("worker", first, body="unit 1", policy="release")
     # (1) the slot is the ticket's, in slot status, the Slots pane and the capacity pane, and its seat owns it
@@ -142,26 +142,26 @@ def test_release_cards_of_other_lanes_and_kickoff_worker_cards_take_no_slot(env,
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
-    reviewed, asked = f"{pack['jira_project']}-1520", f"{pack['jira_project']}-1521"
+    reviewed, asked = f"{pack['tracker']['project']}-1520", f"{pack['tracker']['project']}-1521"
     # (5) a release reviewer card and a release analyst card leave the slot alone
     review = plugin_api.start_card("review", reviewed, policy="release")
     assert review["lane"].startswith("reviewer") and slot_of(reviewed, 1) == 0 and free_slots(1) == [1]
     analyst = plugin_api.start_card("analyst", asked, policy="release")
     assert analyst["lane"].startswith("analyst") and slot_of(asked, 1) == 0 and free_slots(1) == [1]
     # (6) worker cards a human kicks off are as before: no slot taken, a second ticket's starts too
-    kicked, also = f"{pack['jira_project']}-1522", f"{pack['jira_project']}-1523"
+    kicked, also = f"{pack['tracker']['project']}-1522", f"{pack['tracker']['project']}-1523"
     for ticket in (kicked, also):
         init(ticket, f"# Plan {ticket}", "go")
         assert plugin_api.start_card("rework", ticket)["lane"].startswith("worker") and slot_of(ticket, 1) == 0
     assert free_slots(1) == [1] and _slot_rows(pack) == [(1, "")]
     # a release worker card now holds the slot; the release reviewer card of another ticket still starts
-    held = f"{pack['jira_project']}-1524"
+    held = f"{pack['tracker']['project']}-1524"
     plugin_api.start_card("worker", held, policy="release")
     assert slot_of(held, 1) == 1
     from cockpitlib.acts import archive_card
 
     archive_card(pack, review["card_id"])  # the fixture's one review seat is free again
-    again = plugin_api.start_card("review", f"{pack['jira_project']}-1525", policy="release")
+    again = plugin_api.start_card("review", f"{pack['tracker']['project']}-1525", policy="release")
     assert again["lane"].startswith("reviewer") and slot_of(held, 1) == 1
 
 
@@ -181,7 +181,7 @@ def test_a_worktree_pack_with_three_slots_works_its_kickoff_flow_as_before(env, 
     pack = load(pack_file)
     assert pack["runtime"] == "worktree"
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 3}})
-    project = pack["jira_project"]
+    project = pack["tracker"]["project"]
     intake = plugin_api.start_card("intake", f"{project}-1530", prompt="read it")
     assert intake["lane"].startswith("intake") and slot_of(f"{project}-1530", 3) == 1 and free_slots(3) == [2, 3]
     _card_status(pack, intake["card_id"], "done")
@@ -214,9 +214,11 @@ def test_the_seat_chips_colour_follows_the_free_count(env, pack_file, monkeypatc
     assert (shown["free"], shown["of"], shown["tone"]) == (1, 1, "ok")
     # the only slot is a ticket's: none free for another ticket, red, and the tooltip names whose it is
     write_owner(1, "lane:worker-1")
-    write_ticket(1, f"{pack['jira_project']}-511")
+    write_ticket(1, f"{pack['tracker']['project']}-511")
     shown = dev()
-    assert (shown["free"], shown["tone"]) == (0, "danger") and f"slot 1 is {pack['jira_project']}-511's" in shown["why"]
+    assert (shown["free"], shown["tone"]) == (0, "danger") and f"slot 1 is {pack['tracker']['project']}-511's" in shown[
+        "why"
+    ]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -238,7 +240,7 @@ def test_a_card_waiting_on_the_human_keeps_its_seat_unless_the_pack_says_otherwi
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1, "intake": 1}})
     seats = load_settings(pack)["seats"]
-    card = place_card(pack["board"], f"{pack['jira_project']}-603: intake", "intake", "ready", kind="intake")
+    card = place_card(pack["board"], f"{pack['tracker']['project']}-603: intake", "intake", "ready", kind="intake")
     db = sqlite3.connect(db_path(pack["board"]))
     db.execute("update tasks set status = 'blocked' where id = ?", (card,))
     db.commit()
@@ -315,7 +317,7 @@ def test_a_release_worker_card_whose_slot_is_still_warming_elsewhere_waits(env, 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
-    ticket = f"{pack['jira_project']}-1520"
+    ticket = f"{pack['tracker']['project']}-1520"
     monkeypatch.setattr(slots, "lock_busy", lambda slot: True)
     with pytest.raises(Conflict, match="no free dev seat"):
         plugin_api.start_card("worker", ticket, body="unit", policy="release")
@@ -350,7 +352,7 @@ def test_a_release_ticket_done_with_its_slot_hands_it_to_the_next_release_ticket
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
-    first, second, third, fourth = (f"{pack['jira_project']}-{n}" for n in (1530, 1531, 1532, 1533))
+    first, second, third, fourth = (f"{pack['tracker']['project']}-{n}" for n in (1530, 1531, 1532, 1533))
     mark = os.path.join(state_dir(1), RELEASE_MARK)
 
     def idle(seconds):
@@ -417,7 +419,7 @@ def test_a_release_slot_handover_skips_a_locked_or_failing_slot_and_frees_only_o
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
-    a, b, c, d = (f"{pack['jira_project']}-{n}" for n in (1540, 1541, 1542, 1543))
+    a, b, c, d = (f"{pack['tracker']['project']}-{n}" for n in (1540, 1541, 1542, 1543))
     cards = [plugin_api.start_card("worker", ticket, body=f"unit {ticket}", policy="release") for ticket in (a, b)]
     assert slot_of(a, 2) == 1 and slot_of(b, 2) == 2
     for card in cards:
@@ -485,7 +487,7 @@ def test_a_release_worker_card_waits_while_another_worker_card_of_its_ticket_wor
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": slots}})
     _release_worker_modes(monkeypatch)
-    ticket = f"{pack['jira_project']}-1560"
+    ticket = f"{pack['tracker']['project']}-1560"
     first = plugin_api.start_card("dev", ticket, body="unit A", policy="release")
     held = slot_of(ticket, slots)
     assert held
@@ -518,7 +520,7 @@ def test_release_worker_cards_of_different_tickets_each_take_their_own_slot_as_b
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
     _release_worker_modes(monkeypatch)
-    a, b, c = (f"{pack['jira_project']}-{n}" for n in (1570, 1571, 1572))
+    a, b, c = (f"{pack['tracker']['project']}-{n}" for n in (1570, 1571, 1572))
     first = plugin_api.start_card("dev", a, body="a", policy="release")
     other = plugin_api.start_card("dev", b, body="b", policy="release")
     assert {slot_of(a, 2), slot_of(b, 2)} == {1, 2}
@@ -549,7 +551,7 @@ def test_a_kickoff_policy_worker_card_is_not_held_by_the_release_worker_rule(env
     pack = load(pack_file)
     save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
     _release_worker_modes(monkeypatch)
-    ticket = f"{pack['jira_project']}-1580"
+    ticket = f"{pack['tracker']['project']}-1580"
     write_owner(1, "lane:worker-1")
     write_ticket(1, ticket)
     init(ticket, "# Plan", "go")

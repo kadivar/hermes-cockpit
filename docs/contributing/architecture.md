@@ -59,8 +59,9 @@ House rules that explain the shape of the code:
   `ticket_pattern` (a write or a removal). No file but `paths.py` joins `qa()`, `outbox()` or `wt()` with a name it was
   given: `tests/test_every_ticket_path_is_built_in_one_checked_place.py` reads the source and fails when one does.
 - **Text from outside** (a tracker, a pull request, a log) goes through `quoted` before it reaches a card or a prompt.
-- **Public names are never renamed in place.** A pack key, an intent type, a verb, an environment variable, a route or
-  a record's file name gets a new spelling as an alias; the old one stays accepted.
+- **A public name has one spelling.** A pack key, an intent type, a verb, an environment variable, a route or a
+  record's file name is renamed everywhere in one change (code, fixture packs, starter, docs, generated references),
+  listed under "Removed" in `CHANGELOG.md` and, for a pack key, declared in `UPDATE-CHANGES.json`. No alias is kept.
 
 ## Adding a pack key
 

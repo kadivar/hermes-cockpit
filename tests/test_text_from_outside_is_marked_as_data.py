@@ -77,7 +77,7 @@ def _treat(pack, comments, number=7):
     from cockpitlib.acts import treat_pr
     from cockpitlib.paths import qa
 
-    ticket = f"{pack['jira_project']}-4301"
+    ticket = f"{pack['tracker']['project']}-4301"
     repo = pack["repos"]["repos"][0]["name"]
     path = os.path.join(qa(), ticket, "pr", f"{repo}-{number}.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)

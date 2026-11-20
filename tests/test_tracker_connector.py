@@ -17,7 +17,7 @@ from cockpitlib.pack import load
 from cockpitlib.tracker import CommandTracker, ConnectorTracker, JiraTracker, tracker_for
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PACK = {"jira_url": "https://acme.atlassian.net", "jira_project": "TASK", "tracker": {}}
+PACK = {"tracker": {"url": "https://acme.atlassian.net", "project": "TASK"}}
 
 
 class FakeJira:
@@ -88,12 +88,12 @@ def tools(fake):
 def test_the_kind_picks_the_tracker_and_the_connector_is_the_default():
     assert isinstance(tracker_for(PACK), ConnectorTracker)
     for kind in ("rest", "jira"):
-        made = tracker_for({**PACK, "tracker": {"kind": kind}})
+        made = tracker_for({"tracker": {**PACK["tracker"], "kind": kind}})
         assert isinstance(made, JiraTracker) and not isinstance(made, ConnectorTracker), kind
-    assert isinstance(tracker_for({**PACK, "tracker": {"command": ["tickets"]}}), CommandTracker), (
+    assert isinstance(tracker_for({"tracker": {**PACK["tracker"], "command": ["tickets"]}}), CommandTracker), (
         "a command alone still means it"
     )
-    assert tracker_for({**PACK, "tracker": {"connector": "jira_cloud"}}).connector == "jira_cloud"
+    assert tracker_for({"tracker": {**PACK["tracker"], "connector": "jira_cloud"}}).connector == "jira_cloud"
 
 
 def test_a_transition_goes_through_the_connector_and_is_read_back():

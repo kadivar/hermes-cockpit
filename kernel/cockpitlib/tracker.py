@@ -17,7 +17,6 @@ import os
 
 from . import trackers
 from .errors import CockpitError
-from .pack import tracker_project, tracker_url
 from .store import dump_json
 from .trackers.command import CommandTracker  # noqa: F401 - imported from here by code and tests from before the package
 from .trackers.jira import MOVE_THROUGH_TRIES, ConnectorTracker, JiraTracker, adf, adf_count, adf_text  # noqa: F401 - the same
@@ -25,9 +24,8 @@ from .trackers.jira import MOVE_THROUGH_TRIES, ConnectorTracker, JiraTracker, ad
 
 def _config(pack) -> dict:
     tracker = dict((pack or {}).get("tracker") or {})
-    for field, other in (("url", tracker_url), ("project", tracker_project)):
-        if not tracker.get(field):  # a key written with no value is an absent key, never the text "None"
-            tracker[field] = other(pack) or ""
+    for field in ("url", "project"):
+        tracker[field] = tracker.get(field) or ""  # a key written with no value is an absent key, never the text "None"
     tracker["url"] = str(tracker["url"]).rstrip("/")
     return tracker
 

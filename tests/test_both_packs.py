@@ -46,7 +46,7 @@ def test_a_missing_ticket_is_not_invented(env, pack_file, monkeypatch):
     assert sent.status_code == 400
     assert "missing ticket" in sent.text
     assert all("TASK-100" not in (card.get("title") or "") for card in board_cards(pack["board"]))
-    ticket = "NORTH-20" if pack["jira_project"] == "NORTH" else "TASK-220"
+    ticket = "NORTH-20" if pack["tracker"]["project"] == "NORTH" else "TASK-220"
     other = "TASK-100" if ticket != "TASK-100" else "NORTH-20"
     posted = client.post("/upload", json={"ticket": ticket, "name": "note.txt", "text": "hello"})
     assert posted.status_code == 200

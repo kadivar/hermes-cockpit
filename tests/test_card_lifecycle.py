@@ -214,7 +214,7 @@ def test_stop_closes_a_card_hermes_parked_in_triage(env, pack_file):
 
     pack = load(pack_file)
     board = pack["board"]
-    card = place_card(board, f"{pack['jira_project']}-331: intake", "intake")
+    card = place_card(board, f"{pack['tracker']['project']}-331: intake", "intake")
     for _ in range(2):  # the same block twice is Hermes's loop guard: triage
         writes = BoardWrites(board)
         writes.block(card, "go? the plan is on the card")
@@ -621,7 +621,7 @@ def test_the_reviewer_card_stays_blocked_until_the_tester_finishes(env, pack_fil
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.paths import qa
 
-    ticket = f"{pack['jira_project']}-1037"
+    ticket = f"{pack['tracker']['project']}-1037"
     folder = os.path.join(qa(), ticket, "evidences")
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(qa(), ticket, "plan.md"), "w", encoding="utf-8").write(
@@ -805,7 +805,7 @@ def test_handoff_without_a_lane_skips_a_frozen_worker(env, pack_file, monkeypatc
     from cockpitlib.settings import frozen_path
     from cockpitlib.slots import read_owner, write_owner, write_ticket
 
-    ticket = f"{pack['jira_project']}-1048"
+    ticket = f"{pack['tracker']['project']}-1048"
     write_owner(1, "human")
     write_ticket(1, ticket)
     os.makedirs(watch_dir(), exist_ok=True)
@@ -933,7 +933,7 @@ def test_a_card_is_created_by_hermes_with_its_body_skills_and_parent(env, pack_f
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-310"
+    ticket = f"{pack['tracker']['project']}-310"
     skill = sorted(pack["skills"]["kickoff"]["worker"])[0]
     parent = place_card(pack["board"], f"{ticket}: work", "worker-1", body=f"do it for {pack['name']}", skills=[skill])
     child = place_card(pack["board"], f"{ticket}: test", "tester-1", parents=[parent])
@@ -961,7 +961,7 @@ def test_housekeeping_sees_a_block_hermes_recorded(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     board = pack["board"]
-    ticket = f"{pack['jira_project']}-320"
+    ticket = f"{pack['tracker']['project']}-320"
     login = place_card(board, f"{ticket}: test", "tester-1")
     parked = place_card(board, f"{ticket}: work", "worker-1")
     other = place_card(board, f"{ticket}: other", "worker-1")
@@ -1006,11 +1006,11 @@ def test_a_twin_is_found_by_its_kind_not_its_words(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     board = pack["board"]
-    ticket = f"{pack['jira_project']}-340"
+    ticket = f"{pack['tracker']['project']}-340"
     worded = place_card(board, f"{ticket}: propose a plan for {pack['name']}", "intake", kind="intake", ticket=ticket)
     assert open_twin(board, "intake", ticket) == worded
     assert {card["id"]: card["flow"] for card in board_cards(board)}[worded] == "intake"
-    assert open_twin(board, "intake", f"{pack['jira_project']}-341") == ""
+    assert open_twin(board, "intake", f"{pack['tracker']['project']}-341") == ""
     ci = place_card(board, card_title("ci", ticket, sha="abc"), "analyst", kind="ci", ticket=ticket, key="abc")
     assert open_twin(board, "ci", ticket, "abc") == ci
     assert open_twin(board, "ci", ticket, "def") == ""
@@ -1036,7 +1036,7 @@ def test_records_land_in_the_packs_records_dir_and_are_committed_there(env, pack
     assert pack["records_dir"] != other["records_dir"]
     workspace = env["workspace"]
     subprocess.run(["git", "init", "-b", pack["workspace_branch"], str(workspace)], check=True, capture_output=True)
-    ticket = f"{pack['jira_project']}-350"
+    ticket = f"{pack['tracker']['project']}-350"
     path = init(ticket, f"plan for {pack['name']}", "go")
     assert path == os.path.join(str(workspace), pack["records_dir"], "qa", ticket, "plan.md")
     assert not os.path.exists(os.path.join(str(workspace), other["records_dir"], "qa", ticket))
@@ -1391,7 +1391,7 @@ def test_every_card_carries_its_kind_and_repo_skills_and_the_packs_wording(env, 
             check=True,
             capture_output=True,
         )
-    project = pack["jira_project"]
+    project = pack["tracker"]["project"]
 
     def skills_of(card):
         return next(row["skills"] for row in board_cards(pack["board"]) if row["id"] == card)
@@ -1566,7 +1566,7 @@ def test_the_machine_is_held_awake_only_while_a_lane_card_runs(env, pack_file, m
 
     log = os.path.join(os.environ["COCKPIT_ROOT"], "awake.log")
     assert awake({"board": pack["board"]}) == "0" and awake(pack) == "0"  # no command / no board yet
-    card = place_card(pack["board"], f"{pack['jira_project']}-402: work", "worker-1", "ready")
+    card = place_card(pack["board"], f"{pack['tracker']['project']}-402: work", "worker-1", "ready")
     assert awake(pack) == "0" and not os.path.exists(log)
     connection = sqlite3.connect(db_path(pack["board"]))
     connection.execute("update tasks set status = 'running' where id = ?", (card,))

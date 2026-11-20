@@ -1,7 +1,7 @@
 # Changelog
 
 What changed, for someone who runs cockpit. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Before 1.0, pack keys may change; an older spelling stays accepted when one does.
+Before 1.0, pack keys may change; each change is listed here.
 
 ## [Unreleased]
 

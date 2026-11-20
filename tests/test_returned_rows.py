@@ -36,7 +36,7 @@ def _setup(monkeypatch, pack_file, number):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    return pack, f"{pack['jira_project']}-{number}"
+    return pack, f"{pack['tracker']['project']}-{number}"
 
 
 def _done(pack, card) -> None:
@@ -119,7 +119,7 @@ def test_a_return_whose_instruction_file_is_gone_and_one_whose_close_out_cannot_
     )
     assert _own_rows() == []
     # a close-out card the board refuses: the reason is on a row until the card can be placed
-    other_ticket = f"{pack['jira_project']}-3203"
+    other_ticket = f"{pack['tracker']['project']}-3203"
     stuck = create(pack, other_ticket, "ticket-done", "worker-1", "done", {})["id"]
     _done(pack, gate.return_intent(pack, stuck, "", assignee="worker-1")["returned"]["card"])
     with monkeypatch.context() as patched:

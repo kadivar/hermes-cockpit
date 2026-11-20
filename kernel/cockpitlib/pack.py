@@ -16,9 +16,6 @@ from .intents import TICKET_RE
 KNOWN = {
     "name",
     "board",
-    "github_org",
-    "jira_url",
-    "jira_project",
     "ticket_pattern",
     "branch_prefix",
     "commit_trailer",
@@ -456,7 +453,6 @@ def _steps() -> tuple:
     """The checks of a load, in the order a load runs them: (name, check). A check raises PackError and may settle a
     value in the pack it is given, which later checks read."""
     return (
-        ("spellings", _resolve_spellings),
         ("required", _require),
         ("ticket_pattern", _ticket_pattern),
         ("protected_branches", _protected_branches),
@@ -507,9 +503,8 @@ def _steps() -> tuple:
 
 
 # What a check reads that an earlier one settles, where it is more than the required keys: a failed check named here
-# leaves the one that waits for it unrun. Every check but the first two waits for the required keys.
+# leaves the one that waits for it unrun. Every check but the first waits for the required keys.
 NEEDS = {
-    "spellings": (),
     "required": (),
     "accounts": ("required", "companions"),
     "helpers": ("required", "companions"),
@@ -521,62 +516,19 @@ NEEDS = {
 }
 
 
-# A value with two spellings: (the older top-level key, the block, the block's key). Both are accepted for good.
-SPELLINGS = (("github_org", "forge", "org"), ("jira_url", "tracker", "url"), ("jira_project", "tracker", "project"))
-
-
-def _resolve_spellings(data) -> None:
-    """A value given under one spelling is written under the other too, so every reader finds it under the one it
-    reads. A value given under both is left as written: each reader keeps the spelling it has always read."""
-    for old, block, field in SPELLINGS:
-        inner = data.get(block)
-        if inner is not None and not isinstance(inner, dict):
-            continue  # the block's own validator says what is wrong with it
-        if old in data and field not in (inner or {}):
-            data[block] = {**(inner or {}), field: data[old]}
-        elif old not in data and field in (inner or {}):
-            data[old] = inner[field]
-
-
-def spelling_conflicts(pack) -> list:
-    """One line per value the pack gives under both spellings with two answers: the readers of each then disagree."""
-    found = []
-    for old, block, field in SPELLINGS:
-        inner = (pack or {}).get(block)
-        if old not in (pack or {}) or not isinstance(inner, dict) or field not in inner:
-            continue
-        first, second = pack[old], inner[field]
-        if field == "org" and not second:
-            continue  # an empty forge.org has always meant the top-level one
-        if str(first or "").rstrip("/") != str(second or "").rstrip("/"):
-            found.append(
-                f"{block}.{field} is given twice with different values ({first} as {old} and {second} as {block}.{field})"
-            )
-    return found
-
-
 def forge_org(pack):
-    """The forge organisation the pack's repos live under, whichever spelling the pack gave it in."""
-    pack = pack or {}
-    if pack.get("github_org"):  # an older key written with no value is an absent key
-        return pack["github_org"]
-    return (pack.get("forge") or {}).get("org") or ""
+    """The forge organisation the pack's repos live under."""
+    return ((pack or {}).get("forge") or {}).get("org") or ""
 
 
 def tracker_url(pack):
-    """The tracker's base URL as the pack wrote it, whichever spelling the pack gave it in."""
-    pack = pack or {}
-    if pack.get("jira_url"):
-        return pack["jira_url"]
-    return (pack.get("tracker") or {}).get("url") or ""
+    """The tracker's base URL as the pack wrote it."""
+    return ((pack or {}).get("tracker") or {}).get("url") or ""
 
 
 def tracker_project(pack):
-    """The tracker project key, whichever spelling the pack gave it in."""
-    pack = pack or {}
-    if pack.get("jira_project"):
-        return pack["jira_project"]
-    return (pack.get("tracker") or {}).get("project") or ""
+    """The tracker project key."""
+    return ((pack or {}).get("tracker") or {}).get("project") or ""
 
 
 def batch_project(pack) -> str:
@@ -584,14 +536,22 @@ def batch_project(pack) -> str:
     return str(tracker_project(pack) or "BATCH")
 
 
+# A required value inside a block: (the block, the block's key).
+REQUIRED_IN_A_BLOCK = (("forge", "org"), ("tracker", "url"), ("tracker", "project"))
+
+
 def _require(data) -> None:
-    newer = {old: f"{block}.{field}" for old, block, field in SPELLINGS}
-    tracker = data.get("tracker")
-    for key in ("name", "board", "github_org", "jira_url", "jira_project", "seats", "providers", "roles", "skills_dir"):
-        if key == "jira_url" and isinstance(tracker, dict) and tracker.get("kind") in TRACKER_KINDS_ON_THE_FORGE:
-            continue  # its tickets are pages of the forge: there is no other URL to give
+    for key in ("name", "board", "seats", "providers", "roles", "skills_dir"):
         if key not in data:
-            raise PackError(f"missing {newer[key]} (or its older spelling {key})" if key in newer else f"missing {key}")
+            raise PackError(f"missing {key}")
+    tracker = data.get("tracker")
+    for block, field in REQUIRED_IN_A_BLOCK:
+        if (block, field) == ("tracker", "url") and isinstance(tracker, dict):
+            if tracker.get("kind") in TRACKER_KINDS_ON_THE_FORGE:
+                continue  # its tickets are pages of the forge: there is no other URL to give
+        inner = data.get(block)
+        if inner is None or (isinstance(inner, dict) and field not in inner):  # a block of another shape: its own check
+            raise PackError(f"missing {block}.{field}")
 
 
 def _ticket_pattern(data) -> None:

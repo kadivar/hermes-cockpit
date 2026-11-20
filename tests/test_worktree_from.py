@@ -48,7 +48,7 @@ def _setup(env, monkeypatch, pack_file, number):
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     name = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-{number}"
+    ticket = f"{pack['tracker']['project']}-{number}"
     source = env["root"] / "repos" / name
     first = _author_pushes(env, name, "feature/pr", "one.txt")
     _git(source, "fetch", "-q", "origin")

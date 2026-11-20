@@ -131,7 +131,7 @@ def test_the_go_reads_the_proposal_where_the_intake_filed_it(env, pack_file, mon
     from cockpitlib.plan import show
 
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-52"
+    ticket = f"{pack['tracker']['project']}-52"
     assert proposal_path(ticket) == ""
     folder = os.path.join(qa(), ticket, "intake")
     os.makedirs(folder)
@@ -175,7 +175,7 @@ def test_the_inbox_go_is_the_plan_ok_and_an_in_tool_advisors_line_is_the_c0_answ
         "checkpoints": {"C0": {"answers": answers, "block_on": ["DEVIATES"]}},
     }
     monkeypatch.setattr(advisor, "config", lambda p: config)
-    ticket = f"{pack['jira_project']}-53"
+    ticket = f"{pack['tracker']['project']}-53"
     card = put_card(pack["board"], f"{ticket}: work", "worker-1", "running")
     with pytest.raises(CockpitError, match="--said"):
         advisor.advise(pack, "C0", ticket=ticket, card=card)
@@ -199,7 +199,7 @@ def test_a_privileged_request_is_an_inbox_row_from_the_board_and_approve_resumes
     from cockpitlib import lend
 
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-54"
+    ticket = f"{pack['tracker']['project']}-54"
     card = put_card(pack["board"], f"{ticket}: test", "tester-1", "ready")
     assert lend.inbox_rows(pack) == []
     _block(pack["board"], card, lend.request_line(pack, "Admin → Users → x → set Y", "row 4 needs it"))
@@ -231,7 +231,7 @@ def test_a_denied_privileged_request_blocks_or_resumes_as_the_pack_says(env, pac
     from cockpitlib import lend
 
     base = load(pack_file)
-    ticket = f"{base['jira_project']}-55"
+    ticket = f"{base['tracker']['project']}-55"
     for setting, resumed in (("resume", True), ("block", False)):
         pack_path = _copy_pack(
             pack_file, tmp_path / setting, lambda data, _dir: data.setdefault("privileged", {}).update(on_deny=setting)
@@ -276,7 +276,7 @@ def test_an_unfinished_review_is_sent_back_when_the_pack_says_how_long_to_wait(e
 
     ticket = "TASK-56"
     base = load(pack_file)
-    ticket = f"{base['jira_project']}-56"
+    ticket = f"{base['tracker']['project']}-56"
     pack_path = _copy_pack(pack_file, tmp_path, lambda data, _dir: data.setdefault("testflow", {}).update(send_back=0))
     monkeypatch.setenv("COCKPIT_PACK", pack_path)
     pack = load(pack_path)
@@ -308,7 +308,7 @@ def test_a_test_run_report_needs_a_test_kickoff_and_the_humans_go_when_the_pack_
     from cockpitlib.test_flow import _test_cards, human_go_after_review, post_problems
 
     base = load(pack_file)
-    ticket = f"{base['jira_project']}-57"
+    ticket = f"{base['tracker']['project']}-57"
     pack_path = _copy_pack(
         pack_file, tmp_path, lambda data, _dir: data.setdefault("testflow", {}).update(test_run_posts="kickoff")
     )
@@ -345,7 +345,7 @@ def test_ci_announces_a_failure_comments_a_failing_rerun_and_rereads_a_settled_c
     from cockpitlib import ci_watch
 
     base = load(pack_file)
-    ticket = f"{base['jira_project']}-58"
+    ticket = f"{base['tracker']['project']}-58"
     pack_path = _copy_pack(
         pack_file, tmp_path, lambda data, _dir: data.setdefault("hours", {}).update(ci_reread_minutes=5)
     )
@@ -416,7 +416,7 @@ def test_a_failed_commit_settles_and_is_not_read_every_pass_and_a_pack_without_t
     from cockpitlib import ci_watch
 
     base = load(pack_file)
-    ticket = f"{base['jira_project']}-59"
+    ticket = f"{base['tracker']['project']}-59"
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     assert "ci_reread_minutes" not in (pack.get("hours") or {})
@@ -490,7 +490,7 @@ def test_a_real_ci_verdict_gives_intake_the_diagnosis_and_a_rerun_names_its_card
 
     pack = load(pack_file)
     monkeypatch.setattr(ci_watch, "_tail", lambda *a: "")
-    ticket = f"{pack['jira_project']}-59"
+    ticket = f"{pack['tracker']['project']}-59"
     sha = "1234567890abcdef"
     diag = ci_watch._card(
         pack, ticket, "api", sha, "work", {"id": 3, "name": "tests", "run_attempt": 1, "html_url": ""}, None
@@ -525,7 +525,7 @@ def test_the_rework_cards_skills_count_for_the_gate(env, pack_file, monkeypatch)
     needed = [
         item for entry in pack["skills"]["intent"][kind] for item in (entry if isinstance(entry, list) else [entry])
     ]
-    ticket = f"{pack['jira_project']}-60"
+    ticket = f"{pack['tracker']['project']}-60"
     own = put_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
     rework = place_card(
         pack["board"], f"{ticket}: rework", "worker-1", "ready", skills=needed, kind="rework", ticket=ticket
@@ -576,7 +576,7 @@ def test_a_card_goes_to_its_slots_seat_when_the_pack_asks(bare, pack_file, monke
 def test_the_page_uploads_bytes_and_verify_says_what_it_found(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-62"
+    ticket = f"{pack['tracker']['project']}-62"
     sent = (
         _client()
         .post(
@@ -640,7 +640,7 @@ def test_a_demo_login_without_a_password_stores_nothing_and_a_refusal_goes_back_
 
     monkeypatch.setattr("cockpitlib.slots.provider_for", lambda *a, **k: Provider())
     assert _client().post("/demo-login", json={"ticket": "T-1", "user": "u"}).status_code == 409
-    ticket = f"{pack['jira_project']}-63"
+    ticket = f"{pack['tracker']['project']}-63"
     refusals.record(ticket, "jira-comment", "", "tester-2", "no table")
     key = refusals.unresolved(pack)[0]["key"]
     answer = _client().post("/refusal-send-back", json={"key": key}).json()
@@ -657,7 +657,7 @@ def test_the_first_batchs_edges_fail_quietly_and_say_why(env, pack_file, monkeyp
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-63"
+    ticket = f"{pack['tracker']['project']}-63"
     # an upload whose bytes are not base64
     assert _client().post("/upload", json={"ticket": ticket, "name": "n.bin", "b64": "abc"}).status_code == 400
     with monkeypatch.context() as patched:  # the analyst's diagnosis: a board that cannot be read is no diagnosis
@@ -708,7 +708,7 @@ def test_the_first_batchs_edges_fail_quietly_and_say_why(env, pack_file, monkeyp
         from cockpitlib.paths import qa
         from cockpitlib.test_flow import run_pattern
 
-        done = f"{sent_pack['jira_project']}-64"
+        done = f"{sent_pack['tracker']['project']}-64"
         folder = os.path.join(qa(), done, run_pattern(sent_pack).format(n=1))
         os.makedirs(folder, exist_ok=True)
         open(os.path.join(folder, "test-results.md"), "w").write(

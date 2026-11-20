@@ -75,7 +75,7 @@ def _seed(pack) -> dict:
         connection.close()
         return card
 
-    project = pack.get("jira_project") or "TASK"
+    project = (pack.get("tracker") or {}).get("project") or "TASK"
     one, two = f"{project}-100", f"{project}-101"
     repo = pack["repos"]["repos"][0]["name"]
     slug = pack["board"]
@@ -112,7 +112,7 @@ def _seed(pack) -> dict:
         "role": "author",
         "author": "human",
         "title": "the fix",
-        "url": f"https://example.test/{pack['github_org']}/{repo}/pull/7",
+        "url": f"https://example.test/{pack['forge']['org']}/{repo}/pull/7",
         "head": "work/fix",
         "head_sha": "a" * 40,
         "base": "main",
@@ -327,7 +327,7 @@ def test_one_kernel_captured_twice_answers_the_same_and_a_changed_record_shows_a
         *seeded["tickets"],
         seeded["repo"],
         pack["name"],
-        pack["github_org"],
+        pack["forge"]["org"],
         str(tmp_path),
         str(env["workspace"]),
         ROOT,

@@ -34,7 +34,7 @@ def test_the_panes_verify_says_what_endorse_would_say(env, pack_file, monkeypatc
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     name = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-3405"
+    ticket = f"{pack['tracker']['project']}-3405"
     worktree_add(pack, ticket, name)
     row = create(
         pack, ticket, "push-branch", "c", "ship", {"repo": name, "branch": f"{pack['branch_prefix']}/{ticket}"}

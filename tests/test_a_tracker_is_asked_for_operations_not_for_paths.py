@@ -128,14 +128,14 @@ def test_a_tickets_page_is_the_packs_template_or_the_browse_page():
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_the_browse_template_reaches_every_link_the_kernel_writes(env, pack_file, tmp_path, monkeypatch):
     plain = load(pack_file)
-    ticket = f"{plain['jira_project']}-2301"
-    assert tracker.browse(plain, ticket) == f"{plain['jira_url'].rstrip('/')}/browse/{ticket}", (
+    ticket = f"{plain['tracker']['project']}-2301"
+    assert tracker.browse(plain, ticket) == f"{plain['tracker']['url'].rstrip('/')}/browse/{ticket}", (
         "a pack without the key links as before"
     )
     file = _pack_with(tmp_path, pack_file, browse_url="{url}/issues/{project}/{key}")
     monkeypatch.setenv("COCKPIT_PACK", file)
     pack = load(file)
-    page = f"{plain['jira_url'].rstrip('/')}/issues/{plain['jira_project']}/{ticket}"
+    page = f"{plain['tracker']['url'].rstrip('/')}/issues/{plain['tracker']['project']}/{ticket}"
     assert tracker.browse(pack, ticket) == page
     made = tracker.tracker_for(pack)
     assert made.browse_url(ticket) == page and made.comment_url(ticket, 12) == page + "?focusedCommentId=12"
@@ -156,7 +156,7 @@ def test_a_tracker_that_cannot_be_made_still_has_the_page_its_settings_spell(mon
 
     monkeypatch.setattr(trackers, "make", broken)
     assert (
-        tracker.browse({"jira_url": "https://tracker.example.test"}, "TASK-100")
+        tracker.browse({"tracker": {"url": "https://tracker.example.test"}}, "TASK-100")
         == "https://tracker.example.test/browse/TASK-100"
     )
 
@@ -296,7 +296,7 @@ def test_an_intent_the_packs_tracker_cannot_publish_is_refused_when_it_is_writte
     from cockpitlib.outbox import create
 
     plain = load(pack_file)
-    ticket = f"{plain['jira_project']}-2302"
+    ticket = f"{plain['tracker']['project']}-2302"
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     assert create(
         plain, ticket, "jira-create", "c", "a ticket", {"summary": "x", "component": "Core", "sprint": "active"}

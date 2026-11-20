@@ -112,7 +112,7 @@ def test_a_done_card_shows_the_summary_of_its_complete_call_when_result_is_empty
     from cockpitlib.kanban import completion_summary, db_path, place_card
     from dashboard.cockpit.routes.pages import _card_detail
 
-    ticket = f"{pack['jira_project']}-7101"
+    ticket = f"{pack['tracker']['project']}-7101"
     by_event = place_card(pack["board"], f"{ticket}: analysis", "analyst", "ready")
     by_result = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready")
     _complete(pack["board"], by_event, summary="Root cause: the **divider** ignores the page background.")
@@ -172,7 +172,7 @@ def test_an_answer_starting_with_block_is_validated_on_tester_cards_only(env, pa
     from cockpitlib.acts import answer_card
     from cockpitlib.kanban import place_card
 
-    ticket = f"{pack['jira_project']}-7102"
+    ticket = f"{pack['tracker']['project']}-7102"
     human = "Block again with exactly: PRIVILEGED LOGIN NEEDED · staging · open the dashboard · the page is in another organisation"
     analyst = _analyst_card(pack, ticket)
     _block(pack["board"], analyst, "CREDENTIALS NEEDED · staging · owner@example.test · the dashboard is theirs")
@@ -206,7 +206,7 @@ def test_the_question_kickoff_text_names_the_inbox_and_the_files_and_other_modes
     from cockpitlib.paths import qa
     from cockpitlib.registry import kickoff_modes
 
-    ticket = f"{pack['jira_project']}-7103"
+    ticket = f"{pack['tracker']['project']}-7103"
     text = kickoff_text(pack, ticket, "analyst", "why is the divider white?")
     assert "reach the human's Inbox as the answer" in text and os.path.join(qa(), ticket) + "/" in text
     assert "Name each file you wrote in the summary" in text and "a question for the human is a block" in text
@@ -237,7 +237,7 @@ def test_a_reopen_moves_the_pending_ticket_done_to_reopened_and_a_later_merge_ma
     from cockpitlib.paths import qa
     from dashboard.cockpit.router import _rows
 
-    ticket = f"{pack['jira_project']}-7104"
+    ticket = f"{pack['tracker']['project']}-7104"
     repo = pack["repos"]["repos"][0]["name"]
     folder = os.path.join(qa(), ticket, "pr")
     os.makedirs(folder)
@@ -300,7 +300,7 @@ def test_a_finished_question_card_is_an_answer_row_with_its_files_until_used_or_
     from cockpitlib.kanban import board_cards, card_entry
     from cockpitlib.paths import qa, workspace
 
-    ticket = f"{pack['jira_project']}-7105"
+    ticket = f"{pack['tracker']['project']}-7105"
     folder = os.path.join(qa(), ticket)
     os.makedirs(os.path.join(folder, "evidences"))
     os.makedirs(os.path.join(folder, "skills"))
@@ -392,13 +392,15 @@ def test_a_finished_question_card_is_an_answer_row_with_its_files_until_used_or_
     # a kickoff from the row records it too (here a question on another ticket); a row nothing cites is unchanged
     third = _analyst_card(pack, ticket)
     _complete(pack["board"], third, summary="A third answer.")
-    other = f"{pack['jira_project']}-7106"
+    other = f"{pack['tracker']['project']}-7106"
     kicked = client.post(
         "/kickoff", json={"ticket": other, "mode": "analyst", "prompt": "same question there", "from_answer": third}
     ).json()
     assert kicked["card_id"] and answers.rows(pack) == []
     assert answers.use("", "reopen", "x") is False
-    assert answers.references("", None, None) == [] and answers.references(f"{pack['jira_project']}-0", 1, 2) == []
+    assert (
+        answers.references("", None, None) == [] and answers.references(f"{pack['tracker']['project']}-0", 1, 2) == []
+    )
     assert answers.question_kinds(pack) == {"analyst": "analyst"}
     assert card_entry(pack["board"], kicked["card_id"]).get("follows") in (None, "")
     # a card the human closed with `stop` after the lane's last block: the block (the verdict, the paths it names) is the
@@ -424,7 +426,10 @@ def test_a_finished_question_card_is_an_answer_row_with_its_files_until_used_or_
         ("analyst-findings.md", True),
         ("analyst-patch-plan.md", True),
     ]
-    assert answers.shared_files(ticket, "") == [] and answers.shared_files(f"{pack['jira_project']}-0", "analyst") == []
+    assert (
+        answers.shared_files(ticket, "") == []
+        and answers.shared_files(f"{pack['tracker']['project']}-0", "analyst") == []
+    )
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -437,7 +442,7 @@ def test_a_follow_up_on_an_answer_starts_a_card_with_the_references_and_its_answ
     from cockpitlib.kanban import board_cards, card_entry
     from cockpitlib.paths import qa
 
-    ticket = f"{pack['jira_project']}-7107"
+    ticket = f"{pack['tracker']['project']}-7107"
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder)
     first = _analyst_card(pack, ticket, started=10)
@@ -481,7 +486,7 @@ def test_answer_rows_read_the_pack_s_question_modes_and_tolerate_an_older_board(
     from cockpitlib.paths import qa
     from tests.support.boards import insert_card
 
-    ticket = f"{pack['jira_project']}-7108"
+    ticket = f"{pack['tracker']['project']}-7108"
     # a done card of another kind is no answer; a card cockpit did not make (no index entry) is none either
     tester = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready", kind="tester", ticket=ticket)
     _complete(pack["board"], tester, summary="Tested and Ok")
@@ -535,7 +540,7 @@ def test_answer_rows_name_the_repos_a_rework_can_go_to(env, pack_file, monkeypat
     from cockpitlib import answers
     from cockpitlib.paths import qa, wt
 
-    ticket = f"{pack['jira_project']}-7109"
+    ticket = f"{pack['tracker']['project']}-7109"
     repos = [repo["name"] for repo in pack["repos"]["repos"]]
     os.makedirs(os.path.join(wt(), ticket, repos[1]))
     assert answers._rework_repos(pack, ticket) == [repos[1]]  # the checkout, when nothing was delivered
@@ -557,7 +562,7 @@ def test_a_privileged_login_request_from_an_analyst_card_is_lent_to_the_analyst_
     from cockpitlib import lend
 
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-7110"
+    ticket = f"{pack['tracker']['project']}-7110"
     card = _analyst_card(pack, ticket)
     _block(
         pack["board"],
@@ -602,8 +607,8 @@ def test_a_tracker_comment_new_or_edited_while_the_done_row_waits_is_a_note_unti
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import ack, create
 
-    ticket = f"{pack['jira_project']}-7201"
-    other = f"{pack['jira_project']}-7202"
+    ticket = f"{pack['tracker']['project']}-7201"
+    other = f"{pack['tracker']['project']}-7202"
     card = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready")
     issue = jira.issue(ticket)
     adf = lambda text: {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]}  # noqa: E731
@@ -691,7 +696,7 @@ def test_a_tracker_comment_new_or_edited_while_the_done_row_waits_is_a_note_unti
     continue_ticket(pack, other, "again")
     assert tracker_watch.watched() == [] and tracker_watch.watch(pack, now=3500.0)["read"] == []
     # a tracker that cannot answer: the error is kept on the ticket's entry and the pass goes on
-    third = f"{pack['jira_project']}-7203"
+    third = f"{pack['tracker']['project']}-7203"
     create(pack, third, "ticket-done", card, "test run finished", {"numbers": ["5"]})
     jira.fail["GET /rest/api/3/issue/" + third] = "boom"
     failed = tracker_watch.watch(pack, now=4000.0)
@@ -718,7 +723,7 @@ def test_the_tracker_watch_handles_a_command_tracker_an_unknown_self_and_odd_com
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import create
 
-    ticket = f"{pack['jira_project']}-7204"
+    ticket = f"{pack['tracker']['project']}-7204"
     card = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready")
     create(pack, ticket, "ticket-done", card, "test run finished", {"numbers": ["3"]})
     out = tracker_watch.watch(pack, now=500.0)

@@ -275,7 +275,7 @@ def test_created_test_data_is_named_on_the_pack_origin(env, pack_file, monkeypat
         yaml.safe_load(open(os.path.join(other["_dir"], "staging.yaml"), encoding="utf-8"))["origins"]["app"]
     ).rstrip("/")
     assert origin != other_origin
-    ticket = f"{pack['jira_project']}-1035"
+    ticket = f"{pack['tracker']['project']}-1035"
     assert _client().post("/created", json={"name": f"ada {pack['name']}"}).status_code == 400
     assert _client().post("/created", json={"ticket": ticket, "name": "  "}).status_code == 400
     posted = _client().post("/created", json={"ticket": ticket, "name": f"ada {pack['name']}", "body": {"id": 1}})
@@ -299,7 +299,7 @@ def test_a_scripted_write_runs_only_the_accepted_line(env, pack_file, monkeypatc
     assert pack["name"] != other["name"]
     from cockpitlib.paths import qa
 
-    ticket = f"{pack['jira_project']}-1036"
+    ticket = f"{pack['tracker']['project']}-1036"
     listed = f"create user {pack['name']}"
     assert _client().post("/scripted", json={"request": listed}).status_code == 400
     refused = _client().post("/scripted", json={"ticket": ticket, "request": listed})
@@ -382,7 +382,7 @@ def test_the_gate_logs_each_run_names_new_failures_and_runs_once_per_ticket(env,
     from cockpitlib.repo_gates import _gate_folder, _outside, gates_dir, run_gates, start_background, wait
 
     repo = dict(pack["repos"]["repos"][0])
-    ticket = f"{pack['jira_project']}-180"
+    ticket = f"{pack['tracker']['project']}-180"
     monkeypatch.setenv("COCKPIT_TICKET", ticket)
     checkout = os.path.join(wt(), ticket, repo["name"])
     os.makedirs(checkout)
@@ -587,7 +587,7 @@ def test_a_real_failure_is_a_comment_on_an_open_intake_card(env, pack_file, monk
     from cockpitlib.acts import mark_ci
     from cockpitlib.kanban import board_cards, place_card
 
-    ticket = f"{pack['jira_project']}-1041"
+    ticket = f"{pack['tracker']['project']}-1041"
     ready = place_card(pack["board"], f"{ticket}: intake", "intake", "ready")
     marked = mark_ci(pack, ticket, "abc", "real", pack["repos"]["repos"][0]["name"])
     assert marked["created"] is False
@@ -815,14 +815,14 @@ def test_a_gate_run_covers_the_ticket_s_checkouts_and_tells_each_gate_the_ticket
     first, second = pack["repos"]["repos"][:2]
     first["gates"] = ['printf "%s" "$COCKPIT_TICKET" > gate-ticket.txt']
     second["gates"] = ["exit 9"]
-    ticket = f"{pack['jira_project']}-611"
+    ticket = f"{pack['tracker']['project']}-611"
     checkout = os.path.join(wt(), ticket, first["name"])
     os.makedirs(checkout)
     code, lines = run_gates(pack, ticket=ticket)
     assert code == 0 and not any(line.startswith(second["name"] + ":") for line in lines)
     assert open(os.path.join(checkout, "gate-ticket.txt"), encoding="utf-8").read() == ticket
     code, lines = run_gates(
-        pack, ticket=f"{pack['jira_project']}-612"
+        pack, ticket=f"{pack['tracker']['project']}-612"
     )  # no checkout at all: every repo runs, as before
     assert code != 0 and any(line.startswith(second["name"] + ":") for line in lines)
 
@@ -854,7 +854,7 @@ def test_a_test_runs_where_the_pack_says_with_its_evidence_and_its_capacity_rule
     assert pick(pack)["name"] == places[0]["name"]
     with pytest.raises(CockpitError, match="no environment moon"):
         pick(pack, "moon")
-    ticket = f"{pack['jira_project']}-71"
+    ticket = f"{pack['tracker']['project']}-71"
     init(ticket, "plan", "go")
     client = _client()
     from cockpitlib.settings import save as save_settings
@@ -885,14 +885,14 @@ def test_a_test_runs_where_the_pack_says_with_its_evidence_and_its_capacity_rule
     assert all(f"Origin {key}: {value}" in body for key, value in remote["origins"].items())
     for number in range(1, seats["slots"] + 1):
         write_owner(number, "lane:worker-1")
-        write_ticket(number, f"{pack['jira_project']}-9{number}")
+        write_ticket(number, f"{pack['tracker']['project']}-9{number}")
     flows = {flow["key"]: flow for flow in client.get("/capacity").json()["flows"]}
     assert flows["test"]["local"] == 0
     needs = pack["capacity"]["test_needs_slot"]
     assert (flows["test"]["free"] == 0) is needs  # a staging test needs no slot where the pack says so
     shown = client.get("/capacity").json()
     assert {item["name"] for item in shown["environments"]} == {item["name"] for item in places}
-    second = f"{pack['jira_project']}-72"
+    second = f"{pack['tracker']['project']}-72"
     init(second, "plan", "go")
     answer = client.post("/kickoff", json={"ticket": second, "mode": "test", "env": remote["name"]})
     assert (answer.status_code == 200) is (not needs), answer.text
@@ -901,7 +901,7 @@ def test_a_test_runs_where_the_pack_says_with_its_evidence_and_its_capacity_rule
         {"findings": [f"stray login {pack['name']}"]},
         open(os.path.join(watch_dir(), "staging-audit.json"), "w", encoding="utf-8"),
     )
-    third = f"{pack['jira_project']}-73"
+    third = f"{pack['tracker']['project']}-73"
     init(third, "plan", "go")
     blocked = client.post("/kickoff", json={"ticket": third, "mode": "test", "env": remote["name"]})
     blocks = pack["capacity"]["audit_blocks_tests"]
@@ -920,13 +920,13 @@ def test_a_test_runs_where_the_pack_says_with_its_evidence_and_its_capacity_rule
 
     plan = tmp_path / "plan.md"
     plan.write_text(f"row one {pack['name']}\n", encoding="utf-8")
-    assert main(["test", "plan", f"{pack['jira_project']}-74", str(plan)]) == 0
+    assert main(["test", "plan", f"{pack['tracker']['project']}-74", str(plan)]) == 0
     assert '"blocked": true' in capsys.readouterr().out
-    assert main(["test", "plan", f"{pack['jira_project']}-74", str(tmp_path / "none.md")]) == 2
-    assert main(["test", "fail", f"{pack['jira_project']}-74", "2", f"broke {pack['name']}"]) == 0
+    assert main(["test", "plan", f"{pack['tracker']['project']}-74", str(tmp_path / "none.md")]) == 2
+    assert main(["test", "fail", f"{pack['tracker']['project']}-74", "2", f"broke {pack['name']}"]) == 0
     assert '"recordings": 1' in capsys.readouterr().out
-    assert main(["test", "run-dir", f"{pack['jira_project']}-74"]) == 0
-    assert capsys.readouterr().out.strip().startswith(os.path.join(qa(), f"{pack['jira_project']}-74"))
+    assert main(["test", "run-dir", f"{pack['tracker']['project']}-74"]) == 0
+    assert capsys.readouterr().out.strip().startswith(os.path.join(qa(), f"{pack['tracker']['project']}-74"))
     assert main(["test", "nope"]) == 2 and main(["test", "fail", "a", "b", "c", "--x"]) == 2
     name = os.path.basename(os.path.dirname(pack_file))
     copied = tmp_path / "packs" / name
@@ -966,7 +966,7 @@ def test_the_qa_page_and_the_standup_note_read_the_runs_where_the_pack_writes_th
     from cockpitlib.paths import qa
     from cockpitlib.test_flow import next_run_dir
 
-    ticket = f"{pack['jira_project']}-72"
+    ticket = f"{pack['tracker']['project']}-72"
     folder = os.path.join(qa(), ticket)
     own = next_run_dir(pack, folder)  # the pack's own pattern (acme pass-01, bravo run-1), never the legacy name
     for run in (own, os.path.join(folder, "test_run_003"), os.path.join(folder, "test_run_extra")):

@@ -43,7 +43,7 @@ def _setup(env, pack_file, monkeypatch, ticket_no):
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     name = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-{ticket_no}"
+    ticket = f"{pack['tracker']['project']}-{ticket_no}"
     from cockpitlib.ops import worktree_add
 
     worktree_add(pack, ticket, name)
@@ -121,7 +121,7 @@ def test_without_a_ticket_worktree_the_primary_ref_is_used_as_before(env, pack_f
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     name = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-2006"
+    ticket = f"{pack['tracker']['project']}-2006"
     source = env["root"] / "repos" / name
     assert head_of(ticket, name) == ""
     _git(source, "branch", "free-branch")

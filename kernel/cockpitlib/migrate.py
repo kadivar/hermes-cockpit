@@ -80,9 +80,9 @@ def draft(discovery, dest: str) -> list:
         {
             "name": discovery.get("name") or found["name"],
             "repos": [dict(repo) for repo in discovery.get("repos") or []],
-            "org": str(discovery.get("github_org") or "example"),
-            "tracker_url": str(discovery.get("jira_url") or "https://jira.example.test"),
-            "project": str(discovery.get("jira_project") or "PROJECT"),
+            "org": str(discovery.get("org") or "example"),
+            "tracker_url": str(discovery.get("tracker_url") or "https://jira.example.test"),
+            "project": str(discovery.get("project") or "PROJECT"),
             "tracker": "jira",
             "skills_dir": list(discovery.get("skills_dir") or []) or found["skills_dir"],
             "agent": discovery.get("agent") or {"home": "", "add_dirs": [], "args": []},

@@ -286,7 +286,7 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
     returned = client.post("/return", json={"id": intent["id"], "instruction": "fix"})
     assert returned.status_code == 400 and "halted" in returned.text
     assert all(": rework" not in (item.get("title") or "") for item in board_cards(pack["board"]))
-    other_ticket = f"{pack['jira_project']}-971"
+    other_ticket = f"{pack['tracker']['project']}-971"
     kept = create(pack, other_ticket, "push-branch", "c", "ship", {"repo": repo, "branch": "main"})
     assert kept["ticket"] == other_ticket and kept["status"] == "pending"
     assert other_repo not in kept["payload"]["repo"]
@@ -516,7 +516,7 @@ def test_the_next_up_applies_the_pack_store_rules(env, pack_file, monkeypatch):
         ],
         open(_stores_path(1), "w", encoding="utf-8"),
     )
-    ticket = f"{pack['jira_project']}-1046"
+    ticket = f"{pack['tracker']['project']}-1046"
     slot_up(1, ticket, pack)
     written = json.load(open(_stores_path(1), encoding="utf-8"))
     assert written[0]["capacity"] == store["capacity"]
@@ -665,7 +665,7 @@ def test_the_packs_commands_run_each_slot_verb_with_its_ports_and_variables(env,
     log = env["root"] / own["log"]
     provider = provider_for(pack.get("slot_provider"), pack)
     assert isinstance(provider, CommandProvider)
-    ticket = f"{pack['jira_project']}-120"
+    ticket = f"{pack['tracker']['project']}-120"
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     provider.up(1, ticket)
     assert log.read_text(encoding="utf-8").splitlines()[-1] == own["up"].format(
@@ -722,7 +722,7 @@ def test_the_packs_commands_run_each_slot_verb_with_its_ports_and_variables(env,
     # A failed up names the runtime's own words.
     (env["root"] / f"{own['marker']}-2.fail").write_text("", encoding="utf-8")
     with pytest.raises(CockpitError, match="slot up failed: .* would not start"):
-        provider.up(2, f"{pack['jira_project']}-121")
+        provider.up(2, f"{pack['tracker']['project']}-121")
 
     # Stores answer through the pack's probes on a slot; an empty copy is not ready.
     store = {"name": "data", "probe": own["probe"], "capacity": own["capacity"], "minimum": 1, "names": [own["has"]]}
@@ -781,7 +781,7 @@ def test_a_slot_comes_up_detached_under_one_lock_for_one_ticket_and_stays_while_
         write_owner,
     )
 
-    project = pack["jira_project"]
+    project = pack["tracker"]["project"]
     marker = lambda slot, kind: env["root"] / f"{own['marker']}-{slot}.{kind}"
 
     # A real detached bring-up outlives the process that asked, and lands ready.
@@ -891,7 +891,7 @@ def test_a_waiting_card_hears_once_and_a_session_hands_over_and_closes_cleanly(e
     from cockpitlib.slots import read_owner, write_owner, write_ticket
     from tests.support.boards import raw
 
-    project = pack["jira_project"]
+    project = pack["tracker"]["project"]
     slots = pack["seats"]["slots"]
 
     # Every slot taken: a ready card hears it waits, once; a ticket on the human's slot hears that, once.

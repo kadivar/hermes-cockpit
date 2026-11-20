@@ -163,7 +163,7 @@ Required output: the test's name, its failing output before the change, `CHECK p
 6. Walk "Compatibility" and "The invariants" and write one sentence for each in the pull request.
 
 Do not add a key, a verb or a route "for later". Each one is kept forever.
-Do not rename anything public. Add the new spelling as an alias; the old one stays accepted.
+Do not rename anything public unless the task is the rename; then change the name everywhere at once and keep no alias.
 Do not add a dependency. If you believe one is needed, stop and propose.
 Do not name an organisation's product, host, label or status in code, tests or docs.
 
@@ -263,7 +263,7 @@ intent" rung 4 asks you to quote.
   def test_a_pack_without_the_key_behaves_as_before(env, pack_file, monkeypatch):
       monkeypatch.setenv("COCKPIT_PACK", pack_file)
       pack = load(pack_file)
-      ticket = f"{pack['jira_project']}-100"      # never a literal from one pack
+      ticket = f"{pack['tracker']['project']}-100"      # never a literal from one pack
   ```
 
 - **Assert behaviour**, not that lines ran. The gate counts lines and branches of `cockpitlib` and
@@ -280,11 +280,12 @@ intent" rung 4 asks you to quote.
 
 Two rules: a pack that loads today loads tomorrow and does the same, and a record written today is read tomorrow.
 
-- **Aliases, never renames.** A public name (pack key, intent type, CLI verb, flag, environment variable, route,
-  record file name) is never renamed in place. The new spelling is added and the old one stays accepted, the way the
-  key `standup_hour` is still read beside the key `hours.standup`.
-- **A removed key is a refusal that names its replacement**, never a silent ignore: the `PackError` says what to
-  write instead.
+- **One name for one thing.** A public name (pack key, intent type, CLI verb, flag, environment variable, route,
+  record file name) has one spelling. A rename is a breaking change: it changes the name everywhere in one change,
+  keeps no alias, is listed under "Removed" in `CHANGELOG.md` and, for a pack key, is declared in
+  `UPDATE-CHANGES.json` so an update says which key a pack must rewrite.
+- **A removed key is a refusal**, never a silent ignore: the pack does not load, and the error is the ordinary
+  `unknown key <name>`.
 - **The plugin API is additive.** A new function, or a new argument with a default that means "as before". Anything
   else raises `API_VERSION`, which is the maintainers' decision: stop and propose.
 - **Records stay readable.** Never rewrite a record on disk to a new shape; read both shapes. `scripts/replay` proves

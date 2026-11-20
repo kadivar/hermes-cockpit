@@ -25,7 +25,7 @@ def test_an_intent_takes_typed_flags_and_keeps_its_own_copy_of_each_draft(env, p
     pack = load(pack_file)
     other = _other(pack)
     repo = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-1101"
+    ticket = f"{pack['tracker']['project']}-1101"
     branch = f"work/{ticket}"
     sha = fake_gh.commit(repo, branch, name=f"{pack['name']}.txt")
     draft = env["workspace"] / "pr.md"
@@ -154,7 +154,7 @@ def test_a_push_intent_records_what_it_sends_and_waits_when_someone_else_wrote_p
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]
     name = repo["name"]
-    ticket = f"{pack['jira_project']}-1102"
+    ticket = f"{pack['tracker']['project']}-1102"
     branch = f"work/{ticket}{repo['branch_suffix_when_held']}"
     published = f"work/{ticket}"
     first = fake_gh.commit(name, branch, name="one.txt", text="one\n")
@@ -172,7 +172,7 @@ def test_a_push_intent_records_what_it_sends_and_waits_when_someone_else_wrote_p
     assert payload["base"] == "origin/main" and payload["foreign"] == [] and first != sha
     with pytest.raises(CockpitError, match="already an open push"):
         create(pack, ticket, "push-branch", "c", "again", {"repo": name, "branch": branch})
-    other_ticket = f"{pack['jira_project']}-1103"
+    other_ticket = f"{pack['tracker']['project']}-1103"
     shared = f"work/{other_ticket}"
     fake_gh.commit(name, shared, name="mine.txt")
     fake_gh.commit(name, shared, name="theirs.txt", email=f"someone@{pack['name']}.test")
@@ -181,7 +181,7 @@ def test_a_push_intent_records_what_it_sends_and_waits_when_someone_else_wrote_p
     assert f"commits by someone@{pack['name']}.test" in held["hold"]["reason"]
     unreadable = create(
         pack,
-        f"{pack['jira_project']}-1104",
+        f"{pack['tracker']['project']}-1104",
         "push-branch",
         "c",
         "push",
@@ -248,7 +248,7 @@ def test_a_push_leaves_from_the_main_checkout_against_its_lease(env, pack_file, 
     git = lambda *args: subprocess.run(
         ["git", "-C", str(source), *args], check=True, capture_output=True, text=True
     ).stdout.strip()  # noqa: E731
-    ticket = f"{pack['jira_project']}-1105"
+    ticket = f"{pack['tracker']['project']}-1105"
     branch = f"work/{ticket}"
 
     def publish(payload, summary="push"):
@@ -351,9 +351,9 @@ def test_a_pull_request_is_opened_once_its_siblings_are_linked_and_each_edit_is_
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    org = pack["github_org"]
+    org = pack["forge"]["org"]
     first, second = (repo["name"] for repo in pack["repos"]["repos"][:2])
-    ticket = f"{pack['jira_project']}-1106"
+    ticket = f"{pack['tracker']['project']}-1106"
     branch = f"work/{ticket}"
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[f"{org}/{first}", f"{org}/{second}"])
     drafts = {}
@@ -483,12 +483,12 @@ def test_a_patch_apply_pushes_then_answers_each_thread_and_resumes_where_it_stop
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    org = pack["github_org"]
+    org = pack["forge"]["org"]
     repo = pack["repos"]["repos"][0]["name"]
     full = f"{org}/{repo}"
     me = pack["forge"]["human_login"]
     reviewer = f"{pack['name']}-reviewer"
-    ticket = f"{pack['jira_project']}-1107"
+    ticket = f"{pack['tracker']['project']}-1107"
     branch = f"work/{ticket}"
     fake_gh.setup(me=me, repos=[full])
     sha = fake_gh.commit(repo, branch, name="fix.txt")
@@ -706,9 +706,9 @@ def test_more_threads_join_the_humans_own_pending_review_and_it_stays_pending(en
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    org, repo = pack["github_org"], pack["repos"]["repos"][0]["name"]
+    org, repo = pack["forge"]["org"], pack["repos"]["repos"][0]["name"]
     full = f"{org}/{repo}"
-    ticket = f"{pack['jira_project']}-1108"
+    ticket = f"{pack['tracker']['project']}-1108"
     head = "9" * 40
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     fake_gh.pull(full, 6, f"work/{ticket}", head)
@@ -826,7 +826,7 @@ def test_the_tracker_gets_comments_issues_and_moves_and_each_is_read_back(env, p
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    project = pack["jira_project"]
+    project = pack["tracker"]["project"]
     ticket = f"{project}-1109"
     jira.issue(ticket)
 
@@ -950,7 +950,7 @@ def test_the_tracker_gets_comments_issues_and_moves_and_each_is_read_back(env, p
         monkeypatch.delenv(name)
     absent = ready("jira-comment", {"body": "late"})
     assert f"not in this shell ({', '.join(pack['tracker']['auth_env'])})" in execute(absent, pack=pack)["error"]
-    assert _other(pack)["jira_project"] not in json.dumps(jira.requests)
+    assert _other(pack)["tracker"]["project"] not in json.dumps(jira.requests)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -980,12 +980,13 @@ def test_a_pack_may_send_tracker_writes_to_its_own_command(env, pack_file, monke
     )
     command.chmod(0o755)
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
-    raw["tracker"] = {"kind": "command", "command": ["{pack}/bin/tickets"]}
+    named = {key: raw["tracker"][key] for key in ("url", "project")}
+    raw["tracker"] = {**named, "kind": "command", "command": ["{pack}/bin/tickets"]}
     (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
     monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
     pack = load(str(copied / "pack.yaml"))
     assert pack["tracker"]["command"] == [str(copied / "bin" / "tickets")]
-    ticket = f"{pack['jira_project']}-1110"
+    ticket = f"{pack['tracker']['project']}-1110"
     made = endorse(
         create(pack, ticket, "jira-create", "c", "t", {"summary": f"via {name}"})["id"],
         "low",
@@ -1026,7 +1027,8 @@ def test_a_pack_may_send_tracker_writes_to_its_own_command(env, pack_file, monke
         ({"colour": 1}, "tracker takes"),
     ):
         (copied / "pack.yaml").write_text(
-            yaml.safe_dump({**raw, "tracker": broken}, sort_keys=False, allow_unicode=True), encoding="utf-8"
+            yaml.safe_dump({**raw, "tracker": {**named, **broken}}, sort_keys=False, allow_unicode=True),
+            encoding="utf-8",
         )
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
@@ -1037,7 +1039,10 @@ def test_a_pack_may_send_tracker_writes_to_its_own_command(env, pack_file, monke
         ({"colour": 1}, "forge takes"),
     ):
         (copied / "pack.yaml").write_text(
-            yaml.safe_dump({**raw, "forge": broken}, sort_keys=False, allow_unicode=True), encoding="utf-8"
+            yaml.safe_dump(
+                {**raw, "forge": {"org": raw["forge"]["org"], **broken}}, sort_keys=False, allow_unicode=True
+            ),
+            encoding="utf-8",
         )
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
@@ -1053,7 +1058,7 @@ def test_a_test_results_comment_leaves_only_when_the_rows_agree_with_its_banner(
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
-    ticket = f"{pack['jira_project']}-1111"
+    ticket = f"{pack['tracker']['project']}-1111"
     jira.issue(ticket)
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
@@ -1096,10 +1101,8 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-1112"
-    scratch = (
-        f"{pack['jira_project']}-1199"  # synthetic records the read-back helpers save, apart from the ticket's own
-    )
+    ticket = f"{pack['tracker']['project']}-1112"
+    scratch = f"{pack['tracker']['project']}-1199"  # synthetic records the read-back helpers save, apart from the ticket's own
     jira.issue(ticket)
     pr = {
         "base": {"ref": "main"},
@@ -1404,7 +1407,7 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
     # The sibling links: a body whose link does not stick fails its read-back.
     stays = _LyingForge(pack, pr={"body": f"- ({repo}) TBD\n- (elsewhere) TBD"})
     for index, name in enumerate((repo, "elsewhere")):
-        receipt = {"url": f"https://github.com/{pack['github_org']}/{name}/pull/{index + 1}"}
+        receipt = {"url": f"https://github.com/{pack['forge']['org']}/{name}/pull/{index + 1}"}
         row = endorse(
             create(
                 pack,
@@ -1444,7 +1447,7 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     repo = pack["repos"]["repos"][0]["name"]
-    ticket = f"{pack['jira_project']}-1113"
+    ticket = f"{pack['tracker']['project']}-1113"
     push = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": "main"})
     comment = create(pack, ticket, "jira-comment", "c", "n", {"body": "x"})
     refusals = (
@@ -1542,7 +1545,7 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
     assert trackers.adf("one\n\ntwo")["content"][1]["content"][0]["text"] == "two"
     assert trackers.adf_text([{"text": "a"}, "b"]) == "a" and trackers.adf_count([{"type": "expand"}, 3], "expand") == 1
     with pytest.raises(CockpitError, match="has no issue type Epic"):
-        tracker._meta(pack["jira_project"], "Epic")
+        tracker._meta(pack["tracker"]["project"], "Epic")
     monkeypatch.setattr(jira, "account", "")
     with pytest.raises(CockpitError, match="did not say who you are"):
         tracker._myself()
@@ -1555,7 +1558,7 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
         ),
     )
     with pytest.raises(CockpitError, match="no active sprint"):
-        tracker._active_sprint(pack["jira_project"], "customfield_200")
+        tracker._active_sprint(pack["tracker"]["project"], "customfield_200")
     monkeypatch.setattr(
         jira,
         "handle",
@@ -1687,7 +1690,7 @@ def test_a_push_refuses_a_branch_or_remote_it_cannot_trust(env, pack_file, monke
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     first, second = (repo["name"] for repo in pack["repos"]["repos"][:2])
-    ticket = f"{pack['jira_project']}-1114"
+    ticket = f"{pack['tracker']['project']}-1114"
     with pytest.raises(CockpitError, match="unknown repo nowhere"):
         create(pack, ticket, "push-branch", "c", "p", {"repo": "nowhere", "branch": "x"})
     with pytest.raises(CockpitError, match="nothing to rebase"):
@@ -1758,7 +1761,7 @@ def test_a_push_refuses_a_branch_or_remote_it_cannot_trust(env, pack_file, monke
         and "--card needs a value" in capsys.readouterr().err
     )
     # A patch apply with nothing to push answers its threads only; a dry run of an edit to an open PR changes nothing.
-    full = f"{pack['github_org']}/{first}"
+    full = f"{pack['forge']['org']}/{first}"
     fake_gh.setup(me=pack["forge"]["human_login"], repos=[full])
     fake_gh.pull(full, 3, branch, fake_gh.remote(first, branch), draft=True)
     fake_gh.thread(full, 3, 5001, "someone")

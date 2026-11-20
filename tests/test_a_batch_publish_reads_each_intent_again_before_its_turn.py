@@ -15,7 +15,7 @@ def _two_moves(pack, jira, number: int) -> tuple:
     """Two endorsed moves of one issue, the second only reachable through the first: (issue, first, second)."""
     from cockpitlib.outbox import create, endorse
 
-    ticket = f"{pack['jira_project']}-{number}"
+    ticket = f"{pack['tracker']['project']}-{number}"
     jira.issue(ticket)
     made = []
     for to in ("In Progress", "In Review"):

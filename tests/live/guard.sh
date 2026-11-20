@@ -49,7 +49,7 @@ script = sys.argv[1]
 pack = load(pack_path())
 save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
 repo = pack["repos"]["repos"][0]["name"]
-url = f"https://github.com/{pack['github_org']}/{repo}/pull/41"
+url = f"https://github.com/{pack['forge']['org']}/{repo}/pull/41"
 
 def guard(card, comment=""):
     done = subprocess.run(runtime_argv(script), input=json.dumps({"board": pack["board"], "card": card, "comment": comment}),
@@ -58,10 +58,10 @@ def guard(card, comment=""):
         raise SystemExit(done.stderr[-400:])
     return json.loads(done.stdout)["guard"]
 
-ours = place_card(pack["board"], f"{pack['jira_project']}-801: work", "worker-1", "ready")
+ours = place_card(pack["board"], f"{pack['tracker']['project']}-801: work", "worker-1", "ready")
 BoardWrites(pack["board"]).comment(ours, "cockpit", f"the human answered: it is {url}")
 print("cockpit's own comment with a PR link -> guard:", guard(ours))
-card = place_card(pack["board"], f"{pack['jira_project']}-802: work", "worker-1", "ready")
+card = place_card(pack["board"], f"{pack['tracker']['project']}-802: work", "worker-1", "ready")
 print("a lane's comment with a PR link -> guard:", guard(card, f"opened {url}"))
 connection = sqlite3.connect(db_path(pack["board"]))
 connection.execute("insert into task_events (task_id, kind, payload, created_at) values (?, 'respawn_guarded', ?, ?)",
@@ -75,7 +75,7 @@ print("assignee:", connection.execute("select assignee from tasks where id = ?",
 print("last comment:", connection.execute("select body from task_comments where task_id = ? order by id desc limit 1", (card,)).fetchone()[0][:90])
 connection.close()
 # A treat card still at its plan is closed as superseded: Hermes completes a blocked card given a result.
-planning = place_card(pack["board"], f"{pack['jira_project']}-803: review the PR", "worker-1", "blocked", reason="patch plan ready: go?")
+planning = place_card(pack["board"], f"{pack['tracker']['project']}-803: review the PR", "worker-1", "blocked", reason="patch plan ready: go?")
 writes = BoardWrites(pack["board"])
 writes.complete(planning, result="superseded: 1 newer comment(s) arrived before the go")
 print("blocked treat card closed:", writes.flush()[0])

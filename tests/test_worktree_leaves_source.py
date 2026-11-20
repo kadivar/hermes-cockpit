@@ -45,7 +45,7 @@ def test_a_source_on_an_agent_branch_is_left_as_it_is(env, pack_file, monkeypatc
     source = env["root"] / "repos" / name
     assert os.path.realpath(source) != os.path.realpath(env["workspace"])
     _checkout(source, AGENT)
-    ticket = f"{pack['jira_project']}-151"
+    ticket = f"{pack['tracker']['project']}-151"
     before = _head(source)
     assert before == AGENT
     made = worktree_add(pack, ticket, name)
@@ -65,7 +65,7 @@ def test_a_source_on_rc_stays_on_rc(env, pack_file, monkeypatch):
     name = pack["repos"]["repos"][0]["name"]
     source = env["root"] / "repos" / name
     _checkout(source, "rc")
-    ticket = f"{pack['jira_project']}-152"
+    ticket = f"{pack['tracker']['project']}-152"
     branch = f"{pack['branch_prefix']}/{ticket}"
     made = worktree_add(pack, ticket, name)
     side = _side(ticket, name)
@@ -85,7 +85,7 @@ def test_three_tickets_are_added_and_the_human_checkout_does_not_move(env, pack_
     suffix = repo["branch_suffix_when_held"]
     assert suffix
     source = env["root"] / "repos" / name
-    tickets = [f"{pack['jira_project']}-{number}" for number in (301, 302, 303)]
+    tickets = [f"{pack['tracker']['project']}-{number}" for number in (301, 302, 303)]
     held = f"{pack['branch_prefix']}/{tickets[0]}"
     _checkout(source, held)
     assert _head(source) == held
@@ -126,7 +126,7 @@ def test_a_workspace_checkout_is_not_switched(env, pack_file, monkeypatch):
         subprocess.run(["git", "-C", str(folder), "checkout", "-q", "-b", stay], check=True, capture_output=True)
     assert _head(folder) == stay
     repo["path"] = str(folder)
-    ticket = f"{pack['jira_project']}-154"
+    ticket = f"{pack['tracker']['project']}-154"
     made = worktree_add(pack, ticket, name)
     side = _side(ticket, name)
     assert _head(folder) == stay
