@@ -51,7 +51,10 @@ They read command lines and tool inputs; they do not watch system calls. Known g
   does not see a `git -C <other repo> commit`, or a write made from inside a code-execution tool;
 - git aliases that already exist in a git config are not resolved (defining one is refused);
 - a program the agent writes and runs can do anything your user can do;
-- a lane that unsets `COCKPIT_LANE` in a child process is no longer recognised as a lane by that process.
+- a lane that unsets `COCKPIT_LANE` in a child process is no longer recognised as a lane by that process;
+- with a pack's `agent_credentials`, a lane still runs as your user: it can read the token made for the agents, and
+  whatever that token reads; it can lock your credential store (work stops, nothing is revealed); and it can cause your
+  store to ask you for an approval. Only a separate operating-system user for the agents prevents these.
 
 So: the gate and the fence do not contain a hostile or prompt-injected agent that can run arbitrary programs as the user.
 

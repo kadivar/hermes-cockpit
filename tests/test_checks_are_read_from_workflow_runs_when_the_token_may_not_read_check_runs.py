@@ -51,7 +51,7 @@ class Host:
         if "/check-runs" in path:
             if isinstance(self.check_runs, str):
                 return subprocess.CompletedProcess(argv, 1, "", self.check_runs)
-            return self._answer(argv, {"check_runs": self.check_runs})
+            return self._page(argv, "check_runs", self.check_runs, path)
         if "/jobs" in path:
             ident = int(path.split("/runs/")[1].split("/")[0])
             rows = self.jobs.get(ident, [])
@@ -60,7 +60,15 @@ class Host:
             return self._answer(
                 argv, {"total_count": self.totals.get("runs", len(self.runs)), "workflow_runs": self.runs}
             )
-        return self._answer(argv, {"statuses": self.statuses})
+        if path.split("?")[0].endswith("/status"):
+            return self._page(argv, "statuses", self.statuses, path)
+        return self._answer(argv, {"sha": SHA})
+
+    def _page(self, argv, key, rows, path):
+        page = int(path.rsplit("page=", 1)[1])
+        return self._answer(
+            argv, {"total_count": self.totals.get(key, len(rows)), key: rows[(page - 1) * 100 : page * 100]}
+        )
 
     @staticmethod
     def _answer(argv, body):
@@ -71,7 +79,7 @@ class Host:
 def checks(env, request, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", request.param)
     pack = load(request.param)
-    return lambda host: GitHubForge(pack, runner=host).checks("api", SHA)
+    return lambda host, sha=SHA: GitHubForge(pack, runner=host).checks("api", sha)
 
 
 def test_refused_check_runs_with_a_failed_job_name_it(checks):
@@ -92,14 +100,21 @@ def test_refused_check_runs_with_everything_green_are_green(checks):
 @pytest.mark.parametrize(
     "host, said",
     [
-        (Host(), ["no checks reported"]),
+        (Host(), ["workflow runs: none read for this commit", "no checks reported"]),
+        (
+            Host(statuses=[{"context": "deploy-preview", "state": "success"}]),
+            ["workflow runs: none read for this commit"],
+        ),
         (Host(runs=[run(7, status="queued", conclusion=None)]), ["ci: queued"]),
         (Host(runs=[run(7, status="in_progress", conclusion=None)], jobs={7: [job("lint")]}), ["ci: in_progress"]),
         (Host(runs=[run(7, conclusion="startup_failure")]), ["ci: startup_failure"]),
         (Host(runs=[run(7, conclusion="cancelled")], jobs={7: [job("lint")]}), ["ci: cancelled"]),
         (Host(runs=[run(7)], jobs={7: [job("lint", status="in_progress", conclusion=None)]}), ["lint: in_progress"]),
         (Host(runs=[run(7)], jobs={7: [job("flaky", conclusion="failure")]}), ["flaky: failure"]),
-        (Host(statuses=[{"context": "deploy-preview", "state": "pending"}]), ["deploy-preview: pending"]),
+        (
+            Host(runs=[run(7)], jobs={7: [job("lint")]}, statuses=[{"context": "deploy-preview", "state": "pending"}]),
+            ["deploy-preview: pending"],
+        ),
         (
             Host(runs=[run(7)], jobs={7: [job("lint")]}, totals={"runs": 101}),
             ["workflow runs: 101 reported, only 1 read"],
@@ -111,15 +126,65 @@ def test_nothing_unread_unfinished_or_missing_is_green(checks, host, said):
     assert checks(host) == said
 
 
-def test_only_the_newest_run_of_a_workflow_and_trigger_counts(checks):
-    superseded = run(7, conclusion="failure")
-    again = run(8)
-    other_trigger = run(6, name="ci on push", event="push", conclusion="failure")
+def test_a_later_run_of_the_same_workflow_clears_no_earlier_one(checks):
+    failed = run(7, conclusion="failure")
+    later_all_skipped = run(8, conclusion="skipped")
     host = Host(
-        runs=[superseded, again, other_trigger], jobs={8: [job("unit")], 6: [job("push-unit", conclusion="failure")]}
+        runs=[later_all_skipped, failed],
+        jobs={7: [job("unit", conclusion="failure")], 8: [job("unit", conclusion="skipped")]},
     )
+    assert checks(host) == ["unit: failure"]
+
+
+def test_a_run_of_another_trigger_at_the_same_commit_counts(checks):
+    other_trigger = run(6, name="ci on push", event="push", head_branch="other", conclusion="failure")
+    host = Host(runs=[run(8), other_trigger], jobs={8: [job("unit")], 6: [job("push-unit", conclusion="failure")]})
     assert checks(host) == ["push-unit: failure"]
-    assert not any("/runs/7/jobs" in path for path in host.asked)
+
+
+def test_a_rerun_is_read_at_its_latest_attempt(checks):
+    host = Host(runs=[run(7, run_attempt=2)], jobs={7: [job("unit")]})
+    assert checks(host) == []
+    assert not any("filter=all" in path for path in host.asked)
+
+
+def test_a_short_commit_id_is_made_whole_before_its_runs_are_listed(checks):
+    host = Host(runs=[run(7)], jobs={7: [job("unit")]})
+    assert checks(host, "aaaaaaa") == []
+    assert any(path.endswith("commits/aaaaaaa") for path in host.asked)
+    assert any("head_sha=" + SHA in path for path in host.asked)
+
+
+def test_a_commit_the_host_cannot_name_is_an_error(checks):
+    class Nameless(Host):
+        def __call__(self, argv, **kwargs):
+            if argv[2].endswith("commits/aaaaaaa"):
+                return self._answer(argv, {})
+            return super().__call__(argv, **kwargs)
+
+    with pytest.raises(CockpitError, match="names no commit"):
+        checks(Nameless(runs=[run(7)]), "aaaaaaa")
+
+
+@pytest.mark.parametrize("refused", [True, False])
+def test_every_page_of_commit_statuses_is_read(checks, refused):
+    statuses = [{"context": f"s{n}", "state": "success"} for n in range(150)]
+    statuses[120] = {"context": "late", "state": "failure"}
+    host = Host(
+        runs=[run(7)], jobs={7: [job("unit")]}, statuses=statuses, check_runs=REFUSAL if refused else [job("unit")]
+    )
+    assert checks(host) == ["late: failure"]
+
+
+def test_every_page_of_check_runs_is_read(checks):
+    runs = [job(f"j{n}") for n in range(130)]
+    runs[110] = job("late", conclusion="failure")
+    assert checks(Host(check_runs=runs)) == ["late: failure"]
+
+
+def test_a_listing_longer_than_its_pages_is_not_green(checks):
+    host = Host(check_runs=[job("unit")], totals={"statuses": 5}, statuses=[{"context": "a", "state": "success"}])
+    assert checks(host) == ["statuses: 5 reported, only 1 read"]
 
 
 @pytest.mark.parametrize("broken", ["/check-runs", "actions/runs?", "/jobs", "/status"])

@@ -113,9 +113,8 @@ def test_the_command_doctor_names_for_an_unwrapped_key_keeps_the_vault_on_the_ke
     vault.rekey_to_key(pack)
     os.utime(os.path.join(vault.vault_dir(), "vault.key"), (2_000_000_000, 2_000_000_000))
     [found] = [item for item in doctor.findings(pack) if item["id"].startswith("vault.key-unsealed")]
-    command, _, advice = found["fix"].partition(" (")
-    assert command == "cockpit vault init" and "public keys" in advice
-    assert main(command.split()[1:]) == 0
+    assert found["fix"] == "cockpit vault init"
+    assert main(found["fix"].split()[1:]) == 0
     assert key_seal.is_key(vault.sealed_to()) and key_seal.sealed_file(vault._wrapped_key())
     capsys.readouterr()
 
@@ -195,13 +194,17 @@ def test_another_key_is_refused_and_changes_nothing(sealed):
         vault.rekey_to_key(pack)
 
 
-def test_an_explicit_public_key_moves_it_back(sealed, monkeypatch):
+def test_a_public_key_named_for_a_key_sealed_vault_is_refused_and_changes_nothing(sealed, capsys):
     switch, book = sealed
     fingerprint = vault.sealed_to()
     vault.rekey_to_key(load(os.environ["COCKPIT_PACK"]))
-    assert vault.init_vault(fingerprint).startswith("vault resealed")
-    assert not any(key_seal.sealed_file(path) for path in files())
-    assert secrets_of(book)["CI token"] == "tok-abcdef-9"
+    before = {path: open(path, "rb").read() for path in files()}
+    with pytest.raises(CockpitError, match="not sealed back to a public key"):
+        vault.init_vault(fingerprint)
+    assert main(["vault", "init", "--key", fingerprint]) != 0
+    assert {path: open(path, "rb").read() for path in files()} == before
+    assert key_seal.is_key(vault.sealed_to()) and secrets_of(book)["CI token"] == "tok-abcdef-9"
+    capsys.readouterr()
 
 
 def test_a_backup_and_a_restore_of_a_key_sealed_vault(sealed):

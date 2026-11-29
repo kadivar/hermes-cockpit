@@ -578,11 +578,9 @@ CHECKS = {
         W, "install that plugin (extra_plugins in {pack}/pack.yaml), or drop its block under plugins"
     ),
     "vault.locked": _c(E, "cockpit vault index", security=True),
-    # no --key in the command itself: on a vault sealed with the pack's key it would seal to a public key again
-    "vault.key-unsealed": _c(
-        E, "cockpit vault init (with several public keys, add --key <fingerprint>)", security=True
-    ),
-    "vault.key-unsealed-empty": _c(W, "cockpit vault init (with several public keys, add --key <fingerprint>)"),
+    # no --key: a vault sealed with the pack's key refuses one, and a public-key vault with several keys is asked for it
+    "vault.key-unsealed": _c(E, "cockpit vault init", security=True),
+    "vault.key-unsealed-empty": _c(W, "cockpit vault init"),
     "resume.hook-missing": _c(E, SETUP),
     "resume.hook-unregistered": _c(E, SETUP),
     "seat.drift": _c(E, "cockpit setup --rerender", security=True),

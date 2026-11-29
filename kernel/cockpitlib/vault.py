@@ -262,8 +262,11 @@ def _reseal_entries(fingerprint: str) -> None:
         _encrypt(fingerprint, _decrypt(path), path)
 
 
-def _init_key_sealed() -> str:
-    """`cockpit setup` on a vault sealed with the pack's key: it stays that way; only a new vault.key is wrapped."""
+def _init_key_sealed(fingerprint: str) -> str:
+    """`cockpit setup` on a vault sealed with the pack's key: it stays that way; only a new vault.key is wrapped. A
+    public key named for it is refused: nothing moves a vault off the pack's key."""
+    if fingerprint:
+        raise CockpitError("this vault is sealed with the pack's key: it is not sealed back to a public key")
     if key_needs_wrap():
         try:
             _wrap_key(sealed_to())
@@ -365,8 +368,8 @@ def rekey_to_key(pack=None) -> str:
 
 def init_vault(fingerprint: str = "") -> str:
     """Record the public key and wrap vault.key. Encrypt does not use the private key."""
-    if not fingerprint and key_seal.is_key(sealed_to()):
-        return _init_key_sealed()
+    if key_seal.is_key(sealed_to()):
+        return _init_key_sealed(fingerprint)
     chosen = choose_fingerprint(fingerprint)
     if not chosen:
         return "vault init pending: no GPG public key. cockpit vault init --key <fingerprint>"

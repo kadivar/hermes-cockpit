@@ -8,6 +8,7 @@ A dry run still reads (so what it prints carries real ids) and records every wri
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import urllib.parse
@@ -33,6 +34,8 @@ GREEN = ("success", "skipped", "neutral")
 # GitHub gives check runs to an app's token only: a fine-grained personal access token is refused whatever its
 # permissions. That refusal, and no other failure, is answered from the commit's Actions runs instead.
 CHECK_RUNS_REFUSED = "resource not accessible by personal access token"
+FULL_SHA = re.compile(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?")
+PAGES = 20  # of a hundred rows each; what lies beyond is unread, and unread is not green
 
 
 def _seg(value) -> str:
@@ -52,17 +55,6 @@ def _unread(answer: dict, rows: list, what: str) -> list:
     """A listing longer than the page read is not green: what was not read could have failed."""
     total = int(answer.get("total_count") or 0)
     return [f"{what}: {total} reported, only {len(rows)} read"] if total > len(rows) else []
-
-
-def _latest_runs(runs: list) -> list:
-    """The newest run of each workflow and trigger: an older run or attempt of the same one is superseded."""
-    newest: dict = {}
-    order = lambda run: (run.get("run_number") or 0, run.get("run_attempt") or 0, run.get("id") or 0)
-    for run in runs:
-        key = (run.get("workflow_id"), run.get("event"))
-        if key not in newest or order(run) > order(newest[key]):
-            newest[key] = run
-    return list(newest.values())
 
 
 def _ref(value) -> str:
@@ -333,7 +325,8 @@ class GitHubForge(Forge):
     def checks(self, repo: str, sha: str) -> list:
         """What is not green on that commit: '<name>: <state>' for each check still running or failed."""
         bad, reported = self._check_runs(repo, sha)
-        statuses = (self.get(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/status") or {}).get("statuses") or []
+        statuses, unread = self._every(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/status", "statuses")
+        bad += unread
         for status in statuses:
             if status.get("state") != "success":
                 bad.append(f"{status.get('context')}: {status.get('state')}")
@@ -341,25 +334,51 @@ class GitHubForge(Forge):
             bad.append("no checks reported")
         return bad
 
+    def _every(self, path: str, key: str) -> tuple:
+        """(every page's rows of a listing, a line for what could not be read)."""
+        rows: list = []
+        total = 0
+        for page in range(1, PAGES + 1):
+            answer = self.get(f"{path}?per_page=100&page={page}") or {}
+            found = answer.get(key) or []
+            rows += found
+            total = int(answer.get("total_count") or 0)
+            if not found or len(rows) >= total:
+                break
+        return rows, _unread({"total_count": total}, rows, key)
+
+    def _full_sha(self, repo: str, sha: str) -> str:
+        """The commit's whole id: the listing of runs by commit matches no shorter one."""
+        if FULL_SHA.fullmatch(sha):
+            return sha
+        full = str((self.get(f"repos/{self.repo(repo)}/commits/{_ref(sha)}") or {}).get("sha") or "")
+        if not FULL_SHA.fullmatch(full):
+            raise CockpitError(f"{repo}: the code host names no commit for {sha}")
+        return full
+
     def _check_runs(self, repo: str, sha: str) -> tuple:
         """(what is not green, how many were reported) of the commit's check runs; of its Actions jobs when the token
         may not read check runs."""
         try:
-            found = self.get(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/check-runs") or {}
+            runs, unread = self._every(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/check-runs", "check_runs")
         except CockpitError as exc:
             if CHECK_RUNS_REFUSED not in str(exc).lower():
                 raise
             return self._action_jobs(repo, sha)
-        runs = found.get("check_runs") or []
-        return [line for run in runs for line in _not_green(run)], len(runs)
+        return [line for run in runs for line in _not_green(run)] + unread, len(runs)
 
     def _action_jobs(self, repo: str, sha: str) -> tuple:
-        """The same answer from the jobs of the commit's latest workflow runs, which are check runs under another name.
-        An app's own checks are not among them: such a token cannot see those at all. A read that fails raises."""
-        listed = self.get(f"repos/{self.repo(repo)}/actions/runs?head_sha={_ref(sha)}&per_page=100") or {}
+        """The same answer from the jobs of every workflow run of the commit, which are check runs under another name:
+        each run is listed once, at its latest attempt, and a later run of the same workflow does not clear an earlier
+        one. No run read is not green, whatever the statuses say. An app's own checks are not among them: such a token
+        cannot see those at all. A read that fails raises."""
+        full = self._full_sha(repo, sha)
+        listed = self.get(f"repos/{self.repo(repo)}/actions/runs?head_sha={full}&per_page=100") or {}
         runs = listed.get("workflow_runs") or []
         bad, reported = _unread(listed, runs, "workflow runs"), 0
-        for run in _latest_runs(runs):
+        if not runs:
+            return [*bad, "workflow runs: none read for this commit"], 0
+        for run in runs:
             answer = self.get(f"repos/{self.repo(repo)}/actions/runs/{_seg(run['id'])}/jobs?per_page=100") or {}
             jobs = answer.get("jobs") or []
             lines = [line for job in jobs for line in _not_green(job)]

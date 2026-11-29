@@ -60,8 +60,9 @@ cockpit vault rekey --to-keyring-key
 - The cipher is AES-256-GCM, with a key derived from what the command prints, run in Hermes's own interpreter with the
   package Hermes already depends on.
 - While the pack's command says locked, no value opens and nothing is written. Reading the list needs no key.
-- Losing that key loses the vault and every backup made after the move. `cockpit setup` leaves such a vault as it is;
-  only `cockpit vault init --key <fingerprint>`, with the key at hand, seals it to a public key again.
+- Losing that key loses the vault and every backup made after the move. `cockpit setup` leaves such a vault as it is,
+  and `cockpit vault init --key <fingerprint>` refuses it: nothing seals it back to a public key. A copy taken before
+  the move can still be restored by name, and opens with the old private key.
 - The seats' own Hermes stores are not changed by this.
 - A `vault.key` that Hermes creates anew is wrapped by `cockpit setup`, or by `cockpit vault init` with no `--key`,
   which is the command doctor's finding names.

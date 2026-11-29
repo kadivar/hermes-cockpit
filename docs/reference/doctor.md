@@ -41,7 +41,7 @@ An error fails doctor and `cockpit setup`.
 | `env-file.readable` | **security** | `env file <path> is readable by others (chmod 600)` | `chmod 600 <subject>` |
 | `env-file.in-git` | **security** | `env file <path> is inside a git tree` | `move <subject> out of the git tree and correct seat_config env_files in <pack>/pack.yaml` |
 | `vault.locked` | **security** | `vault locked: the scrub index lacks logins added since (cockpit vault index)` | `cockpit vault index` |
-| `vault.key-unsealed` | **security** | `vault key not sealed` | `cockpit vault init (with several public keys, add --key <fingerprint>)` |
+| `vault.key-unsealed` | **security** | `vault key not sealed` | `cockpit vault init` |
 | `resume.hook-missing` |  | `resume hook missing` | `cockpit setup` |
 | `resume.hook-unregistered` |  | `resume hook not registered` | `cockpit setup` |
 | `seat.drift` | **security** | `seat render failed: <exc>`<br>`seat drift <lane> (cockpit setup --rerender --seat <lane>)`<br>`seat drift <seat_cockpit(lane)> (cockpit setup)`<br>`seat render failed <lane>: <exc>` | `cockpit setup --rerender` |
@@ -67,7 +67,7 @@ A warning is printed as `warning: …` and fails doctor only under `--strict`.
 | `repos.no-gates` |  | `no repo gates` | `give one repo its test command under gates in <pack>/repos.yaml` |
 | `helper.program-missing` |  | `<label>: <program> is not an executable file`<br>`<label>: <program> is not on PATH` | `make that program executable or put it on PATH, or correct its argv in <pack>/helpers.yaml` |
 | `plugin.block-unchecked` |  | `plugins.<name>: the plugin is not installed, so its block is not checked` | `install that plugin (extra_plugins in <pack>/pack.yaml), or drop its block under plugins` |
-| `vault.key-unsealed-empty` |  | `vault key not sealed` | `cockpit vault init (with several public keys, add --key <fingerprint>)` |
+| `vault.key-unsealed-empty` |  | `vault key not sealed` | `cockpit vault init` |
 | `cron.turned-off` |  | `<action['name']> cron is registered but the pack turns it off: run setup` | `cockpit setup` |
 | `cron.schedule-differs` |  | `<action['name']> cron schedule differs` | `cockpit setup` |
 | `desktop.stale-copy` |  | `Desktop runs a stale copy of the plugin UI (restart the Desktop; it re-copies on start)` | `restart the Desktop: it copies the plugin's UI again when it starts` |
