@@ -47,6 +47,11 @@ Implemented in `kernel/cockpitlib/agent_credentials.py`.
 - **Say `secrets_locked`** in what a locked command prints. A watcher that failed with that word is not an Inbox row of
   its own.
 
+**Give the token read access to workflow runs and commit statuses** (write on workflow runs for `ci-rerun`). The code
+host answers check runs to an app's token only, so with a fine-grained personal access token cockpit reads a commit's
+checks from its workflow runs, their jobs and its statuses. A check that another app reports as a check run is then not
+visible to cockpit: an approval waits for the workflow jobs and statuses, not for that one.
+
 While locked: housekeeping keeps the one row, `outbox.auto` publishes nothing, and `cockpit doctor` warns
 (`credentials.locked`).
 

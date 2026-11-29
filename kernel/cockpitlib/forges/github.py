@@ -30,12 +30,39 @@ ADD_THREAD = (
 )
 READY = "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}"
 GREEN = ("success", "skipped", "neutral")
+# GitHub gives check runs to an app's token only: a fine-grained personal access token is refused whatever its
+# permissions. That refusal, and no other failure, is answered from the commit's Actions runs instead.
+CHECK_RUNS_REFUSED = "resource not accessible by personal access token"
 
 
 def _seg(value) -> str:
     """A name or an id as one segment of an API address: a label with a space or a slash is sent as that label, never
     as two words or a deeper path. Letters, digits and `-._~` stand as they are."""
     return urllib.parse.quote(str(value), safe="")
+
+
+def _not_green(item) -> list:
+    """['<name>: <state>'] for a check run, a job or a workflow run that is still going or did not end green."""
+    if item.get("status") == "completed" and str(item.get("conclusion")).lower() in GREEN:
+        return []
+    return [f"{item.get('name')}: {item.get('conclusion') or item.get('status') or ''}"]
+
+
+def _unread(answer: dict, rows: list, what: str) -> list:
+    """A listing longer than the page read is not green: what was not read could have failed."""
+    total = int(answer.get("total_count") or 0)
+    return [f"{what}: {total} reported, only {len(rows)} read"] if total > len(rows) else []
+
+
+def _latest_runs(runs: list) -> list:
+    """The newest run of each workflow and trigger: an older run or attempt of the same one is superseded."""
+    newest: dict = {}
+    order = lambda run: (run.get("run_number") or 0, run.get("run_attempt") or 0, run.get("id") or 0)
+    for run in runs:
+        key = (run.get("workflow_id"), run.get("event"))
+        if key not in newest or order(run) > order(newest[key]):
+            newest[key] = run
+    return list(newest.values())
 
 
 def _ref(value) -> str:
@@ -305,19 +332,42 @@ class GitHubForge(Forge):
     # ---- CI
     def checks(self, repo: str, sha: str) -> list:
         """What is not green on that commit: '<name>: <state>' for each check still running or failed."""
-        bad = []
-        runs = (self.get(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/check-runs") or {}).get("check_runs") or []
-        for run in runs:
-            state = run.get("conclusion") or run.get("status") or ""
-            if run.get("status") != "completed" or str(run.get("conclusion")).lower() not in GREEN:
-                bad.append(f"{run.get('name')}: {state}")
+        bad, reported = self._check_runs(repo, sha)
         statuses = (self.get(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/status") or {}).get("statuses") or []
         for status in statuses:
             if status.get("state") != "success":
                 bad.append(f"{status.get('context')}: {status.get('state')}")
-        if not runs and not statuses:
+        if not reported and not statuses:
             bad.append("no checks reported")
         return bad
+
+    def _check_runs(self, repo: str, sha: str) -> tuple:
+        """(what is not green, how many were reported) of the commit's check runs; of its Actions jobs when the token
+        may not read check runs."""
+        try:
+            found = self.get(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/check-runs") or {}
+        except CockpitError as exc:
+            if CHECK_RUNS_REFUSED not in str(exc).lower():
+                raise
+            return self._action_jobs(repo, sha)
+        runs = found.get("check_runs") or []
+        return [line for run in runs for line in _not_green(run)], len(runs)
+
+    def _action_jobs(self, repo: str, sha: str) -> tuple:
+        """The same answer from the jobs of the commit's latest workflow runs, which are check runs under another name.
+        An app's own checks are not among them: such a token cannot see those at all. A read that fails raises."""
+        listed = self.get(f"repos/{self.repo(repo)}/actions/runs?head_sha={_ref(sha)}&per_page=100") or {}
+        runs = listed.get("workflow_runs") or []
+        bad, reported = _unread(listed, runs, "workflow runs"), 0
+        for run in _latest_runs(runs):
+            answer = self.get(f"repos/{self.repo(repo)}/actions/runs/{_seg(run['id'])}/jobs?per_page=100") or {}
+            jobs = answer.get("jobs") or []
+            lines = [line for job in jobs for line in _not_green(job)]
+            lines += _unread(answer, jobs, f"{run.get('name')}: jobs")
+            # a run still going, or one that failed before a job of it did, is not green whatever its jobs say
+            bad += lines or _not_green(run)
+            reported += max(len(jobs), 1)
+        return bad, reported
 
     def runs(self, repo: str, sha: str) -> list:
         return (self.get(f"repos/{self.repo(repo)}/actions/runs?head_sha={_ref(sha)}&per_page=100") or {}).get(
