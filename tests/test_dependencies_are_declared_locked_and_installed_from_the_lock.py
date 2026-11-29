@@ -115,7 +115,10 @@ def test_what_only_the_tests_import_is_in_the_test_extra():
 @pytest.mark.structure
 def test_the_helper_that_runs_in_hermes_works_without_packaging_so_it_is_not_declared():
     imported = _third_party(("hermes_bridge",))
-    assert set(imported) - HERMES == {"packaging"} and set(imported["packaging"]) == {"hermes_bridge/plugins.py"}
+    # cryptography is Hermes's own dependency (its vault store seals with it): seal.py borrows it there, for a pack that
+    # seals the vault with a key, and cockpit declares and installs nothing (the next test)
+    assert set(imported) - HERMES == {"packaging", "cryptography"}
+    assert set(imported["packaging"]) == {"hermes_bridge/plugins.py"}
     tree = ast.parse(open(os.path.join(ROOT, "hermes_bridge", "plugins.py"), encoding="utf-8").read())
     guarded = [
         node
@@ -128,6 +131,17 @@ def test_the_helper_that_runs_in_hermes_works_without_packaging_so_it_is_not_dec
     ]
     assert len(guarded) == 1
     assert "packaging" not in {lock.required(line) for line in PROJECT["dependencies"]}
+
+
+@pytest.mark.structure
+def test_the_cipher_of_a_key_sealed_vault_is_borrowed_from_hermes_and_its_absence_is_said():
+    imported = _third_party(("hermes_bridge",))
+    assert set(imported["cryptography"]) == {"hermes_bridge/seal.py"}
+    assert "cryptography" not in _third_party(RUNTIME)
+    declared = [lock.required(line) for line in PROJECT["dependencies"] + PROJECT["optional-dependencies"]["test"]]
+    assert "cryptography" not in declared
+    text = open(os.path.join(ROOT, "hermes_bridge", "seal.py"), encoding="utf-8").read()
+    assert "except ImportError:" in text and "has no cryptography package" in text
 
 
 @pytest.mark.structure

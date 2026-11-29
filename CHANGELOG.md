@@ -7,6 +7,11 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- **Credentials of the agents' own.** A pack may name `agent_credentials`: a command put in front of cockpit's forge
+  calls, git settings for its remote and commit commands and for every seat, a `status` and an `unlock` command (one
+  Inbox row with Unlock while locked, no automatic publish, a doctor warning), and a key the vault is sealed with
+  (`cockpit vault rekey --to-keyring-key`). A pack without the block behaves as before. `cockpit vault rekey` is
+  refused to lanes. See `docs/customize/agent-credentials.md`.
 - **Personal values.** In any value of a pack's YAML files `{home}` is the reader's home folder and `{local.<name>}`
   is the value an optional `pack.local.yaml` beside `pack.yaml` gives that name, so one pack is shared unchanged and
   each person keeps their login, branch prefix and folders in a file of their own; a soul takes `{{HOME}}`.

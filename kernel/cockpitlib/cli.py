@@ -75,7 +75,7 @@ FLAGS = {
     "publish": {"--dry-run", "--approve", "--id", "--all"},
     "advisories": {"--note"},
     "export": {"--keep"},
-    "vault": {"--key", "--fix", "--lane", "--force"},
+    "vault": {"--key", "--fix", "--lane", "--force", "--to-keyring-key"},
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
     "update": {"--no-restart", "--to", "--branch", "--dry-run", "--undo"},
@@ -1669,6 +1669,19 @@ def cmd_resume(_argv) -> int:
     return 0
 
 
+def cmd_vault_verbs(argv) -> int:
+    """cockpit vault …: `rekey --to-keyring-key` here, every other action in cmd_vault."""
+    if argv[:1] != ["rekey"]:
+        return cmd_vault(argv)
+    if argv[1:] != ["--to-keyring-key"]:
+        _header("missing argument" if len(argv) < 2 else "stray argument", "cockpit vault rekey --to-keyring-key")
+        return 2
+    from .vault import rekey_to_key
+
+    print(rekey_to_key(_pack()))
+    return 0
+
+
 def cmd_vault(argv) -> int:
     from .ops import vault_put
     from .vault import init_vault, login_metadata
@@ -2373,7 +2386,7 @@ COMMANDS = {
     "bumps": cmd_bumps,
     "advisories": cmd_advisories,
     "standup": cmd_standup,
-    "vault": cmd_vault,
+    "vault": cmd_vault_verbs,
     "session": cmd_session,
     "worktree": cmd_worktree,
     "ide": cmd_ide,

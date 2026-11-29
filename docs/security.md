@@ -137,6 +137,11 @@ the lanes behaving.
   copy to a GPG *public* key as `vault.key.gpg`; the matching private key is needed only to unwrap, restore or reveal.
   Cockpit never puts the plaintext key in git, and the weekly export never copies it. See
   [operations/vault.md](operations/vault.md).
+- **Agents' own credentials** (`agent_credentials`, [recipe](customize/agent-credentials.md)). The forge token never
+  enters cockpit's process: the pack's command places it in the forge command's environment, and git asks the pack's
+  helper. A vault sealed with the pack's key is opened by cockpit with a key read from the pack's command on a pipe; no
+  lane may name that program. A lane that can run the pack's wrappers can use the token they give: scope it, and keep the
+  protected branches protected on the forge.
 - **Never in argv, a log or a tool result.** A stored secret is handed to a program on standard input or filled into the
   browser by the vault tool, not placed on a command line. `cockpit vault list` prints origin and email only.
   `cockpit record` refuses arguments that hold a stored secret. The accounts command's output is stored and never echoed.

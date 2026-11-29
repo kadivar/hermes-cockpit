@@ -25,6 +25,7 @@ import time
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
+from . import key_seal
 from .errors import CockpitError
 
 HISTORY_KEEP = 10  # secrets a record remembers
@@ -251,6 +252,8 @@ class GpgSealer:
             return
         if state["needs"] == "passphrase":
             raise VaultLocked("the vault key is locked: unlock it first", "passphrase")
+        if state["needs"] == "locked":
+            raise VaultLocked("the agent credentials are locked: unlock them (secrets_locked)", "locked")
         if state["needs"] == "unsealed":
             raise VaultLocked("the vault is not sealed. cockpit vault init --key <fingerprint>", "unsealed")
         raise VaultLocked("the private key is not on this machine: values stay closed here", "elsewhere")
@@ -315,15 +318,16 @@ class Scope:
     def reindex(self) -> list:
         """Open every file and write the index again. The caller decides whether the key may be used."""
         grouped, buried = {}, []
-        for name in self.files():
-            entry = self._read(name)
-            if entry is None or entry.get("lent"):
-                buried.append(name)
-                continue
-            record = Record.from_entry(entry, self.name, self._stamp(name))
-            row = grouped.setdefault(record.id, {"files": []})
-            row.update(record.meta())
-            row["files"].append(name)
+        with key_seal.primed([os.path.join(self.folder, name) for name in self.files()]):
+            for name in self.files():
+                entry = self._read(name)
+                if entry is None or entry.get("lent"):
+                    buried.append(name)
+                    continue
+                record = Record.from_entry(entry, self.name, self._stamp(name))
+                row = grouped.setdefault(record.id, {"files": []})
+                row.update(record.meta())
+                row["files"].append(name)
         rows = list(grouped.values())
         self._save_document(self.files(), rows)
         return rows
@@ -577,6 +581,7 @@ class VaultBook:
             "elsewhere": "the private key is not on this machine: values stay closed here",
             "passphrase": "the vault key is locked: unlock it with its passphrase",
             "card": "the vault key is on a security key: Show may ask for its PIN (Unlock) and a touch",
+            "locked": "the agent credentials are locked: unlock them, then the vault opens",
         }
         opens = key["quiet"] or key["secret"] == "card"
         ttl = self.sealer.key.ttl() if key["protected"] or key["secret"] == "card" else {}

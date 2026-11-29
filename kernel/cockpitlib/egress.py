@@ -11,6 +11,7 @@ import shlex
 import threading
 import time
 
+from .agent_credentials import denies
 from .paths import worktree_of
 from .store import dump_json, read_db
 
@@ -38,6 +39,7 @@ _AFTER_FORGE_CLI = (
     r"\bcockpit\s+publish\b",
     r"\bcockpit\s+apply\b",
     r"\bcockpit\s+setup\b",
+    r"\bcockpit\s+vault\s+rekey\b",
     # An update replaces the code every seat runs, and a move says where it comes from: the human's acts.
     r"\bcockpit\s+update\s+(apply|rollback|rehome)\b",
 )
@@ -385,11 +387,12 @@ def pack_rules():
         from .pack import load
         from .paths import pack_path
 
-        egress = load(pack_path()).get("egress") or {}
+        pack = load(pack_path())
+        egress = pack.get("egress") or {}
     except Exception:  # noqa: BLE001 - a pack that cannot be read adds no rule of its own
         return [], [], [], []
     return (
-        list(egress.get("terminal_deny") or []),
+        [*(egress.get("terminal_deny") or []), *denies(pack)],
         list(egress.get("production_hosts") or []),
         list(egress.get("sacred") or []),
         list(egress.get("infra_paths") or []),
