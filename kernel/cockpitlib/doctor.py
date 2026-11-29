@@ -5,7 +5,7 @@
 import os
 import re
 
-from .agent_credentials import LOCKED_EXIT, forge_argv, status_code
+from .agent_credentials import LOCKED_EXIT, forge_argv, status_code, unusable
 from .egress import check
 from .lanes import seats_from
 from .pack import extra_plugins_for, plugin_root, seat_skills_for
@@ -610,6 +610,7 @@ CHECKS = {
     "credentials.locked": _c(
         W, "press Unlock on its Inbox row, or run the pack's agent_credentials.unlock command", born=True
     ),
+    "credentials.unusable": _c(W, "correct agent_credentials in {pack}/pack.yaml, or install what it needs", born=True),
     "notify.unknown-event": _c(
         W,
         "rename that key under notify in {pack}/pack.yaml to an event the kernel sends ({events}, or ci_<state>)",
@@ -728,6 +729,7 @@ def _forge_problems(online: bool, pack=None) -> list:
         held = [("credentials.locked", "the agent credentials are locked (secrets_locked)")]
     elif code:
         held = [("credentials.locked", "agent_credentials.status answered neither 0 (usable) nor 3 (locked)")]
+    held += [("credentials.unusable", line) for line in unusable(pack or {})]
     program = shutil.which("gh")
     if not program:
         return [*held, ("forge.cli-missing", "gh is not on PATH")]

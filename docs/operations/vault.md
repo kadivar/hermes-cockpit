@@ -48,9 +48,10 @@ with that key instead of a public key:
 cockpit vault rekey --to-keyring-key
 ```
 
-- It is yours alone, at your own terminal, once, while the old private key is still on the machine. It keeps a copy of
-  the files first, under `~/.hermes/backups/vault/`, and takes another one afterwards. The earlier copies open only
-  with the old private key.
+- A machine with no vault yet runs it too, and needs no GPG key: the vault starts out sealed with the pack's key.
+- It is yours alone, at your own terminal. Moving a vault that exists happens once, while the old private key is still
+  on the machine. It keeps a copy of the files first, under `~/.hermes/backups/vault/`, and takes another one
+  afterwards. The earlier copies open only with the old private key.
 - `cockpit vault restore` with no name takes the newest copy, and refuses when that copy is sealed differently from the
   vault it would replace and a key is involved; name the copy to restore it anyway. A backup that could not be finished
   (a locked key, say) is removed.

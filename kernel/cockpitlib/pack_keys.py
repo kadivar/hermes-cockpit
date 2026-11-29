@@ -1698,8 +1698,8 @@ _TOP = (
     _k(
         "agent_credentials.vault_key",
         "argv",
-        "Prints the key the vault is sealed with, on a pipe; its first word is the absolute path of a program of its "
-        "own, which no lane may name ({pack} filled).",
+        "Prints the key the vault is sealed with, on a pipe; its first word is the path of a program of its own, which "
+        "no lane may name ({pack} filled).",
         ["{pack}/bin/vault-key"],
         security=True,
     ),

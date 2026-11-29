@@ -15,6 +15,7 @@ for a watcher that failed only for that; the pack's commands say so with the wor
 
 import os
 import re
+import shutil
 import subprocess
 
 from .errors import CockpitError, PackError
@@ -111,7 +112,8 @@ def unlock(pack=None) -> str:
     done = _command(argv, UNLOCK_SECONDS, env)
     if done is None:
         raise CockpitError(
-            f"the unlock command did not start, or did not return in {UNLOCK_SECONDS} s: it starts the unlock and returns"
+            f"the unlock command ({argv[0]}) did not start, or did not return in {UNLOCK_SECONDS} s: "
+            "it starts the unlock and returns"
         )
     said = (done.stdout if done.returncode == 0 else done.stderr or done.stdout).decode("utf-8", "replace")
     last = ([line.strip() for line in said.splitlines() if line.strip()] or [""])[-1][-300:]
@@ -131,11 +133,11 @@ def vault_key(pack=None) -> bytes:
         )
     done = _command(argv, KEY_SECONDS)
     if done is None:
-        raise CockpitError("agent_credentials.vault_key did not run")
+        raise CockpitError(f"agent_credentials.vault_key ({argv[0]}) did not start or did not answer")
     if done.returncode == LOCKED_EXIT:
         raise VaultLocked(f"the agent credentials are locked: unlock them, then try again ({MARKER})", "locked")
     if done.returncode != 0:
-        raise CockpitError(f"agent_credentials.vault_key: exit {done.returncode}")
+        raise CockpitError(f"agent_credentials.vault_key ({argv[0]}): exit {done.returncode}")
     key = done.stdout.strip()
     if len(key) < MIN_KEY:
         raise CockpitError("agent_credentials.vault_key gave no key")
@@ -168,7 +170,7 @@ def inbox_row(pack) -> dict:
                     "label": "what waits",
                     "text": "Forge calls, automatic publishing and the vault. Nothing retries around it.",
                 },
-                {"label": "recommended", "text": "Unlock, then approve the prompt. This row goes once it is done."},
+                {"label": "recommended", "text": "Unlock. This row goes once the credentials are usable again."},
             ],
             "actions": actions,
         },
@@ -219,9 +221,36 @@ def auto_rules(pack) -> list:
 
 
 def _argv(raw, folder: str, name: str) -> list:
+    """The command's words: {pack} filled, and a first word with a / that is not absolute read from the pack folder, as
+    in the pack's other commands."""
     if not isinstance(raw, list) or not raw or not all(isinstance(word, str) and word for word in raw):
         raise PackError(f"agent_credentials.{name} is a command: a list of words")
-    return [word.replace("{pack}", folder) for word in raw]
+    words = [word.replace("{pack}", folder) for word in raw]
+    if os.sep in words[0] and not os.path.isabs(words[0]):
+        words[0] = os.path.join(folder, words[0])
+    return words
+
+
+def unusable(pack) -> list:
+    """One line for each reason the block cannot work on this machine: a command whose program cannot be run, or a git
+    too old to take its settings from the environment (it would use the human's own, saying nothing)."""
+    block = settings(pack)
+    lines = [
+        f"agent_credentials.{name}: {block[name][0]} is not a program that can be run"
+        for name in COMMANDS
+        if name in block and not shutil.which(block[name][0])
+    ]
+    if block.get("git_config") and (old := _old_git()):
+        lines.append(f"agent_credentials.git_config needs git 2.31 or newer, and this is {old}: it ignores them")
+    return lines
+
+
+def _old_git() -> str:
+    """What `git --version` says when it is older than GIT_CONFIG_COUNT (2.31), else ''."""
+    done = _command(["git", "--version"], STATUS_SECONDS)
+    said = done.stdout.decode("utf-8", "replace").strip() if done else ""
+    found = re.search(r"(\d+)\.(\d+)", said)
+    return said if found and (int(found[1]), int(found[2])) < (2, 31) else ""
 
 
 def _pairs(raw, folder: str) -> list:
@@ -265,7 +294,7 @@ def check(data) -> None:
         raise PackError(f"agent_credentials takes {', '.join(FIELDS)}")
     block = {name: _argv(raw[name], data["_dir"], name) for name in COMMANDS if name in raw}
     if "vault_key" in block and not os.path.isabs(block["vault_key"][0]):
-        raise PackError("agent_credentials.vault_key starts with the absolute path of a program of its own")
+        raise PackError("agent_credentials.vault_key starts with the path of a program of its own, not a name on PATH")
     if "git_config" in raw:
         block["git_config"] = _pairs(raw["git_config"], data["_dir"])
         if _seat_names(data):

@@ -5,12 +5,13 @@ reach cockpit's remote and commit commands and every seat's .env, and the pack i
 push. Over copies of both fixture packs."""
 
 import os
+import re
 import subprocess
 
 import pytest
 
 from cockpitlib import acts, agent_credentials, doctor, egress, fence, git_push, state_commit, worktree
-from cockpitlib.errors import PackError
+from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.forges.github import GitHubForge
 from cockpitlib.pack import load, seat_env
 from cockpitlib.sandbox import AUTHOR
@@ -60,6 +61,50 @@ def test_the_wrapper_may_name_a_file_of_the_pack(env, tmp_path, monkeypatch):
     pack = pack_with(env, tmp_path, monkeypatch, PACKS[0], {"forge_command": ["{pack}/bin/with-token"]})
     assert agent_credentials.forge_argv(["gh"], pack) == [os.path.join(pack["_dir"], "bin", "with-token"), "gh"]
     assert agent_credentials.forge_argv(["gh"]) == [os.path.join(pack["_dir"], "bin", "with-token"), "gh"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_relative_command_is_read_from_the_pack_folder_and_a_bare_one_from_the_path(
+    env, tmp_path, monkeypatch, pack_file
+):
+    block = {"forge_command": ["env", "--"], "status": ["bin/credentials", "status"], "vault_key": ["bin/vault-key"]}
+    pack = pack_with(env, tmp_path, monkeypatch, pack_file, block)
+    filled = agent_credentials.settings(pack)
+    assert filled["forge_command"] == ["env", "--"]
+    assert filled["status"] == [os.path.join(pack["_dir"], "bin/credentials"), "status"]
+    assert filled["vault_key"] == [os.path.join(pack["_dir"], "bin/vault-key")]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_command_that_is_not_there_is_named_by_doctor_and_by_what_tried_it(env, tmp_path, monkeypatch, pack_file):
+    gone = str(tmp_path / "nowhere" / "helper")
+    block = {name: [gone] for name in agent_credentials.COMMANDS}
+    pack = pack_with(env, tmp_path, monkeypatch, pack_file, block)
+    found = doctor._forge_problems(False, pack)
+    lines = [line for check, line in found if check == "credentials.unusable"]
+    assert lines == [
+        f"agent_credentials.{name}: {gone} is not a program that can be run" for name in agent_credentials.COMMANDS
+    ]
+    with pytest.raises(CockpitError, match=re.escape(gone)):
+        agent_credentials.unlock(pack)
+    with pytest.raises(CockpitError, match=re.escape(gone)):
+        agent_credentials.vault_key(pack)
+    with pytest.raises(CockpitError, match=re.escape(gone)):
+        GitHubForge(pack).get("user")
+    assert not agent_credentials.locked(pack), "no answer is not read as locked"
+
+
+@pytest.mark.parametrize(
+    "said, warned",
+    [("git version 2.30.2", True), ("git version 2.31.0", False), ("git version 2.39.3 (Apple Git-146)", False)],
+)
+def test_doctor_says_when_git_is_too_old_to_take_the_settings(env, tmp_path, monkeypatch, said, warned):
+    pack = pack_with(env, tmp_path, monkeypatch, PACKS[0], {"git_config": [["commit.gpgsign", "false"]]})
+    program(tmp_path, "git", f"echo '{said}'")
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    found = [line for check, line in doctor._forge_problems(False, pack) if check == "credentials.unusable"]
+    assert bool(found) == warned and all(said in line for line in found)
+    assert agent_credentials.unusable({}) == [], "a pack without the block asks nothing"
 
 
 def test_doctor_asks_the_sign_in_behind_the_packs_command(env, tmp_path, monkeypatch):
@@ -204,7 +249,7 @@ REFUSED = [
     ({"forge_command": "gh"}, "forge_command is a command"),
     ({"status": []}, "status is a command"),
     ({"unlock": [1]}, "unlock is a command"),
-    ({"vault_key": ["vault-key"]}, "absolute path of a program of its own"),
+    ({"vault_key": ["vault-key"]}, "path of a program of its own"),
     ({"git_config": {"a.b": "c"}}, "list of \\[name, value\\]"),
     ({"git_config": [["a.b"]]}, "list of \\[name, value\\]"),
     ({"git_config": [["nodots", "c"]]}, "is no setting name"),

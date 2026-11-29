@@ -260,7 +260,7 @@ def test_rekey_is_the_humans_at_a_terminal_and_needs_an_unlocked_key(sealed, mon
 
 @pytest.mark.parametrize(
     "body, message",
-    [("exit 9", "exit 9"), ("echo short", "gave no key"), (None, "did not run")],
+    [("exit 9", "exit 9"), ("echo short", "gave no key"), (None, "did not start or did not answer")],
 )
 def test_a_key_command_that_gives_no_key_is_refused(env, tmp_path, monkeypatch, body, message):
     from cockpitlib import agent_credentials

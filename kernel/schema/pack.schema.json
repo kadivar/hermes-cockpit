@@ -139,7 +139,7 @@
           "type": "array"
         },
         "vault_key": {
-          "description": "Prints the key the vault is sealed with, on a pipe; its first word is the absolute path of a program of its own, which no lane may name ({pack} filled).",
+          "description": "Prints the key the vault is sealed with, on a pipe; its first word is the path of a program of its own, which no lane may name ({pack} filled).",
           "type": "array"
         }
       }

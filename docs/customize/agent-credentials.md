@@ -26,6 +26,11 @@ agent_credentials:
 
 Every key is optional. Without the block, cockpit and its seats use your own git, forge sign-in and vault key.
 
+A command is a list of words. `{pack}` is the pack folder, a first word with a `/` that is not absolute is read from
+that folder, and a first word without one is looked up on `PATH`. `cockpit doctor` warns about a program that cannot be
+run (`credentials.command-missing`). `git_config` needs git 2.31 or newer: an older git ignores these variables and uses
+your own settings.
+
 `git_config` reaches a seat as `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n` in its `.env`
 (`cockpit setup --rerender`), so `seat_config` may not set those names itself. An `insteadOf` pair changes how an SSH
 remote is reached by that process only: no repository's configuration is written. A setting that could reopen a push
@@ -43,7 +48,9 @@ Implemented in `kernel/cockpitlib/agent_credentials.py`.
 - **`unlock`** is run when you press the row's button, without `COCKPIT_LANE`. It must return within 25 seconds: a
   command that waits for you detaches itself. Its last output line is shown on the row.
 - **`vault_key`** prints the key (16 bytes or more) on standard output, which is a pipe. Exit 3 means locked. Its first
-  word is the absolute path of a program of its own: no lane, and no editor session outside the lanes, may name it.
+  word is the path of a program of its own: no lane, and no editor session outside the lanes, may name it. That rule
+  matches the program's file name wherever it appears in a command, so give it a distinctive one and wrap a general
+  tool (a password manager's client, say) in it.
 - **Say `secrets_locked`** in what a locked command prints. A watcher that failed with that word is not an Inbox row of
   its own.
 
@@ -57,8 +64,8 @@ While locked: housekeeping keeps the one row, `outbox.auto` publishes nothing, a
 
 ### The vault
 
-A vault sealed to a GPG public key can be moved to the pack's key once, while the old private key is still on the
-machine:
+A vault can start out sealed with the pack's key, with no GPG key at all, and one sealed to a GPG public key can be
+moved to it once, while the old private key is still on the machine:
 
 ```sh
 cockpit vault rekey --to-keyring-key

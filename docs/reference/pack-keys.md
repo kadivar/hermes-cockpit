@@ -487,7 +487,7 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `agent_credentials.git_config` | list | security |  | [name, value] git settings for cockpit's own remote and commit commands and for every seat's .env, in order ({pack} filled). | `[["credential.helper", ""], ["credential.helper", "{pack}/bin/git-credential"], ["commit.gpgsign", "false"]]` |
 | `agent_credentials.status` | argv | security |  | Exits 0 while the credentials are usable and 3 while they are locked ({pack} filled). | `["bin/credentials", "status"]` |
 | `agent_credentials.unlock` | argv | security |  | The human's unlock, behind the Inbox row's Unlock button; it starts the unlock and returns ({pack} filled). | `["bin/credentials", "unlock"]` |
-| `agent_credentials.vault_key` | argv | security |  | Prints the key the vault is sealed with, on a pipe; its first word is the absolute path of a program of its own, which no lane may name ({pack} filled). | `["{pack}/bin/vault-key"]` |
+| `agent_credentials.vault_key` | argv | security |  | Prints the key the vault is sealed with, on a pipe; its first word is the path of a program of its own, which no lane may name ({pack} filled). | `["{pack}/bin/vault-key"]` |
 
 ### awake
 
