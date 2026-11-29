@@ -62,8 +62,8 @@ cockpit vault rekey --to-keyring-key
 - Losing that key loses the vault and every backup made after the move. `cockpit setup` leaves such a vault as it is;
   only `cockpit vault init --key <fingerprint>`, with the key at hand, seals it to a public key again.
 - The seats' own Hermes stores are not changed by this.
-- A `vault.key` that Hermes creates anew is wrapped by `cockpit setup`, or by `cockpit vault init` with no `--key`.
-  Doctor's remedy for that finding names `--key <fingerprint>`: on a key-sealed vault, leave it out.
+- A `vault.key` that Hermes creates anew is wrapped by `cockpit setup`, or by `cockpit vault init` with no `--key`,
+  which is the command doctor's finding names.
 
 ## The Vault page
 

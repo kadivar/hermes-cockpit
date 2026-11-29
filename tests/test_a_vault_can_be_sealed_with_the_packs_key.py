@@ -105,6 +105,21 @@ def test_a_new_record_is_sealed_with_the_key_and_setup_keeps_it_that_way(sealed,
     assert vault.init_vault().startswith("vault init pending: the agent credentials are locked")
 
 
+def test_the_command_doctor_names_for_an_unwrapped_key_keeps_the_vault_on_the_key(sealed, capsys):
+    from cockpitlib import doctor
+
+    switch, book = sealed
+    pack = load(os.environ["COCKPIT_PACK"])
+    vault.rekey_to_key(pack)
+    os.utime(os.path.join(vault.vault_dir(), "vault.key"), (2_000_000_000, 2_000_000_000))
+    [found] = [item for item in doctor.findings(pack) if item["id"].startswith("vault.key-unsealed")]
+    command, _, advice = found["fix"].partition(" (")
+    assert command == "cockpit vault init" and "public keys" in advice
+    assert main(command.split()[1:]) == 0
+    assert key_seal.is_key(vault.sealed_to()) and key_seal.sealed_file(vault._wrapped_key())
+    capsys.readouterr()
+
+
 def test_a_second_run_changes_nothing_and_an_interrupted_one_is_finished(sealed, monkeypatch):
     switch, book = sealed
     pack = load(os.environ["COCKPIT_PACK"])
