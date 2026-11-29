@@ -8,6 +8,7 @@ import json
 import os
 import re
 
+from .agent_credentials import auto_rules
 from .errors import CockpitError
 from .intents import OPEN_STATUSES, ORDER, PUSHES, advance, all_intents, load, save
 from .kanban import one_at_a_time
@@ -1224,7 +1225,7 @@ def auto_publish(pack) -> str:
 
     if os.environ.get("COCKPIT_LANE"):
         return "skipped: a lane does not publish"
-    rules = ((pack.get("outbox") or {}).get("auto")) or []
+    rules = auto_rules(pack)  # none while the pack's agent credentials are locked
     if not rules:
         return "0"
     published = 0

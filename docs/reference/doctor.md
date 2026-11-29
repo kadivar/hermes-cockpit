@@ -75,6 +75,7 @@ A warning is printed as `warning: …` and fails doctor only under `--strict`.
 | `tools.video` |  | `<name> not found: a failure video cannot be encoded or checked` | `install ffmpeg (it brings ffprobe) and put it on PATH` |
 | `forge.cli-missing` |  | `gh is not on PATH` | ``install the forge's command line and put `gh` on PATH: nothing is published or watched without it`` |
 | `forge.cli-login` |  | `gh is not signed in to the forge`<br>`gh auth status did not answer within <LOGIN_TIMEOUT> s`<br>`gh auth status could not run: <exc>` | `gh auth login` |
+| `credentials.locked` |  | `the agent credentials are locked (secrets_locked)`<br>`agent_credentials.status answered neither 0 (usable) nor 3 (locked)` | `press Unlock on its Inbox row, or run the pack's agent_credentials.unlock command` |
 | `notify.unknown-event` |  | `notify.<event>: no kernel code sends an event of that name, so its command never runs` | `rename that key under notify in <pack>/pack.yaml to an event the kernel sends (standup, advisory, ready_for_review, updated_after_review, tracker_comment, pr_comments, rereview, pr_stale, pr_stale_review, ticket_done, or ci_<state>)` |
 | `tracker.auth-env-unset` |  | `tracker.auth_env: <name> is not set in this environment` | `export <subject> where cockpit and the seats start, or correct tracker.auth_env in <pack>/pack.yaml` |
 | `repos.path-missing` |  | `repo <name>: missing <path>` | `clone that repository there, or correct its path in <pack>/repos.yaml (a relative path starts at the workspace's parent)` |

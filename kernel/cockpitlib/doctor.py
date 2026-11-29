@@ -5,6 +5,7 @@
 import os
 import re
 
+from .agent_credentials import LOCKED_EXIT, forge_argv, status_code
 from .egress import check
 from .lanes import seats_from
 from .pack import extra_plugins_for, plugin_root, seat_skills_for
@@ -603,6 +604,9 @@ CHECKS = {
         born=True,
     ),
     "forge.cli-login": _c(W, "gh auth login", born=True),
+    "credentials.locked": _c(
+        W, "press Unlock on its Inbox row, or run the pack's agent_credentials.unlock command", born=True
+    ),
     "notify.unknown-event": _c(
         W,
         "rename that key under notify in {pack}/pack.yaml to an event the kernel sends ({events}, or ci_<state>)",
@@ -708,20 +712,27 @@ def _video_problems() -> list:
     return missing
 
 
-def _forge_problems(online: bool) -> list:
-    """[(check, message)] about the forge's command line: it is on PATH and, with online, it is signed in. The sign-in
-    question is answered by the forge over the network, so it is asked only when the human asks for network probes."""
+def _forge_problems(online: bool, pack=None) -> list:
+    """[(check, message)] about the forge's command line and the pack's agent credentials: they are not locked, `gh` is
+    on PATH and, with online, it is signed in, through agent_credentials.forge_command when the pack names one. The
+    sign-in question is answered by the forge over the network, so it is asked only when the human asks for network
+    probes."""
     import shutil
     import subprocess
 
+    code, held = status_code(pack or {}), []
+    if code == LOCKED_EXIT:
+        held = [("credentials.locked", "the agent credentials are locked (secrets_locked)")]
+    elif code:
+        held = [("credentials.locked", "agent_credentials.status answered neither 0 (usable) nor 3 (locked)")]
     program = shutil.which("gh")
     if not program:
-        return [("forge.cli-missing", "gh is not on PATH")]
+        return [*held, ("forge.cli-missing", "gh is not on PATH")]
     if not online:
-        return []
+        return held
     try:
         done = subprocess.run(
-            [program, "auth", "status"],
+            forge_argv([program, "auth", "status"], pack or {}),
             capture_output=True,
             text=True,
             timeout=LOGIN_TIMEOUT,
@@ -729,10 +740,10 @@ def _forge_problems(online: bool) -> list:
             stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired:
-        return [("forge.cli-login", f"gh auth status did not answer within {LOGIN_TIMEOUT} s")]
+        return [*held, ("forge.cli-login", f"gh auth status did not answer within {LOGIN_TIMEOUT} s")]
     except OSError as exc:
-        return [("forge.cli-login", f"gh auth status could not run: {exc}")]
-    return [] if done.returncode == 0 else [("forge.cli-login", "gh is not signed in to the forge")]
+        return [*held, ("forge.cli-login", f"gh auth status could not run: {exc}")]
+    return held if done.returncode == 0 else [*held, ("forge.cli-login", "gh is not signed in to the forge")]
 
 
 def _notify_problems(pack) -> list:
@@ -964,7 +975,7 @@ def _collect(pack, online: bool) -> tuple:
         add("coding.command-missing", line)
     for name in _video_problems():
         add("tools.video", f"{name} not found: a failure video cannot be encoded or checked", name)
-    for check_id, line in _forge_problems(online):
+    for check_id, line in _forge_problems(online, pack):
         add(check_id, line, "gh")
     from .notify import EVENTS
 

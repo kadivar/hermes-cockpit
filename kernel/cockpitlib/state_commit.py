@@ -6,6 +6,7 @@ import os
 import subprocess
 import time
 
+from .agent_credentials import git_env
 from .errors import CockpitError
 from .kanban import board_cards
 from .paths import records_name, workspace
@@ -16,7 +17,8 @@ RUNNING = ("in_progress", "running", "claimed")
 
 
 def _git(root, args, check=True):
-    env = os.environ.copy()
+    # a record commit takes the pack's git settings (agents commit unsigned, say); the other git commands need none
+    env = (git_env() if args[:1] == ["commit"] else None) or os.environ.copy()
     env.setdefault("GIT_AUTHOR_NAME", "Cockpit")
     env.setdefault("GIT_AUTHOR_EMAIL", "cockpit@localhost")
     env.setdefault("GIT_COMMITTER_NAME", env["GIT_AUTHOR_NAME"])

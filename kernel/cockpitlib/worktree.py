@@ -5,6 +5,7 @@
 import os
 import subprocess
 
+from .agent_credentials import git_env
 from .errors import CockpitError
 from .paths import root, worktree_of, wt
 
@@ -78,6 +79,17 @@ def _git(source, *args) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-C", source, *args], check=False, capture_output=True, text=True)
 
 
+def _fetch(folder: str, *refs) -> None:
+    """A fetch from origin, with the pack's git settings; one that fails leaves what is already here."""
+    subprocess.run(
+        ["git", "-C", folder, "fetch", "--quiet", "origin", *refs],
+        check=False,
+        capture_output=True,
+        text=True,
+        env=git_env(),
+    )
+
+
 def _held_branches(source: str) -> set:
     """Branches some checkout of this repo has checked out (the main one included)."""
     listed = _git(source, "worktree", "list", "--porcelain").stdout
@@ -93,7 +105,7 @@ def _start_point(source: str, base: str, branch_from: str) -> str:
             raise CockpitError(f"no ref {branch_from} in {source}")
         return branch_from
     if base:
-        _git(source, "fetch", "--quiet", "origin", base)
+        _fetch(source, base)
         for ref in (f"origin/{base}", base):
             if _git(source, "rev-parse", "--verify", "--quiet", ref).returncode == 0:
                 return ref
@@ -105,7 +117,7 @@ def _refresh(target: str, branch_from: str) -> None:
     """--from on a checkout that is already there: fetch, then move it to the ref when it is clean and holds no commit of
     its own (its branch keeps its name; a checkout on no branch stays on none). A checkout with changes or unpushed
     commits is left as it is and the caller is told where it stands: never a silent answer at the old head."""
-    _git(target, "fetch", "--quiet", "origin")
+    _fetch(target)
     want = _git(target, "rev-parse", "--verify", "--quiet", f"{branch_from}^{{commit}}").stdout.strip()
     if not want:
         raise CockpitError(f"no ref {branch_from} in {target}")

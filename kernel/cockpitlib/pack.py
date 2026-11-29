@@ -10,11 +10,13 @@ import threading
 
 import yaml
 
+from .agent_credentials import seat_git_values
 from .errors import PackError
 from .intents import TICKET_RE
 
 KNOWN = {
     "name",
+    "agent_credentials",
     "board",
     "ticket_pattern",
     "branch_prefix",
@@ -409,6 +411,12 @@ def _board_done_days(data) -> None:
         raise PackError("board_done_days is a whole number of days from 0 to 30")
 
 
+def _agent_credentials(data) -> None:
+    from .agent_credentials import check
+
+    check(data)
+
+
 def _awake(data) -> None:
     if data.get("awake") is not None:
         if not isinstance(data["awake"], dict) or set(data["awake"]) != {"command"}:
@@ -477,6 +485,7 @@ def _steps() -> tuple:
         ("records_dir", _records_dir),
         ("mcp_servers", _mcp_servers),
         ("seat_config", _seat_config),
+        ("agent_credentials", _agent_credentials),
         ("extra_plugins", _extra_plugins),
         ("board_workdir", _board_workdir),
         ("testflow", _testflow),
@@ -519,6 +528,7 @@ def _steps() -> tuple:
 # leaves the one that waits for it unrun. Every check but the first waits for the required keys.
 NEEDS = {
     "required": (),
+    "agent_credentials": ("required", "seat_config"),
     "accounts": ("required", "companions"),
     "helpers": ("required", "companions"),
     "tracker_repo": ("required", "tracker", "companions"),
@@ -718,7 +728,8 @@ def _seat_env(block, label) -> None:
 
 
 def seat_env(data, kind: str) -> dict:
-    """The .env values the pack gives a seat of this kind: _common's, the kind's own, then each env file's."""
+    """The .env values the pack gives a seat of this kind: _common's, the kind's own, each env file's, then the git
+    settings of agent_credentials as GIT_CONFIG_COUNT / KEY_n / VALUE_n."""
     config = (data or {}).get("seat_config") or {}
     values = {}
     files = []
@@ -733,6 +744,7 @@ def seat_env(data, kind: str) -> dict:
             if text and not text.startswith("#") and "=" in text:
                 key, value = text.split("=", 1)
                 values[key.strip()] = value.strip()
+    values.update(seat_git_values(data))
     return values
 
 

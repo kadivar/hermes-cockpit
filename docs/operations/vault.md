@@ -39,6 +39,28 @@ agent sees those two fields. Reading a stored secret, or unwrapping `vault.key`,
 `cockpit vault import` reads logins as neutral JSON lines on standard input and keeps a login the seat store already
 holds.
 
+## Sealed with a key of the pack's
+
+A pack that names `agent_credentials.vault_key` ([recipe](../customize/agent-credentials.md)) may seal cockpit's vault
+with that key instead of a public key:
+
+```sh
+cockpit vault rekey --to-keyring-key
+```
+
+- It is yours alone, at your own terminal, once, while the old private key is still on the machine. It keeps a copy of
+  the files first, under `~/.hermes/backups/vault/`; those copies open only with the old private key.
+- Each file keeps its name and its date. Its first bytes say how it is sealed, so a run that was interrupted is read as
+  it is and finished by running it again. The `recipient` file names the key by a hash of it.
+- The cipher is AES-256-GCM, with a key derived from what the command prints, run in Hermes's own interpreter with the
+  package Hermes already depends on.
+- While the pack's command says locked, no value opens and nothing is written. Reading the list needs no key.
+- Losing that key loses the vault and every backup made after the move. `cockpit setup` leaves such a vault as it is;
+  only `cockpit vault init --key <fingerprint>`, with the key at hand, seals it to a public key again.
+- The seats' own Hermes stores are not changed by this.
+- A `vault.key` that Hermes creates anew is wrapped by `cockpit setup`, or by `cockpit vault init` with no `--key`.
+  Doctor's remedy for that finding names `--key <fingerprint>`: on a key-sealed vault, leave it out.
+
 ## The Vault page
 
 The Desktop's **Vault** tab, before Settings, is the human's credential manager over the same store.

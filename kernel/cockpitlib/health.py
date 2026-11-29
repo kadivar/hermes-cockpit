@@ -7,6 +7,7 @@ import os
 import re
 import time
 
+from .agent_credentials import fold
 from .store import dump_json
 
 TRANSIENT = ("timeout", "timed out", "429", "502", "503", "504", "unreachable")
@@ -91,7 +92,7 @@ def watcher_rows(pack, folder: str, now=None) -> list:
     """Every watcher that needs the human: the failing ones, then the stale and never-ran ones."""
     rows = failing_records(folder)
     named = {row["name"] for row in rows}
-    return rows + [row for row in stale_records(pack, folder, now) if row["name"] not in named]
+    return fold(pack, rows + [row for row in stale_records(pack, folder, now) if row["name"] not in named])
 
 
 def _span(seconds: float) -> str:

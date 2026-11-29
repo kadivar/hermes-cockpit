@@ -1148,9 +1148,11 @@ def _locked(exc) -> bool:
 
 
 def run(pack) -> str:
+    from .agent_credentials import steps
+
     lines = []
     failed = False
-    for name, step in STEPS:
+    for name, step in (*steps(pack), *STEPS):
         try:
             lines.append(f"{name}: {step(pack)}")
         except Exception as exc:  # noqa: BLE001 - one step failing is that step's line; the sweep goes on

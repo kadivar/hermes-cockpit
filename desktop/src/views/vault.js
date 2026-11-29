@@ -67,7 +67,7 @@ export function RecordDetail({ vault, id, state, vaults, placed, onEdit, onGone 
 
 // the key behind the vault: open, locked (Unlock takes the passphrase or the card's PIN, once; gpg-agent keeps it for its
 // cache time), on a security key (Show may wait for a touch), or on another machine. Nothing here stores the passphrase.
-const KEY_TEXT = { '': 'vault key open on this machine', passphrase: 'vault key locked', card: 'vault key on a security key', elsewhere: 'private key not on this machine', unsealed: 'vault not sealed' }
+const KEY_TEXT = { '': 'vault key open on this machine', passphrase: 'vault key locked', locked: 'vault key locked', card: 'vault key on a security key', elsewhere: 'private key not on this machine', unsealed: 'vault not sealed' }
 export function KeyBar({ state, refresh }) {
   const key = state.key || {}
   const [open, setOpen] = useState(false); const [secret, setSecret] = useState(''); const [busy, setBusy] = useState(false)

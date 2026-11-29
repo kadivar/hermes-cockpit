@@ -394,13 +394,15 @@ cockpit standup draft
 
 ## vault
 
+cockpit vault …: `rekey --to-keyring-key` here, every other action in cmd_vault.
+
 Example:
 
 ```
 cockpit vault init --key <fingerprint>
 ```
 
-Options: `--fix`, `--force`, `--key`, `--lane`.
+Options: `--fix`, `--force`, `--key`, `--lane`, `--to-keyring-key`.
 
 ## session
 

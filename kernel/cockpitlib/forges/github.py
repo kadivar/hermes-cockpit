@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import urllib.parse
 
+from ..agent_credentials import forge_argv
 from ..errors import CockpitError
 from ..store import dump_json
 from . import base
@@ -69,6 +70,7 @@ class GitHubForge(Forge):
     host = HOST
 
     def __init__(self, pack, dry_run: bool = False, runner=None):
+        self.pack = pack or {}  # agent_credentials.forge_command stands in front of every `gh` this runs
         forge = (pack or {}).get("forge") or {}
         self.org = forge.get("org") or ""
         self.human_login = forge.get("human_login") or ""
@@ -118,6 +120,7 @@ class GitHubForge(Forge):
         commands, a publish): until it is over a call fails at once and says when to try again, instead of asking
         GitHub again and keeping the limit alive. The Desktop gives a request thirty seconds, so a publish answers
         well inside that: a wait longer than the Desktop's reads there as a lost connection."""
+        argv = forge_argv(argv, self.pack)
         until = self._pause_until()
         if until > self.clock():
             raise CockpitError(self._pause_said(until))
@@ -260,7 +263,7 @@ class GitHubForge(Forge):
         if base:
             args.extend(["--base", base])
         try:
-            data = run_json(args, runner=runner)
+            data = run_json(forge_argv(args, self.pack), runner=runner)
         except json.JSONDecodeError as exc:
             raise ForgeError(str(exc)) from exc
         return data if isinstance(data, list) else []
@@ -455,12 +458,15 @@ class GitHubForge(Forge):
     def compare_diff(self, repo: str, base: str, head: str) -> str:
         try:
             done = subprocess.run(
-                [
-                    *self._api(),
-                    f"repos/{self.repo(repo)}/compare/{_ref(base)}...{_ref(head)}",
-                    "-H",
-                    "Accept: application/vnd.github.diff",
-                ],
+                forge_argv(
+                    [
+                        *self._api(),
+                        f"repos/{self.repo(repo)}/compare/{_ref(base)}...{_ref(head)}",
+                        "-H",
+                        "Accept: application/vnd.github.diff",
+                    ],
+                    self.pack,
+                ),
                 capture_output=True,
                 text=True,
                 timeout=15,
@@ -473,7 +479,7 @@ class GitHubForge(Forge):
     def pr_diff(self, repo: str, number) -> str:
         try:
             done = subprocess.run(
-                ["gh", "pr", "diff", str(number), "--repo", self._cli_repo(repo)],
+                forge_argv(["gh", "pr", "diff", str(number), "--repo", self._cli_repo(repo)], self.pack),
                 capture_output=True,
                 text=True,
                 timeout=8,
