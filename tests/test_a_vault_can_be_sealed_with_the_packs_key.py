@@ -76,7 +76,7 @@ def test_the_copy_kept_from_before_still_opens_with_the_old_key(sealed):
     switch, book = sealed
     vault.rekey_to_key(load(os.environ["COCKPIT_PACK"]))
     copies = vault._backup_root()
-    [stamp] = os.listdir(copies)
+    stamp = vault._backups()[0]  # the newest is the copy taken after the move
     entries = [
         os.path.join(folder, name)
         for folder, _d, names in os.walk(os.path.join(copies, stamp, "scopes"))
@@ -262,6 +262,94 @@ def test_a_pack_that_lost_its_vault_key_says_so(sealed, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", PACKS[0])
     with pytest.raises(VaultLocked, match="names no agent_credentials.vault_key"):
         vault._items()
+
+
+# --- backups and restore -------------------------------------------------------------------------------------------
+
+
+def newest_backup() -> str:
+    return vault._backups()[-1]
+
+
+def test_the_restore_after_a_rekey_brings_back_the_key_sealed_vault(sealed, monkeypatch):
+    switch, book = sealed
+    pack = load(os.environ["COCKPIT_PACK"])
+    vault.rekey_to_key(pack)
+    assert vault._backup_recipient(newest_backup()) == vault.sealed_to(), "the newest copy is of the moved vault"
+    before, after = vault._backups()
+    assert not key_seal.is_key(vault._backup_recipient(before)), "the copy from before is kept"
+    monkeypatch.setenv("GNUPGHOME", switch.folder)  # the old private key is gone
+    shutil.rmtree(os.path.join(vault.vault_dir(), "scopes"))
+    assert vault.restore_vault().startswith("vault restored")
+    assert key_seal.is_key(vault.sealed_to()) and secrets_of(book)["CI token"] == "tok-abcdef-9"
+
+
+def test_an_unnamed_restore_never_puts_back_a_copy_sealed_another_way(sealed):
+    switch, book = sealed
+    vault.rekey_to_key(load(os.environ["COCKPIT_PACK"]))
+    before, after = vault._backups()
+    kept = vault.sealed_to()
+    shutil.rmtree(os.path.join(vault._backup_root(), after))
+    with pytest.raises(CockpitError, match=f"sealed differently.*name it: cockpit vault restore {before}"):
+        vault.restore_vault()
+    assert vault.sealed_to() == kept and secrets_of(book)["CI token"] == "tok-abcdef-9", "nothing was restored"
+    assert vault.restore_vault(before).startswith("vault restore"), "a named copy is the human's choice"
+    assert not key_seal.is_key(vault.sealed_to())
+
+
+def test_the_refusal_names_the_newest_copy_that_matches(sealed):
+    switch, book = sealed
+    vault.rekey_to_key(load(os.environ["COCKPIT_PACK"]))
+    before, matching = vault._backups()
+    newer = "99990101T000000Z-1"
+    shutil.copytree(os.path.join(vault._backup_root(), before), os.path.join(vault._backup_root(), newer))
+    with pytest.raises(CockpitError, match=f"The newest sealed as this vault is: cockpit vault restore {matching}\\."):
+        vault.restore_vault()
+
+
+def test_a_run_that_finds_the_vault_moved_still_leaves_a_matching_copy(sealed):
+    switch, book = sealed
+    pack = load(os.environ["COCKPIT_PACK"])
+    vault.rekey_to_key(pack)
+    shutil.rmtree(os.path.join(vault._backup_root(), newest_backup()))
+    assert vault.rekey_to_key(pack) == "vault already sealed with this key"
+    assert vault._backup_recipient(newest_backup()) == vault.sealed_to()
+    count = len(vault._backups())
+    vault.rekey_to_key(pack)
+    assert len(vault._backups()) == count
+
+
+def test_a_locked_backup_leaves_no_copy_behind(sealed):
+    switch, book = sealed
+    vault.rekey_to_key(load(os.environ["COCKPIT_PACK"]))
+    before = sorted(os.listdir(vault._backup_root()))
+    switch.lock()
+    with pytest.raises(VaultLocked, match="secrets_locked"):
+        vault.backup_vault(100)
+    assert sorted(os.listdir(vault._backup_root())) == before
+
+
+def test_a_backup_that_stops_half_way_is_removed_and_an_unfinished_one_is_never_used(sealed, monkeypatch):
+    switch, book = sealed
+    vault.rekey_to_key(load(os.environ["COCKPIT_PACK"]))
+    before = sorted(os.listdir(vault._backup_root()))
+    real = vault._back_up_seats
+
+    def stops(fingerprint, dest):
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(vault, "_back_up_seats", stops)
+    with pytest.raises(OSError):
+        vault.backup_vault(100)
+    assert sorted(os.listdir(vault._backup_root())) == before
+    monkeypatch.setattr(vault, "_back_up_seats", real)
+    leftover = os.path.join(vault._backup_root(), ".99990101T000000Z-1.partial")
+    os.makedirs(leftover)  # a process killed while it wrote
+    assert vault.restore_vault().startswith("vault restored")
+    vault.backup_vault(1)
+    assert len(vault._backups()) == 1 and os.path.isdir(leftover)
+    with pytest.raises(CockpitError, match="no vault backup"):
+        vault.restore_vault(os.path.basename(leftover))
 
 
 # --- the helper -------------------------------------------------------------------------------------------------------

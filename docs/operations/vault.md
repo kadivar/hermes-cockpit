@@ -49,7 +49,11 @@ cockpit vault rekey --to-keyring-key
 ```
 
 - It is yours alone, at your own terminal, once, while the old private key is still on the machine. It keeps a copy of
-  the files first, under `~/.hermes/backups/vault/`; those copies open only with the old private key.
+  the files first, under `~/.hermes/backups/vault/`, and takes another one afterwards. The earlier copies open only
+  with the old private key.
+- `cockpit vault restore` with no name takes the newest copy, and refuses when that copy is sealed differently from the
+  vault it would replace and a key is involved; name the copy to restore it anyway. A backup that could not be finished
+  (a locked key, say) is removed.
 - Each file keeps its name and its date. Its first bytes say how it is sealed, so a run that was interrupted is read as
   it is and finished by running it again. The `recipient` file names the key by a hash of it.
 - The cipher is AES-256-GCM, with a key derived from what the command prints, run in Hermes's own interpreter with the

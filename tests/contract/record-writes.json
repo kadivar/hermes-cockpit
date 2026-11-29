@@ -427,10 +427,10 @@
   {
    "file": "kernel/cockpitlib/vault.py",
    "function": "backup_vault",
-   "form": "os.open",
-   "target": "note",
+   "form": "os.rename",
+   "target": "os.path.join(_backup_root(), stamp)",
    "count": 1,
-   "reason": "vault: key and login material written 0600 by the vault's own code, which no lane reads while it is written"
+   "reason": "a finished backup folder takes its stamp's name in one step; it rewrites no shared record"
   },
   {
    "file": "kernel/cockpitlib/vault.py",
