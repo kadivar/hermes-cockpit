@@ -1,5 +1,6 @@
 {
  "effective_changes": [
+  "agent_credentials",
   "desktop.diff_held_suffix",
   "desktop.hints",
   "finding_labels",
