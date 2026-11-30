@@ -5,6 +5,7 @@
 seals it back by itself. The cipher is Hermes's (hermes_bridge/seal.py); tests run it with a stand-in package."""
 
 import os
+import pathlib
 import shutil
 
 import pytest
@@ -390,3 +391,14 @@ def test_a_helper_with_no_cipher_package_or_a_failed_seal_is_a_refusal(monkeypat
     monkeypatch.setattr(hermes_runtime, "run_helper", lambda name, request: {"results": [{"error": "ValueError"}]})
     with pytest.raises(CockpitError, match="could not be sealed"):
         key_seal.seal_many([b"x"], b"material-of-a-test")
+
+
+@pytest.mark.parametrize("fingerprint", ["", "A" * 40])
+def test_an_interrupted_rekey_is_never_sealed_back_to_a_public_key(sealed, fingerprint):
+    assert main(["vault", "rekey", "--to-keyring-key"]) == 0
+    recipient = pathlib.Path(vault._recipient_path())
+    recipient.write_text("B" * 40 + "\n")  # as a run stopped before the recipient was written would leave it
+    before = {path: pathlib.Path(path).read_bytes() for path in vault._sealed_paths()}
+    with pytest.raises(CockpitError, match="finish with"):
+        vault.init_vault(fingerprint)
+    assert {path: pathlib.Path(path).read_bytes() for path in vault._sealed_paths()} == before

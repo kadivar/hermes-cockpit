@@ -370,6 +370,12 @@ def init_vault(fingerprint: str = "") -> str:
     """Record the public key and wrap vault.key. Encrypt does not use the private key."""
     if key_seal.is_key(sealed_to()):
         return _init_key_sealed(fingerprint)
+    # the files say how the vault is sealed too: an interrupted rekey leaves the recipient naming the old public key
+    if any(key_seal.sealed_file(path) for path in _sealed_paths()):
+        raise CockpitError(
+            "part of this vault is already sealed with the pack's key: finish with "
+            "`cockpit vault rekey --to-keyring-key`; nothing moves it back to a public key"
+        )
     chosen = choose_fingerprint(fingerprint)
     if not chosen:
         return "vault init pending: no GPG public key. cockpit vault init --key <fingerprint>"

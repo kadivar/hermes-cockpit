@@ -342,7 +342,7 @@ class GitHubForge(Forge):
             answer = self.get(f"{path}?per_page=100&page={page}") or {}
             found = answer.get(key) or []
             rows += found
-            total = int(answer.get("total_count") or 0)
+            total = max(total, int(answer.get("total_count") or 0))
             if not found or len(rows) >= total:
                 break
         return rows, _unread({"total_count": total}, rows, key)
