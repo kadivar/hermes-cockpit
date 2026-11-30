@@ -413,4 +413,6 @@ def test_a_locked_restore_overwrites_nothing(sealed):
     with pytest.raises(CockpitError):
         vault.restore_vault()
     assert pathlib.Path(vault._sealed_paths()[0]).read_bytes() == b"changed since the copy"
-    assert {path: pathlib.Path(path).read_bytes() for path in list(before)[1:]} == {p: before[p] for p in list(before)[1:]}
+    assert {path: pathlib.Path(path).read_bytes() for path in list(before)[1:]} == {
+        p: before[p] for p in list(before)[1:]
+    }

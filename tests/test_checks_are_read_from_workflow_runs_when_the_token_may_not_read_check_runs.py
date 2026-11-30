@@ -10,7 +10,7 @@ import subprocess
 import pytest
 
 from cockpitlib.errors import CockpitError
-from cockpitlib.forges.github import GitHubForge
+from cockpitlib.forges.github import APPS_UNKNOWN, GitHubForge
 from cockpitlib.pack import load
 from tests.support.both_packs import PACKS
 
@@ -73,8 +73,6 @@ class Host:
     @staticmethod
     def _answer(argv, body):
         return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
-
-from cockpitlib.forges.github import APPS_UNKNOWN
 
 
 @pytest.fixture(params=PACKS)
