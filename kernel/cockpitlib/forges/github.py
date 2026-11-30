@@ -44,6 +44,9 @@ def _seg(value) -> str:
     return urllib.parse.quote(str(value), safe="")
 
 
+APPS_UNKNOWN = "check runs: this token cannot read them, so another app's checks are unknown"
+
+
 def _not_green(item) -> list:
     """['<name>: <state>'] for a check run, a job or a workflow run that is still going or did not end green."""
     if item.get("status") == "completed" and str(item.get("conclusion")).lower() in GREEN:
@@ -324,7 +327,7 @@ class GitHubForge(Forge):
     # ---- CI
     def checks(self, repo: str, sha: str) -> list:
         """What is not green on that commit: '<name>: <state>' for each check still running or failed."""
-        bad, reported = self._check_runs(repo, sha)
+        bad, reported, unknown = self._check_runs(repo, sha)
         statuses, unread = self._every(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/status", "statuses")
         bad += unread
         for status in statuses:
@@ -332,7 +335,7 @@ class GitHubForge(Forge):
                 bad.append(f"{status.get('context')}: {status.get('state')}")
         if not reported and not statuses:
             bad.append("no checks reported")
-        return bad
+        return bad + unknown
 
     def _every(self, path: str, key: str) -> tuple:
         """(every page's rows of a listing, a line for what could not be read)."""
@@ -357,15 +360,17 @@ class GitHubForge(Forge):
         return full
 
     def _check_runs(self, repo: str, sha: str) -> tuple:
-        """(what is not green, how many were reported) of the commit's check runs; of its Actions jobs when the token
-        may not read check runs."""
+        """(what is not green, how many were reported, what could not be known) of the commit's check runs; of its
+        Actions jobs when the token may not read check runs."""
         try:
             runs, unread = self._every(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/check-runs", "check_runs")
         except CockpitError as exc:
             if CHECK_RUNS_REFUSED not in str(exc).lower():
                 raise
-            return self._action_jobs(repo, sha)
-        return [line for run in runs for line in _not_green(run)] + unread, len(runs)
+            bad, reported = self._action_jobs(repo, sha)
+            # never green: another app's check runs may be running or failed, and this token cannot tell
+            return bad, reported, [APPS_UNKNOWN]
+        return [line for run in runs for line in _not_green(run)] + unread, len(runs), []
 
     def _action_jobs(self, repo: str, sha: str) -> tuple:
         """The same answer from the jobs of every workflow run of the commit, which are check runs under another name:

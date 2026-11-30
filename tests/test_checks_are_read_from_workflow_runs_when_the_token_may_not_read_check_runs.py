@@ -74,6 +74,8 @@ class Host:
     def _answer(argv, body):
         return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
 
+from cockpitlib.forges.github import APPS_UNKNOWN
+
 
 @pytest.fixture(params=PACKS)
 def checks(env, request, monkeypatch):
@@ -84,17 +86,17 @@ def checks(env, request, monkeypatch):
 
 def test_refused_check_runs_with_a_failed_job_name_it(checks):
     host = Host(runs=[run(7, conclusion="failure")], jobs={7: [job("lint"), job("unit", conclusion="failure")]})
-    assert checks(host) == ["unit: failure"]
+    assert checks(host) == ["unit: failure", APPS_UNKNOWN]
     assert any("head_sha=" + SHA in path for path in host.asked)
 
 
-def test_refused_check_runs_with_everything_green_are_green(checks):
+def test_refused_check_runs_are_never_green_even_when_everything_read_is(checks):
     host = Host(
         runs=[run(7)],
         jobs={7: [job("lint"), job("docs", conclusion="skipped")]},
         statuses=[{"context": "deploy-preview", "state": "success"}],
     )
-    assert checks(host) == []
+    assert checks(host) == [APPS_UNKNOWN]
 
 
 @pytest.mark.parametrize(
@@ -123,7 +125,7 @@ def test_refused_check_runs_with_everything_green_are_green(checks):
     ],
 )
 def test_nothing_unread_unfinished_or_missing_is_green(checks, host, said):
-    assert checks(host) == said
+    assert checks(host) == [*said, APPS_UNKNOWN]
 
 
 def test_a_later_run_of_the_same_workflow_clears_no_earlier_one(checks):
@@ -133,24 +135,24 @@ def test_a_later_run_of_the_same_workflow_clears_no_earlier_one(checks):
         runs=[later_all_skipped, failed],
         jobs={7: [job("unit", conclusion="failure")], 8: [job("unit", conclusion="skipped")]},
     )
-    assert checks(host) == ["unit: failure"]
+    assert checks(host) == ["unit: failure", APPS_UNKNOWN]
 
 
 def test_a_run_of_another_trigger_at_the_same_commit_counts(checks):
     other_trigger = run(6, name="ci on push", event="push", head_branch="other", conclusion="failure")
     host = Host(runs=[run(8), other_trigger], jobs={8: [job("unit")], 6: [job("push-unit", conclusion="failure")]})
-    assert checks(host) == ["push-unit: failure"]
+    assert checks(host) == ["push-unit: failure", APPS_UNKNOWN]
 
 
 def test_a_rerun_is_read_at_its_latest_attempt(checks):
     host = Host(runs=[run(7, run_attempt=2)], jobs={7: [job("unit")]})
-    assert checks(host) == []
+    assert checks(host) == [APPS_UNKNOWN]
     assert not any("filter=all" in path for path in host.asked)
 
 
 def test_a_short_commit_id_is_made_whole_before_its_runs_are_listed(checks):
     host = Host(runs=[run(7)], jobs={7: [job("unit")]})
-    assert checks(host, "aaaaaaa") == []
+    assert checks(host, "aaaaaaa") == [APPS_UNKNOWN]
     assert any(path.endswith("commits/aaaaaaa") for path in host.asked)
     assert any("head_sha=" + SHA in path for path in host.asked)
 
@@ -173,7 +175,7 @@ def test_every_page_of_commit_statuses_is_read(checks, refused):
     host = Host(
         runs=[run(7)], jobs={7: [job("unit")]}, statuses=statuses, check_runs=REFUSAL if refused else [job("unit")]
     )
-    assert checks(host) == ["late: failure"]
+    assert checks(host) == ["late: failure", *([APPS_UNKNOWN] if refused else [])]
 
 
 def test_every_page_of_check_runs_is_read(checks):

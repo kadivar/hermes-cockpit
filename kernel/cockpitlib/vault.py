@@ -1035,6 +1035,9 @@ def restore_vault(stamp: str = "") -> str:
     if not stamp:
         _refuse_another_seal(names)
     chosen = stamp or names[-1]
+    kept = os.path.join(root, chosen, "recipient")
+    # a locked key refuses here, before a file of the live vault is overwritten
+    _require_the_key(open(kept, encoding="utf-8").read().strip() if os.path.isfile(kept) else sealed_to())
     _restore_tree(os.path.join(root, chosen))
     seats_open = _restore_seats(os.path.join(root, chosen))
     from .scrub import rebuild

@@ -402,3 +402,15 @@ def test_an_interrupted_rekey_is_never_sealed_back_to_a_public_key(sealed, finge
     with pytest.raises(CockpitError, match="finish with"):
         vault.init_vault(fingerprint)
     assert {path: pathlib.Path(path).read_bytes() for path in vault._sealed_paths()} == before
+
+
+def test_a_locked_restore_overwrites_nothing(sealed):
+    switch, _ = sealed
+    assert main(["vault", "rekey", "--to-keyring-key"]) == 0
+    before = {path: pathlib.Path(path).read_bytes() for path in vault._sealed_paths()}
+    pathlib.Path(vault._sealed_paths()[0]).write_bytes(b"changed since the copy")
+    switch.lock()
+    with pytest.raises(CockpitError):
+        vault.restore_vault()
+    assert pathlib.Path(vault._sealed_paths()[0]).read_bytes() == b"changed since the copy"
+    assert {path: pathlib.Path(path).read_bytes() for path in list(before)[1:]} == {p: before[p] for p in list(before)[1:]}
