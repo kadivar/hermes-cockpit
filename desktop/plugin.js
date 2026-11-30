@@ -5282,7 +5282,7 @@ function RecordDetail({ vault, id, state, vaults, placed, onEdit, onGone }) {
     )
   );
 }
-var KEY_TEXT = { "": "vault key open on this machine", passphrase: "vault key locked", card: "vault key on a security key", elsewhere: "private key not on this machine", unsealed: "vault not sealed" };
+var KEY_TEXT = { "": "vault key open on this machine", passphrase: "vault key locked", locked: "vault key locked", card: "vault key on a security key", elsewhere: "private key not on this machine", unsealed: "vault not sealed" };
 function KeyBar({ state, refresh }) {
   const key = state.key || {};
   const [open, setOpen] = useState17(false);

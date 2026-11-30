@@ -3,7 +3,7 @@
 """Cockpit's own Inbox rows, and the buttons on them.
 
 A situation only the human can end (an intent no sweep decides, a return nobody amends, a provider hold, cards parked at
-the budget ceiling, a card a lane parked as scheduled) is a row under the plugin name `cockpit`, written through the same file contract every plugin uses
+the budget ceiling, a card a lane parked as scheduled, the agent credentials locked) is a row under the plugin name `cockpit`, written through the same file contract every plugin uses
 (cockpitlib.inbox): the Inbox opens its pane and a button queues the act the row itself declared. Cockpit is the
 plugin that wrote the row, so the route drains the queue at once (`drain`) instead of waiting for a pass. An act
 that is refused says why on the row; one that worked removes the row, and the step that raised it puts it back if the
@@ -108,6 +108,12 @@ def _wake(pack, act) -> str:
     return wake(pack, act.get("card") or "")
 
 
+def _unlock(pack, act) -> str:
+    from .agent_credentials import unlock
+
+    return unlock(pack)
+
+
 HANDLERS = {
     "sweep": _sweep,
     "send-back": _send_back,
@@ -116,7 +122,10 @@ HANDLERS = {
     "retry-read": _retry_read,
     "release": _release,
     "wake": _wake,
+    "unlock-credentials": _unlock,
 }
+# acts that only start something: the situation ends later, and the row's own step takes it away then
+LASTING = frozenset({"unlock-credentials"})
 
 
 def drain(pack) -> list:
@@ -146,6 +155,9 @@ def drain(pack) -> list:
             done.append({"row": row, "ok": False, "out": f"refused: {exc}"})
             _say(row, done[-1]["out"])
             continue
-        clear(row)
+        if act["do"] in LASTING:
+            _say(row, out)
+        else:
+            clear(row)
         done.append({"row": row, "ok": True, "out": out})
     return done

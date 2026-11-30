@@ -1604,7 +1604,10 @@ def fetch_ref(pack, repo_name, branch, ticket="") -> dict:
     remotes = _git(folder, ["remote"]).stdout.split()
     if "origin" not in remotes:
         return {"ok": False, "fetched": False, "out": f"no origin in {folder}", "repo": repo_name}
-    result = _git(folder, ["fetch", "origin", ref])
+    from .agent_credentials import git_env
+
+    fetch = ["git", "-C", folder, "fetch", "origin", ref]
+    result = subprocess.run(fetch, capture_output=True, text=True, check=False, env=git_env(pack))
     out = (result.stderr or result.stdout or "").strip()
     return {
         "ok": result.returncode == 0,

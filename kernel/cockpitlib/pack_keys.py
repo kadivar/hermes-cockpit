@@ -1659,6 +1659,50 @@ _TOP = (
         ["work"],
         security=True,
     ),
+    _k(
+        "agent_credentials",
+        "map",
+        "Credentials of the agents' own that stand in for the human's logins; absent, cockpit and its seats use the "
+        "machine's own git, forge sign-in and vault key.",
+        security=True,
+    ),
+    _k(
+        "agent_credentials.forge_command",
+        "argv",
+        "Put in front of every forge command cockpit runs, to give that command the token ({pack} filled).",
+        ["bin/with-forge-token"],
+        security=True,
+    ),
+    _k(
+        "agent_credentials.git_config",
+        "list",
+        "[name, value] git settings for cockpit's own remote and commit commands and for every seat's .env, in order "
+        "({pack} filled).",
+        [["credential.helper", ""], ["credential.helper", "{pack}/bin/git-credential"], ["commit.gpgsign", "false"]],
+        security=True,
+    ),
+    _k(
+        "agent_credentials.status",
+        "argv",
+        "Exits 0 while the credentials are usable and 3 while they are locked ({pack} filled).",
+        ["bin/credentials", "status"],
+        security=True,
+    ),
+    _k(
+        "agent_credentials.unlock",
+        "argv",
+        "The human's unlock, behind the Inbox row's Unlock button; it starts the unlock and returns ({pack} filled).",
+        ["bin/credentials", "unlock"],
+        security=True,
+    ),
+    _k(
+        "agent_credentials.vault_key",
+        "argv",
+        "Prints the key the vault is sealed with, on a pipe; its first word is the path of a program of its own, which "
+        "no lane may name ({pack} filled).",
+        ["{pack}/bin/vault-key"],
+        security=True,
+    ),
     _k("awake", "map", "Keeping the machine awake while cards run.", {"command": ["true"]}),
     _k("awake.command", "argv", "The command housekeeping runs while there is work.", ["bin/stay-up"], required=True),
     _k("ide", "map", "How the human's IDE is opened.", {}),

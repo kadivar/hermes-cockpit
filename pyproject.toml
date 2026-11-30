@@ -80,6 +80,7 @@ check_untyped_defs = false
 module = [
   "yaml", "yaml.*", "fastapi", "fastapi.*", "starlette", "starlette.*", "pydantic", "pydantic.*", "packaging", "packaging.*",
   "hermes_cli", "hermes_cli.*", "agent", "agent.*", "hermes_bootstrap", "tools", "tools.*", "model_tools",
+  "cryptography", "cryptography.*",
   "_boot", "replay_support", "replay_support.*",
 ]
 follow_imports = "skip"

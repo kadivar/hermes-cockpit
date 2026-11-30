@@ -41,7 +41,7 @@ An error fails doctor and `cockpit setup`.
 | `env-file.readable` | **security** | `env file <path> is readable by others (chmod 600)` | `chmod 600 <subject>` |
 | `env-file.in-git` | **security** | `env file <path> is inside a git tree` | `move <subject> out of the git tree and correct seat_config env_files in <pack>/pack.yaml` |
 | `vault.locked` | **security** | `vault locked: the scrub index lacks logins added since (cockpit vault index)` | `cockpit vault index` |
-| `vault.key-unsealed` | **security** | `vault key not sealed` | `cockpit vault init --key <fingerprint>` |
+| `vault.key-unsealed` | **security** | `vault key not sealed` | `cockpit vault init` |
 | `resume.hook-missing` |  | `resume hook missing` | `cockpit setup` |
 | `resume.hook-unregistered` |  | `resume hook not registered` | `cockpit setup` |
 | `seat.drift` | **security** | `seat render failed: <exc>`<br>`seat drift <lane> (cockpit setup --rerender --seat <lane>)`<br>`seat drift <seat_cockpit(lane)> (cockpit setup)`<br>`seat render failed <lane>: <exc>` | `cockpit setup --rerender` |
@@ -67,7 +67,7 @@ A warning is printed as `warning: …` and fails doctor only under `--strict`.
 | `repos.no-gates` |  | `no repo gates` | `give one repo its test command under gates in <pack>/repos.yaml` |
 | `helper.program-missing` |  | `<label>: <program> is not an executable file`<br>`<label>: <program> is not on PATH` | `make that program executable or put it on PATH, or correct its argv in <pack>/helpers.yaml` |
 | `plugin.block-unchecked` |  | `plugins.<name>: the plugin is not installed, so its block is not checked` | `install that plugin (extra_plugins in <pack>/pack.yaml), or drop its block under plugins` |
-| `vault.key-unsealed-empty` |  | `vault key not sealed` | `cockpit vault init --key <fingerprint>` |
+| `vault.key-unsealed-empty` |  | `vault key not sealed` | `cockpit vault init` |
 | `cron.turned-off` |  | `<action['name']> cron is registered but the pack turns it off: run setup` | `cockpit setup` |
 | `cron.schedule-differs` |  | `<action['name']> cron schedule differs` | `cockpit setup` |
 | `desktop.stale-copy` |  | `Desktop runs a stale copy of the plugin UI (restart the Desktop; it re-copies on start)` | `restart the Desktop: it copies the plugin's UI again when it starts` |
@@ -75,6 +75,8 @@ A warning is printed as `warning: …` and fails doctor only under `--strict`.
 | `tools.video` |  | `<name> not found: a failure video cannot be encoded or checked` | `install ffmpeg (it brings ffprobe) and put it on PATH` |
 | `forge.cli-missing` |  | `gh is not on PATH` | ``install the forge's command line and put `gh` on PATH: nothing is published or watched without it`` |
 | `forge.cli-login` |  | `gh is not signed in to the forge`<br>`gh auth status did not answer within <LOGIN_TIMEOUT> s`<br>`gh auth status could not run: <exc>` | `gh auth login` |
+| `credentials.locked` |  | `the agent credentials are locked (secrets_locked)`<br>`agent_credentials.status answered neither 0 (usable) nor 3 (locked)` | `press Unlock on its Inbox row, or run the pack's agent_credentials.unlock command` |
+| `credentials.unusable` |  | `<line>` | `correct agent_credentials in <pack>/pack.yaml, or install what it needs` |
 | `notify.unknown-event` |  | `notify.<event>: no kernel code sends an event of that name, so its command never runs` | `rename that key under notify in <pack>/pack.yaml to an event the kernel sends (standup, advisory, ready_for_review, updated_after_review, tracker_comment, pr_comments, rereview, pr_stale, pr_stale_review, ticket_done, or ci_<state>)` |
 | `tracker.auth-env-unset` |  | `tracker.auth_env: <name> is not set in this environment` | `export <subject> where cockpit and the seats start, or correct tracker.auth_env in <pack>/pack.yaml` |
 | `repos.path-missing` |  | `repo <name>: missing <path>` | `clone that repository there, or correct its path in <pack>/repos.yaml (a relative path starts at the workspace's parent)` |

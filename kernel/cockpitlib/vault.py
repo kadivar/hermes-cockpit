@@ -1,6 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Hermes vault key, wrapped to a GPG public key. The private key is only for unwrap and restore."""
+"""Hermes vault key, wrapped to a GPG public key. The private key is only for unwrap and restore.
+
+A pack that names `agent_credentials.vault_key` may have the vault sealed with that key instead (`rekey_to_key`,
+cockpitlib.key_seal): the recipient file then names the key by its hash, and each sealed file says how it is sealed.
+"""
 
 import json
 import os
@@ -8,8 +12,10 @@ import shutil
 import subprocess
 import time
 
+from . import key_seal
 from .errors import CockpitError
 from .paths import hermes_home
+from .store import write_bytes, write_text
 
 
 def vault_dir() -> str:
@@ -174,6 +180,9 @@ def _encrypt(fingerprint: str, payload: bytes, output: str = "") -> None:
     os.makedirs(vault_dir(), mode=0o700, exist_ok=True)
     target = output or _blob_path()
     os.makedirs(os.path.dirname(target), mode=0o700, exist_ok=True)
+    if key_seal.is_key(fingerprint):
+        write_bytes(target, key_seal.seal(payload, fingerprint), mode=0o600)
+        return
     result = _gpg(["--encrypt", "--recipient", fingerprint, "--output", target], payload)
     if result.returncode != 0:
         detail = _text(result.stderr).strip() or "gpg encrypt failed"
@@ -187,6 +196,8 @@ def _decrypt(path: str = "") -> bytes:
     target = path or _blob_path()
     if not os.path.isfile(target):
         return b"[]"
+    if key_seal.sealed_file(target):
+        return key_seal.read(target)
     from .vault_key import is_human, quiet_gate
 
     if is_human():
@@ -251,8 +262,120 @@ def _reseal_entries(fingerprint: str) -> None:
         _encrypt(fingerprint, _decrypt(path), path)
 
 
+def _init_key_sealed(fingerprint: str) -> str:
+    """`cockpit setup` on a vault sealed with the pack's key: it stays that way; only a new vault.key is wrapped. A
+    public key named for it is refused: nothing moves a vault off the pack's key."""
+    if fingerprint:
+        raise CockpitError("this vault is sealed with the pack's key: it is not sealed back to a public key")
+    if key_needs_wrap():
+        try:
+            _wrap_key(sealed_to())
+        except CockpitError as exc:
+            return f"vault init pending: {exc}"
+    return "vault already sealed with a key"
+
+
+def _sealed_paths() -> list:
+    """Every sealed file of cockpit's own: the older single store, the wrapped Hermes key and each record."""
+    return [path for path in (_blob_path(), _wrapped_key()) if os.path.isfile(path)] + _entry_paths()
+
+
+def _contents(path: str) -> bytes:
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def _refuse_another_key(paths: list, material: bytes) -> None:
+    if paths and any(opened is None for opened in key_seal.open_many([_contents(path) for path in paths], material)):
+        raise CockpitError(
+            "some vault files are sealed with another key: give agent_credentials.vault_key that key. Nothing was changed"
+        )
+
+
+def _reseal_with(paths: list, material: bytes) -> None:
+    """Open every file first, seal them all, read them back, and only then write: each file whole, with its old time
+    (a record's history is dated by it)."""
+    if not paths:
+        return
+    plains = [_decrypt(path) for path in paths]
+    sealed = key_seal.seal_many(plains, material)
+    if key_seal.open_many(sealed, material) != plains:
+        raise CockpitError("vault rekey: the new files do not read back. Nothing was changed")
+    for path, blob in zip(paths, sealed):
+        seen = os.stat(path)
+        write_bytes(path, blob, mode=0o600)
+        os.utime(path, ns=(seen.st_atime_ns, seen.st_mtime_ns))
+
+
+KEEP_EVERY_COPY = 1_000_000
+
+
+def _backup_recipient(stamp: str) -> str:
+    """What a backup's recipient file says it is sealed to; empty when it has none."""
+    path = os.path.join(_backup_root(), stamp, "recipient")
+    if not os.path.isfile(path):
+        return ""
+    return open(path, encoding="utf-8").read().strip()
+
+
+def _keep_a_matching_copy(target: str) -> None:
+    """The newest backup is what `vault restore` takes: after a move it has to be sealed the way the vault now is."""
+    names = _backups()
+    if not names or _backup_recipient(names[-1]) != target:
+        backup_vault(KEEP_EVERY_COPY)
+
+
+def rekey_to_key(pack=None) -> str:
+    """Seal cockpit's vault with the pack's key instead of a public key. Yours alone, at your own terminal, while the
+    old private key is still on this machine: it opens the files once. A copy of them is kept first, and a second one
+    afterwards. Run again after an interruption: files already sealed are left as they are."""
+    from .agent_credentials import vault_key
+    from .fence import refuse_outside
+    from .vault_key import at_terminal, human_present
+
+    refuse_outside()
+    if not at_terminal():
+        raise CockpitError("vault rekey is yours: run cockpit vault rekey --to-keyring-key in your own terminal")
+    material = vault_key(pack)
+    target = key_seal.key_id(material)
+    already = [path for path in _sealed_paths() if key_seal.sealed_file(path)]
+    _refuse_another_key(already, material)
+    if len(already) < len(_sealed_paths()):
+        backup_vault(KEEP_EVERY_COPY)  # may wrap a newer vault.key first: the files are listed after it
+    pending = [path for path in _sealed_paths() if not key_seal.sealed_file(path)]
+    with human_present():
+        _reseal_with(pending, material)
+    if sealed_to() == target and not pending:
+        _keep_a_matching_copy(target)
+        return "vault already sealed with this key"
+    _write_recipient(target)
+    if not os.path.isfile(_blob_path()):
+        _encrypt(target, b"[]")
+    if key_needs_wrap():
+        _wrap_key(target)
+    probe = os.path.join(vault_dir(), "probe.gpg")  # the public key's unlock probe: nothing opens it any more
+    if os.path.isfile(probe):
+        os.remove(probe)
+    from .scrub import rebuild
+
+    rebuild()
+    _keep_a_matching_copy(target)
+    return (
+        f"vault sealed with the pack's key: {len(pending)} files re-sealed, and a copy of it taken. The copies from "
+        f"before are under {_backup_root()} and open only with the old private key"
+    )
+
+
 def init_vault(fingerprint: str = "") -> str:
     """Record the public key and wrap vault.key. Encrypt does not use the private key."""
+    if key_seal.is_key(sealed_to()):
+        return _init_key_sealed(fingerprint)
+    # the files say how the vault is sealed too: an interrupted rekey leaves the recipient naming the old public key
+    if any(key_seal.sealed_file(path) for path in _sealed_paths()):
+        raise CockpitError(
+            "part of this vault is already sealed with the pack's key: finish with "
+            "`cockpit vault rekey --to-keyring-key`; nothing moves it back to a public key"
+        )
     chosen = choose_fingerprint(fingerprint)
     if not chosen:
         return "vault init pending: no GPG public key. cockpit vault init --key <fingerprint>"
@@ -283,14 +406,16 @@ def init_vault(fingerprint: str = "") -> str:
 def entry_records() -> list:
     """Each encrypted login with the file that holds it. A non-dict file stays put and does not shift the next file."""
     found = []
-    for path in _entry_paths():
-        try:
-            data = json.loads(_decrypt(path).decode("utf-8") or "null")
-        except json.JSONDecodeError as exc:
-            raise CockpitError("vault is unreadable") from exc
-        if not isinstance(data, dict) or data.get("deleted"):  # a removed record's tombstone
-            continue
-        found.append((data, path))
+    paths = _entry_paths()
+    with key_seal.primed(paths):
+        for path in paths:
+            try:
+                data = json.loads(_decrypt(path).decode("utf-8") or "null")
+            except json.JSONDecodeError as exc:
+                raise CockpitError("vault is unreadable") from exc
+            if not isinstance(data, dict) or data.get("deleted"):  # a removed record's tombstone
+                continue
+            found.append((data, path))
     return found
 
 
@@ -382,10 +507,11 @@ def _builtin_items() -> list:
     if not keep:
         return _items()
     rows = []
-    for path in keep:
-        data = json.loads(_decrypt(path).decode("utf-8") or "null")
-        if isinstance(data, dict) and not data.get("deleted"):
-            rows.append(data)
+    with key_seal.primed(keep):
+        for path in keep:
+            data = json.loads(_decrypt(path).decode("utf-8") or "null")
+            if isinstance(data, dict) and not data.get("deleted"):
+                rows.append(data)
     return rows
 
 
@@ -396,10 +522,12 @@ def _previous(origin: str, email: str, scope: str = ""):
         found = None
         rows = []
         if scope:
-            for path in _entry_paths(scope):
-                data = json.loads(_decrypt(path).decode("utf-8") or "null")
-                if isinstance(data, dict):
-                    rows.append(data)
+            paths = _entry_paths(scope)
+            with key_seal.primed(paths):
+                for path in paths:
+                    data = json.loads(_decrypt(path).decode("utf-8") or "null")
+                    if isinstance(data, dict):
+                        rows.append(data)
         else:
             rows = _builtin_items()
         for item in rows:
@@ -720,6 +848,18 @@ def _backup_root() -> str:
     return os.path.join(hermes_home(), "backups", "vault")
 
 
+_KEY_RESTORE_NOTE = (
+    "Restore with: cockpit vault restore\n"
+    "These files are sealed with the key that agent_credentials.vault_key of the pack gives; the file recipient names\n"
+    "it by a hash. seats/<lane>/ holds each seat's Hermes store and its key, sealed the same way. Losing that key loses\n"
+    "this backup.\n"
+)
+
+
+def _restore_note(recipient: str) -> str:
+    return _KEY_RESTORE_NOTE if key_seal.is_key(recipient) else _RESTORE_NOTE
+
+
 _BACKUP_FILES = ("recipient", "vault.key.gpg", "vault.json.enc", "cockpit-vault.json.gpg", "index.json", "scrub.index")
 
 _RESTORE_NOTE = (
@@ -738,20 +878,31 @@ def _copy_file(source: str, dest: str) -> None:
     os.chmod(dest, 0o600)
 
 
-def backup_vault(keep: int = 4) -> str:
-    """Copy the wrapped key and the ciphertext into the workspace. Never the plaintext vault.key."""
-    fingerprint = sealed_to()
-    if fingerprint and key_needs_wrap():
-        _wrap_key(fingerprint)
+def _backups() -> list:
+    """The whole copies, oldest first. A folder whose name starts with a dot is one still being written."""
+    root = _backup_root()
+    if not os.path.isdir(root):
+        return []
+    return sorted(
+        name for name in os.listdir(root) if not name.startswith(".") and os.path.isdir(os.path.join(root, name))
+    )
+
+
+def _has_something_to_copy() -> bool:
+    files = any(os.path.isfile(os.path.join(vault_dir(), name)) for name in _BACKUP_FILES)
+    return bool(files or _entry_paths() or _seat_stores())
+
+
+def _require_the_key(recipient: str) -> None:
+    """A vault sealed with a key seals the seats' keys into its backup: a locked key refuses before anything is copied."""
+    if key_seal.is_key(recipient):
+        from .agent_credentials import vault_key
+
+        vault_key()
+
+
+def _copy_into(dest: str, fingerprint: str) -> int:
     copied = []
-    present = [name for name in _BACKUP_FILES if os.path.isfile(os.path.join(vault_dir(), name))]
-    if _entry_paths() or _seat_stores():
-        present.append("entries")
-    if not present:
-        return "vault backup 0"
-    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{time.time_ns()}"
-    dest = os.path.join(_backup_root(), stamp)
-    os.makedirs(dest, mode=0o700, exist_ok=True)
     for name in _BACKUP_FILES:
         source = os.path.join(vault_dir(), name)
         if os.path.isfile(source):
@@ -765,17 +916,32 @@ def backup_vault(keep: int = 4) -> str:
         copied.append("entries")
     if _back_up_seats(fingerprint, dest):
         copied.append("seats")
-    note = os.path.join(dest, "RESTORE.txt")
-    fd = os.open(note, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    write_text(os.path.join(dest, "RESTORE.txt"), _restore_note(fingerprint), mode=0o600)
+    return len(copied)
+
+
+def backup_vault(keep: int = 4) -> str:
+    """Copy the wrapped key and the ciphertext into the workspace. Never the plaintext vault.key. A copy that could not
+    be finished is removed: it takes its stamp's name only when it is whole."""
+    fingerprint = sealed_to()
+    _require_the_key(fingerprint)
+    if fingerprint and key_needs_wrap():
+        _wrap_key(fingerprint)
+    if not _has_something_to_copy():
+        return "vault backup 0"
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{time.time_ns()}"
+    staging = os.path.join(_backup_root(), f".{stamp}.partial")
+    os.makedirs(staging, mode=0o700, exist_ok=True)
     try:
-        os.write(fd, _RESTORE_NOTE.encode())
-    finally:
-        os.close(fd)
-    limit = max(1, int(keep or 1))
-    names = sorted(name for name in os.listdir(_backup_root()) if os.path.isdir(os.path.join(_backup_root(), name)))
-    while len(names) > limit:
+        copied = _copy_into(staging, fingerprint)
+        os.rename(staging, os.path.join(_backup_root(), stamp))
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    names = _backups()
+    while len(names) > max(1, int(keep or 1)):
         shutil.rmtree(os.path.join(_backup_root(), names.pop(0)))
-    return f"vault backup {len(copied)}"
+    return f"vault backup {copied}"
 
 
 def _book_files() -> list:
@@ -845,17 +1011,33 @@ def _restore_tree(source: str) -> None:
             _copy_file(src, os.path.join(vault_dir(), os.path.relpath(src, source)))
 
 
+def _refuse_another_seal(names: list) -> None:
+    """A copy nobody named is not restored over a vault sealed differently, once a key is involved: the restored vault
+    could open with nothing left on this machine."""
+    current, newest = sealed_to(), names[-1]
+    other = _backup_recipient(newest)
+    if not current or other == current or not (key_seal.is_key(current) or key_seal.is_key(other)):
+        return
+    matching = [name for name in names if _backup_recipient(name) == current]
+    hint = f" The newest sealed as this vault is: cockpit vault restore {matching[-1]}." if matching else ""
+    raise CockpitError(
+        f"the newest vault backup, {newest}, is sealed differently from this vault, so nothing was restored.{hint} "
+        f"To restore it anyway, name it: cockpit vault restore {newest}"
+    )
+
+
 def restore_vault(stamp: str = "") -> str:
     """Put the newest weekly copy back and unwrap vault.key when the private key is on this machine."""
     root = _backup_root()
-    if not os.path.isdir(root):
+    names = _backups()
+    if not names or (stamp and stamp not in names):
         raise CockpitError("no vault backup")
-    names = sorted(name for name in os.listdir(root) if os.path.isdir(os.path.join(root, name)))
-    if not names:
-        raise CockpitError("no vault backup")
-    if stamp and stamp not in names:
-        raise CockpitError("no vault backup")
+    if not stamp:
+        _refuse_another_seal(names)
     chosen = stamp or names[-1]
+    kept = os.path.join(root, chosen, "recipient")
+    # a locked key refuses here, before a file of the live vault is overwritten
+    _require_the_key(open(kept, encoding="utf-8").read().strip() if os.path.isfile(kept) else sealed_to())
     _restore_tree(os.path.join(root, chosen))
     seats_open = _restore_seats(os.path.join(root, chosen))
     from .scrub import rebuild

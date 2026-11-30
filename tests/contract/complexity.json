@@ -884,10 +884,6 @@
    "complexity": 25,
    "lines": 102
   },
-  "kernel/cockpitlib/vault.py::backup_vault": {
-   "complexity": 16,
-   "lines": 38
-  },
   "kernel/cockpitlib/vault.py::import_logins": {
    "complexity": 16,
    "lines": 39

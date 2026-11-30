@@ -8,10 +8,12 @@ A dry run still reads (so what it prints carries real ids) and records every wri
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import urllib.parse
 
+from ..agent_credentials import forge_argv
 from ..errors import CockpitError
 from ..store import dump_json
 from . import base
@@ -29,12 +31,33 @@ ADD_THREAD = (
 )
 READY = "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}"
 GREEN = ("success", "skipped", "neutral")
+# GitHub gives check runs to an app's token only: a fine-grained personal access token is refused whatever its
+# permissions. That refusal, and no other failure, is answered from the commit's Actions runs instead.
+CHECK_RUNS_REFUSED = "resource not accessible by personal access token"
+FULL_SHA = re.compile(r"[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?")
+PAGES = 20  # of a hundred rows each; what lies beyond is unread, and unread is not green
 
 
 def _seg(value) -> str:
     """A name or an id as one segment of an API address: a label with a space or a slash is sent as that label, never
     as two words or a deeper path. Letters, digits and `-._~` stand as they are."""
     return urllib.parse.quote(str(value), safe="")
+
+
+APPS_UNKNOWN = "check runs: this token cannot read them, so another app's checks are unknown"
+
+
+def _not_green(item) -> list:
+    """['<name>: <state>'] for a check run, a job or a workflow run that is still going or did not end green."""
+    if item.get("status") == "completed" and str(item.get("conclusion")).lower() in GREEN:
+        return []
+    return [f"{item.get('name')}: {item.get('conclusion') or item.get('status') or ''}"]
+
+
+def _unread(answer: dict, rows: list, what: str) -> list:
+    """A listing longer than the page read is not green: what was not read could have failed."""
+    total = int(answer.get("total_count") or 0)
+    return [f"{what}: {total} reported, only {len(rows)} read"] if total > len(rows) else []
 
 
 def _ref(value) -> str:
@@ -69,6 +92,7 @@ class GitHubForge(Forge):
     host = HOST
 
     def __init__(self, pack, dry_run: bool = False, runner=None):
+        self.pack = pack or {}  # agent_credentials.forge_command stands in front of every `gh` this runs
         forge = (pack or {}).get("forge") or {}
         self.org = forge.get("org") or ""
         self.human_login = forge.get("human_login") or ""
@@ -118,6 +142,7 @@ class GitHubForge(Forge):
         commands, a publish): until it is over a call fails at once and says when to try again, instead of asking
         GitHub again and keeping the limit alive. The Desktop gives a request thirty seconds, so a publish answers
         well inside that: a wait longer than the Desktop's reads there as a lost connection."""
+        argv = forge_argv(argv, self.pack)
         until = self._pause_until()
         if until > self.clock():
             raise CockpitError(self._pause_said(until))
@@ -260,7 +285,7 @@ class GitHubForge(Forge):
         if base:
             args.extend(["--base", base])
         try:
-            data = run_json(args, runner=runner)
+            data = run_json(forge_argv(args, self.pack), runner=runner)
         except json.JSONDecodeError as exc:
             raise ForgeError(str(exc)) from exc
         return data if isinstance(data, list) else []
@@ -302,19 +327,71 @@ class GitHubForge(Forge):
     # ---- CI
     def checks(self, repo: str, sha: str) -> list:
         """What is not green on that commit: '<name>: <state>' for each check still running or failed."""
-        bad = []
-        runs = (self.get(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/check-runs") or {}).get("check_runs") or []
-        for run in runs:
-            state = run.get("conclusion") or run.get("status") or ""
-            if run.get("status") != "completed" or str(run.get("conclusion")).lower() not in GREEN:
-                bad.append(f"{run.get('name')}: {state}")
-        statuses = (self.get(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/status") or {}).get("statuses") or []
+        bad, reported, unknown = self._check_runs(repo, sha)
+        statuses, unread = self._every(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/status", "statuses")
+        bad += unread
         for status in statuses:
             if status.get("state") != "success":
                 bad.append(f"{status.get('context')}: {status.get('state')}")
-        if not runs and not statuses:
+        if not reported and not statuses:
             bad.append("no checks reported")
-        return bad
+        return bad + unknown
+
+    def _every(self, path: str, key: str) -> tuple:
+        """(every page's rows of a listing, a line for what could not be read)."""
+        rows: list = []
+        total = 0
+        for page in range(1, PAGES + 1):
+            answer = self.get(f"{path}?per_page=100&page={page}") or {}
+            found = answer.get(key) or []
+            rows += found
+            total = max(total, int(answer.get("total_count") or 0))
+            if not found or len(rows) >= total:
+                break
+        return rows, _unread({"total_count": total}, rows, key)
+
+    def _full_sha(self, repo: str, sha: str) -> str:
+        """The commit's whole id: the listing of runs by commit matches no shorter one."""
+        if FULL_SHA.fullmatch(sha):
+            return sha
+        full = str((self.get(f"repos/{self.repo(repo)}/commits/{_ref(sha)}") or {}).get("sha") or "")
+        if not FULL_SHA.fullmatch(full):
+            raise CockpitError(f"{repo}: the code host names no commit for {sha}")
+        return full
+
+    def _check_runs(self, repo: str, sha: str) -> tuple:
+        """(what is not green, how many were reported, what could not be known) of the commit's check runs; of its
+        Actions jobs when the token may not read check runs."""
+        try:
+            runs, unread = self._every(f"repos/{self.repo(repo)}/commits/{_ref(sha)}/check-runs", "check_runs")
+        except CockpitError as exc:
+            if CHECK_RUNS_REFUSED not in str(exc).lower():
+                raise
+            bad, reported = self._action_jobs(repo, sha)
+            # never green: another app's check runs may be running or failed, and this token cannot tell
+            return bad, reported, [APPS_UNKNOWN]
+        return [line for run in runs for line in _not_green(run)] + unread, len(runs), []
+
+    def _action_jobs(self, repo: str, sha: str) -> tuple:
+        """The same answer from the jobs of every workflow run of the commit, which are check runs under another name:
+        each run is listed once, at its latest attempt, and a later run of the same workflow does not clear an earlier
+        one. No run read is not green, whatever the statuses say. An app's own checks are not among them: such a token
+        cannot see those at all. A read that fails raises."""
+        full = self._full_sha(repo, sha)
+        listed = self.get(f"repos/{self.repo(repo)}/actions/runs?head_sha={full}&per_page=100") or {}
+        runs = listed.get("workflow_runs") or []
+        bad, reported = _unread(listed, runs, "workflow runs"), 0
+        if not runs:
+            return [*bad, "workflow runs: none read for this commit"], 0
+        for run in runs:
+            answer = self.get(f"repos/{self.repo(repo)}/actions/runs/{_seg(run['id'])}/jobs?per_page=100") or {}
+            jobs = answer.get("jobs") or []
+            lines = [line for job in jobs for line in _not_green(job)]
+            lines += _unread(answer, jobs, f"{run.get('name')}: jobs")
+            # a run still going, or one that failed before a job of it did, is not green whatever its jobs say
+            bad += lines or _not_green(run)
+            reported += max(len(jobs), 1)
+        return bad, reported
 
     def runs(self, repo: str, sha: str) -> list:
         return (self.get(f"repos/{self.repo(repo)}/actions/runs?head_sha={_ref(sha)}&per_page=100") or {}).get(
@@ -455,12 +532,15 @@ class GitHubForge(Forge):
     def compare_diff(self, repo: str, base: str, head: str) -> str:
         try:
             done = subprocess.run(
-                [
-                    *self._api(),
-                    f"repos/{self.repo(repo)}/compare/{_ref(base)}...{_ref(head)}",
-                    "-H",
-                    "Accept: application/vnd.github.diff",
-                ],
+                forge_argv(
+                    [
+                        *self._api(),
+                        f"repos/{self.repo(repo)}/compare/{_ref(base)}...{_ref(head)}",
+                        "-H",
+                        "Accept: application/vnd.github.diff",
+                    ],
+                    self.pack,
+                ),
                 capture_output=True,
                 text=True,
                 timeout=15,
@@ -473,7 +553,7 @@ class GitHubForge(Forge):
     def pr_diff(self, repo: str, number) -> str:
         try:
             done = subprocess.run(
-                ["gh", "pr", "diff", str(number), "--repo", self._cli_repo(repo)],
+                forge_argv(["gh", "pr", "diff", str(number), "--repo", self._cli_repo(repo)], self.pack),
                 capture_output=True,
                 text=True,
                 timeout=8,

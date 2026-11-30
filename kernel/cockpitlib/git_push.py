@@ -10,6 +10,7 @@ A rebase-only push re-applies the same patches on a new base; its proof compares
 import re
 import subprocess
 
+from .agent_credentials import git_env
 from .errors import CockpitError
 
 REMOTE = "origin"
@@ -92,6 +93,7 @@ def remote_tip(folder: str, branch: str) -> str:
         text=True,
         check=False,
         timeout=60,
+        env=git_env(),
     )
     if done.returncode != 0:
         raise CockpitError(f"git ls-remote {REMOTE} {branch}: {(done.stderr or '').strip()[-200:]}")
@@ -268,7 +270,7 @@ def push(pack, intent: dict, dry_run: bool = False) -> str:
         )
     if dry_run:
         return f"would push ({how}): {REMOTE} {argv[-1]}"
-    done = subprocess.run(argv, capture_output=True, text=True, check=False)
+    done = subprocess.run(argv, capture_output=True, text=True, check=False, env=git_env(pack))
     if done.returncode != 0:
         text = (done.stderr or done.stdout or "").strip()
         said = [line[7:].strip() for line in text.splitlines() if line.startswith("remote:") and line[7:].strip()]

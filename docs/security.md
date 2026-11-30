@@ -51,7 +51,10 @@ They read command lines and tool inputs; they do not watch system calls. Known g
   does not see a `git -C <other repo> commit`, or a write made from inside a code-execution tool;
 - git aliases that already exist in a git config are not resolved (defining one is refused);
 - a program the agent writes and runs can do anything your user can do;
-- a lane that unsets `COCKPIT_LANE` in a child process is no longer recognised as a lane by that process.
+- a lane that unsets `COCKPIT_LANE` in a child process is no longer recognised as a lane by that process;
+- with a pack's `agent_credentials`, a lane still runs as your user: it can read the token made for the agents, and
+  whatever that token reads; it can lock your credential store (work stops, nothing is revealed); and it can cause your
+  store to ask you for an approval. Only a separate operating-system user for the agents prevents these.
 
 So: the gate and the fence do not contain a hostile or prompt-injected agent that can run arbitrary programs as the user.
 
@@ -137,6 +140,11 @@ the lanes behaving.
   copy to a GPG *public* key as `vault.key.gpg`; the matching private key is needed only to unwrap, restore or reveal.
   Cockpit never puts the plaintext key in git, and the weekly export never copies it. See
   [operations/vault.md](operations/vault.md).
+- **Agents' own credentials** (`agent_credentials`, [recipe](customize/agent-credentials.md)). The forge token never
+  enters cockpit's process: the pack's command places it in the forge command's environment, and git asks the pack's
+  helper. A vault sealed with the pack's key is opened by cockpit with a key read from the pack's command on a pipe; no
+  lane may name that program. A lane that can run the pack's wrappers can use the token they give: scope it, and keep the
+  protected branches protected on the forge.
 - **Never in argv, a log or a tool result.** A stored secret is handed to a program on standard input or filled into the
   browser by the vault tool, not placed on a command line. `cockpit vault list` prints origin and email only.
   `cockpit record` refuses arguments that hold a stored secret. The accounts command's output is stored and never echoed.
