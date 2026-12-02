@@ -792,14 +792,7 @@ def submit_review(intent, forge, event=None, body=None, explicit=True, pack=None
     event = str(event or intent["review"].get("proposed_event") or payload.get("event") or "COMMENT").upper()
     if event not in REVIEW_STATES:
         raise CockpitError(f"the verdict is one of {', '.join(REVIEW_STATES)}")
-    if event == "APPROVE":
-        if not explicit:
-            raise CockpitError("APPROVE must be named by the human")
-        from .outbox import ci_overridden
-
-        bad = [] if ci_overridden(intent, pack) else forge.checks(repo, payload["sha"])
-        if bad:
-            raise CockpitError(f"APPROVE waits for green checks on {repo}#{number}: {', '.join(bad[:4])}")
+    declared = _approve_checks(intent, forge, pack, event, explicit)
     posted_with = intent["review"].get("files")
     if body is None and isinstance(posted_with, dict) and _summary_digest(payload) != posted_with:
         raise CockpitError(
@@ -830,10 +823,38 @@ def submit_review(intent, forge, event=None, body=None, explicit=True, pack=None
         "time": iso(),
         "stage": "submit",
         "output": f"review {review} submitted as {event}" + (f" · labels {labels}" if labels else ""),
+        **({"ci": declared} if declared else {}),
     }
     save(intent)
     log(f"PUBLISH {intent['id']} {url} ({event}) {intent['receipt']['time']}")
     return intent["receipt"]
+
+
+# What a forge answers for a commit no check reported on (forges.github, forges.local).
+NO_CHECKS = ("no checks reported", "none read for this commit")
+
+
+def _approve_checks(intent, forge, pack, event: str, explicit: bool) -> str:
+    """An APPROVE is named by the human and goes out on green checks at its commit. The human's CI override, or a repo
+    the pack declares to run no PR checks (its line, which the receipt keeps, is returned), lets it go without them.
+    Anything not green refuses, and a commit no check reported on says how a repo without CI on pull requests is
+    declared. Any other verdict waits for no check: ''."""
+    if event != "APPROVE":
+        return ""
+    if not explicit:
+        raise CockpitError("APPROVE must be named by the human")
+    from .outbox import ci_overridden
+    from .repo_checks import how_to_declare, satisfied
+
+    repo, number = intent["payload"]["repo"], intent["payload"]["number"]
+    declared = satisfied(pack, repo)
+    if declared or ci_overridden(intent, pack):
+        return declared
+    bad = forge.checks(repo, intent["payload"]["sha"])
+    if not bad:
+        return ""
+    hint = f"; {how_to_declare(repo)}" if any(word in line for line in bad for word in NO_CHECKS) else ""
+    raise CockpitError(f"APPROVE waits for green checks on {repo}#{number}: {', '.join(bad[:4])}{hint}")
 
 
 def _review_labels(pack, forge, repo, number, event) -> str:

@@ -469,6 +469,20 @@ def decide_intent(iid: str, decision: str, note: str = "", by: str = "plugin", p
     raise CockpitError("decision is confirm, send_back or drop")
 
 
+def repo_checks(repo: str, pack=None) -> dict:
+    """Whether a repo runs checks on its pull requests, as the bound pack declares it: {repo, checks, reason}. checks
+    is `none` when its repos.yaml entry says `pr_checks: none` (reason: its `pr_checks_reason`, which a plugin shows
+    where it counts CI as satisfied), else `expected` (reason ''). repo is a repos.yaml name, its label, the forge's
+    owner/name, or a short name that resolves to one repo; one that resolves to none or to several raises
+    CockpitError."""
+    from .repo_checks import declared
+
+    said = declared(_pack(pack), str(repo or ""))
+    if not said["repo"]:
+        raise CockpitError(f"{repo} is not a repo of this pack (or names several)")
+    return said
+
+
 def require(version: int) -> None:
     """A plugin calls this first with the API version it was built for: any version from API_MIN_SUPPORTED to
     API_VERSION is served; a newer one, or one this kernel no longer carries, refuses and says which side to update."""

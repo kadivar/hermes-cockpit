@@ -24,6 +24,7 @@
     "records_root": "() -> str",
     "register_card_kind": "(name: str, title: str, flow: str = '', role: str = 'worker', owner: str = '') -> None",
     "register_kickoff_mode": "(name: str, lane_kind: str, capacity_bucket: str = 'dev', title_kind: str = '', preflight=(), text: str = '', label: str = '', owner: str = '') -> None",
+    "repo_checks": "(repo: str, pack=None) -> dict",
     "require": "(version: int) -> None",
     "resume_ticket": "(ticket: str) -> str",
     "runs": "(card: str, pack=None) -> list",

@@ -574,6 +574,8 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `repos[].watched` | bool |  | `true` | The base scan and the bump scan read the repo. | `false` |
 | `repos[].bumps` | bool |  |  | The bump scan reads the repo (default: as watched says). | `false` |
 | `repos[].watch_base` | str |  |  | The branch the base watch reads (default: the repo's base). | `main` |
+| `repos[].pr_checks` | str |  |  | `none`: the repo runs no checks on pull requests, so what waits for green CI counts it satisfied (needs pr_checks_reason). | `none` |
+| `repos[].pr_checks_reason` | str |  |  | Why the repo runs no checks on pull requests: shown wherever CI counts as satisfied for it (needs pr_checks). | `the repo holds documents only` |
 
 ## skills.yaml
 

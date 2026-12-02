@@ -541,7 +541,7 @@ _TOP = (
         20,
         default=Ref("ci_watch:NO_CI_MINUTES"),
         when=FALSY,
-        site="ci_watch.watch",
+        site="ci_watch._no_runs",
     ),
     _k("hours.ci_reread_minutes", "number", "How often the watch reads a commit's CI again once it has an answer.", 30),
     _k(
@@ -1960,6 +1960,21 @@ _REPOS = _in(
     ),
     _k("repos[].bumps", "bool", "The bump scan reads the repo (default: as watched says).", False),
     _k("repos[].watch_base", "str", "The branch the base watch reads (default: the repo's base).", "main"),
+    _k(
+        "repos[].pr_checks",
+        "str",
+        "`none`: the repo runs no checks on pull requests, so what waits for green CI counts it satisfied (needs "
+        "pr_checks_reason).",
+        "none",
+        needs=True,
+    ),
+    _k(
+        "repos[].pr_checks_reason",
+        "str",
+        "Why the repo runs no checks on pull requests: shown wherever CI counts as satisfied for it (needs pr_checks).",
+        "the repo holds documents only",
+        needs=True,
+    ),
 )
 
 _SKILLS = _in(
