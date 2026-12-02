@@ -185,6 +185,12 @@ means is refused or announced by its pre-flight (`docs/operations/update.md`).
 
 ### Fixed
 
+- **A rebase-only push of a stacked branch whose parent has landed.** The rebase drops the parent's commit, as
+  `git rebase` does, and the proof counted that as a changed patch, so the push was refused. A commit on the remote
+  now counts as dropped when the base gained its exact patch since the old merge-base and the branch no longer
+  carries it. The receipt says how many commits were dropped. Any other difference is still refused, including a
+  parent squashed from several commits or edited before it landed; the refusal says to push that rebase as a normal
+  push.
 - **The standup note knows a pack's own bump batch.** A batch ticket was recognised only by the prefix `BUMPS-`, so a
   pack on any other `forge.bump_batch` template, the kernel's default `{project}-BUMPS` included, had its batch listed
   as ordinary work. The note now asks the same matcher the outbox does, and still reads the old prefix.
