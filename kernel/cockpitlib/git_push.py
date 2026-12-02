@@ -205,13 +205,22 @@ def rebase_proof(folder: str, payload: dict) -> str:
     if before == after:
         raise CockpitError("rebase-only: the base did not move, so this is not a rebase")
     old_ids, new_ids = _patch_ids(folder, f"{before}..{old}"), _patch_ids(folder, f"{after}..{payload['sha']}")
-    if old_ids != new_ids:
+    # A stacked parent (another branch's commit the remote carried) that has since landed in the base, byte for byte,
+    # leaves the branch on a rebase as `git rebase` itself drops it: it is in the base now, not a change of this push.
+    landed = set(_patch_ids(folder, f"{before}..{after}")) - {""}
+    dropped = [pid for pid in old_ids if pid in landed and pid not in new_ids]
+    kept = [pid for pid in old_ids if pid not in dropped]
+    if kept != new_ids:
         raise CockpitError(
-            f"rebase-only: the patches differ ({len(old_ids)} on the remote, {len(new_ids)} on the branch); "
-            "put content changes in a second push after this one"
+            f"rebase-only: the patches differ ({len(old_ids)} on the remote, {len(new_ids)} on the branch"
+            + (f", {len(dropped)} of the remote's already in the base" if dropped else "")
+            + "); put content changes in a second push after this one"
         )
     payload["base_before"], payload["base_after"] = before, after
-    return f"rebase of {len(new_ids)} commit(s) from {before[:9]} to {after[:9]}; patches identical"
+    if dropped:
+        payload["dropped_in_base"] = dropped
+    note = f"; {len(dropped)} commit(s) already in the base dropped" if dropped else ""
+    return f"rebase of {len(new_ids)} commit(s) from {before[:9]} to {after[:9]}; patches identical{note}"
 
 
 def push(pack, intent: dict, dry_run: bool = False) -> str:
