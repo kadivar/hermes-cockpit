@@ -172,6 +172,14 @@ register_card_kind(name: str, title: str, flow: str = '', role: str = 'worker', 
 register_kickoff_mode(name: str, lane_kind: str, capacity_bucket: str = 'dev', title_kind: str = '', preflight=(), text: str = '', label: str = '', owner: str = '') -> None
 ```
 
+## repo_checks
+
+```python
+repo_checks(repo: str, pack=None) -> dict
+```
+
+Whether a repo runs checks on its pull requests, as the bound pack declares it: {repo, checks, reason}. checks is `none` when its repos.yaml entry says `pr_checks: none` (reason: its `pr_checks_reason`, which a plugin shows where it counts CI as satisfied), else `expected` (reason ''). repo is a repos.yaml name, its label, the forge's owner/name, or a short name that resolves to one repo; one that resolves to none or to several raises CockpitError.
+
 ## require
 
 ```python

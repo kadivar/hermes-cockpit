@@ -7,6 +7,13 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- **Repos without PR checks.** A repo's entry in `repos.yaml` may say `pr_checks: none`, with a required
+  `pr_checks_reason`. The CI watch, an approval that waits for green CI, and the submit of an APPROVE then count CI as
+  satisfied for that repo. Each shows the reason: on the CI record, on the Outbox row, and in the approval's receipt
+  under `ci`. Without the declaration, a commit with no checks waits as before, and what waits now says that the repo
+  has reported no checks and how to declare it. Plugins read the declaration with
+  `plugin_api.repo_checks(repo, pack=None)`. A pack without the keys behaves as before. See
+  `docs/customize/repos-without-pr-checks.md`.
 - **Credentials of the agents' own.** A pack may name `agent_credentials`: a command put in front of cockpit's forge
   calls, git settings for its remote and commit commands and for every seat, a `status` and an `unlock` command (one
   Inbox row with Unlock while locked, no automatic publish, a doctor warning), and a key the vault is sealed with

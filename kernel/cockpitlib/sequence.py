@@ -164,11 +164,22 @@ def waits(intent, pack=None):
     return waiting_on(intent) or _own_push(intent) or _barrier(intent, pack) or _ci(intent, pack) or None
 
 
+def _no_checks_hint(intent) -> str:
+    from .repo_checks import how_to_declare
+
+    return how_to_declare((intent.get("payload") or {}).get("repo") or "")
+
+
 def said(intent, wait) -> str:
     if wait["type"] == "batch":
         return f"{intent['id']} is past the batch barrier: {wait['status']} — publish those first"
     if wait["id"] == "CI":
-        return f"{intent['id']} is an approval and CI at its commit is {wait['status']}: it is offered once CI is green"
+        # no check has reported yet: the repo may run none, and the wait says how a repo without PR checks is declared
+        hint = f" ({_no_checks_hint(intent)})" if wait["status"] in ("not seen yet", "waiting") else ""
+        return (
+            f"{intent['id']} is an approval and CI at its commit is {wait['status']}: it is offered once CI is green"
+            + hint
+        )
     return (
         f"{intent['id']} waits for {wait['id']} ({wait['type']}), which is {wait['status']}: publish that stage first — "
         "the next one is offered once it is out"

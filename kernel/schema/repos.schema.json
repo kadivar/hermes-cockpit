@@ -56,6 +56,14 @@
             "description": "The repo's own checkout, absolute or under the root.",
             "type": "string"
           },
+          "pr_checks": {
+            "description": "`none`: the repo runs no checks on pull requests, so what waits for green CI counts it satisfied (needs pr_checks_reason).",
+            "type": "string"
+          },
+          "pr_checks_reason": {
+            "description": "Why the repo runs no checks on pull requests: shown wherever CI counts as satisfied for it (needs pr_checks).",
+            "type": "string"
+          },
           "shipped": {
             "description": "The repo ships to customers, so its advisories are read.",
             "type": "boolean"

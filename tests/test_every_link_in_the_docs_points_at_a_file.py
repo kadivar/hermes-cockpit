@@ -124,7 +124,7 @@ def _recipes() -> list:
 
 def test_there_is_a_recipe_for_each_extension_point_and_the_index_lists_each():
     recipes = _recipes()
-    assert len(recipes) == 20
+    assert len(recipes) == 21
     with open(os.path.join(ROOT, "docs", "customize", "README.md"), encoding="utf-8") as handle:
         index = handle.read()
     assert [name for name in recipes if f"]({name})" not in index] == []
