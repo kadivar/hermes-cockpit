@@ -196,8 +196,31 @@ def _patch_ids(folder, rng) -> list:
     return found
 
 
+def _landed_patch_ids(folder, rng) -> set:
+    """The patch-ids of the non-merge commits in `rng`, in one `git log -p | git patch-id` pass: the base may have moved
+    by hundreds of commits. A merge commit carries no patch of its own, so it can never stand for a dropped one."""
+    log = subprocess.run(
+        ["git", "-C", folder, "log", "--no-merges", "--no-color", "-p", "--format=commit %H", rng],
+        capture_output=True,
+        check=False,
+    )
+    if log.returncode != 0:
+        return set()
+    pid = subprocess.run(["git", "patch-id", "--stable"], input=log.stdout, capture_output=True, check=False)
+    return {line.split()[0] for line in pid.stdout.decode("utf-8", "replace").splitlines() if line.split()}
+
+
+def _dropped_in_base(folder, before: str, after: str, old_ids: list, new_ids: list) -> list:
+    """The remote's patches that the base gained between the two merge-bases and that the branch no longer carries: a
+    stacked parent that landed, which a rebase drops exactly as `git rebase` does. Only a byte-identical patch counts;
+    a parent squashed from several commits, or edited before it landed, has another patch-id and is not dropped."""
+    landed = _landed_patch_ids(folder, f"{before}..{after}") - {""}
+    return [pid for pid in old_ids if pid and pid in landed and pid not in new_ids]
+
+
 def rebase_proof(folder: str, payload: dict) -> str:
-    """A rebase-only push changes nothing but the base: the patches on the remote and on the branch must be the same."""
+    """A rebase-only push changes nothing but the base: the patches on the remote and on the branch must be the same,
+    save the remote's patches that have landed in the base since (they leave the branch, as `git rebase` drops them)."""
     old = payload.get("remote_sha") or ""
     if not old:
         raise CockpitError("rebase-only: the remote has no such branch, so there is nothing to rebase")
@@ -207,13 +230,20 @@ def rebase_proof(folder: str, payload: dict) -> str:
     if before == after:
         raise CockpitError("rebase-only: the base did not move, so this is not a rebase")
     old_ids, new_ids = _patch_ids(folder, f"{before}..{old}"), _patch_ids(folder, f"{after}..{payload['sha']}")
-    if old_ids != new_ids:
+    dropped = _dropped_in_base(folder, before, after, old_ids, new_ids) if old_ids != new_ids else []
+    if [pid for pid in old_ids if pid not in dropped] != new_ids:
         raise CockpitError(
-            f"rebase-only: the patches differ ({len(old_ids)} on the remote, {len(new_ids)} on the branch); "
-            "put content changes in a second push after this one"
+            f"rebase-only: the patches differ ({len(old_ids)} on the remote, {len(new_ids)} on the branch"
+            + (f", {len(dropped)} of the remote's already in the base" if dropped else "")
+            + "); put content changes in a second push after this one. A remote commit leaves the branch only when "
+            "the base carries its patch unchanged (a parent squashed from several commits, or edited, does not): "
+            "push that rebase as a normal push"
         )
     payload["base_before"], payload["base_after"] = before, after
-    return f"rebase of {len(new_ids)} commit(s) from {before[:9]} to {after[:9]}; patches identical"
+    if dropped:
+        payload["dropped_in_base"] = dropped
+    note = f"; {len(dropped)} commit(s) already in the base dropped" if dropped else ""
+    return f"rebase of {len(new_ids)} commit(s) from {before[:9]} to {after[:9]}; patches identical{note}"
 
 
 def push(pack, intent: dict, dry_run: bool = False) -> str:
