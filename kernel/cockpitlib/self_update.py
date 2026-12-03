@@ -15,6 +15,7 @@ as ahead are the ones that were rolled back."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -567,6 +568,16 @@ def _declared(tree: str) -> list:
     return [key for key in keys if isinstance(key, str) and key] if isinstance(keys, list) else []
 
 
+def _is_declared(key: str, declared: list) -> bool:
+    """Whether a changed key is one a release declares: the key itself or a key below it (`name.`). A list item may be
+    declared for every index with `[]` (`repos.yaml:repos[].pr_checks` covers `repos.yaml:repos[3].pr_checks`), so a
+    key added to each entry of a list is declared without naming a pack's own order."""
+    general = re.sub(r"\[\d+\]", "[]", key)
+    return any(
+        candidate == name or candidate.startswith(name + ".") for name in declared for candidate in (key, general)
+    )
+
+
 def _preflight(root: str, commit: str, compare: bool = True) -> dict:
     """The commit's own code run against the live pack before the checkout moves to it. Its `pack check` must pass; and
     when both it and the installed kernel print the pack's effective values, every value must be the same, save the keys
@@ -620,7 +631,7 @@ def _preflight(root: str, commit: str, compare: bool = True) -> dict:
                 key for key in set(before) | set(after) if before.get(key, missing) != after.get(key, missing)
             )
             declared = _declared(tree)
-            silent = [key for key in differs if not any(key == name or key.startswith(name + ".") for name in declared)]
+            silent = [key for key in differs if not _is_declared(key, declared)]
             if silent:
                 raise CockpitError(
                     f"update refused: {commit[:7]} changes what the live pack means without declaring it ("

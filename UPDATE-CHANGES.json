@@ -9,6 +9,8 @@
   "jira_project",
   "jira_url",
   "migrate.yaml:records.watch_id_prefixes",
+  "repos.yaml:repos[].pr_checks",
+  "repos.yaml:repos[].pr_checks_reason",
   "standup",
   "standup_hour",
   "testflow.banners",

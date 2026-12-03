@@ -192,6 +192,8 @@ means is refused or announced by its pre-flight (`docs/operations/update.md`).
 
 ### Fixed
 
+- **An update that adds a key to every item of a list can declare it once.** The pre-flight matched a declared key only exactly or as a prefix, so a key added to each repo needed one line per index of one pack's list. A declaration may now name a list item with `[]` (`repos.yaml:repos[].pr_checks` covers every repo); this release declares the two repo keys it adds that way.
+
 - **A rebase-only push of a stacked branch whose parent has landed.** The rebase drops the parent's commit, as
   `git rebase` does, and the proof counted that as a changed patch, so the push was refused. A commit on the remote
   now counts as dropped when the base gained its exact patch since the old merge-base and the branch no longer
