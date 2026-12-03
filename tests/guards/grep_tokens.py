@@ -38,6 +38,7 @@ SCAN = (
     "skills",
     "packs",
     "hooks",
+    ".githooks",
     "bin",
     "prompts",
     "hermes_bridge",
@@ -361,6 +362,19 @@ def listed(root=ROOT) -> list:
                         # a private name is never printed: a run's log may be public. Its place in the list names it
                         shown = shown if label in COMMITTED else f"private name {index}"
                         found.append((rule, os.path.relpath(path, root), number, line.strip(), shown))
+    return found
+
+
+def scan_text(text: str, root=ROOT) -> list:
+    """Every hit of the shape rules and the word lists in text that is no file: a commit message, a branch name, an
+    author's address. (rule, shown) pairs; a private name is shown by its place in its list, never by its text."""
+    found = [(rule, line.strip()) for line in text.splitlines() for rule, pattern in LINE_RULES if pattern.search(line)]
+    for label, list_path, _skip, _also in lists(root):
+        vendor = label == "ui-vendor-names.txt"
+        body = text.lower() if vendor else text
+        for index, word in enumerate(tokens(list_path), 1):
+            if (word.lower() if vendor else word) in body:
+                found.append(("vendor" if vendor else label, word if label in COMMITTED else f"private name {index}"))
     return found
 
 
