@@ -55,8 +55,18 @@ MOVED = (
 
 
 def _covered(key: str, declared) -> bool:
-    """As the pre-flight reads a declaration: a key covers what is under it."""
-    return any(key == name or key.startswith(name + ".") for name in declared)
+    """As the pre-flight reads a declaration: a key covers what is under it, and `[]` covers every index of a list."""
+    return self_update._is_declared(key, declared)
+
+
+def test_a_list_item_is_declared_for_every_index_with_brackets():
+    declared = ["repos.yaml:repos[].pr_checks", "standup"]
+    assert self_update._is_declared("repos.yaml:repos[3].pr_checks", declared)
+    assert self_update._is_declared("repos.yaml:repos[12].pr_checks", declared)
+    assert self_update._is_declared("standup.sections.created", declared)
+    assert not self_update._is_declared("repos.yaml:repos[3].base", declared)
+    assert not self_update._is_declared("repos.yaml:repos[3].pr_checks_reason", ["repos.yaml:repos[].pr_checks"])
+    assert not self_update._is_declared("repos.yaml:repos[3].pr_checks", ["repos.yaml:repos[0].pr_checks"])
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -80,7 +90,7 @@ def test_a_declared_key_is_a_registry_key_or_one_a_pack_may_no_longer_write(pack
                 load(str(folder / "pack.yaml"))
             continue
         assert pack_keys.find(name) is not None, f"{name} is no registry key"
-        assert [key for key in rows if key == name or key.startswith(name + ".")], name
+        assert [key for key in rows if self_update._is_declared(key, [name])], name
 
 
 def test_every_removed_key_and_every_changed_default_is_declared():
