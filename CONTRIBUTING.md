@@ -45,6 +45,24 @@ skipped with the line that installs them; CI requires them. `ruff format .` writ
 After you open the pull request, a comment appears with the result of every check; your coding assistant can read
 it and push a correction.
 
+## Hooks (optional, once)
+
+```sh
+scripts/git-rules install
+```
+
+turns on the hooks in `.githooks/`. They say early what CI would say later: a commit subject is one present-tense
+sentence about behaviour (a capital, a full stop, at most 72 characters, no `type:` prefix, no ticket key, no
+pull-request number); a branch name is lowercase words joined by hyphens; no commit or push goes straight to `master`;
+staged Python is formatted and linted; a new source file has its header; generated files are current; and a push is
+read once more, commit by commit. A hook that cannot run refuses, and there is no switch that skips one: CI is the
+authority either way.
+
+Two settings are yours, and neither is ever committed. `scripts/git-rules install --private-list FILE` names a file
+of words (one per line) that must not appear in a message, a branch name or an author's address, such as the names of
+the places you use the project in. `--require-push-grant` makes a push wait for `scripts/git-rules approve`, which
+shows what would go out and asks you to type the branch name once.
+
 ## What a pull request needs
 
 The template asks for it: a title that states the behaviour, the kind, the rung and why not the one below, the

@@ -242,6 +242,7 @@ Required output: the address step 5 returned, the head commit it shows, the chec
 | what lanes are told | `skills/`, `souls/`, `prompts/` | `tests/test_foundations.py` |
 | a fixture pack | `packs/` | every test that takes `PACKS` from `tests/support/both_packs.py` |
 | a bug report | `tests/reports/` | `tests/test_a_bug_report_is_a_test_that_fails_as_declared.py` |
+| the git hooks | `.githooks/`, `scripts/git-rules`, `tests/guards/grep_tokens.py` (`scan_text`) | `tests/test_a_commit_subject_is_one_sentence_about_behaviour.py`, `tests/test_the_commit_hooks_refuse_what_the_rules_name.py`, `tests/test_a_push_is_checked_and_waits_for_a_person_when_the_checkout_asks_for_it.py` |
 | this skill, the entry points | `.agents/skills/contribute/SKILL.md`, `AGENTS.md`, `scripts/gen-pointers` | `tests/test_contribute_skill.py`, `tests/test_ai_entry_points.py` |
 
 Each module opens with a docstring that states its rule. Read it before you change the module: it is the "documented

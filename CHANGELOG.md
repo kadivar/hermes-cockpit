@@ -19,6 +19,10 @@ Before 1.0, a pack key may change; each change is listed here with what to write
   Inbox row with Unlock while locked, no automatic publish, a doctor warning), and a key the vault is sealed with
   (`cockpit vault rekey --to-keyring-key`). A pack without the block behaves as before. `cockpit vault rekey` is
   refused to lanes. See `docs/customize/agent-credentials.md`.
+- **Git hooks** in `.githooks/`, turned on by `scripts/git-rules install`: the commit subject, the branch name, the
+  author's address, staged files and each commit about to be pushed are held to the rules `CONTRIBUTING.md` states,
+  with an optional local list of private names and an optional approval step before a push. Nothing changes for a
+  checkout that does not install them.
 - **Personal values.** In any value of a pack's YAML files `{home}` is the reader's home folder and `{local.<name>}`
   is the value an optional `pack.local.yaml` beside `pack.yaml` gives that name, so one pack is shared unchanged and
   each person keeps their login, branch prefix and folders in a file of their own; a soul takes `{{HOME}}`.

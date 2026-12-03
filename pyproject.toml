@@ -96,6 +96,7 @@ extend-include = [
   "scripts/check",
   "scripts/gen",
   "scripts/gen-pointers",
+  "scripts/git-rules",
   "scripts/headers",
   "scripts/lock",
   "scripts/replay",

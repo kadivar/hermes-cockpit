@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The rules a commit, a branch and a push keep. `.githooks/` calls this file; CI stays the authority, a hook only says
+early what CI would say later.
+
+  scripts/git-rules install [--private-list FILE] [--require-push-grant]
+  scripts/git-rules approve [REMOTE]       a person's yes to one push (needs a terminal)
+  scripts/git-rules commit-msg FILE | pre-commit | pre-push REMOTE URL      (called by the hooks)
+
+A commit subject is one present-tense sentence about behaviour: a capital, a full stop, at most 72 characters, no
+`type:` prefix, no ticket key and no pull-request number. A branch name is lowercase words joined by hyphens. Nothing
+that names a place the project was used in goes into a message, a branch name or an address: the shape rules and the
+word lists of tests/guards/grep_tokens.py decide, plus a local list of private names (`COCKPIT_EXTRA_TOKENS`, or the
+file `git config cockpit.extraTokens` names). A hook that cannot run refuses; there is no switch that skips one.
+
+With `git config cockpit.requirePushGrant true`, a push also needs `approve` for exactly that commit, once, within ten
+minutes. Standard library only.
+"""
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SUBJECT_MAX = 72
+BODY_MAX = 120
+GRANT_SECONDS = 600
+PROTECTED = ("master", "main")
+ZERO = "0" * 40
+# what a hook leaves to the person: a merge or a revert is git's own sentence, a release is named by its version
+EXEMPT_SUBJECT = re.compile(r"^(Merge |Revert |Release \d+\.\d+\.\d+)")
+AUTOSQUASH = re.compile(r"^(fixup|squash|amend)! ")
+UNFINISHED = re.compile(r"^(wip|tmp)\b", re.IGNORECASE)
+PREFIX = re.compile(r"^[A-Za-z]+(\([^)]*\))?!?: ")
+SCISSORS = "# ------------------------ >8 ------------------------"
+TRAILER = re.compile(r"^[A-Za-z-]+: \S")
+# a ticket key of any length; the names that are standards, licences or fixtures are not ticket keys
+KEY_SAFE = "TASK|ACME|NORTH|DEMO|CVE|GHSA|SHA|UTF|ISO|RFC|AGPL|GPL|LGPL|BSD|MIT|PEP|TLS|SSL|AES|CC|HTTP|API"
+TICKET_KEY = re.compile(r"\b(?!(?:%s)-)[A-Z]{2,6}-\d+\b" % KEY_SAFE)
+TICKET_BRANCH = re.compile(r"(^|[-/_.])[a-z]{2,6}-\d{3,}($|[-/_.])")
+BRANCH_SHAPE = re.compile(r"^[a-z0-9]+([./-][a-z0-9]+)*$")
+BRANCH_MAX = 60
+GENERATED_FROM = ("AGENTS.md", ".agents/skills/contribute/", "kernel/", "dashboard/", "docs/reference/")
+
+
+def _load_guard():
+    path = os.path.join(ROOT, "tests", "guards", "grep_tokens.py")
+    loader = importlib.machinery.SourceFileLoader("cockpit_grep_tokens", path)
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def git(*argv, check=False, stdin=None):
+    """A git command in this checkout: (exit code, its output)."""
+    done = subprocess.run(  # noqa: S603 - a fixed argv, no shell
+        ["git", *argv], cwd=ROOT, capture_output=True, text=True, input=stdin, check=False
+    )
+    if check and done.returncode:
+        raise SystemExit(f"git-rules: git {' '.join(argv)} failed: {done.stderr.strip()}")
+    return done.returncode, done.stdout
+
+
+def git_dir(common=False) -> str:
+    _, out = git("rev-parse", "--git-common-dir" if common else "--git-dir", check=True)
+    return os.path.normpath(os.path.join(ROOT, out.strip()))
+
+
+def bring_in_private_list():
+    """The local list of private names: the environment's, else the file git's own configuration names."""
+    if os.environ.get("COCKPIT_EXTRA_TOKENS"):
+        return
+    _, path = git("config", "--get", "cockpit.extraTokens")
+    path = os.path.expanduser(path.strip())
+    if path and not os.path.isfile(path):
+        raise SystemExit(f"git-rules: cockpit.extraTokens names {path}, which is not a file; a hook does not run blind")
+    if path:
+        os.environ["COCKPIT_EXTRA_TOKENS"] = path
+
+
+# ---------- what a piece of text may say ----------
+
+
+def leaks(text: str, what: str) -> list:
+    """A place this project was used in, named in text that is no file."""
+    found = [f"{what} says `{shown}` ({rule})" for rule, shown in _load_guard().scan_text(text)]
+    found += [f"{what} carries the ticket key `{key}`" for key in TICKET_KEY.findall(text)]
+    return found
+
+
+def body_problems(lines: list) -> list:
+    found = []
+    if lines and lines[0].strip():
+        found.append("the second line is not empty: a blank line separates the subject from the body")
+    for number, line in enumerate(lines, 2):
+        long = len(line) > BODY_MAX and "://" not in line and not line.startswith((" ", "\t"))
+        if long and not TRAILER.match(line):
+            found.append(f"line {number} is {len(line)} characters: wrap the body at {BODY_MAX}")
+    return found
+
+
+def subject_problems(subject: str) -> list:
+    found = []
+    if len(subject) > SUBJECT_MAX:
+        found.append(f"the subject is {len(subject)} characters: at most {SUBJECT_MAX}")
+    if not subject.endswith("."):
+        found.append("the subject is a sentence: it ends with a full stop")
+    if not subject[:1].isupper():
+        found.append("the subject starts with a capital letter")
+    if PREFIX.match(subject):
+        found.append("the subject has no `type:` prefix: it states the behaviour")
+    if UNFINISHED.match(subject):
+        found.append("the subject is unfinished work (wip, tmp)")
+    return found
+
+
+def message_lines(message: str) -> list:
+    """The lines git keeps: nothing from the scissors line on, no comment line, no blank line at the top."""
+    lines = []
+    for line in message.splitlines():
+        if line == SCISSORS:
+            break
+        if not line.startswith("#"):
+            lines.append(line)
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    return lines
+
+
+def message_problems(message: str, bot=False) -> list:
+    """Every way a commit message breaks the rules. A fixup is folded before it is pushed, so only leaks count here."""
+    lines = message_lines(message)
+    if not lines:
+        return ["the message is empty"]
+    subject = lines[0]
+    found = leaks("\n".join(lines), "the message")
+    if AUTOSQUASH.match(subject) or bot:
+        return found
+    if EXEMPT_SUBJECT.match(subject):
+        return found + body_problems(lines[1:])
+    return found + subject_problems(subject) + body_problems(lines[1:])
+
+
+def branch_problems(name: str) -> list:
+    found: list = []
+    if not name or name == "HEAD":
+        return found
+    if name in PROTECTED:
+        found.append(f"`{name}` takes no direct commit or push: work on a branch and open a pull request")
+    if not BRANCH_SHAPE.match(name) or len(name) > BRANCH_MAX:
+        found.append(f"the branch name `{name}` is lowercase words joined by hyphens, at most {BRANCH_MAX} characters")
+    if TICKET_BRANCH.search(name):
+        found.append(f"the branch name `{name}` looks like a ticket key")
+    return found + leaks(name, "the branch name")
+
+
+def identity_problems(ident: str, what: str) -> list:
+    if "<>" in ident or "<" not in ident:
+        return [f"{what} has no address: set user.name and user.email"]
+    return leaks(ident, what)
+
+
+# ---------- the hooks ----------
+
+
+def midway() -> bool:
+    """A rebase, merge, cherry-pick or revert is in progress: the push checks what it makes."""
+    folder = git_dir()
+    names = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD")
+    return any(os.path.exists(os.path.join(folder, name)) for name in names)
+
+
+def refuse(hook: str, found: list) -> int:
+    if not found:
+        return 0
+    print(f"git-rules: {hook} refused:", file=sys.stderr)
+    for line in found:
+        print(f"  - {line}", file=sys.stderr)
+    print("  (CI runs the same rules; there is no switch that skips a hook)", file=sys.stderr)
+    return 1
+
+
+def cmd_commit_msg(argv) -> int:
+    if len(argv) != 1:
+        return usage()
+    if midway():
+        return 0
+    with open(argv[0], encoding="utf-8") as handle:
+        return refuse("commit-msg", message_problems(handle.read()))
+
+
+def tool(name: str) -> str:
+    """A tool of the project's own environment, else the one on the path; a missing one refuses the commit."""
+    primary = os.path.dirname(git_dir(common=True))
+    for base in (ROOT, primary):
+        path = os.path.join(base, ".venv", "bin", name)
+        if os.path.isfile(path):
+            return path
+    found = shutil.which(name)
+    if not found:
+        raise SystemExit(
+            f"git-rules: {name} is not installed, and a hook does not pass blind. "
+            "Install it: uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock"
+        )
+    return found
+
+
+def run(*argv) -> tuple:
+    done = subprocess.run(  # noqa: S603 - a fixed argv, no shell
+        list(argv), cwd=ROOT, capture_output=True, text=True, check=False
+    )
+    return done.returncode, (done.stdout + done.stderr).strip()
+
+
+def staged(kinds: str) -> list:
+    _, out = git("diff", "--cached", "--name-only", "-z", f"--diff-filter={kinds}")
+    return [name for name in out.split("\0") if name]
+
+
+def is_python(name: str) -> bool:
+    if name.endswith(".py"):
+        return True
+    try:
+        with open(os.path.join(ROOT, name), encoding="utf-8") as handle:
+            first = handle.readline()
+        return first.startswith("#!") and "python" in first
+    except (OSError, UnicodeError):
+        return False
+
+
+def step(label: str, argv: tuple) -> list:
+    code, out = run(*argv)
+    return [f"{label} failed:\n      " + out.replace("\n", "\n      ")] if code else []
+
+
+def style_problems(files: list) -> list:
+    python = [name for name in files if is_python(name)]
+    if not python:
+        return []
+    ruff = tool("ruff")
+    return step("ruff format --check", (ruff, "format", "--check", *python)) + step(
+        "ruff check", (ruff, "check", *python)
+    )
+
+
+def generated_problems(files: list) -> list:
+    found = []
+    if any(name.startswith("desktop/src/") for name in files) and "desktop/plugin.js" not in files:
+        found.append(
+            "desktop/src changed and desktop/plugin.js is not staged: rebuild it (cd desktop && npm run build)"
+        )
+    if any(name == place or name.startswith(place) for name in files for place in GENERATED_FROM):
+        found += step("scripts/gen --check", (sys.executable, os.path.join(ROOT, "scripts", "gen"), "--check"))
+        found += step("scripts/gen-pointers --check", (os.path.join(ROOT, "scripts", "gen-pointers"), "--check"))
+    return found
+
+
+def cmd_pre_commit(argv) -> int:
+    if argv:
+        return usage()
+    if midway():
+        return 0
+    _, branch = git("symbolic-ref", "--short", "-q", "HEAD")
+    _, ident = git("var", "GIT_AUTHOR_IDENT")
+    files = staged("ACMR")
+    found = branch_problems(branch.strip()) + identity_problems(ident.strip(), "the author identity")
+    found += step("git diff --check", ("git", "diff", "--cached", "--check"))
+    found += style_problems(files)
+    added = staged("A")
+    if added:
+        found += step("scripts/headers --check", (os.path.join(ROOT, "scripts", "headers"), "--check", *added))
+    found += generated_problems(files)
+    found += step("the token guard", (sys.executable, os.path.join(ROOT, "tests", "guards", "grep_tokens.py")))
+    return refuse("pre-commit", found)
+
+
+# ---------- the push ----------
+
+
+def grant_path() -> str:
+    return os.path.join(git_dir(common=True), "cockpit-push-grant.json")
+
+
+def read_grant() -> dict:
+    try:
+        with open(grant_path(), encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def grant_problems(remote: str, updates: list) -> list:
+    """With cockpit.requirePushGrant on: every ref this push moves is the one a person approved, still in time."""
+    _, flag = git("config", "--bool", "cockpit.requirePushGrant")
+    if flag.strip() != "true":
+        return []
+    grant = read_grant()
+    if not grant or grant.get("expires", 0) < time.time():
+        return [
+            f"no approval for this push: a person runs `scripts/git-rules approve {remote}` first (it lasts ten minutes)"
+        ]
+    found = []
+    for _, sha, ref, _ in updates:
+        if (grant.get("remote"), grant.get("ref"), grant.get("sha")) != (remote, ref, sha):
+            found.append(
+                f"the approval is for {grant.get('ref')} at {str(grant.get('sha'))[:9]} on {grant.get('remote')}, not {ref} at {sha[:9]}"
+            )
+    return found
+
+
+def parse_updates(text: str) -> list:
+    return [line.split() for line in text.splitlines() if len(line.split()) == 4]
+
+
+def outgoing_spec(remote: str, sha: str) -> list:
+    return [sha, "--not", f"--remotes={remote}"]
+
+
+def outgoing(remote: str, sha: str) -> list:
+    """The commits this push makes public: those no ref of the remote holds yet. After a rebase the old tip of the
+    branch is no ancestor of the new one, so a range from it would reread everything the branch now sits on."""
+    code, out = git("rev-list", *outgoing_spec(remote, sha))
+    return out.split() if code == 0 else []
+
+
+def commit_problems(sha: str) -> list:
+    _, text = git("show", "-s", "--format=%an <%ae>%x00%cn <%ce>%x00%B", sha)
+    author, committer, message = text.split("\0", 2)
+    bot = "[bot]" in author
+    short = sha[:9]
+    found = [f"{short}: {line}" for line in message_problems(message, bot=bot)]
+    found += [f"{short}: {line}" for line in identity_problems(author, "the author")]
+    return found + [f"{short}: {line}" for line in identity_problems(committer, "the committer")]
+
+
+def unfinished_problems(sha: str) -> list:
+    _, subject = git("show", "-s", "--format=%s", sha)
+    return (
+        [f"{sha[:9]}: `{subject.strip()}` is folded into its commit before it is pushed"]
+        if AUTOSQUASH.match(subject)
+        else []
+    )
+
+
+def push_problems(remote: str, updates: list) -> list:
+    found = []
+    for _, sha, ref, _ in updates:
+        if ref.startswith("refs/heads/"):
+            found += branch_problems(ref.removeprefix("refs/heads/"))
+        if sha == ZERO:
+            continue
+        for commit in outgoing(remote, sha):
+            found += commit_problems(commit) + unfinished_problems(commit)
+    return found
+
+
+def cmd_pre_push(argv) -> int:
+    if len(argv) != 2:
+        return usage()
+    updates = parse_updates(sys.stdin.read())
+    found = push_problems(argv[0], updates) + grant_problems(argv[0], updates)
+    if not found:
+        found = step("scripts/check --quick", (os.path.join(ROOT, "scripts", "check"), "--quick"))
+    if refuse("pre-push", found):
+        return 1
+    if os.path.exists(grant_path()):
+        os.remove(grant_path())
+    return 0
+
+
+def cmd_approve(argv) -> int:
+    if len(argv) > 1:
+        return usage()
+    remote = argv[0] if argv else "origin"
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("git-rules: approval needs a person at a terminal", file=sys.stderr)
+        return 1
+    _, branch = git("symbolic-ref", "--short", "-q", "HEAD")
+    _, sha = git("rev-parse", "HEAD", check=True)
+    branch, sha = branch.strip(), sha.strip()
+    _, url = git("remote", "get-url", remote, check=True)
+    commits = outgoing(remote, sha)
+    found = branch_problems(branch) + [line for commit in commits for line in commit_problems(commit)]
+    if refuse("approve", found):
+        return 1
+    print(f"push {branch} at {sha[:9]} to {remote} ({url.strip()}); {len(commits)} commit(s) new to it:")
+    print(git("log", "--oneline", "--no-decorate", *outgoing_spec(remote, sha))[1], end="")
+    if input(f"Type the branch name ({branch}) to approve one push: ").strip() != branch:
+        print("git-rules: not approved", file=sys.stderr)
+        return 1
+    grant = {"remote": remote, "ref": f"refs/heads/{branch}", "sha": sha, "expires": time.time() + GRANT_SECONDS}
+    with open(grant_path(), "w", encoding="utf-8") as handle:
+        json.dump(grant, handle)
+    print("approved: one push of exactly this commit, within ten minutes")
+    return 0
+
+
+# ---------- installing ----------
+
+
+def cmd_install(argv) -> int:
+    private, require, rest = None, False, list(argv)
+    while rest:
+        flag = rest.pop(0)
+        if flag == "--require-push-grant":
+            require = True
+        elif flag == "--private-list" and rest:
+            private = os.path.abspath(os.path.expanduser(rest.pop(0)))
+        else:
+            return usage()
+    if private and not os.path.isfile(private):
+        print(f"git-rules: {private} is not a file", file=sys.stderr)
+        return 1
+    git("config", "core.hooksPath", ".githooks", check=True)
+    print("hooks: .githooks (core.hooksPath, relative: it holds in every worktree)")
+    if private:
+        git("config", "cockpit.extraTokens", private, check=True)
+        print(f"private names: {private} (read by git config, never committed)")
+    if require:
+        git("config", "cockpit.requirePushGrant", "true", check=True)
+        print("push approval: on; a person runs `scripts/git-rules approve` before each push")
+    return 0
+
+
+COMMANDS = {
+    "commit-msg": cmd_commit_msg,
+    "pre-commit": cmd_pre_commit,
+    "pre-push": cmd_pre_push,
+    "approve": cmd_approve,
+    "install": cmd_install,
+}
+
+
+def usage() -> int:
+    print(__doc__.split("\n\n")[0], file=sys.stderr)
+    return 2
+
+
+def main(argv) -> int:
+    if not argv or argv[0] not in COMMANDS:
+        return usage()
+    if argv[0] != "install":
+        bring_in_private_list()
+    return COMMANDS[argv[0]](argv[1:])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
