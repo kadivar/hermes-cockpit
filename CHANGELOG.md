@@ -198,6 +198,12 @@ means is refused or announced by its pre-flight (`docs/operations/update.md`).
   carries it. The receipt says how many commits were dropped. Any other difference is still refused, including a
   parent squashed from several commits or edited before it landed; the refusal says to push that rebase as a normal
   push.
+- **A tracker transition finds its way through the workflow.** A move with no direct transition took one step and
+  stopped (`no transition means 'In Test' from 'To Do', nor from [...] after one step there`). On a tracker that says
+  what a status leads to only once the ticket is in it (Jira), the move now walks breadth first to the shortest way of
+  at most 4 moves, never through a done or uncategorised status unless it is the target, never back past the start,
+  and names the way in the receipt (`from To Do through In Progress, In Review: ...`). With no way, the ticket is
+  walked back to the start and the error names every status tried and the ones not taken.
 - **The standup note knows a pack's own bump batch.** A batch ticket was recognised only by the prefix `BUMPS-`, so a
   pack on any other `forge.bump_batch` template, the kernel's default `{project}-BUMPS` included, had its batch listed
   as ordinary work. The note now asks the same matcher the outbox does, and still reads the old prefix.
