@@ -846,13 +846,15 @@ def _ticket_done(pack, ticket: str) -> str:
 
 
 def _has_branch_record(ticket: str, repo: str, branch: str) -> bool:
-    """The ticket already has an open record of a PR of this repo opened from this branch (the pipeline's, or one found
-    before). A closed or merged one does not count: a new PR from the same branch is still found."""
+    """The ticket already has a record of a PR of this repo opened from this branch (the pipeline's, or one found before)
+    that is open or merged. A merged one ends the branch's work: an intent is kept forever, so without it every branch
+    whose PR merged was asked about on every pass for good. A closed one does not count: a new PR from the same branch is
+    still found."""
     folder = qa_of(ticket, "pr")
     pattern = re.compile(rf"^{re.escape(repo)}-\d+\.json$")
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         record = _read(os.path.join(folder, name)) if pattern.match(name) else {}
-        if record.get("head") == branch and record.get("state", "open") == "open":
+        if record.get("head") == branch and (record.get("merged") or record.get("state", "open") == "open"):
             return True
     return False
 
