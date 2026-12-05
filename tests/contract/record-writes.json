@@ -356,9 +356,9 @@
    "file": "kernel/cockpitlib/setup.py",
    "function": "_back_up_seat",
    "form": "shutil.copy2",
-   "target": "os.path.join(dest, name)",
+   "target": "target",
    "count": 1,
-   "reason": "seat backup: a copy of a seat's files into a new folder"
+   "reason": "seat backup: a copy of a seat's files into a new folder (the .env goes through _write with its values blanked)"
   },
   {
    "file": "kernel/cockpitlib/setup.py",
