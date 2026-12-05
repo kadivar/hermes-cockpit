@@ -1497,3 +1497,43 @@ def test_a_card_model_names_its_effort_whatever_provider_runs_the_lane(env, monk
         "fixture-fast",
         None,
     )
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_block_hermes_stamps_for_its_secret_store_is_not_drift_and_a_rerender_keeps_it(env, pack_file, monkeypatch):
+    import yaml
+
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.setup import seat_drift, setup
+
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    setup(pack)
+    path = os.path.join(profile_dir("gatekeeper"), "config.yaml")
+    stamped = yaml.safe_load(open(path, encoding="utf-8"))
+    stamped["vault"] = {"key_storage": "keychain"}  # what Hermes writes into every profile it sets its store up in
+    open(path, "w", encoding="utf-8").write(yaml.safe_dump(stamped, sort_keys=False))
+    assert seat_drift(pack) == []
+    setup(pack, rerender=True, seat="gatekeeper")
+    assert yaml.safe_load(open(path, encoding="utf-8"))["vault"] == {"key_storage": "keychain"}
+    assert seat_drift(pack) == []
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_seat_backup_keeps_the_env_names_and_never_a_value(env, pack_file, monkeypatch):
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.setup import setup
+
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    setup(pack)
+    path = os.path.join(profile_dir("gatekeeper"), ".env")
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write("# a person's note\nMY_TOKEN=s3cr3t-value\n")
+    setup(pack, rerender=True, seat="gatekeeper")
+    backups = list((env["home"] / "backups" / "profiles").glob("*/gatekeeper/.env"))
+    assert len(backups) == 1
+    text = backups[0].read_text(encoding="utf-8")
+    assert "MY_TOKEN=\n" in text and "s3cr3t-value" not in text and "# a person's note" in text
+    assert all(line.endswith("=") for line in text.splitlines() if "=" in line and not line.startswith("#"))
+    assert oct(backups[0].stat().st_mode & 0o777) == "0o600"

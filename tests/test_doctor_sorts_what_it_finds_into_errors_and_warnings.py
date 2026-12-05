@@ -675,3 +675,27 @@ def test_an_old_hermes_is_an_error_and_an_accepted_newer_one_is_a_note(env, pack
         "message"
     ] == doctor.notes(pack)[0]
     assert doctor.report(pack)["hermes"] == "0.24.0" and doctor.run(pack) == []
+
+
+def test_a_tracker_name_hermes_gives_its_processes_is_set(env, monkeypatch, tmp_path):
+    """Cockpit's backend runs in Hermes: a name in ~/.hermes/.env or from Hermes's secrets command is set, and a locked
+    secrets command blames no name (credentials.locked says it)."""
+    from cockpitlib.paths import hermes_home
+
+    pack = {"tracker": {"kind": "jira", "auth_env": ["T_USER", "T_TOKEN"]}}
+    for name in ("T_USER", "T_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    home = hermes_home()
+    with open(os.path.join(home, ".env"), "a", encoding="utf-8") as handle:
+        handle.write("T_USER=someone@example.com\nT_TOKEN=\n")
+    assert doctor._tracker_env_problems(pack) == ["T_TOKEN"]
+    secrets = tmp_path / "secrets"
+    secrets.write_text('#!/bin/sh\necho "T_TOKEN=from-the-holder"\n')
+    secrets.chmod(0o755)
+    config = os.path.join(home, "config.yaml")
+    data = (yaml.safe_load(open(config, encoding="utf-8")) if os.path.isfile(config) else None) or {}
+    data["secrets"] = {"command": {"enabled": True, "command": str(secrets)}}
+    open(config, "w", encoding="utf-8").write(yaml.safe_dump(data))
+    assert doctor._tracker_env_problems(pack) == []
+    secrets.write_text('#!/bin/sh\necho "secrets_locked: not held" >&2\nexit 3\n')
+    assert doctor._tracker_env_problems(pack) == []

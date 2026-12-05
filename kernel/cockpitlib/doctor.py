@@ -757,11 +757,68 @@ def _notify_problems(pack) -> list:
 
 
 def _tracker_env_problems(pack) -> list:
-    """A REST tracker reads its email and token from two named environment variables: the ones that are not set."""
+    """A REST tracker reads its email and token from two named environment variables: the ones that are not set.
+
+    Cockpit's backend runs inside Hermes, which takes its environment from ~/.hermes/.env and from its secrets command
+    (config.yaml `secrets.command`, e.g. a credential holder): a name either one gives is set, though doctor's own shell
+    lacks it. A locked secrets command answers nothing; credentials.locked already says so, so no name is blamed."""
     tracker = pack.get("tracker") or {}
     if not isinstance(tracker, dict) or tracker.get("kind") != "jira":
         return []
-    return [str(name) for name in tracker.get("auth_env") or [] if not os.environ.get(str(name))]
+    missing = [str(name) for name in tracker.get("auth_env") or [] if not os.environ.get(str(name))]
+    if not missing:
+        return []
+    given = _hermes_env_names()
+    if given is None:
+        return []
+    return [name for name in missing if name not in given]
+
+
+def _env_lines_names(text: str) -> set:
+    """The names of NAME=value lines that carry a value (comments and blank values are not a name being set)."""
+    names = set()
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("export "):
+            line = line[len("export ") :].strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        if value.strip().strip("'\""):
+            names.add(name.strip())
+    return names
+
+
+def _hermes_env_names():
+    """The names Hermes gives its processes: ~/.hermes/.env, then its secrets command's NAME=value lines (read in
+    memory; only the names are kept). None while the secrets command answers locked (exit 3) or not at all."""
+    import shlex
+    import subprocess
+
+    from .setup import _config_data
+
+    home = hermes_home()
+    path = os.path.join(home, ".env")
+    names = _env_lines_names(open(path, encoding="utf-8").read()) if os.path.isfile(path) else set()
+    secrets = (_config_data(home).get("secrets") or {}).get("command") or {}
+    if not isinstance(secrets, dict) or not secrets.get("enabled") or not secrets.get("command"):
+        return names
+    try:
+        done = subprocess.run(
+            shlex.split(str(secrets["command"])),
+            capture_output=True,
+            text=True,
+            timeout=20,
+            env=dict(os.environ, HERMES_HOME=home),
+            stdin=subprocess.DEVNULL,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    if done.returncode != 0:
+        return None
+    names |= _env_lines_names(done.stdout)
+    return names
 
 
 def _repo_path_problems(pack) -> list:
