@@ -616,7 +616,9 @@ def note_down(slot: int) -> None:
 
 
 def mark_ready(slot: int, state: str) -> None:
-    """The bring-up's last word: ready or failed, and the lock is released. A down that landed meanwhile wins."""
+    """The bring-up's last word: ready or failed, and the lock is released. A down that landed meanwhile wins. The state
+    is written first and the lock removed after it, so for an instant a reader sees ready with the lock still held; the
+    other order would let a second bring-up take the lock while the state still said warming."""
     os.makedirs(state_dir(slot), exist_ok=True)
     down = os.path.join(state_dir(slot), "down")
     if state == "ready" and os.path.isfile(down):
