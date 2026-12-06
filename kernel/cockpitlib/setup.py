@@ -308,14 +308,51 @@ ROOT_SOUL_END = "<!-- cockpit: the pack's root soul ends -->"
 
 
 def _back_up_seat(lane: str, stamp: str) -> str:
-    """Copy the files a rerender rewrites. Sessions and memories beyond the seed stay where they are."""
+    """Copy the files a rerender rewrites. Sessions and memories beyond the seed stay where they are.
+
+    The .env is kept as its names only: a backup never holds a secret value (a rerender writes the pack's values again,
+    and a person's own value comes from where it lives, not from a copy left behind)."""
     dest = os.path.join(hermes_home(), "backups", "profiles", stamp, lane)
     for name in SEAT_FILES:
         source = os.path.join(profile_dir(lane), name)
         if os.path.isfile(source):
-            os.makedirs(os.path.dirname(os.path.join(dest, name)), exist_ok=True)
-            shutil.copy2(source, os.path.join(dest, name))
+            target = os.path.join(dest, name)
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            if name == ".env":
+                _write(target, _env_names_only(open(source, encoding="utf-8").read()))
+                os.chmod(target, 0o600)
+            else:
+                shutil.copy2(source, target)
     return dest
+
+
+def _env_names_only(text: str) -> str:
+    """An env file with every value blanked: comments, markers and blank lines stay as they are."""
+    out = []
+    for line in text.splitlines():
+        bare = line.strip()
+        if bare and not bare.startswith("#") and "=" in bare:
+            line = line.split("=", 1)[0] + "="
+        out.append(line)
+    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
+
+
+def _with_stamped(text: str, path: str) -> str:
+    """A seat config with the keys Hermes stamps into the current file carried over (a rerender must not wipe them)."""
+    import yaml
+
+    if not os.path.isfile(path):
+        return text
+    try:
+        current = yaml.safe_load(open(path, encoding="utf-8"))
+    except yaml.YAMLError:
+        return text
+    kept = {key: current[key] for key in HERMES_STAMPED if isinstance(current, dict) and key in current}
+    if not kept:
+        return text
+    data = yaml.safe_load(text) or {}
+    data.update({key: value for key, value in kept.items() if key not in data})
+    return yaml.safe_dump(data, sort_keys=False)
 
 
 def _root_soul(pack) -> str:
@@ -370,7 +407,7 @@ def _profile(pack, lane, kind) -> str:
     folder = profile_dir(lane)
     os.makedirs(os.path.join(folder, "memories"), exist_ok=True)
     os.makedirs(os.path.join(folder, "skills"), exist_ok=True)
-    config = _config_text(pack, lane, kind)
+    config = _with_stamped(_config_text(pack, lane, kind), os.path.join(folder, "config.yaml"))
     _write(os.path.join(folder, "config.yaml"), config)
     _write(os.path.join(folder, "SOUL.md"), _soul(pack, lane, kind))
     env_path = os.path.join(folder, ".env")
@@ -614,7 +651,7 @@ def _render_seat(pack, lane: str, kind: str) -> dict:
 
 
 # Keys Hermes writes into a profile itself. They are not drift.
-HERMES_STAMPED = ("_config_version",)
+HERMES_STAMPED = ("_config_version", "vault")  # Hermes writes these into a profile itself (vault: its key storage)
 
 
 def _settings_of(text: str):

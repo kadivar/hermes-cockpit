@@ -7,6 +7,22 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- **Repos without PR checks.** A repo's entry in `repos.yaml` may say `pr_checks: none`, with a required
+  `pr_checks_reason`. The CI watch, an approval that waits for green CI, and the submit of an APPROVE then count CI as
+  satisfied for that repo. Each shows the reason: on the CI record, on the Outbox row, and in the approval's receipt
+  under `ci`. Without the declaration, a commit with no checks waits as before, and what waits now says that the repo
+  has reported no checks and how to declare it. Plugins read the declaration with
+  `plugin_api.repo_checks(repo, pack=None)`. A pack without the keys behaves as before. See
+  `docs/customize/repos-without-pr-checks.md`.
+- **Credentials of the agents' own.** A pack may name `agent_credentials`: a command put in front of cockpit's forge
+  calls, git settings for its remote and commit commands and for every seat, a `status` and an `unlock` command (one
+  Inbox row with Unlock while locked, no automatic publish, a doctor warning), and a key the vault is sealed with
+  (`cockpit vault rekey --to-keyring-key`). A pack without the block behaves as before. `cockpit vault rekey` is
+  refused to lanes. See `docs/customize/agent-credentials.md`.
+- **Git hooks** in `.githooks/`, turned on by `scripts/git-rules install`: the commit subject, the branch name, the
+  author's address, staged files and each commit about to be pushed are held to the rules `CONTRIBUTING.md` states,
+  with an optional local list of private names and an optional approval step before a push. Nothing changes for a
+  checkout that does not install them.
 - **Personal values.** In any value of a pack's YAML files `{home}` is the reader's home folder and `{local.<name>}`
   is the value an optional `pack.local.yaml` beside `pack.yaml` gives that name, so one pack is shared unchanged and
   each person keeps their login, branch prefix and folders in a file of their own; a soul takes `{{HOME}}`.
@@ -104,6 +120,11 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Changed
 
+- **The release's Python SBOM is written by `scripts/sbom`**, from `requirements.lock` alone, instead of a third-party
+  action that installed its generator at release time without pinning it. The document is CycloneDX 1.5 JSON, like
+  the desktop's, and the same lock writes the same file. `scripts/check` gains a `workflows` step that reads the
+  workflows and the updater's configuration for leaked tokens, poisonable caches and unsafe triggers (`zizmor`,
+  offline; required in CI). See `docs/proposals/workflow-scanner-and-own-sbom.md`.
 - **The tracker intent types are `tracker-comment`, `tracker-create` and `tracker-transition`**, in the command line,
   an intent's id and file name, and every pack key that names an intent type. `skills.yaml` refuses a key under
   `intent` that is no intent type.
@@ -180,6 +201,20 @@ means is refused or announced by its pre-flight (`docs/operations/update.md`).
 
 ### Fixed
 
+- **An update that adds a key to every item of a list can declare it once.** The pre-flight matched a declared key only exactly or as a prefix, so a key added to each repo needed one line per index of one pack's list. A declaration may now name a list item with `[]` (`repos.yaml:repos[].pr_checks` covers every repo); this release declares the two repo keys it adds that way.
+
+- **A rebase-only push of a stacked branch whose parent has landed.** The rebase drops the parent's commit, as
+  `git rebase` does, and the proof counted that as a changed patch, so the push was refused. A commit on the remote
+  now counts as dropped when the base gained its exact patch since the old merge-base and the branch no longer
+  carries it. The receipt says how many commits were dropped. Any other difference is still refused, including a
+  parent squashed from several commits or edited before it landed; the refusal says to push that rebase as a normal
+  push.
+- **A tracker transition finds its way through the workflow.** A move with no direct transition took one step and
+  stopped (`no transition means 'In Test' from 'To Do', nor from [...] after one step there`). On a tracker that says
+  what a status leads to only once the ticket is in it (Jira), the move now walks breadth first to the shortest way of
+  at most 4 moves, never through a done or uncategorised status unless it is the target, never back past the start,
+  and names the way in the receipt (`from To Do through In Progress, In Review: ...`). With no way, the ticket is
+  walked back to the start and the error names every status tried and the ones not taken.
 - **The standup note knows a pack's own bump batch.** A batch ticket was recognised only by the prefix `BUMPS-`, so a
   pack on any other `forge.bump_batch` template, the kernel's default `{project}-BUMPS` included, had its batch listed
   as ordinary work. The note now asks the same matcher the outbox does, and still reads the old prefix.

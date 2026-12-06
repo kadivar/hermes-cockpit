@@ -407,3 +407,140 @@ def test_the_route_never_steps_backwards():
     with pytest.raises(CockpitError, match="no transition means 'In Review' from 'In Progress'; available"):
         connector_tracker(fake).transition({"payload": {"to": "In Review"}}, {}, "ACME-930")
     assert path(fake) == [] and fake.status == "In Progress"
+
+
+class Board(Workflow):
+    """A longer workflow: To Do → In Progress → In Review → In Test → Accepted, a side status that leads nowhere, and the
+    done statuses on offer from everywhere, as a board with a release column has them."""
+
+    STATUSES = {
+        **Workflow.STATUSES,
+        "In Review": "indeterminate",
+        "In Test": "indeterminate",
+        "Accepted": "indeterminate",
+        "Waiting": "indeterminate",
+        "Verified": "indeterminate",
+    }
+    MOVES = {
+        "To Do": [("Start", "In Progress")],
+        "In Progress": [("Wait", "Waiting"), ("Ask for review", "In Review"), ("Stop", "To Do")],
+        "Waiting": [("Resume", "In Progress")],
+        "In Review": [("Test", "In Test"), ("Rework", "In Progress")],
+        "In Test": [("Accept", "Accepted"), ("Rework", "In Progress")],
+        "Accepted": [],
+    }
+
+    def __init__(self, status="To Do", moves=None):
+        super().__init__(status, moves or self.MOVES)
+
+
+def test_a_status_three_moves_away_is_reached_by_the_shortest_way_and_the_receipt_names_it():
+    fake = Board()
+    _url, out, _made = connector_tracker(fake).transition({"payload": {"to": "In Test"}}, {}, "ACME-930")
+    # breadth first: Waiting (one move in, one out) is looked at before In Review's way on is taken
+    assert path(fake) == ["In Progress", "Waiting", "In Progress", "In Review", "In Test"]
+    assert out == (
+        "from To Do through In Progress, In Review: In Test → Test (status now In Test)"
+        " (2 move(s) in and out of a status that led nowhere)"
+    )
+    assert fake.status == "In Test"
+
+
+def test_a_way_longer_than_the_bound_is_not_walked_and_the_issue_is_back_where_it_started():
+    # To Do → In Progress → In Review → In Test → Verified → Accepted: five moves, one more than the bound
+    fake = Board(
+        moves={
+            **Board.MOVES,
+            "In Test": [("Verify", "Verified"), ("Rework", "In Progress")],
+            "Verified": [("Accept", "Accepted")],
+        }
+    )
+    with pytest.raises(CockpitError) as raised:
+        connector_tracker(fake).transition({"payload": {"to": "Accepted"}}, {}, "ACME-930")
+    message = str(raised.value)
+    assert "no transition means 'Accepted' from 'To Do', nor from ['In Progress', 'Waiting', 'In Review'" in message
+    assert "within 4 moves; ACME-930 is back at 'To Do'" in message
+    assert "not a way through (done, uncategorised or behind 'To Do'): ['Archived', 'RELEASED']" in message
+    assert fake.status == "To Do"
+
+
+def test_a_done_status_is_never_a_way_through_even_when_the_target_lies_beyond_it():
+    fake = Board(moves={"To Do": [("Ship", "RELEASED")], "RELEASED": [("Test", "In Test")]})
+    with pytest.raises(CockpitError, match="no transition means 'In Test' from 'To Do'; available"):
+        connector_tracker(fake).transition({"payload": {"to": "In Test"}}, {}, "ACME-930")
+    assert path(fake) == []
+
+
+class NoShortcut(Board):
+    """A board whose done statuses are offered only where the workflow puts them, not from everywhere."""
+
+    def __call__(self, connector, tool, arguments):
+        if tool == "GET_TRANSITIONS":
+            self.calls.append((connector, tool, arguments))
+            rows = list(self.moves.get(self.status, []))
+            return {"transitions": [self._row(name, to, index) for index, (name, to) in enumerate(rows)]}
+        return super().__call__(connector, tool, arguments)
+
+
+def test_a_done_status_may_be_the_target_itself():
+    fake = NoShortcut(status="In Review", moves={**Board.MOVES, "In Test": [("Release", "RELEASED")]})
+    _url, out, _made = connector_tracker(fake).transition({"payload": {"to": "RELEASED"}}, {}, "ACME-930")
+    assert path(fake) == ["In Test", "RELEASED"]
+    assert out == "from In Review through In Test: RELEASED → Release (status now RELEASED)"
+
+
+def test_leaving_a_dead_end_goes_back_to_the_start_but_never_behind_it():
+    """From In Progress (under way): To Do is behind it, so the walk neither stands there nor goes round through it."""
+    fake = Board(
+        status="In Progress",
+        moves={
+            "In Progress": [("Wait", "Waiting"), ("Stop", "To Do")],
+            "Waiting": [("Stop", "To Do"), ("Resume", "In Progress")],
+            "To Do": [("Test", "In Test")],
+        },
+    )
+    with pytest.raises(CockpitError, match=r"nor from \['Waiting'\].*back at 'In Progress'.*'To Do'"):
+        connector_tracker(fake).transition({"payload": {"to": "In Test"}}, {}, "ACME-930")
+    assert path(fake) == ["Waiting", "In Progress"] and fake.status == "In Progress"
+
+
+class Stuck(Board):
+    """Accepts the move onto In Review and does not make it."""
+
+    def __call__(self, connector, tool, arguments):
+        if tool == "TRANSITION_ISSUE" and arguments["transition_id_or_name"].startswith("In Review"):
+            self.calls.append((connector, tool, arguments))
+            return {}
+        return super().__call__(connector, tool, arguments)
+
+
+def test_a_failed_read_back_on_the_way_says_where_the_issue_is():
+    fake = Stuck()
+    with pytest.raises(CockpitError, match=r"read-back: ACME-930 is 'In Progress'.*ACME-930 is at 'In Progress'"):
+        connector_tracker(fake).transition({"payload": {"to": "In Test"}}, {}, "ACME-930")
+
+
+def test_the_walk_is_the_trackers_own_and_answers_any_tracker_that_reads_moves_where_it_stands():
+    """The search knows no tracker: a fake one, moves as (status, category) pairs, is walked the same way."""
+    from cockpitlib.trackers.walk import MOVE_THROUGH_MOVES, Walk
+
+    graph = {
+        "A": [("B", "new"), ("C", "indeterminate")],
+        "B": [("A", "new")],
+        "C": [("D", "indeterminate"), ("A", "new")],
+        "D": [("Z", "done")],
+    }
+    state = {"at": "A", "moves": 0}
+
+    def look():
+        rows = graph[state["at"]]
+        return next((row for row in rows if row[0] == "Z"), None), rows
+
+    def take(row):
+        state["at"], state["moves"] = row[0], state["moves"] + 1
+        return f"now {row[0]}"
+
+    walk = Walk("A", "new", graph["A"], look, take, lambda row: row[0], lambda row: row[1])
+    through, said, moved = walk.run()
+    assert through == ["C", "D"] and said == "now Z" and state["at"] == "Z"
+    assert moved == state["moves"] == 5 <= MOVE_THROUGH_MOVES  # A→B, B→A, A→C, C→D, D→Z

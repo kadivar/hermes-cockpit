@@ -208,6 +208,14 @@ def _settled(ticket: str, repo: str, number) -> bool:
     return bool(_read(record_path(ticket, repo, number)).get("merged"))
 
 
+def _left_watch(ticket: str, repo: str, number, done: bool) -> bool:
+    """Whether a PR an intent names has left the watch: merged, and its ticket has its ticket-done intent (`done`) or the
+    human only reviews it. The ticket-done intent covers the human's own PRs (`_ticket_done` reads the author records), so
+    none ever comes for a reviewed one: waiting for it kept every reviewed PR in the watch for good."""
+    record = _read(record_path(ticket, repo, number))
+    return bool(record.get("merged")) and (done or record.get("role") == "reviewer")
+
+
 def watched() -> list:
     """(ticket, repo, number) for every PR an intent names, and every PR record still open.
 
@@ -216,7 +224,7 @@ def watched() -> list:
     record on every pass to move `last_check`, which — at a pass every five minutes against a five
     minute quiet gate — kept `workspace-watch` from ever finding that ticket's records quiet enough
     to commit. An intent is kept forever, so without this every ticket that ever opened a PR was
-    watched for good.
+    watched for good. A PR the human only reviews leaves once merged (`_left_watch`).
     """
     found = {}
     intents = all_intents()
@@ -225,7 +233,7 @@ def watched() -> list:
         payload = intent.get("payload") or {}
         if payload.get("repo") and payload.get("number") and intent.get("type") != "ticket-done":
             key = (intent["ticket"], payload["repo"], int(payload["number"]))
-            if intent["ticket"] in acked and _settled(*key):
+            if _left_watch(*key, intent["ticket"] in acked):
                 continue
             found[key] = True
     from .paths import qa
@@ -838,13 +846,15 @@ def _ticket_done(pack, ticket: str) -> str:
 
 
 def _has_branch_record(ticket: str, repo: str, branch: str) -> bool:
-    """The ticket already has an open record of a PR of this repo opened from this branch (the pipeline's, or one found
-    before). A closed or merged one does not count: a new PR from the same branch is still found."""
+    """The ticket already has a record of a PR of this repo opened from this branch (the pipeline's, or one found before)
+    that is open or merged. A merged one ends the branch's work: an intent is kept forever, so without it every branch
+    whose PR merged was asked about on every pass for good. A closed one does not count: a new PR from the same branch is
+    still found."""
     folder = qa_of(ticket, "pr")
     pattern = re.compile(rf"^{re.escape(repo)}-\d+\.json$")
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         record = _read(os.path.join(folder, name)) if pattern.match(name) else {}
-        if record.get("head") == branch and record.get("state", "open") == "open":
+        if record.get("head") == branch and (record.get("merged") or record.get("state", "open") == "open"):
             return True
     return False
 

@@ -26,8 +26,8 @@ scripts/check --reports  # the open bug reports
 ```
 
 CI runs exactly `scripts/check --json`. Never report a pass you did not see: quote the last line of your own run.
-Its `lint` and `typecheck` steps need `ruff` and `mypy` (`requirements-dev.lock`); without them they are skipped here
-and still required in CI. Run `ruff format .` before you commit.
+Its `lint`, `typecheck` and `workflows` steps need `ruff`, `mypy` and `zizmor` (`requirements-dev.lock`); without them
+they are skipped here and still required in CI. Run `ruff format .` before you commit.
 The suite is heavy: do not raise `--workers` without asking the human whose machine it is.
 
 Setup, once: `uv venv .venv && uv pip install --python .venv/bin/python -e '.[test]'`. The check installs the

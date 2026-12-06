@@ -10,11 +10,13 @@ import threading
 
 import yaml
 
+from .agent_credentials import seat_git_values
 from .errors import PackError
 from .intents import TICKET_RE
 
 KNOWN = {
     "name",
+    "agent_credentials",
     "board",
     "ticket_pattern",
     "branch_prefix",
@@ -409,6 +411,12 @@ def _board_done_days(data) -> None:
         raise PackError("board_done_days is a whole number of days from 0 to 30")
 
 
+def _agent_credentials(data) -> None:
+    from .agent_credentials import check
+
+    check(data)
+
+
 def _awake(data) -> None:
     if data.get("awake") is not None:
         if not isinstance(data["awake"], dict) or set(data["awake"]) != {"command"}:
@@ -477,6 +485,7 @@ def _steps() -> tuple:
         ("records_dir", _records_dir),
         ("mcp_servers", _mcp_servers),
         ("seat_config", _seat_config),
+        ("agent_credentials", _agent_credentials),
         ("extra_plugins", _extra_plugins),
         ("board_workdir", _board_workdir),
         ("testflow", _testflow),
@@ -519,6 +528,7 @@ def _steps() -> tuple:
 # leaves the one that waits for it unrun. Every check but the first waits for the required keys.
 NEEDS = {
     "required": (),
+    "agent_credentials": ("required", "seat_config"),
     "accounts": ("required", "companions"),
     "helpers": ("required", "companions"),
     "tracker_repo": ("required", "tracker", "companions"),
@@ -718,7 +728,8 @@ def _seat_env(block, label) -> None:
 
 
 def seat_env(data, kind: str) -> dict:
-    """The .env values the pack gives a seat of this kind: _common's, the kind's own, then each env file's."""
+    """The .env values the pack gives a seat of this kind: _common's, the kind's own, each env file's, then the git
+    settings of agent_credentials as GIT_CONFIG_COUNT / KEY_n / VALUE_n."""
     config = (data or {}).get("seat_config") or {}
     values = {}
     files = []
@@ -733,6 +744,7 @@ def seat_env(data, kind: str) -> dict:
             if text and not text.startswith("#") and "=" in text:
                 key, value = text.split("=", 1)
                 values[key.strip()] = value.strip()
+    values.update(seat_git_values(data))
     return values
 
 
@@ -2446,6 +2458,29 @@ def _cards(data) -> None:
             raise PackError(f"skills.yaml cards.titles.{kind} must start with {{ticket}}")
 
 
+def _repo_rules(repos) -> None:
+    """The rules of repos.yaml that look past one key: the labels, and a repo declared to run no PR checks."""
+    _repo_labels(repos)
+    for repo in repos:
+        if isinstance(repo, dict):
+            _repo_pr_checks(repo)
+
+
+def _repo_pr_checks(repo) -> None:
+    """pr_checks: none says the repo runs no checks on pull requests, and pr_checks_reason, required with it, says why:
+    every place that waits for green CI then counts it satisfied with that reason. Neither key: as before."""
+    label = f"repos.yaml {repo.get('name')}"
+    if "pr_checks" in repo and repo["pr_checks"] != "none":
+        raise PackError(f"{label}: pr_checks is `none` (the repo runs no checks on pull requests), or not set")
+    reason = repo.get("pr_checks_reason")
+    if "pr_checks_reason" in repo and (not isinstance(reason, str) or not reason.strip()):
+        raise PackError(f"{label}: pr_checks_reason is a text that says why the repo runs no checks on pull requests")
+    if ("pr_checks" in repo) != ("pr_checks_reason" in repo):
+        raise PackError(
+            f"{label}: pr_checks: none and pr_checks_reason go together (a repo declared to run no PR checks says why)"
+        )
+
+
 def _repo_labels(repos) -> None:
     """A repo's label names that repo alone: not two repos', and not another repo's name. Checked only when labels are
     present; a pack without them loads as before."""
@@ -2473,7 +2508,7 @@ def _skill_names(data) -> list:
         if listed is not None and (not isinstance(listed, list) or not all(isinstance(item, str) for item in listed)):
             raise PackError(f"repos.yaml {repo.get('name')}: skills must be a list of names")
         names.extend(listed or [])
-    _repo_labels(data["repos"]["repos"])
+    _repo_rules(data["repos"]["repos"])
     skills = data["skills"]
     for group in ("kickoff", "intent"):
         block = skills.get(group)

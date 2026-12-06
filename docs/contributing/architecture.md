@@ -37,12 +37,12 @@ Each module's first docstring line says what it is. Grouped:
 | **The pack** | `pack`, `pack_keys`, `pack_local`, `pack_effective`, `pack_pin`, `settings`, `environments`, `prompts`, `registry` | Loading and checking a pack; the key registry; the one reader of a pack's YAML files, which fills `{home}` and `{local.<name>}`; the values in force; the lines that pin a default; what the Settings page overlays; card kinds and kickoff modes. |
 | **The outbox and the gate** | `intents`, `outbox`, `gate`, `sequence`, `publish`, `git_push`, `patch_apply`, `infra_note`, `local_refs`, `refusals`, `intent_view`, `diffs` | Intent types and statuses; creating, verifying, endorsing and holding; the gatekeeper's sweep; publishing with read-back; what a push would send. |
 | **The fence** | `egress`, `fence`, `scrub`, `quoted`, `browser_card`, `plan_gate` | The command and tool check; the editor guard; secret masking; marking outside text as data; which browser a card may drive. |
-| **Code host and tracker** | `forge`, `forges/`, `gh_cli`, `tracker`, `trackers/`, `connector`, `pr_watch`, `ci_watch`, `tracker_watch`, `owners` | The code host behind one protocol (`forges/`: GitHub through its command line, and a forge kept in files); the tracker behind one protocol (`trackers/`: Jira over REST or the connector, the pack's command, tickets kept in files, and the issues of the pack's code host); the pull-request, CI and tracker watches. |
+| **Code host and tracker** | `forge`, `forges/`, `gh_cli`, `tracker`, `trackers/`, `connector`, `pr_watch`, `ci_watch`, `repo_checks`, `tracker_watch`, `owners` | The code host behind one protocol (`forges/`: GitHub through its command line, and a forge kept in files); the tracker behind one protocol (`trackers/`: Jira over REST or the connector, the pack's command, tickets kept in files, and the issues of the pack's code host); the pull-request, CI and tracker watches, and the repos the pack declares to run no PR checks. |
 | **The board and cards** | `kanban`, `kickoff`, `decompose`, `capacity`, `lanes`, `halt`, `resume`, `answers`, `asks`, `lend`, `advise` | Reading and writing the board; starting a card; the breakdown after go; seats and capacity; questions, approvals, loans, the advisor. |
 | **Seats and setup** | `scaffold`, `sandbox`, `demo`, `setup`, `doctor`, `hook_probe`, `hermes_runtime`, `migrate`, `pack_migration` | Writing a first pack (`cockpit init`); a workspace that is nobody's, for the tests and for `cockpit demo gate`; creating seats, the board and crons; the health check and its registry of checks; the live probe of a newer Hermes; running helpers inside Hermes; migrations. |
 | **Slots and worktrees** | `slots`, `worktree`, `cleanup`, `repo_gates`, `helpers` | Slot ownership and the pack's runtime commands; a ticket's checkouts; the stale-worktree pass; repo gates; helpers. |
 | **Testing** | `test_flow`, `record`, `cdp_ws`, `qa_view` | When a test run may leave the machine; failure videos; the DevTools client; QA evidence as the page reads it. |
-| **The vault** | `vault`, `vault_key`, `vault_book`, `lane_vault`, `accounts` | The wrapped key; the private key's state; the human's vault book; a seat's own store; declared accounts. |
+| **The vault** | `vault`, `vault_key`, `vault_book`, `key_seal`, `agent_credentials`, `lane_vault`, `accounts` | The wrapped key; the private key's state; the human's vault book; the key-sealed files; a pack's credentials of the agents' own and their locked state; a seat's own store; declared accounts. |
 | **Housekeeping and watchers** | `housekeeping`, `scheduled`, `ops`, `health`, `record_write`, `state_commit`, `notify`, `standup_note`, `window`, `advisories/` | The minute pass; what the crons run; watcher health; committing records; notifications; the standup note; the advisory watch. |
 | **What the pages read** | `acts`, `board_view`, `lane_feed`, `lane_transcripts`, `activity`, `inbox`, `own_rows`, `map_build`, `render`, `chat`, `live_cli`, `skill_log` | What the page buttons change; the board, Live, activity and Inbox as the pages read them; markdown to safe HTML; the chat terminal. |
 | **Usage and budget** | `usage`, `quota`, `pace`, `plan`, `plan_windows` | Token totals; provider quotas the budget gate respects; plan pace; the plan file; a subscription's own usage windows, asked of the coding tool's endpoint when Hermes's reader cannot answer. |
@@ -155,13 +155,14 @@ a `PackError`. A failure names its seed and case. `FUZZ_CASES` and `FUZZ_SEED` i
 
 ## Lint, types and the ratchets
 
-`scripts/check` holds the code to four more things than its tests. Each is a step or a structure test, each fails on
+`scripts/check` holds the code to five more things than its tests. Each is a step or a structure test, each fails on
 the change that makes it worse, and none asks for a clean-up of what is already there.
 
 | What | Where it runs | Its settings and its baseline |
 |---|---|---|
 | The linter's rules and the formatter's layout (`ruff check`, `ruff format --check`) | the `lint` step | `[tool.ruff]` in `pyproject.toml`. A rule that is off has its reason on its line. |
 | The type checker (`mypy`), as a count of errors per file | the `typecheck` step | `[tool.mypy]` in `pyproject.toml`; `tests/contract/type-errors.json` |
+| The workflows and the updater's configuration, read for the known ways automation leaks a token or runs what it should not (`zizmor --offline`) | the `workflows` step | none: a finding the design answers is suppressed on its own line, with its reason (`# zizmor: ignore[<audit>] <reason>`) |
 | No function over 15 decisions or 80 lines | `tests/test_no_function_grows_past_the_ratchet.py` | `tests/contract/complexity.json` |
 | No line of a page's source past 400 characters | `tests/test_no_source_line_of_the_pages_runs_past_four_hundred_characters.py` | none |
 
@@ -181,10 +182,10 @@ the change that makes it worse, and none asks for a clean-up of what is already 
 - **Writing a baseline again.** `scripts/baselines` measures and writes both files; `scripts/baselines complexity` or
   `scripts/baselines types` writes one. `scripts/baselines --check` compares and exits 1 on what got worse. Write a
   baseline again only to record an improvement: a count that rose is a finding to fix, not a number to raise.
-- **The tools.** `ruff` and `mypy` are the `dev` extra of `pyproject.toml`, pinned, with a lock of their own
-  (`requirements-dev.lock`, written by `scripts/lock --dev`): they are run on the code and never shipped. Without
-  them the `lint` and `typecheck` steps are skipped and print the line that installs them; CI sets
-  `CHECK_LINT=required` and `CHECK_TYPES=required`.
+- **The tools.** `ruff`, `mypy` and `zizmor` are the `dev` extra of `pyproject.toml`, pinned, with a lock of their
+  own (`requirements-dev.lock`, written by `scripts/lock --dev`): they are run on the code and never shipped. Without
+  them the `lint`, `typecheck` and `workflows` steps are skipped and print the line that installs them; CI sets
+  `CHECK_LINT=required`, `CHECK_TYPES=required` and `CHECK_WORKFLOWS=required`.
 
 ## The token guard
 
@@ -262,10 +263,11 @@ the Desktop bundle (`AGPL-3.0-or-later AND MIT`, for the terminal widget it carr
 
 A release is a signed tag `v<version>` pushed to the repository; `.github/workflows/release.yml` does the rest. It
 verifies the tag's signature against the signers held in the repository variable `RELEASE_SIGNERS` (ssh allowed
-signers) or `RELEASE_GPG_KEYS`, runs `scripts/check`, writes the Python and npm dependency sets as CycloneDX SBOMs, and
-publishes a release whose notes are the changelog's section for that version (`scripts/bump --notes <version>`), with
-the source archive, the SBOMs and a signed build provenance for each file. Only its last job can write, and that job
-runs no code of the repository.
+signers) or `RELEASE_GPG_KEYS`, runs `scripts/check`, writes the Python and npm dependency sets as CycloneDX SBOMs (the
+Python one with `scripts/sbom`, from the lock alone, so the release installs nothing to describe itself), and publishes
+a release whose notes are the changelog's section for that version (`scripts/bump --notes <version>`), with the source
+archive, the SBOMs and a signed build provenance for each file. Only its last job can write, and that job runs no code
+of the repository.
 
 The other workflows: `ci.yml` (the one command, on every push and pull request), `respond.yml` (the comment on a pull
 request), `codeql.yml` (static analysis) and `scorecard.yml` (the OpenSSF Scorecard). Every action is pinned to a commit

@@ -29,6 +29,7 @@ test = [
 dev = [
   "ruff==0.17.6",
   "mypy==2.4.1",
+  "zizmor==1.33.1",
 ]
 
 [tool.setuptools.packages.find]
@@ -80,6 +81,7 @@ check_untyped_defs = false
 module = [
   "yaml", "yaml.*", "fastapi", "fastapi.*", "starlette", "starlette.*", "pydantic", "pydantic.*", "packaging", "packaging.*",
   "hermes_cli", "hermes_cli.*", "agent", "agent.*", "hermes_bootstrap", "tools", "tools.*", "model_tools",
+  "cryptography", "cryptography.*",
   "_boot", "replay_support", "replay_support.*",
 ]
 follow_imports = "skip"
@@ -95,9 +97,11 @@ extend-include = [
   "scripts/check",
   "scripts/gen",
   "scripts/gen-pointers",
+  "scripts/git-rules",
   "scripts/headers",
   "scripts/lock",
   "scripts/replay",
+  "scripts/sbom",
   "starter/bin/notify",
   "starter/bin/slot",
   "starter/bin/tracker",

@@ -478,6 +478,17 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `advisor.in_tool` | bool | security |  | The advisor runs inside the coding tool, so the report line is what proves it was asked. | `false` |
 | `advisor.report_on` | list | security |  | The card kinds whose finishing report must carry the advisor's line. | `["work"]` |
 
+### agent_credentials
+
+| Key | Type | Notes | Default | What it does | Example |
+|---|---|---|---|---|---|
+| `agent_credentials` | map | security |  | Credentials of the agents' own that stand in for the human's logins; absent, cockpit and its seats use the machine's own git, forge sign-in and vault key. |  |
+| `agent_credentials.forge_command` | argv | security |  | Put in front of every forge command cockpit runs, to give that command the token ({pack} filled). | `["bin/with-forge-token"]` |
+| `agent_credentials.git_config` | list | security |  | [name, value] git settings for cockpit's own remote and commit commands and for every seat's .env, in order ({pack} filled). | `[["credential.helper", ""], ["credential.helper", "{pack}/bin/git-credential"], ["commit.gpgsign", "false"]]` |
+| `agent_credentials.status` | argv | security |  | Exits 0 while the credentials are usable and 3 while they are locked ({pack} filled). | `["bin/credentials", "status"]` |
+| `agent_credentials.unlock` | argv | security |  | The human's unlock, behind the Inbox row's Unlock button; it starts the unlock and returns ({pack} filled). | `["bin/credentials", "unlock"]` |
+| `agent_credentials.vault_key` | argv | security |  | Prints the key the vault is sealed with, on a pipe; its first word is the path of a program of its own, which no lane may name ({pack} filled). | `["{pack}/bin/vault-key"]` |
+
 ### awake
 
 | Key | Type | Notes | Default | What it does | Example |
@@ -563,6 +574,8 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `repos[].watched` | bool |  | `true` | The base scan and the bump scan read the repo. | `false` |
 | `repos[].bumps` | bool |  |  | The bump scan reads the repo (default: as watched says). | `false` |
 | `repos[].watch_base` | str |  |  | The branch the base watch reads (default: the repo's base). | `main` |
+| `repos[].pr_checks` | str |  |  | `none`: the repo runs no checks on pull requests, so what waits for green CI counts it satisfied (needs pr_checks_reason). | `none` |
+| `repos[].pr_checks_reason` | str |  |  | Why the repo runs no checks on pull requests: shown wherever CI counts as satisfied for it (needs pr_checks). | `the repo holds documents only` |
 
 ## skills.yaml
 

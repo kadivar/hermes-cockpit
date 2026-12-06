@@ -4,6 +4,7 @@
 
 import os
 
+from .agent_credentials import denies
 from .paths import PLUGIN_ROOT, wt
 
 MARKER_FILE = os.path.join(PLUGIN_ROOT, "kernel", "cockpitlib", "fence_markers.txt")
@@ -62,7 +63,7 @@ def guard_reason(command: str, pack=None) -> str:
     text = str(command or "")
     if not text.strip():
         return ""
-    for pattern in GUARDED:
+    for pattern in (*GUARDED, *denies(pack)):
         if re.search(pattern, text):
             return "outside the lanes: slots, vaults, and publishing belong to the lanes and the human"
     if _secret_read(text) or os.path.realpath(volumes()) in text:

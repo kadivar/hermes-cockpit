@@ -22,6 +22,9 @@ from ..errors import CockpitError
 from . import base
 from .base import Tracker
 
+# the bounds of a transition with no direct route, kept importable from here: see trackers/walk.py
+from .walk import MOVE_THROUGH_HOPS, MOVE_THROUGH_MOVES, MOVE_THROUGH_TRIES, NoWay, Walk  # noqa: F401
+
 
 def adf(text: str) -> dict:
     """Plain text as a minimal Atlassian document: one paragraph per blank-line block."""
@@ -71,10 +74,6 @@ def comment_rows(found) -> list:
             }
         )
     return rows
-
-
-# How many single steps a transition with no direct route tries, each undone if it does not lead on.
-MOVE_THROUGH_TRIES = 3
 
 
 class JiraTracker(Tracker):
@@ -456,56 +455,61 @@ class JiraTracker(Tracker):
         return f"{to} → {move['name']} (status now {now})"
 
     def _move_through(self, issue, to, moves) -> str:
-        """No transition reaches `to` from here (a workflow that goes To Plan → To Do → In Progress, asked for In
-        Progress). Jira says what a status leads to only once the issue is in it, so this takes one step at a time:
-        a status that is not done — not started first — and on from there when `to` is reachable. A step that does
-        not lead there is undone before the next is tried. A done status, or one Jira does not categorise, is never a
-        way through: getting there can close, release or archive the issue."""
+        """No transition reaches `to` from here (a workflow that goes To Do → In Progress → In Review → In Test, asked
+        for In Test). Jira says what a status leads to only once the issue is in it, so the shortest way is found by
+        walking it, breadth first and bounded (trackers/walk.py): never through a done status or one Jira does not
+        categorise, never back past the start, and back at the start when no way is found. The receipt names the way."""
         start = self._status(issue)
         if start.lower() == str(to).lower():
             # Already there (a second card asking for the same start): moving away to come back would only churn.
             return f"{issue} is already {start}"
 
-        def category(row):
+        def target_of(row):
+            return str((row.get("to") or {}).get("name") or row.get("name") or "")
+
+        def category_of(row):
             return str((((row.get("to") or {}).get("statusCategory")) or {}).get("key") or "")
 
-        # Only a status Jira says is not started or under way: one it does not categorise is never a way through.
-        # And never backwards: from a status under way, a step back to not started (In Progress → To Plan) is a move
-        # the owner would have to undo, so only a status at least as far along as this one is a way through.
-        rank = {"new": 0, "indeterminate": 1}
-        here = rank.get(self._status_category(issue), 2)
-        steps = [
-            row
-            for row in moves
-            if category(row) in rank
-            and rank[category(row)] >= here
-            and str((row.get("to") or {}).get("name") or "").lower() != start.lower()
-        ]
-        steps.sort(key=lambda row: 0 if category(row) == "new" else 1)
-        if not steps:
+        walk = Walk(
+            start,
+            self._status_category(issue),
+            moves,
+            lambda: self.reachable(issue, to),
+            lambda row: self._take(issue, target_of(row), row),
+            target_of,
+            category_of,
+        )
+        first = walk.onward(start.lower())
+        if not first:
             raise CockpitError(
                 f"no transition means '{to}' from '{start}'; available: "
                 f"{[(row.get('name'), (row.get('to') or {}).get('name')) for row in moves]}"
             )
         if self.dry_run:
-            return f"would move {issue} → {steps[0]['name']}, then → {to} if the workflow allows it from there"
-        tried = []
-        for step in steps[:MOVE_THROUGH_TRIES]:
-            self._take(issue, step["name"], step)
-            middle = str((step.get("to") or {}).get("name") or step["name"])
-            reached, _moves = self.reachable(issue, to)
-            if reached is not None:
-                return f"from {start} through {middle}: {self._take(issue, to, reached)}"
-            tried.append(middle)
-            back, _moves = self.reachable(issue, start)
-            if back is None:
-                raise CockpitError(
-                    f"no way from '{start}' to '{to}' through '{tried[-1]}', and no way back: {issue} is at '{tried[-1]}'"
-                )
-            self._take(issue, start, back)
-        raise CockpitError(
-            f"no transition means '{to}' from '{start}', nor from {tried} after one step there; "
-            f"{issue} is back at '{start}'"
+            return f"would move {issue} → {first[0]['name']}, then → {to} if the workflow allows it from there"
+        try:
+            through, said, moved = walk.run()
+        except NoWay as exc:
+            raise CockpitError(self._no_way(issue, to, start, exc, walk.passed)) from None
+        except CockpitError as exc:
+            raise CockpitError(
+                f"{exc}; on the way from '{start}' to '{to}', {issue} is at '{self._status(issue)}'"
+            ) from None
+        extra = moved - len(through) - 1
+        left = f" ({extra} move(s) in and out of a status that led nowhere)" if extra else ""
+        return f"from {start} through {', '.join(through)}: {said}{left}"
+
+    @staticmethod
+    def _no_way(issue, to, start, exc, passed) -> str:
+        skipped = sorted({name for name in passed if name.lower() != str(to).lower()})
+        why = f"; not a way through (done, uncategorised or behind '{start}'): {skipped}" if skipped else ""
+        if str(exc) == "no way back":
+            return (
+                f"no way from '{start}' to '{to}' through {exc.tried}, and no way back: {issue} is at '{exc.at}'{why}"
+            )
+        return (
+            f"no transition means '{to}' from '{start}', nor from {exc.tried} within {MOVE_THROUGH_HOPS} moves; "
+            f"{issue} is back at '{start}'{why}"
         )
 
     def transition(self, intent, steps, issue):

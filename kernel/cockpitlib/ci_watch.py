@@ -296,6 +296,37 @@ def _conditional(forge) -> bool:
     return CONDITIONAL_READS in forge.capabilities()
 
 
+def _declared_none(pack, record: dict, path: str, done: dict) -> bool:
+    """A commit of a repo the pack declares to run no PR checks (repos.yaml pr_checks: none): CI counts as satisfied
+    with the pack's reason, recorded once and settled, and the forge is not asked. False for any other repo."""
+    from .repo_checks import satisfied
+
+    line = satisfied(pack, record.get("repo") or "")
+    if not line:
+        if record.pop("declared", None):  # the declaration was taken back: the commit is read as any other again
+            record.pop("settled", None)
+            record["state"] = "waiting"
+        return False
+    if record.get("declared") != line:
+        record.update(state="none", settled=True, declared=line, summary=line)
+        done["none"].append(record.get("sha"))
+        _write(path, record)
+    return True
+
+
+def _no_runs(pack, record: dict, moment: float, done: dict) -> None:
+    """No run on the commit: it waits for one, then, past the pack's time, has none; either way the record says that the
+    repo reported no checks and how a repo without CI on pull requests is declared."""
+    from .repo_checks import how_to_declare
+
+    hint = how_to_declare(record.get("repo") or "")
+    if moment - _epoch(record.get("first_seen"), moment) >= _minutes(pack, "no_ci_minutes", NO_CI_MINUTES) * 60:
+        record.update(state="none", settled=True, summary=f"no CI picked this commit up: {hint}")
+        done["none"].append(record.get("sha"))
+    else:
+        record.update(state="waiting", summary=f"no CI run yet: {hint}")
+
+
 def watch(pack, now=None) -> dict:
     """One pass over every watched commit. {failed, cards, green, errors}."""
     from .forges import seam
@@ -321,7 +352,7 @@ def watch(pack, now=None) -> dict:
             "announced": [],
             "runs": [],
         }
-        if record.get("dismissed") or _dismissed(ticket, repo, sha):
+        if record.get("dismissed") or _dismissed(ticket, repo, sha) or _declared_none(pack, record, path, done):
             continue
         # a failed branch head is asked every pass when the forge can answer "unchanged" for free: a rerun shows at once
         hot = record.get("state") == "failed" and newest.get((repo, branch)) == sha and _conditional(forge)
@@ -365,11 +396,7 @@ def watch(pack, now=None) -> dict:
             record["runs"].append(row)
         record["last_check"] = iso()
         if not runs:
-            if moment - _epoch(record.get("first_seen"), moment) >= _minutes(pack, "no_ci_minutes", NO_CI_MINUTES) * 60:
-                record.update(state="none", settled=True, summary="no CI picked this commit up")
-                done["none"].append(sha)
-            else:
-                record["state"] = "waiting"
+            _no_runs(pack, record, moment, done)
             _write(path, record)
             continue
         failures = [run for run in runs if run.get("status") == "completed" and run.get("conclusion") in failing]
@@ -422,6 +449,11 @@ def state_for(ticket: str, repo: str, sha: str, pack=None) -> dict:
         return {}
     path = record_path(ticket, repo, sha)
     record = with_checked("ci", path, _read(path))
+    from .repo_checks import satisfied
+
+    line = satisfied(pack, repo) if pack is not None else ""
+    if line:  # declared to run no PR checks: satisfied with the pack's reason, whatever the watch has read so far
+        record = {"runs": [], "cards": {}, "branch": "", **record, "state": "none", "summary": line, "declared": line}
     if not record:
         return {}
     statuses = {}
@@ -439,7 +471,18 @@ def state_for(ticket: str, repo: str, sha: str, pack=None) -> dict:
     return {
         **{
             key: record.get(key)
-            for key in ("state", "summary", "sha", "branch", "last_check", "runs", "cards", "dismissed", "repo")
+            for key in (
+                "state",
+                "summary",
+                "sha",
+                "branch",
+                "last_check",
+                "runs",
+                "cards",
+                "dismissed",
+                "repo",
+                "declared",
+            )
         },
         "sha": sha[:12],
         "handled": handled,

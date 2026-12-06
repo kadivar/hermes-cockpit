@@ -2,27 +2,38 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Weekly dependency updates, one pull request per ecosystem for the minor and patch releases (a major release comes
-# alone, since it is the one that needs reading). Security updates come as they are published, whatever the schedule.
+# alone, since it is the one that needs reading), proposed against rc. A version is proposed once it has been out for a
+# week: a release that is withdrawn or found bad is usually so within days. Security updates come as they are
+# published, whatever the schedule and the cooldown, and against the default branch.
 version: 2
 updates:
   - package-ecosystem: pip
+    target-branch: rc
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       python-minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: npm
+    target-branch: rc
     directory: /desktop
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       desktop-minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
+    target-branch: rc
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions-minor-and-patch:
         update-types: [minor, patch]

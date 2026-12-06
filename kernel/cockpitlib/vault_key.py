@@ -21,6 +21,7 @@ import secrets
 import subprocess
 import time
 
+from . import key_seal
 from .errors import CockpitError
 
 TIMEOUT = 45  # seconds a decrypt may wait, a card's touch included
@@ -181,6 +182,8 @@ class VaultKey:
     def state(self) -> dict:
         """sealed, secret (none|disk|card), protected, cached, quiet (opens with nobody at the keyboard), needs."""
         fingerprint = self.fingerprint()
+        if key_seal.is_key(fingerprint):
+            return _key_state(fingerprint)
         state = {
             "sealed": bool(fingerprint),
             "fingerprint": fingerprint,
@@ -212,6 +215,8 @@ class VaultKey:
 
     def open(self, path: str, timeout: float = TIMEOUT) -> bytes:
         """Decrypt one file without ever prompting. A locked key raises VaultLocked."""
+        if key_seal.sealed_file(path):
+            return key_seal.read(path)
         result = self._gpg(["--status-fd", "2", "--pinentry-mode", "error", "--decrypt", path], b"", timeout)
         if result.returncode == 0:
             return result.stdout if isinstance(result.stdout, bytes) else _text(result.stdout).encode()
@@ -222,6 +227,8 @@ class VaultKey:
         from .vault import _encrypt, vault_dir
 
         path = os.path.join(vault_dir(), "probe.gpg")
+        if key_seal.is_key(self.fingerprint()):
+            raise VaultLocked("this vault opens with the agent credentials: unlock those", "locked")
         if not os.path.isfile(path):
             fingerprint = self.fingerprint()
             if not fingerprint:
@@ -260,6 +267,8 @@ class VaultKey:
         """Forget the cached passphrase (a disk key) or the card's verified PIN."""
         forget_state()
         state = self.state()
+        if state["secret"] == "key":
+            return "nothing to lock here: the vault opens with the agent credentials; lock those"
         if state["secret"] == "card":
             self._agent("SCD RESET")
             return "vault locked: the security key asks for its PIN again"
@@ -269,6 +278,20 @@ class VaultKey:
                 "vault locked" if state["protected"] else "vault key has no passphrase: it stays open on this machine"
             )
         return "nothing to lock: the private key is not on this machine"
+
+
+def _key_state(recipient: str) -> dict:
+    """The state of a vault sealed with the pack's key: it opens when the pack's command gives that key."""
+    from .agent_credentials import vault_key
+
+    state = {"sealed": True, "fingerprint": recipient, "secret": "key", "protected": False, "cached": False}
+    try:
+        right = key_seal.key_id(vault_key()) == recipient
+    except VaultLocked as exc:
+        return {**state, "quiet": False, "needs": exc.needs}
+    except CockpitError:
+        right = False
+    return {**state, "quiet": right, "needs": "" if right else "elsewhere"}
 
 
 def _text(value) -> str:

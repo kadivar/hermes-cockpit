@@ -32,10 +32,12 @@ jobs:
         with:
           # a pull request's run is its merge commit: one parent back is the base the security-surface step compares with
           fetch-depth: 2
+          # nothing after this step pushes or fetches: the token is not left in .git/config for the steps to read
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
       # the failure-video tests run the real recorder; without it they are skipped and their lines are not counted
@@ -60,6 +62,7 @@ jobs:
           # a contributor without the dev extra gets a skip and the line that installs it; here the step must run
           CHECK_LINT: required
           CHECK_TYPES: required
+          CHECK_WORKFLOWS: required
           # the names of the places this tool was first used in are a secret, never a file of the repository: the
           # token step writes them to a file of this run and hands it to the guard. A push to the default branch fails
           # without the secret; a pull request from a fork has no secrets and runs with the committed lists alone

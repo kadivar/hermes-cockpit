@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The Python dependency set a release installs, as a CycloneDX SBOM (JSON, the spec version npm writes for the
+desktop's): one component per package the run-time lock pins, named by its Package URL. It is read from the lock
+alone, so describing what a release ships installs nothing.
+
+  scripts/sbom <lock> <output>
+
+The same lock, the same version and the same SOURCE_DATE_EPOCH write the same file, byte for byte. A lock that pins
+nothing is refused: an empty SBOM would say the release has no dependencies.
+
+Standard library only, on the Python the project requires (3.11 or newer): a release runner's own python3 runs it.
+"""
+
+import datetime
+import hashlib
+import json
+import os
+import re
+import sys
+import uuid
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SPEC = "1.5"
+# `name==version`, then an optional environment marker or the line continuation that opens its hashes
+PIN = re.compile(r"^(?P<name>[A-Za-z0-9][A-Za-z0-9._-]*)==(?P<version>[^\s;\\]+)")
+
+
+def pins(text: str) -> list:
+    """(name, version) for each package the lock pins, in the lock's order, each once: two spellings of one name are
+    one package (the index reads them alike), and its Package URL is the component's unique reference."""
+    found, seen = [], set()
+    for line in text.splitlines():
+        match = PIN.match(line)
+        if match and purl(match["name"], match["version"]) not in seen:
+            seen.add(purl(match["name"], match["version"]))
+            found.append((match["name"], match["version"]))
+    return found
+
+
+def purl(name: str, version: str) -> str:
+    """The Package URL of a package of the Python package index: the name in lower case, `_` written as `-`."""
+    return f"pkg:pypi/{name.lower().replace('_', '-')}@{version}"
+
+
+def project(root: str = ROOT) -> tuple:
+    """(name, version) of this project: the name pyproject.toml gives it, the version plugin.yaml states."""
+    with open(os.path.join(root, "pyproject.toml"), encoding="utf-8") as handle:
+        name = re.search(r'(?m)^name\s*=\s*"([^"]+)"', handle.read())
+    with open(os.path.join(root, "plugin.yaml"), encoding="utf-8") as handle:
+        version = re.search(r"(?m)^version:\s*(\S+)\s*$", handle.read())
+    if not name or not version:
+        raise SystemExit("sbom: pyproject.toml has no name or plugin.yaml no version")
+    return name.group(1), version.group(1)
+
+
+def moment() -> str:
+    """When the SBOM was written: SOURCE_DATE_EPOCH where the build sets it, so a rebuild writes the same file."""
+    epoch = os.environ.get("SOURCE_DATE_EPOCH", "")
+    when = datetime.datetime.fromtimestamp(int(epoch), datetime.UTC) if epoch.isdigit() else None
+    when = when or datetime.datetime.now(datetime.UTC)
+    return when.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def document(lock_text: str, name: str, version: str, at: str) -> dict:
+    """The SBOM: its serial number follows from what it describes, so the same input is the same document."""
+    digest = hashlib.sha256(f"{name}@{version}\n{lock_text}".encode()).hexdigest()
+    components = [
+        {"type": "library", "bom-ref": purl(*pin), "name": pin[0], "version": pin[1], "purl": purl(*pin)}
+        for pin in pins(lock_text)
+    ]
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": SPEC,
+        "serialNumber": f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, digest)}",
+        "version": 1,
+        "metadata": {
+            "timestamp": at,
+            "tools": {"components": [{"type": "application", "name": "scripts/sbom"}]},
+            "component": {"type": "application", "bom-ref": f"{name}@{version}", "name": name, "version": version},
+        },
+        "components": components,
+    }
+
+
+def main(argv: list) -> int:
+    if len(argv) != 2:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    lock, output = argv
+    try:
+        with open(lock, encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError as error:
+        print(f"sbom: {lock}: {error.strerror}", file=sys.stderr)
+        return 2
+    if not pins(text):
+        print(f"sbom: {lock} pins no package: refusing to write an SBOM that lists none", file=sys.stderr)
+        return 1
+    name, version = project()
+    os.makedirs(os.path.dirname(os.path.abspath(output)), exist_ok=True)
+    with open(output, "w", encoding="utf-8") as handle:
+        json.dump(document(text, name, version, moment()), handle, indent=2)
+        handle.write("\n")
+    print(f"sbom: {len(pins(text))} packages of {lock} written to {output}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

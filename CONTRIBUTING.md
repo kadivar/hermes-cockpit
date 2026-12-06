@@ -30,20 +30,38 @@ Most wishes stop at 1 or 3. That is what keeps one organisation's needs from bre
 
 ```sh
 uv venv .venv && uv pip install --python .venv/bin/python -e '.[test]'    # once
-uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock    # once: the linter, the type checker
+uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock    # once: the linter, the type checker, the workflow scanner
 scripts/check
 ```
 
 It runs everything CI runs, cheapest first, and ends with `CHECK pass` or `CHECK fail · <ids>`. CI runs the same
 command. `scripts/check --quick` runs the fast steps while you work. The whole suite is heavy on a laptop.
 
-Among its steps are the linter and the formatter (`ruff`), the type checker (`mypy`) and two ratchets: a file may not
-gain a type error, and a function may not grow past 15 decisions or 80 lines. Without the two tools those steps are
-skipped with the line that installs them; CI requires them. `ruff format .` writes the layout the check asks for.
+Among its steps are the linter and the formatter (`ruff`), the type checker (`mypy`), the workflow scanner (`zizmor`)
+and two ratchets: a file may not gain a type error, and a function may not grow past 15 decisions or 80 lines. Without
+the three tools those steps are skipped with the line that installs them; CI requires them. `ruff format .` writes the layout the check asks for.
 [docs/contributing/architecture.md](docs/contributing/architecture.md) ("Lint, types and the ratchets") has the rest.
 
 After you open the pull request, a comment appears with the result of every check; your coding assistant can read
 it and push a correction.
+
+## Hooks (optional, once)
+
+```sh
+scripts/git-rules install
+```
+
+turns on the hooks in `.githooks/`. They say early what CI would say later: a commit subject is one present-tense
+sentence about behaviour (a capital, a full stop, at most 72 characters, no `type:` prefix, no ticket key, no
+pull-request number); a branch name is lowercase words joined by hyphens; no commit or push goes straight to `master`;
+staged Python is formatted and linted; a new source file has its header; generated files are current; and a push is
+read once more, commit by commit. A hook that cannot run refuses, and there is no switch that skips one: CI is the
+authority either way.
+
+Two settings are yours, and neither is ever committed. `scripts/git-rules install --private-list FILE` names a file
+of words (one per line) that must not appear in a message, a branch name or an author's address, such as the names of
+the places you use the project in. `--require-push-grant` makes a push wait for `scripts/git-rules approve`, which
+shows what would go out and asks you to type the branch name once.
 
 ## What a pull request needs
 

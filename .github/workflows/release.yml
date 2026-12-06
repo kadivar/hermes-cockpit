@@ -58,9 +58,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+          # a release is built from what the lock names, never from a cache another run could have written
+          package-manager-cache: false
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install --require-hashes -r requirements-test.lock && pip install --no-deps -e .
       - run: scripts/check --json
@@ -74,9 +76,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
+          package-manager-cache: false
       - name: The source archive and the release notes
         env:
           TAG: ${{ github.ref_name }}
@@ -91,15 +94,10 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts
           npm sbom --sbom-format cyclonedx > ../release/sbom-desktop.cdx.json
-      # what an installation of this tag has, as plain `name==version` lines: the locked run-time set the SBOM describes
-      - name: The Python dependency set
-        run: grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*==' requirements.lock | sed -E 's/[ ;\\].*$//' > python-requirements.txt
+      # what an installation of this tag has: the locked run-time set, written by the repository's own script from
+      # the lock alone (standard library only), so the release installs nothing to describe what it ships
       - name: The Python dependency set as an SBOM
-        uses: CycloneDX/gh-python-generate-sbom@39fe80937489538e12de5a7b427e078649ec44bb # v2.0.0
-        with:
-          input: ./python-requirements.txt
-          output: ./release/sbom-python.cdx.json
-          format: json
+        run: python3 scripts/sbom requirements.lock release/sbom-python.cdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
@@ -119,7 +117,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
-      - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/*
       - name: The release, with the changelog's section as its notes

@@ -33,6 +33,7 @@ script for five of these contracts (`bin/notify`, `bin/tracker`, `bin/verify`, `
 | [Verify commands](verify-commands.md) | a lint or check run on exactly the commits about to be pushed | `outbox.py` |
 | [Slot runtime](slot-runtime.md) | an isolated dev stack per ticket | `slots.py` |
 | [Helpers](helpers.md) | the dev stack, tunnels and services started from one place | `helpers.py` |
+| [Agent credentials](agent-credentials.md) | a token and a vault key of the agents' own, with one Unlock row while locked | `agent_credentials.py` |
 | [Notifications](notifications.md) | a message in your channel when something waits for you | `notify.py` |
 | [Asks](asks.md) | your own approval button in the Inbox | `asks.py` |
 | [Perf and export](perf-and-export.md) | a scheduled sync or archive of the records | `ops.py` |
@@ -52,6 +53,7 @@ script for five of these contracts (`bin/notify`, `bin/tracker`, `bin/verify`, `
 | [Kickoff preflight and lanes](kickoff-preflight-and-lanes.md) | a mode started on another seat, or with other checks | `registry.py` |
 | [Plugin card kinds and kickoff modes](plugin-card-kinds.md) | a plugin's own cards and modes | `registry.py`, `api.py` |
 | [Egress rules](egress-rules.md) | your production hosts and paths refused to every lane | `egress.py` |
+| [Repos without PR checks](repos-without-pr-checks.md) | a repo with no CI on pull requests counted as satisfied, with the reason shown | `repo_checks.py` |
 | [Personal values](personal-values.md) | one pack shared unchanged, with each person's home folder, login and addresses in a file of their own | `pack_local.py` |
 
 ## The shared exit-code convention

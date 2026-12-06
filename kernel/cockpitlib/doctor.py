@@ -5,6 +5,7 @@
 import os
 import re
 
+from .agent_credentials import LOCKED_EXIT, forge_argv, status_code, unusable
 from .egress import check
 from .lanes import seats_from
 from .pack import extra_plugins_for, plugin_root, seat_skills_for
@@ -577,8 +578,9 @@ CHECKS = {
         W, "install that plugin (extra_plugins in {pack}/pack.yaml), or drop its block under plugins"
     ),
     "vault.locked": _c(E, "cockpit vault index", security=True),
-    "vault.key-unsealed": _c(E, "cockpit vault init --key <fingerprint>", security=True),
-    "vault.key-unsealed-empty": _c(W, "cockpit vault init --key <fingerprint>"),
+    # no --key: a vault sealed with the pack's key refuses one, and a public-key vault with several keys is asked for it
+    "vault.key-unsealed": _c(E, "cockpit vault init", security=True),
+    "vault.key-unsealed-empty": _c(W, "cockpit vault init"),
     "resume.hook-missing": _c(E, SETUP),
     "resume.hook-unregistered": _c(E, SETUP),
     "seat.drift": _c(E, "cockpit setup --rerender", security=True),
@@ -603,6 +605,10 @@ CHECKS = {
         born=True,
     ),
     "forge.cli-login": _c(W, "gh auth login", born=True),
+    "credentials.locked": _c(
+        W, "press Unlock on its Inbox row, or run the pack's agent_credentials.unlock command", born=True
+    ),
+    "credentials.unusable": _c(W, "correct agent_credentials in {pack}/pack.yaml, or install what it needs", born=True),
     "notify.unknown-event": _c(
         W,
         "rename that key under notify in {pack}/pack.yaml to an event the kernel sends ({events}, or ci_<state>)",
@@ -708,20 +714,28 @@ def _video_problems() -> list:
     return missing
 
 
-def _forge_problems(online: bool) -> list:
-    """[(check, message)] about the forge's command line: it is on PATH and, with online, it is signed in. The sign-in
-    question is answered by the forge over the network, so it is asked only when the human asks for network probes."""
+def _forge_problems(online: bool, pack=None) -> list:
+    """[(check, message)] about the forge's command line and the pack's agent credentials: they are not locked, `gh` is
+    on PATH and, with online, it is signed in, through agent_credentials.forge_command when the pack names one. The
+    sign-in question is answered by the forge over the network, so it is asked only when the human asks for network
+    probes."""
     import shutil
     import subprocess
 
+    code, held = status_code(pack or {}), []
+    if code == LOCKED_EXIT:
+        held = [("credentials.locked", "the agent credentials are locked (secrets_locked)")]
+    elif code:
+        held = [("credentials.locked", "agent_credentials.status answered neither 0 (usable) nor 3 (locked)")]
+    held += [("credentials.unusable", line) for line in unusable(pack or {})]
     program = shutil.which("gh")
     if not program:
-        return [("forge.cli-missing", "gh is not on PATH")]
+        return [*held, ("forge.cli-missing", "gh is not on PATH")]
     if not online:
-        return []
+        return held
     try:
         done = subprocess.run(
-            [program, "auth", "status"],
+            forge_argv([program, "auth", "status"], pack or {}),
             capture_output=True,
             text=True,
             timeout=LOGIN_TIMEOUT,
@@ -729,10 +743,10 @@ def _forge_problems(online: bool) -> list:
             stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired:
-        return [("forge.cli-login", f"gh auth status did not answer within {LOGIN_TIMEOUT} s")]
+        return [*held, ("forge.cli-login", f"gh auth status did not answer within {LOGIN_TIMEOUT} s")]
     except OSError as exc:
-        return [("forge.cli-login", f"gh auth status could not run: {exc}")]
-    return [] if done.returncode == 0 else [("forge.cli-login", "gh is not signed in to the forge")]
+        return [*held, ("forge.cli-login", f"gh auth status could not run: {exc}")]
+    return held if done.returncode == 0 else [*held, ("forge.cli-login", "gh is not signed in to the forge")]
 
 
 def _notify_problems(pack) -> list:
@@ -743,11 +757,68 @@ def _notify_problems(pack) -> list:
 
 
 def _tracker_env_problems(pack) -> list:
-    """A REST tracker reads its email and token from two named environment variables: the ones that are not set."""
+    """A REST tracker reads its email and token from two named environment variables: the ones that are not set.
+
+    Cockpit's backend runs inside Hermes, which takes its environment from ~/.hermes/.env and from its secrets command
+    (config.yaml `secrets.command`, e.g. a credential holder): a name either one gives is set, though doctor's own shell
+    lacks it. A locked secrets command answers nothing; credentials.locked already says so, so no name is blamed."""
     tracker = pack.get("tracker") or {}
     if not isinstance(tracker, dict) or tracker.get("kind") != "jira":
         return []
-    return [str(name) for name in tracker.get("auth_env") or [] if not os.environ.get(str(name))]
+    missing = [str(name) for name in tracker.get("auth_env") or [] if not os.environ.get(str(name))]
+    if not missing:
+        return []
+    given = _hermes_env_names()
+    if given is None:
+        return []
+    return [name for name in missing if name not in given]
+
+
+def _env_lines_names(text: str) -> set:
+    """The names of NAME=value lines that carry a value (comments and blank values are not a name being set)."""
+    names = set()
+    for line in text.splitlines():
+        line = line.strip()
+        if line.startswith("export "):
+            line = line[len("export ") :].strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        if value.strip().strip("'\""):
+            names.add(name.strip())
+    return names
+
+
+def _hermes_env_names():
+    """The names Hermes gives its processes: ~/.hermes/.env, then its secrets command's NAME=value lines (read in
+    memory; only the names are kept). None while the secrets command answers locked (exit 3) or not at all."""
+    import shlex
+    import subprocess
+
+    from .setup import _config_data
+
+    home = hermes_home()
+    path = os.path.join(home, ".env")
+    names = _env_lines_names(open(path, encoding="utf-8").read()) if os.path.isfile(path) else set()
+    secrets = (_config_data(home).get("secrets") or {}).get("command") or {}
+    if not isinstance(secrets, dict) or not secrets.get("enabled") or not secrets.get("command"):
+        return names
+    try:
+        done = subprocess.run(
+            shlex.split(str(secrets["command"])),
+            capture_output=True,
+            text=True,
+            timeout=20,
+            env=dict(os.environ, HERMES_HOME=home),
+            stdin=subprocess.DEVNULL,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    if done.returncode != 0:
+        return None
+    names |= _env_lines_names(done.stdout)
+    return names
 
 
 def _repo_path_problems(pack) -> list:
@@ -964,7 +1035,7 @@ def _collect(pack, online: bool) -> tuple:
         add("coding.command-missing", line)
     for name in _video_problems():
         add("tools.video", f"{name} not found: a failure video cannot be encoded or checked", name)
-    for check_id, line in _forge_problems(online):
+    for check_id, line in _forge_problems(online, pack):
         add(check_id, line, "gh")
     from .notify import EVENTS
 
