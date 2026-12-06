@@ -173,9 +173,10 @@ was not verified.
 ## Mode: check
 
 1. Run `scripts/check` (or `scripts/check --quick` while you are still editing). It runs, cheapest first: `env`,
-   `generated`, `tokens`, `lint`, `typecheck`, `structure`, `security-surface`, `tests`, `coverage`, `dashboard`,
-   `desktop`. `lint` (`ruff`) and `typecheck` (`mypy`) are skipped with a note when the tool is not installed
-   (`requirements-dev.lock` installs both); CI requires them, so install them before you report a pass.
+   `generated`, `tokens`, `lint`, `typecheck`, `workflows`, `structure`, `security-surface`, `tests`, `coverage`,
+   `dashboard`, `desktop`. `lint` (`ruff`), `typecheck` (`mypy`) and `workflows` (`zizmor`) are skipped with a note
+   when the tool is not installed (`requirements-dev.lock` installs all three); CI requires them, so install them
+   before you report a pass.
 2. Read the **last line**: `CHECK pass` or `CHECK fail · <ids>`. Nothing else is the verdict.
 3. For each failed id, read its failures (add `--json` and read `check-result.json`: each has `test`, `file`, `line`,
    `message` and a `rerun` command). Fix the cause, then run that `rerun` command.

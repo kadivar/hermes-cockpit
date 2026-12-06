@@ -31,6 +31,7 @@ IDS = (
     "tokens",
     "lint",
     "typecheck",
+    "workflows",
     "structure",
     "security-surface",
     "tests",
@@ -569,6 +570,40 @@ def step_lint(options) -> list:
     return [check("lint", "pass", "no rule finding, and every file is in the formatter's layout")]
 
 
+# `::<level> file=<path>,line=<n>,title=<audit>::<what>`: the scanner's annotation format, one finding a line
+FINDING = re.compile(
+    r"^::\w+ file=(?P<file>[^,]*),line=(?P<line>\d+)(?:,[^:]*?)?,title=(?P<audit>[^:]+)::(?P<what>.*)$"
+)
+
+
+def zizmor() -> str:
+    """The workflow scanner of the `dev` extra: beside the checkout's interpreter, else on the PATH, where an install
+    into the runner's Python puts it. '' when it is not installed."""
+    local = os.path.join(".venv", "bin", "zizmor")  # every command here runs from the repository root
+    if os.access(os.path.join(ROOT, local), os.X_OK):
+        return local
+    return shutil.which("zizmor") or ""
+
+
+def step_workflows(options) -> list:
+    """The workflows and the updater's configuration, read for the known ways automation leaks a token or runs what it
+    should not (an unpinned action, a persisted credential, a poisonable cache, a trigger that runs a fork's code).
+    Offline: it reads the files, never the network. Without the tool the step is skipped; CI requires it. A finding
+    the design answers is suppressed on its own line in the workflow, with the reason beside it."""
+    scanner = zizmor()
+    if not scanner:
+        return without("workflows", "zizmor", options.require_workflows, "CHECK_WORKFLOWS")
+    code, output = run([scanner, "--offline", "--no-progress", "--format", "github", "."])
+    if code == 0:
+        return [check("workflows", "pass", "no finding in the workflows or the updater's configuration")]
+    found = [FINDING.match(line.strip()) for line in output.splitlines()]
+    problems = [failure(m["audit"], m["file"], int(m["line"]), m["what"]) for m in found if m]
+    if not problems:
+        last = (output.strip().splitlines() or ["the scanner stopped without a finding"])[-1]
+        problems.append(failure("zizmor", ".github/workflows", None, last))
+    return [check("workflows", "fail", f"{len(problems)} findings", problems)]
+
+
 def step_typecheck(options) -> list:
     """The type checker's errors against their baseline (scripts/baselines --check types): a file may have as many as
     tests/contract/type-errors.json counts for it and no more. Without the tool the step is skipped; CI requires it."""
@@ -695,6 +730,7 @@ STEPS = {
     "tokens": step_tokens,
     "lint": step_lint,
     "typecheck": step_typecheck,
+    "workflows": step_workflows,
     "structure": step_structure,
     "security-surface": step_surface,
     "tests": step_tests,
@@ -711,8 +747,8 @@ def parser() -> argparse.ArgumentParser:
         "script, never for a result you report. CHECK_BASE is --base; CHECK_COVERAGE=0 is --no-coverage. "
         "COCKPIT_EXTRA_TOKENS names a local file of private names the token guard also refuses; in CI their text "
         "comes as EXTRA_TOKENS, and CHECK_EXTRA_TOKENS=required fails the tokens step when it is empty. "
-        "lint and typecheck are skipped where their tool is not installed; CHECK_LINT=required and "
-        "CHECK_TYPES=required fail them instead.",
+        "lint, typecheck and workflows are skipped where their tool is not installed; CHECK_LINT=required, "
+        "CHECK_TYPES=required and CHECK_WORKFLOWS=required fail them instead.",
     )
     made.add_argument(
         "--only", default="", metavar="ID[,ID…]", help="run these ids only; coverage brings tests with it"
@@ -746,6 +782,7 @@ def required(options) -> None:
     options.require_extra = os.environ.get("CHECK_EXTRA_TOKENS", "") == "required"
     options.require_lint = os.environ.get("CHECK_LINT", "") == "required"
     options.require_types = os.environ.get("CHECK_TYPES", "") == "required"
+    options.require_workflows = os.environ.get("CHECK_WORKFLOWS", "") == "required"
 
 
 def main(argv=None) -> int:
