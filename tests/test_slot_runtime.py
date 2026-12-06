@@ -791,7 +791,14 @@ def test_a_slot_comes_up_detached_under_one_lock_for_one_ticket_and_stays_while_
         if ready_answer(1) != "still warming":
             break
         time.sleep(0.05)
-    assert ready_answer(1) == "ready" and not lock_busy(1)
+    assert ready_answer(1) == "ready"
+    # the bring-up publishes ready first and releases its lock the next instant (mark_ready): wait for that, as for
+    # ready, and never ask for both at once
+    for _ in range(100):
+        if not lock_busy(1):
+            break
+        time.sleep(0.05)
+    assert not lock_busy(1)
     assert own["up"].split()[0] in open(env["root"] / own["log"], encoding="utf-8").read()
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "1")
 
