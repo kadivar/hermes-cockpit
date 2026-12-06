@@ -100,12 +100,36 @@ def test_a_release_starts_from_a_pushed_version_tag_and_nothing_else():
     assert "git verify-tag" in text and "scripts/check --json" in text and "scripts/bump --notes" in text
     assert (
         "npm sbom --sbom-format cyclonedx" in text
-        and "gh-python-generate-sbom@" in text
+        and "run: python3 scripts/sbom requirements.lock release/sbom-python.cdx.json" in text
         and "attest-build-provenance@" in text
     )
     # the job that can write runs no step of the repository's own: it never checks the code out
     assert not [step for step in jobs["publish"]["steps"] if "checkout" in str(step.get("uses", ""))]
     assert "run: gh release create" in text and "--notes-file release-notes.md" in text
+
+
+def _steps(name: str) -> list:
+    return [step for job in _data(name)["jobs"].values() for step in job.get("steps") or []]
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_no_checkout_leaves_its_token_behind_for_the_steps_after_it(name):
+    for step in _steps(name):
+        if str(step.get("uses", "")).startswith("actions/checkout@"):
+            assert (step.get("with") or {}).get("persist-credentials") is False, name
+
+
+def test_a_release_builds_from_its_locks_and_never_from_a_cache():
+    nodes = [step for step in _steps("release.yml") if str(step.get("uses", "")).startswith("actions/setup-node@")]
+    assert nodes and all((step.get("with") or {}).get("package-manager-cache") is False for step in nodes)
+
+
+def test_the_jobs_that_build_a_release_run_no_third_party_action():
+    """What a release is made of is written by GitHub's own actions and the repository's own scripts: a third-party
+    action there could change what is shipped. Only the publish job attests, with GitHub's own action."""
+    jobs = _data("release.yml")["jobs"]
+    used = [str(step.get("uses")) for name in ("verify", "build") for step in jobs[name]["steps"] if step.get("uses")]
+    assert used and all(action.startswith("actions/") for action in used), used
 
 
 def test_the_analysis_workflows_run_on_the_release_channel_on_a_schedule_and_codeql_on_pull_requests():
@@ -119,13 +143,14 @@ def test_the_analysis_workflows_run_on_the_release_channel_on_a_schedule_and_cod
     assert step["with"]["publish_results"] is True
 
 
-def test_the_updater_covers_python_the_desktop_and_the_actions_weekly_and_grouped():
+def test_the_updater_covers_python_the_desktop_and_the_actions_weekly_grouped_and_a_week_after_a_release():
     data = yaml.safe_load(open(os.path.join(ROOT, ".github", "dependabot.yml"), encoding="utf-8"))
     assert data["version"] == 2
     found = {(entry["package-ecosystem"], entry["directory"]): entry for entry in data["updates"]}
     assert sorted(found) == [("github-actions", "/"), ("npm", "/desktop"), ("pip", "/")]
     for entry in found.values():
         assert entry["schedule"] == {"interval": "weekly"}
+        assert entry["cooldown"] == {"default-days": 7}
         assert [group["update-types"] for group in entry["groups"].values()] == [["minor", "patch"]]
     assert os.path.isfile(os.path.join(ROOT, "desktop", "package-lock.json"))
 

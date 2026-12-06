@@ -8,6 +8,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -77,6 +78,7 @@ def test_with_no_selection_every_step_runs_cheapest_first():
         "tokens",
         "lint",
         "typecheck",
+        "workflows",
         "structure",
         "security-surface",
         "tests",
@@ -93,6 +95,7 @@ def test_quick_is_everything_before_the_suite():
         "tokens",
         "lint",
         "typecheck",
+        "workflows",
         "structure",
         "security-surface",
     ]
@@ -487,7 +490,7 @@ def test_an_unknown_id_exits_two_and_names_the_ids(tmp_path):
     done = _check(_tree(tmp_path), "--only", "nope")
     assert (
         done.returncode == 2
-        and "env, generated, tokens, lint, typecheck, structure, security-surface, tests, coverage, dashboard, desktop"
+        and "env, generated, tokens, lint, typecheck, workflows, structure, security-surface, tests, coverage, dashboard, desktop"
         in done.stderr
     )
     assert "CHECK" not in done.stdout
@@ -577,6 +580,78 @@ def test_ci_requires_the_lint_step_and_installs_its_tools_from_their_lock():
     ci = open(os.path.join(ROOT, ".github", "workflows", "ci.yml"), encoding="utf-8").read()
     assert "CHECK_LINT: required" in ci and "pip install --require-hashes -r requirements-dev.lock" in ci
     assert "CHECK_TYPES: required" in ci
+    assert "CHECK_WORKFLOWS: required" in ci
+
+
+def test_the_pull_request_comment_knows_every_id_this_script_writes():
+    """The responder drops a result row whose id it does not list: a step it does not know would fail unseen."""
+    respond = open(os.path.join(ROOT, ".github", "workflows", "respond.yml"), encoding="utf-8").read()
+    listed = re.search(r"const IDS = \[([^\]]*)\]", respond)
+    assert listed and re.findall(r"'([^']+)'", listed.group(1)) == list(check.IDS)
+
+
+# ---------- the workflows step ----------
+
+# what the scanner prints for its findings, as it printed them for this repository's own workflows
+FINDINGS = """::warning file=.github/workflows/ci.yml,line=31,title=artipacked::ci.yml:31: credential persistence through GitHub Actions artifacts: does not set persist-credentials: false
+::error file=.github/workflows/release.yml,line=61,title=cache-poisoning::release.yml:61: runtime artifacts potentially vulnerable to a cache poisoning attack: omitting `package-manager-cache` enables caching
+"""
+
+
+def _scanner(tree, body: str):
+    path = tree / ".venv" / "bin" / "zizmor"
+    path.write_text("#!/usr/bin/env bash\n" + body + "\n", encoding="utf-8")
+    path.chmod(0o755)
+    return tree
+
+
+def _no_scanner_on_the_path() -> str:
+    """The PATH of this run without a folder that holds the scanner, so a machine that has it still sees none."""
+    return os.pathsep.join(
+        folder
+        for folder in os.environ.get("PATH", "").split(os.pathsep)
+        if not os.path.exists(os.path.join(folder, "zizmor"))
+    )
+
+
+def test_workflows_without_its_tool_is_skipped_and_fails_where_the_run_requires_it(tmp_path):
+    tree = _tree(tmp_path)
+    done = _check(tree, "--only", "workflows", PATH=_no_scanner_on_the_path())
+    assert done.returncode == 0 and "-- workflows: skip · zizmor is not installed: uv pip install" in done.stdout
+    required = _check(tree, "--only", "workflows", "--json", PATH=_no_scanner_on_the_path(), CHECK_WORKFLOWS="required")
+    assert required.returncode == 1 and required.stdout.strip().splitlines()[-1] == "CHECK fail · workflows"
+    row = json.loads((tree / "check-result.json").read_text(encoding="utf-8"))["checks"][0]
+    assert row["summary"] == "zizmor is not installed and CHECK_WORKFLOWS=required"
+    assert row["failures"][0]["file"] == "requirements-dev.lock"
+
+
+def test_workflows_passes_when_the_scanner_finds_nothing_and_reads_offline(tmp_path):
+    tree = _scanner(_tree(tmp_path), 'echo "No findings to report. Good job!"; exit 0')
+    done = _check(tree, "--only", "workflows", CHECK_WORKFLOWS="required")
+    assert done.returncode == 0
+    assert "-- workflows: pass · no finding in the workflows or the updater's configuration" in done.stdout
+    assert "$ .venv/bin/zizmor --offline --no-progress --format github ." in done.stdout
+
+
+def test_each_finding_fails_workflows_with_its_audit_its_file_and_its_line(tmp_path):
+    tree = _scanner(_tree(tmp_path), "cat <<'EOF'\n" + FINDINGS + "EOF\nexit 14")
+    done = _check(tree, "--only", "workflows", "--json")
+    assert done.returncode == 1 and "-- workflows: fail · 2 findings" in done.stdout
+    row = json.loads((tree / "check-result.json").read_text(encoding="utf-8"))["checks"][0]
+    assert [(item["test"], item["file"], item["line"]) for item in row["failures"]] == [
+        ("artipacked", ".github/workflows/ci.yml", 31),
+        ("cache-poisoning", ".github/workflows/release.yml", 61),
+    ]
+    assert row["failures"][0]["message"].endswith("does not set persist-credentials: false")
+
+
+def test_a_scanner_that_stops_without_a_finding_still_fails_workflows(tmp_path):
+    tree = _scanner(_tree(tmp_path), 'echo "error: no inputs collected"; exit 3')
+    done = _check(tree, "--only", "workflows", "--json")
+    row = json.loads((tree / "check-result.json").read_text(encoding="utf-8"))["checks"][0]
+    assert done.returncode == 1 and row["failures"] == [
+        {"test": "zizmor", "file": ".github/workflows", "line": None, "message": "error: no inputs collected"}
+    ]
 
 
 # ---------- the typecheck step ----------

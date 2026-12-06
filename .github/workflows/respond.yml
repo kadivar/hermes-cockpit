@@ -6,7 +6,7 @@ name: respond
 # checks out or runs the pull request's code. It reads the result files CI uploaded as data, takes nothing from them
 # unchecked, and decides the owner-review label from the forge's own list of changed files.
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] the trigger is the point: it never checks out or runs the run's code
     workflows: [ci]
     types: [completed]
 permissions: {}
@@ -35,7 +35,7 @@ jobs:
             const fs = require('fs')
             const path = require('path')
             const MARK = '<!-- cockpit-check v1 -->'
-            const IDS = ['env', 'generated', 'tokens', 'structure', 'security-surface', 'tests', 'coverage', 'dashboard', 'desktop']
+            const IDS = ['env', 'generated', 'tokens', 'lint', 'typecheck', 'workflows', 'structure', 'security-surface', 'tests', 'coverage', 'dashboard', 'desktop']
             const STATUS = ['pass', 'fail', 'skip']
             // what only the owner may loosen, and what produces the result this comment reports
             const OWNER_ONLY = ['kernel/cockpitlib/egress.py', 'kernel/cockpitlib/fence.py', 'kernel/cockpitlib/fence_markers.txt',

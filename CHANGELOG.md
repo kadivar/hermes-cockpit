@@ -120,6 +120,11 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Changed
 
+- **The release's Python SBOM is written by `scripts/sbom`**, from `requirements.lock` alone, instead of a third-party
+  action that installed its generator at release time without pinning it. The document is CycloneDX 1.5 JSON, like
+  the desktop's, and the same lock writes the same file. `scripts/check` gains a `workflows` step that reads the
+  workflows and the updater's configuration for leaked tokens, poisonable caches and unsafe triggers (`zizmor`,
+  offline; required in CI). See `docs/proposals/workflow-scanner-and-own-sbom.md`.
 - **The tracker intent types are `tracker-comment`, `tracker-create` and `tracker-transition`**, in the command line,
   an intent's id and file name, and every pack key that names an intent type. `skills.yaml` refuses a key under
   `intent` that is no intent type.

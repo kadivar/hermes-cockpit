@@ -22,9 +22,7 @@ MODES = ("triage", "report", "fix", "feature", "check", "pr")
 
 # Paths a document may cite before they are in the tree. Each entry is a debt: remove it as soon as the path exists, so
 # a citation of it is checked like every other. A folder covers what is under it.
-MAY_NOT_EXIST_YET = (
-    "docs/proposals/",  # the first proposal of a kernel change creates it (the skill's ladder, rung 4)
-)
+MAY_NOT_EXIST_YET: tuple = ()
 # Written by scripts/check on request and never committed.
 NOT_IN_THE_TREE = ("check-result.json",)
 ROOT_FILE = re.compile(r"^(?:[A-Z][A-Z_]*\.md|pyproject\.toml|plugin\.yaml|check-result\.json)$")
@@ -59,8 +57,8 @@ def _concrete(path: str) -> str:
     return path if not cut else path[: cut.start()].rsplit("/", 1)[0] + "/"
 
 
-def _allowed_missing(path: str) -> bool:
-    return any(path == entry or (entry.endswith("/") and (path + "/").startswith(entry)) for entry in MAY_NOT_EXIST_YET)
+def _allowed_missing(path: str, entries: tuple = MAY_NOT_EXIST_YET) -> bool:
+    return any(path == entry or (entry.endswith("/") and (path + "/").startswith(entry)) for entry in entries)
 
 
 def _sections(text: str) -> dict:
@@ -202,9 +200,9 @@ def test_the_path_reader_tells_a_citation_from_other_backticked_text():
         and _concrete("tests/contract/*.json") == "tests/contract/"
     )
     assert (
-        _allowed_missing("docs/proposals/")
-        and _allowed_missing("docs/proposals/a-wish.md")
-        and not _allowed_missing("docs/nope.md")
+        _allowed_missing("docs/later/", ("docs/later/",))
+        and _allowed_missing("docs/later/a-wish.md", ("docs/later/",))
+        and not _allowed_missing("docs/nope.md", ("docs/later/",))
     )
 
 

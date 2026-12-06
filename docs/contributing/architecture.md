@@ -155,13 +155,14 @@ a `PackError`. A failure names its seed and case. `FUZZ_CASES` and `FUZZ_SEED` i
 
 ## Lint, types and the ratchets
 
-`scripts/check` holds the code to four more things than its tests. Each is a step or a structure test, each fails on
+`scripts/check` holds the code to five more things than its tests. Each is a step or a structure test, each fails on
 the change that makes it worse, and none asks for a clean-up of what is already there.
 
 | What | Where it runs | Its settings and its baseline |
 |---|---|---|
 | The linter's rules and the formatter's layout (`ruff check`, `ruff format --check`) | the `lint` step | `[tool.ruff]` in `pyproject.toml`. A rule that is off has its reason on its line. |
 | The type checker (`mypy`), as a count of errors per file | the `typecheck` step | `[tool.mypy]` in `pyproject.toml`; `tests/contract/type-errors.json` |
+| The workflows and the updater's configuration, read for the known ways automation leaks a token or runs what it should not (`zizmor --offline`) | the `workflows` step | none: a finding the design answers is suppressed on its own line, with its reason (`# zizmor: ignore[<audit>] <reason>`) |
 | No function over 15 decisions or 80 lines | `tests/test_no_function_grows_past_the_ratchet.py` | `tests/contract/complexity.json` |
 | No line of a page's source past 400 characters | `tests/test_no_source_line_of_the_pages_runs_past_four_hundred_characters.py` | none |
 
@@ -181,10 +182,10 @@ the change that makes it worse, and none asks for a clean-up of what is already 
 - **Writing a baseline again.** `scripts/baselines` measures and writes both files; `scripts/baselines complexity` or
   `scripts/baselines types` writes one. `scripts/baselines --check` compares and exits 1 on what got worse. Write a
   baseline again only to record an improvement: a count that rose is a finding to fix, not a number to raise.
-- **The tools.** `ruff` and `mypy` are the `dev` extra of `pyproject.toml`, pinned, with a lock of their own
-  (`requirements-dev.lock`, written by `scripts/lock --dev`): they are run on the code and never shipped. Without
-  them the `lint` and `typecheck` steps are skipped and print the line that installs them; CI sets
-  `CHECK_LINT=required` and `CHECK_TYPES=required`.
+- **The tools.** `ruff`, `mypy` and `zizmor` are the `dev` extra of `pyproject.toml`, pinned, with a lock of their
+  own (`requirements-dev.lock`, written by `scripts/lock --dev`): they are run on the code and never shipped. Without
+  them the `lint`, `typecheck` and `workflows` steps are skipped and print the line that installs them; CI sets
+  `CHECK_LINT=required`, `CHECK_TYPES=required` and `CHECK_WORKFLOWS=required`.
 
 ## The token guard
 
@@ -262,10 +263,11 @@ the Desktop bundle (`AGPL-3.0-or-later AND MIT`, for the terminal widget it carr
 
 A release is a signed tag `v<version>` pushed to the repository; `.github/workflows/release.yml` does the rest. It
 verifies the tag's signature against the signers held in the repository variable `RELEASE_SIGNERS` (ssh allowed
-signers) or `RELEASE_GPG_KEYS`, runs `scripts/check`, writes the Python and npm dependency sets as CycloneDX SBOMs, and
-publishes a release whose notes are the changelog's section for that version (`scripts/bump --notes <version>`), with
-the source archive, the SBOMs and a signed build provenance for each file. Only its last job can write, and that job
-runs no code of the repository.
+signers) or `RELEASE_GPG_KEYS`, runs `scripts/check`, writes the Python and npm dependency sets as CycloneDX SBOMs (the
+Python one with `scripts/sbom`, from the lock alone, so the release installs nothing to describe itself), and publishes
+a release whose notes are the changelog's section for that version (`scripts/bump --notes <version>`), with the source
+archive, the SBOMs and a signed build provenance for each file. Only its last job can write, and that job runs no code
+of the repository.
 
 The other workflows: `ci.yml` (the one command, on every push and pull request), `respond.yml` (the comment on a pull
 request), `codeql.yml` (static analysis) and `scorecard.yml` (the OpenSSF Scorecard). Every action is pinned to a commit

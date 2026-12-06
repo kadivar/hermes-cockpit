@@ -30,16 +30,16 @@ Most wishes stop at 1 or 3. That is what keeps one organisation's needs from bre
 
 ```sh
 uv venv .venv && uv pip install --python .venv/bin/python -e '.[test]'    # once
-uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock    # once: the linter, the type checker
+uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock    # once: the linter, the type checker, the workflow scanner
 scripts/check
 ```
 
 It runs everything CI runs, cheapest first, and ends with `CHECK pass` or `CHECK fail · <ids>`. CI runs the same
 command. `scripts/check --quick` runs the fast steps while you work. The whole suite is heavy on a laptop.
 
-Among its steps are the linter and the formatter (`ruff`), the type checker (`mypy`) and two ratchets: a file may not
-gain a type error, and a function may not grow past 15 decisions or 80 lines. Without the two tools those steps are
-skipped with the line that installs them; CI requires them. `ruff format .` writes the layout the check asks for.
+Among its steps are the linter and the formatter (`ruff`), the type checker (`mypy`), the workflow scanner (`zizmor`)
+and two ratchets: a file may not gain a type error, and a function may not grow past 15 decisions or 80 lines. Without
+the three tools those steps are skipped with the line that installs them; CI requires them. `ruff format .` writes the layout the check asks for.
 [docs/contributing/architecture.md](docs/contributing/architecture.md) ("Lint, types and the ratchets") has the rest.
 
 After you open the pull request, a comment appears with the result of every check; your coding assistant can read

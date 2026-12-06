@@ -29,6 +29,7 @@ test = [
 dev = [
   "ruff==0.17.6",
   "mypy==2.4.1",
+  "zizmor==1.33.1",
 ]
 
 [tool.setuptools.packages.find]
@@ -100,6 +101,7 @@ extend-include = [
   "scripts/headers",
   "scripts/lock",
   "scripts/replay",
+  "scripts/sbom",
   "starter/bin/notify",
   "starter/bin/slot",
   "starter/bin/tracker",

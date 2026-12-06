@@ -10,8 +10,8 @@ Two kinds of dependency:
   copyright and licence text.
 - **Required at install time**: packages the installer fetches from a package index (`requirements.lock`,
   `requirements-test.lock`, `desktop/package-lock.json`). They are not copied here; the lists below name them.
-- **Tools that read the code**: the linter and the type checker (`requirements-dev.lock`). `scripts/check` and CI run
-  them; the project never imports them and a user of it never installs them.
+- **Tools that read the code**: the linter, the type checker and the workflow scanner (`requirements-dev.lock`).
+  `scripts/check` and CI run them; the project never imports them and a user of it never installs them.
 
 ## Licences a dependency may have
 
@@ -78,6 +78,7 @@ project.
 | `starlette` | BSD-3-Clause | run time |
 | `typing-extensions` | PSF-2.0 | run time |
 | `typing-inspection` | MIT | run time |
+| `zizmor` | MIT | tools only |
 
 ## Packages of the Desktop page
 

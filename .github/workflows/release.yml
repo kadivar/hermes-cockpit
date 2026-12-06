@@ -61,6 +61,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
+          # a release is built from what the lock names, never from a cache another run could have written
+          package-manager-cache: false
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: pip install --require-hashes -r requirements-test.lock && pip install --no-deps -e .
       - run: scripts/check --json
@@ -77,6 +79,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
+          package-manager-cache: false
       - name: The source archive and the release notes
         env:
           TAG: ${{ github.ref_name }}
@@ -91,15 +94,10 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts
           npm sbom --sbom-format cyclonedx > ../release/sbom-desktop.cdx.json
-      # what an installation of this tag has, as plain `name==version` lines: the locked run-time set the SBOM describes
-      - name: The Python dependency set
-        run: grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*==' requirements.lock | sed -E 's/[ ;\\].*$//' > python-requirements.txt
+      # what an installation of this tag has: the locked run-time set, written by the repository's own script from
+      # the lock alone (standard library only), so the release installs nothing to describe what it ships
       - name: The Python dependency set as an SBOM
-        uses: CycloneDX/gh-python-generate-sbom@39fe80937489538e12de5a7b427e078649ec44bb # v2.0.0
-        with:
-          input: ./python-requirements.txt
-          output: ./release/sbom-python.cdx.json
-          format: json
+        run: python3 scripts/sbom requirements.lock release/sbom-python.cdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release
