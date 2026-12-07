@@ -967,7 +967,7 @@ def test_a_tool_cannot_read_the_slot_secret(env, pack_file, monkeypatch):
     from cockpitlib.slots import state_dir
 
     assert policy(pack)["privileged_label"] != policy(other)["privileged_label"]
-    secret = f"secret-{policy(pack)['privileged_label']}"
+    secret = f"slot-value-of-{pack['name']}"  # a stand-in that differs per pack; no credential setting flows into it
     path = os.path.join(state_dir(1), "login.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, "w", encoding="utf-8").write(json.dumps({"secret": secret}))
