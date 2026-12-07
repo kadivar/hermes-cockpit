@@ -339,7 +339,7 @@ test('session card: an open manual session shows the slot apps as links and the 
   assert.equal(render(createElement(SessionCard, { ticket: 'TASK-1' })), '')
 })
 test('demo: a staging Test run shows its prepared record, your steps and the test account (password masked); a slot demo is unchanged', () => {
-  setFx({ demo: { env: 'staging', ticket: 'TASK-1', links: [{ label: 'QA TASK-1 run 001 · #11 · voiceover', url: 'https://staging.example.test/abc123' }],
+  setFx({ demo: { env: 'staging', remote: true, ticket: 'TASK-1', links: [{ label: 'QA TASK-1 run 001 · #11 · voiceover', url: 'https://staging.example.test/abc123' }],
     apps: [{ name: 'app', url: 'https://app.example.test', up: true }, { name: 'api', url: 'https://api.example.test', up: false }],
     steps: ['Open the order with VoiceOver on', 'Swipe to the total'], notes: 'Reply with what VoiceOver read', login: { username: 'qa+admin@acme.test', password: 's3cret' }, login_error: '' } })
   const html = render(createElement(DemoSection, { ticket: 'TASK-1' }))
@@ -347,11 +347,20 @@ test('demo: a staging Test run shows its prepared record, your steps and the tes
   assert.match(html, /●/); assert.match(html, /○/); assert.match(html, />app</); assert.match(html, />api</)
   assert.match(html, /<li>Open the order with VoiceOver on<\/li><li>Swipe to the total<\/li>/); assert.match(html, /qa\+admin@acme\.test/)
   assert.doesNotMatch(html, /s3cret/); assert.match(html, /••••••••••••/)                       // masked until "show"
-  setFx({ demo: { env: 'staging', links: [], steps: ['Open it'], login: null, login_error: 'no stored staging login for x@acme.test' } })
+  setFx({ demo: { env: 'staging', remote: true, links: [], steps: ['Open it'], login: null, login_error: 'no stored staging login for x@acme.test' } })
   const none = render(createElement(DemoSection, { ticket: 'TASK-1' })); assert.match(none, /no stored staging login for x@acme\.test/); assert.match(none, /no link recorded yet/)
-  setFx({ demo: { env: 'staging', links: [], steps: [], login: null, login_error: '' } })
+  setFx({ demo: { env: 'staging', remote: true, links: [], steps: [], login: null, login_error: '' } })
   const quiet = render(createElement(DemoSection, { ticket: 'TASK-1' })); assert.match(quiet, /Demo · staging/); assert.doesNotMatch(quiet, /your steps/)   // nothing for you to do: folded
   setFx({ demo: DEMO }); assert.match(render(createElement(DemoSection, { ticket: 'TASK-1' })), /Demo · slot 3/)
+})
+test('demo: a Test run on any environment without a slot shows the same record and login, named for that environment', () => {
+  setFx({ demo: { env: 'qa', remote: true, links: [], steps: ['Open it'], login: { username: 'qa+admin@acme.test', password: 's3cret' }, login_error: '' } })
+  const html = render(createElement(DemoSection, { ticket: 'TASK-1' }))
+  assert.match(html, /Demo · qa/); assert.match(html, /login on qa \(the test account\)/); assert.match(html, /A qa test account only/)
+  assert.doesNotMatch(html, /on staging|staging test account/); assert.doesNotMatch(html, /s3cret/)
+  // a record naming an environment the route does not call remote is no account demo: without a slot nothing shows
+  setFx({ demo: { env: 'qa', remote: false, links: [], steps: [], login: null } })
+  assert.doesNotMatch(render(createElement(DemoSection, { ticket: 'TASK-1' })), /Demo · qa/)
 })
 test('inbox: one row per PR — three held replies on api#44 are one row; another PR and a lone item stay their own', () => {
   const held = (n) => intent({ ticket: 'TASK-167', type: 'pr-comment', status: 'held', payload: { repo: 'api', number: 44 }, hold: { waits: 'human', reason: `reply ${n} waits for the push`, time: ago(30 + n) } })
@@ -1066,6 +1075,12 @@ test('board: a test card\'s pill is its environment only — local or stg — an
   setFx({ board: b }); const html = render(createElement(Board, {}))
   assert.ok(html.includes('class="cockpit-kb-flow" title="test on staging">stg<') && html.includes('title="test on the local slot">local<') && html.includes('title="flow: intake">intake<'), html.match(/cockpit-kb-flow[^<]*</g))
 })
+test('board: a test card that names its environment carries that name as its pill, whatever the environment is called', () => {
+  setFx(); const b = structuredClone(BASE.board); const c0 = b.cards.find((c) => c.id === 't_c101'); const extra = [{ ...c0, id: 't_c903', title: 'TASK-137: test', flow: 'test', environment: 'qa', status: c0.status }, { ...c0, id: 't_c904', title: 'TASK-137: test on staging', flow: 'test·staging', environment: 'preview', status: c0.status }]
+  b.cards.push(...extra); for (const k of Object.keys(b.by_status || {})) if (b.by_status[k].some((c) => c.id === 't_c101')) b.by_status[k].push(...extra)
+  setFx({ board: b }); const html = render(createElement(Board, {}))
+  assert.ok(html.includes('class="cockpit-kb-flow" title="test on qa">qa<') && html.includes('title="test on preview">preview<') && html.includes('title="flow: intake">intake<'), html.match(/cockpit-kb-flow[^<]*</g))
+})
 
 test('toolbar: five capacity pills in order — Dev · Test · Review · Bump · Question — the number that can start now; the Kick off form refuses at zero and says why', () => {
   setFx(); const html = render(createElement(OutboxPage, { initialView: 'inbox' }))
@@ -1292,6 +1307,19 @@ test('inbox: a card blocked on a privileged-login request is one row, the 🔑 o
   assert.match(pane, /TASK-124 · tester-1/); assert.match(pane, /The card t_00000003 is blocked on this request/)
   const bare = render(createElement(PrivilegedPanel, { row: p, onDone() {} }))
   assert.equal(buttons(bare, 'Answer the card instead').length, 0); assert.equal(buttons(bare, 'Approve this step').length, 1)
+  assert.ok(!('disabled' in buttons(pane, 'Approve this step')[0].attrs), 'a login to lend: Approve is on')
+})
+test('inbox: a privileged request for an environment with no login to lend names that environment, says why, and offers only Deny', () => {
+  const ask = 'PRIVILEGED LOGIN NEEDED · qa · refund the order as its owner · the test account is not in that organization'
+  const asked = card({ id: 't_00000004', ticket: 'TASK-126', assignee: 'tester-2', title: 'TASK-126: test', question: ask, block_reason: ask })
+  const why = 'no privileged login for qa in the vault: store it first'
+  const p = { name: 'privileged', ok: false, reason: ask, summary: 'refund the order as its owner', card: 't_00000004', environment: 'qa', unavailable: why, options: ['Deny'] }
+  const key = only(inbox([], { cards: [asked], privileged: [p] }))
+  assert.equal(key.action, 'no login for qa')
+  const pane = render(createElement(PrivilegedPanel, { row: p, card: asked, openCard() {}, onDone() {} }))
+  assert.match(pane, /Environment: qa/); assert.match(pane, /no privileged login for qa in the vault: store it first/)
+  assert.ok('disabled' in buttons(pane, 'Approve this step')[0].attrs, 'nothing to lend: Approve is off')
+  assert.ok(!('disabled' in buttons(pane, 'Deny')[0].attrs), 'Deny stays')
 })
 test('inbox: a triage card (asked twice) is answered like a blocked one, and a plugin\'s row names that plugin', () => {
   const c = { id: 't_9', title: 'TASK-77: analyst', status: 'triage', assignee: 'analyst-1', ticket: 'TASK-77', block_reason: 'which window should the plan use?', question: 'which window should the plan use?', created_at: 1792200000, blocked_at: 1 }
@@ -1591,7 +1619,7 @@ test('links: every view opens an address through the one checked helper, never t
 })
 
 test('links: a demo record whose link is not a web address renders, and its button opens nothing', () => {
-  setFx({ demo: { ticket: 'TASK-1', env: 'staging', account: 'x@acme.test', links: [{ label: 'the order', url: 'file:///etc/passwd' }, { label: 'the app', url: 'https://app.acme.test/s/1' }], steps: ['look'], apps: [] } })
+  setFx({ demo: { ticket: 'TASK-1', env: 'staging', remote: true, account: 'x@acme.test', links: [{ label: 'the order', url: 'file:///etc/passwd' }, { label: 'the app', url: 'https://app.acme.test/s/1' }], steps: ['look'], apps: [] } })
   const html = render(createElement(DemoSection, { ticket: 'TASK-1' }))
   assert.match(html, /the order/); assert.match(html, /the app/)
   opened.length = 0

@@ -966,8 +966,8 @@ def test_a_tool_cannot_read_the_slot_secret(env, pack_file, monkeypatch):
     from cockpitlib.paths import hermes_home
     from cockpitlib.slots import state_dir
 
-    assert pack["privileged"]["label"] != other["privileged"]["label"]
-    secret = f"secret-{pack['privileged']['label']}"
+    assert policy(pack)["privileged_label"] != policy(other)["privileged_label"]
+    secret = f"secret-{policy(pack)['privileged_label']}"
     path = os.path.join(state_dir(1), "login.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     open(path, "w", encoding="utf-8").write(json.dumps({"secret": secret}))

@@ -132,11 +132,16 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 
 | Key | Type | Notes | Default | What it does | Example |
 |---|---|---|---|---|---|
-| `privileged` | map | security |  | The privileged login: which environment it is for and who may hold it. | `{"environment": "lab"}` |
-| `privileged.environment` | str | security | `""` (also when empty or 0) | The environment a privileged login is asked for; without it no lane can ask. | `lab` |
-| `privileged.label` | str | security | `""` (also when empty or 0) | The vault label of the privileged account. | `example-admin` |
-| `privileged.scope` | str | security | `"human"` (also when empty or 0) | The vault scope a privileged secret is kept in. | `human` |
+| `privileged` | map | security |  | The privileged logins a lane may borrow for one step: one login (environment, label), or a lending rule per environment under logins. | `{"environment": "lab"}` |
+| `privileged.environment` | str | security | `""` (also when empty or 0) | The one privileged login's environment, the word a lane writes in its request; without it no lane can ask. | `lab` |
+| `privileged.label` | str | security | `""` (also when empty or 0) | The one privileged login's title, label or e-mail in the vault. | `example-admin` |
+| `privileged.scope` | str | security | `"human"` (also when empty or 0) | The vault scope every privileged secret is kept in. | `human` |
 | `privileged.on_deny` | str | one of `block`, `resume`; security | `"block"` (also when empty or 0) | What a denied privileged ask does to its card: it stays blocked, or the lane resumes and records the row. | `block` |
+| `privileged.logins` | list | security |  | One lending rule per environment: a request lends the login of its own environment's rule, never another's. | `[{"environment": "lab", "label": "lab-admin"}]` |
+| `privileged.logins[].environment` | str | required; security |  | The environment the rule lends for: the word a lane writes in its request, its card's environment. | `lab` |
+| `privileged.logins[].label` | str | security |  | The title or e-mail of the vault's privileged login this rule lends. | `lab-admin` |
+| `privileged.logins[].origin` | url | security |  | The origin the login is stored for and is lent at; it also chooses among logins of one label. | `https://app.example.test` |
+| `privileged.logins[].on_deny` | str | one of `block`, `resume`; security |  | What a denial of this rule's ask does, over privileged.on_deny. | `resume` |
 
 ### logins
 

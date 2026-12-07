@@ -6,6 +6,7 @@ import os
 import time
 
 from cockpitlib import lend
+from cockpitlib.pack import load, policy
 
 PACK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packs", "acme", "pack.yaml")
 
@@ -20,7 +21,15 @@ def _approve(monkeypatch, tmp_path, during_place=None, answer=None):
     monkeypatch.setattr("cockpitlib.vault.sealed_to", lambda: "FP")
     monkeypatch.setattr(
         "cockpitlib.vault._items",
-        lambda: [{"privileged": True, "email": "a@b.test", "origin": "https://x", "secret": "s", "label": "x"}],
+        lambda: [
+            {
+                "privileged": True,
+                "email": "a@b.test",
+                "origin": "https://x",
+                "secret": "s",
+                "title": policy(load(PACK))["privileged_label"],
+            }
+        ],
     )
     monkeypatch.setattr("cockpitlib.scrub.rebuild", lambda *a, **k: None)
     monkeypatch.setattr(lend, "_drop_previous_lend", lambda card: None)
@@ -33,7 +42,7 @@ def _approve(monkeypatch, tmp_path, during_place=None, answer=None):
 
     monkeypatch.setattr("cockpitlib.lane_vault.place", place)
     monkeypatch.setattr("cockpitlib.acts.answer_card", answer or (lambda pack, card, text: None))
-    return lend.approve("t_card", "tester-3", 1, {"board": "acme"})
+    return lend.approve("t_card", "tester-3", 1, load(PACK))
 
 
 def test_the_lend_is_on_record_before_its_copy_is_placed(monkeypatch, tmp_path):

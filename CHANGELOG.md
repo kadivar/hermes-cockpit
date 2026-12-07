@@ -7,6 +7,15 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- **A privileged login per environment.** `privileged` may list one lending rule per environment under `logins`
+  (`environment`, and optionally `label`, `origin`, `on_deny`), beside the block's `scope` and `on_deny`. A request
+  lends the login of its own environment's rule, at that rule's origin; a request for an environment no rule lists, or
+  whose login is not stored, is an Inbox row with Deny only that says how to store it. The block lines a lane writes,
+  the demo card, the board's pill and the help text name the card's environment (its `Environment:` line), and
+  `cockpit vault human-add` takes `--title` so two logins of one person stay apart. A rule's label matches the stored
+  login's title or e-mail. The single-login form loads and lends as before, except that a label that matches no stored
+  login no longer lends another privileged login in its place. Doctor warns about a rule whose environment the pack
+  does not list, and about a rule no stored privileged login fits.
 - **Repos without PR checks.** A repo's entry in `repos.yaml` may say `pr_checks: none`, with a required
   `pr_checks_reason`. The CI watch, an approval that waits for green CI, and the submit of an APPROVE then count CI as
   satisfied for that repo. Each shows the reason: on the CI record, on the Outbox row, and in the approval's receipt

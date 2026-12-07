@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
-from cockpitlib.pack import load
+from cockpitlib.pack import load, policy
 from tests.support.boards import put_card
 from tests.support.both_packs import PACKS, _client, _other
 
@@ -473,7 +473,7 @@ def test_evidence_refuses_a_secret_past_the_old_window(env, pack_file, monkeypat
     assert not os.path.isfile(os.path.join(folder, "leak.txt"))
     key = "AKIAIOSFODNN7EXAMPLE"
     private = "-----BEGIN PRIVATE KEY-----\nabc\n"
-    token = f"api_key={pack['privileged']['label']}-token"
+    token = f"api_key={policy(pack)['privileged_label']}-token"
     for name, text in (
         ("key.txt", f"token {key}"),
         ("block.txt", private),
@@ -489,7 +489,7 @@ def test_evidence_refuses_a_secret_past_the_old_window(env, pack_file, monkeypat
     served_secret = client.get("/qa-file", params={"path": planted})
     assert served_secret.status_code == 400
     assert "PRIVATE KEY" not in served_secret.text
-    hidden = f"lane-secret-{pack['name']}-{pack['privileged']['label']}"
+    hidden = f"lane-secret-{pack['name']}-{policy(pack)['privileged_label']}"
     assert "password" not in hidden and "seed=" not in hidden
     monkeypatch.setattr(
         "cockpitlib.vault._items",

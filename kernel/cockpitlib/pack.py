@@ -124,21 +124,68 @@ LOOSE_SAMPLES = ("task-1", "TASK", "1-2", "not a ticket")
 PACK_ANCHOR = "{pack}/"  # skills_dir: a folder of the pack's own, written relative to it
 
 
+PRIVILEGED_ONE = {"environment", "label", "scope", "on_deny"}  # privileged: one login, the form every pack had first
+PRIVILEGED_MANY = {"scope", "on_deny", "logins"}  # privileged: one lending rule per environment under logins
+PRIVILEGED_RULE = {"environment", "label", "origin", "on_deny"}
+ON_DENY = "privileged.on_deny is block (the row stays blocked) or resume (the lane carries on and records the row)"
+
+
+def _privileged_rule(item, shared: dict, listed: bool) -> dict:
+    """One lending rule with the block's defaults filled in."""
+    if not isinstance(item, dict) or set(item) - PRIVILEGED_RULE:
+        raise PackError("each privileged login is {environment, label, origin, on_deny}")
+    on_deny = item.get("on_deny") or shared.get("on_deny")
+    if on_deny not in (None, "block", "resume"):
+        raise PackError(ON_DENY)
+    origin = str(item.get("origin") or "")
+    if origin and not re.match(r"https?://", origin):
+        raise PackError(f"privileged login {item.get('environment')}: origin is an http(s) origin")
+    rule = {
+        "environment": str(item.get("environment") or ""),
+        "label": str(item.get("label") or ""),
+        "origin": origin.rstrip("/"),
+        "on_deny": on_deny or "block",
+    }
+    if listed and not rule["environment"]:
+        raise PackError("each privileged login names its environment: the word a lane writes in its request")
+    return rule
+
+
+def privileged_rules(privileged) -> list:
+    """The privileged logins a lane may borrow, one rule per environment, each {environment, label, origin, on_deny}.
+    The block is one login ({environment, label, scope, on_deny}) or a list ({scope, on_deny, logins: [...]}); a pack
+    without it lends none."""
+    if not isinstance(privileged, dict):
+        raise PackError("refused, allowed, and privileged must be mappings")
+    listed = "logins" in privileged
+    if set(privileged) - (PRIVILEGED_MANY if listed else PRIVILEGED_ONE):
+        raise PackError("privileged is {environment, label, scope, on_deny}, or {scope, on_deny, logins: [...]}")
+    one = {key: value for key, value in privileged.items() if key != "scope"}
+    items = privileged["logins"] if listed else [one] if privileged else []
+    if listed and (not isinstance(items, list) or not items):
+        raise PackError("privileged.logins is a list of {environment, label, origin, on_deny}")
+    rules = [_privileged_rule(item, privileged, listed) for item in items]
+    names = [rule["environment"] for rule in rules]
+    for name in names:
+        if names.count(name) > 1:
+            raise PackError(f"privileged login {name} is listed twice: one rule per environment")
+    return rules
+
+
 def policy(pack) -> dict:
-    """Adopter values the kernel reads. Empty when the pack does not set them."""
+    """Adopter values the kernel reads. Empty when the pack does not set them. The privileged_env, privileged_label
+    values are the first lending rule's."""
     refused = pack.get("refused") or {}
     allowed = pack.get("allowed") or {}
     privileged = pack.get("privileged") or {}
     logins = pack.get("logins") or {}
     notify = pack.get("notify") or {}
-    if not isinstance(refused, dict) or not isinstance(allowed, dict) or not isinstance(privileged, dict):
+    if not isinstance(refused, dict) or not isinstance(allowed, dict):
         raise PackError("refused, allowed, and privileged must be mappings")
     if not isinstance(logins, dict) or not isinstance(notify, dict):
         raise PackError("logins and notify must be mappings")
-    if privileged.get("on_deny") not in (None, "block", "resume"):
-        raise PackError(
-            "privileged.on_deny is block (the row stays blocked) or resume (the lane carries on and records the row)"
-        )
+    rules = privileged_rules(privileged)
+    first = rules[0] if rules else {}
     from .notify import EVENT
 
     for event, argv in notify.items():
@@ -159,8 +206,9 @@ def policy(pack) -> dict:
         "commands": [str(item) for item in (refused.get("commands") or [])],
         "reads": [str(item) for item in (allowed.get("reads") or [])],
         "stores": stores,
-        "privileged_env": str(privileged.get("environment") or ""),
-        "privileged_label": str(privileged.get("label") or ""),
+        "privileged_rules": rules,
+        "privileged_env": first.get("environment") or "",
+        "privileged_label": first.get("label") or "",
         "privileged_scope": str(privileged.get("scope") or "human"),
         "login_scope": str(logins.get("scope") or "lane"),
         "standup_command": list(notify.get("standup") or []),

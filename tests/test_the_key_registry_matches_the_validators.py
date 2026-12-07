@@ -221,6 +221,7 @@ CLOSED = (
     "forge",
     "advisor",
     "bump_sequence",
+    "privileged",
 )
 
 

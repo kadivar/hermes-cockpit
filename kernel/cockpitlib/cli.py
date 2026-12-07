@@ -75,7 +75,7 @@ FLAGS = {
     "publish": {"--dry-run", "--approve", "--id", "--all"},
     "advisories": {"--note"},
     "export": {"--keep"},
-    "vault": {"--key", "--fix", "--lane", "--force", "--to-keyring-key"},
+    "vault": {"--key", "--fix", "--lane", "--force", "--to-keyring-key", "--title"},
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
     "update": {"--no-restart", "--to", "--branch", "--dry-run", "--undo"},
@@ -1682,6 +1682,41 @@ def cmd_vault_verbs(argv) -> int:
     return 0
 
 
+HUMAN_ADD = "cockpit vault human-add <origin> <email> [--title <title>]  (password, then an optional seed, on stdin)"
+
+
+def _vault_human_add(argv) -> int:
+    """cockpit vault human-add <origin> <email> [--title <title>]: a privileged login, kept for the human only. The
+    title is the name a pack's lending rule gives it (privileged.logins[].label), so two logins of one person at two
+    environments stay apart."""
+    title = ""
+    if argv[3:4] == ["--title"]:
+        title, argv = (argv[4] if len(argv) > 4 else "").strip(), argv[:3] + argv[5:]
+        if not title:
+            _header("missing argument", HUMAN_ADD)
+            return 2
+    if _fits(argv, 3, 3, HUMAN_ADD):
+        return 2
+    from .vault import store_login
+
+    given = sys.stdin.read().splitlines()
+    if not given or not given[0]:
+        _header("missing argument", "printf '%s\n' \"$PASSWORD\" | cockpit vault human-add <origin> <email>")
+        return 2
+    print(
+        store_login(
+            argv[1],
+            argv[2],
+            given[0],
+            otp=(given[1] if len(given) > 1 and given[1] else None),
+            privileged=True,
+            pack=_pack(),
+            title=title,
+        )
+    )
+    return 0
+
+
 def cmd_vault(argv) -> int:
     from .ops import vault_put
     from .vault import init_vault, login_metadata
@@ -1760,25 +1795,7 @@ def cmd_vault(argv) -> int:
         print("\n".join(lines) if lines else "accounts: as declared")
         return 1 if argv[1] == "verify" and lines else 0
     if argv[0] == "human-add":
-        if _fits(argv, 3, 3, "cockpit vault human-add <origin> <email>  (password, then an optional seed, on stdin)"):
-            return 2
-        from .vault import store_login
-
-        given = sys.stdin.read().splitlines()
-        if not given or not given[0]:
-            _header("missing argument", "printf '%s\n' \"$PASSWORD\" | cockpit vault human-add <origin> <email>")
-            return 2
-        print(
-            store_login(
-                argv[1],
-                argv[2],
-                given[0],
-                otp=(given[1] if len(given) > 1 and given[1] else None),
-                privileged=True,
-                pack=_pack(),
-            )
-        )
-        return 0
+        return _vault_human_add(argv)
     if argv[0] in ("status", "unlock", "lock"):
         if _fits(argv, 1, 1, f"cockpit vault {argv[0]}"):
             return 2

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""A privileged login lent to one card. The normal list never shows it."""
+"""A privileged login lent to one card: the login the pack's rule for the request's environment names, and no other.
+The normal list never shows it."""
 
 import json
 import os
@@ -45,10 +46,44 @@ def _log(line: str) -> None:
     append_line(_path("admin-lends.log"), line + "\n")
 
 
-def request_line(pack, step: str, why: str) -> str:
-    """The block line. The environment word comes from the pack."""
-    environment = str(((pack or {}).get("privileged") or {}).get("environment") or "")
-    return f"{MARK} · {environment} · {step} · {why}"
+def _bound(pack):
+    """The pack given, else the bound one."""
+    if pack:
+        return pack
+    from .pack import load
+    from .paths import pack_path
+
+    return load(pack_path())
+
+
+def rules(pack=None) -> list:
+    """The pack's lending rules (pack.privileged_rules), the bound pack's when none is given."""
+    from .pack import policy
+
+    return policy(_bound(pack))["privileged_rules"]
+
+
+def rule_for(pack, environment: str):
+    """The lending rule for the environment a request names: the rule of that environment. A pack that writes one
+    privileged login (the first form of the block) lends it whatever the request names, as it always did; a pack that
+    lists its logins lends only for an environment it lists, so a request never gets another environment's login.
+    None when no rule fits."""
+    pack = _bound(pack)
+    found = rules(pack)
+    for rule in found:
+        if rule["environment"] == str(environment or "").strip():
+            return rule
+    listed = "logins" in (pack.get("privileged") or {})
+    return found[0] if len(found) == 1 and not listed else None
+
+
+def request_line(pack, step: str, why: str, environment: str = "") -> str:
+    """The block line. The environment word is the card's (its `Environment:` line), else the pack's first lending
+    rule's."""
+    from .pack import policy
+
+    word = str(environment or "").strip() or policy(pack or {})["privileged_env"]
+    return f"{MARK} · {word} · {step} · {why}"
 
 
 def ask(text: str):
@@ -104,13 +139,71 @@ def _asks_on_the_board(pack) -> list:
     return found
 
 
+def add_command(pack, rule) -> str:
+    """The line that stores the login a lending rule names, for the human to run at their own terminal."""
+    from .environments import environments
+
+    origin = rule.get("origin") or next(
+        (
+            str(item["origins"].get("app") or "")
+            for item in environments(pack)
+            if item["name"] == rule.get("environment") and item["origins"].get("app")
+        ),
+        "<origin>",
+    )
+    title = f" --title '{rule['label']}'" if rule.get("label") else ""
+    return f"printf '%s\\n' \"$PASSWORD\" | cockpit vault human-add {origin} <email>{title}"
+
+
+def _fits(item, rule) -> bool:
+    """A stored login this rule may lend: a privileged login (never a key, a note or a lent copy), at the rule's origin
+    when it names one, whose title, e-mail or label is the rule's label when it names one."""
+    if not isinstance(item, dict) or not item.get("privileged") or item.get("lent"):
+        return False
+    if (item.get("kind") or "login") != "login":
+        return False
+    if rule.get("origin") and str(item.get("origin") or "").rstrip("/") != rule["origin"]:
+        return False
+    label = rule.get("label") or ""
+    return not label or label in (str(item.get(key) or "") for key in ("title", "email", "label"))
+
+
+def _stored(pack) -> list:
+    """What the privileged vault's index lists, never a value: an Inbox row is drawn without opening the key."""
+    from .pack import policy
+    from .vault_book import VaultBook
+
+    try:
+        return VaultBook(pack=pack).scope(policy(pack)["privileged_scope"]).rows()
+    except CockpitError:
+        return []
+
+
+def _offer(pack, environment: str) -> dict:
+    """The options of a request's Inbox row. With no rule for its environment, or no stored login the rule lends, the
+    row says why and how to add it, and offers only Deny."""
+    rule = rule_for(pack, environment) if pack else None
+    if rule is None:
+        why = f"this pack lends no privileged login for {environment or 'an unnamed environment'}"
+        return {"options": ["Deny"], "unavailable": f"{why}: list it under privileged.logins in pack.yaml"}
+    if not any(_fits(row, rule) for row in _stored(pack)):
+        why = f"no privileged login for {rule['environment'] or environment or 'this request'} in the vault"
+        return {"options": ["Deny"], "unavailable": f"{why}: {add_command(pack, rule)}"}
+    return {"options": ["Approve this step", "Deny"]}
+
+
 def inbox_rows(pack=None) -> list:
     rows = []
     seen = set()
+    try:
+        pack = _bound(pack)
+    except Exception:  # noqa: BLE001 - no readable pack lends nothing: its rows offer Deny only
+        pack = None
     for row in [*_asks_on_the_board(pack), *_read("blocks.json")]:
         if row.get("card") in seen:
             continue
         seen.add(row.get("card"))
+        environment = str(row.get("environment") or "")
         rows.append(
             {
                 "name": "privileged",
@@ -118,7 +211,8 @@ def inbox_rows(pack=None) -> list:
                 "reason": row.get("text") or "",
                 "summary": row.get("step") or "",
                 "card": row.get("card") or "",
-                "options": ["Approve this step", "Deny"],
+                "environment": environment,
+                **_offer(pack, environment),
             }
         )
     return rows
@@ -166,27 +260,13 @@ def _restore_own_login(row) -> None:
     logout(int(row.get("slot") or 1))
 
 
-def _labelled_login(items) -> dict:
-    """The pack's labelled privileged login. Another privileged login is not lent in its place."""
-    from .pack import load
-    from .paths import pack_path
-
-    label = str((load(pack_path()).get("privileged") or {}).get("label") or "")
-    privileged = [
-        item
-        for item in items or []
-        if isinstance(item, dict)
-        and item.get("privileged")
-        and not item.get("lent")
-        and (item.get("kind") or "login") == "login"
-    ]  # a key or a note in the human's vault is never lent
-    if label:
-        for item in privileged:
-            if str(item.get("email") or "") == label or str(item.get("label") or "") == label:
-                return item
-    if privileged:
-        return privileged[0]
-    return {}
+def _labelled_login(items, rule=None) -> dict:
+    """The privileged login a lending rule names (the bound pack's first rule when none is given). Another privileged
+    login is never lent in its place: only a rule that names neither a label nor an origin takes the first one
+    stored."""
+    if rule is None:
+        rule = (rules() or [{}])[0]
+    return next((item for item in items or [] if _fits(item, rule)), {})
 
 
 def _card_lane(pack, card: str) -> str:
@@ -204,17 +284,32 @@ def _card_lane(pack, card: str) -> str:
     return found
 
 
-def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
-    """Copy the privileged login into the lane vault for this card. The slot uses it for this step only."""
-    if not str(lane or "").strip():
-        lane = _card_lane(pack, card)
+def _source(card: str, pack) -> tuple:
+    """(the request's environment, the rule that lends for it, the stored login it lends). Refused when the pack lends
+    nothing for that environment or the vault holds no login the rule names."""
     from .vault import _items, sealed_to
 
     if not sealed_to():
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
-    source = _labelled_login(_items())
+    from .pack import policy
+
+    # a request that names no environment is the first rule's, as its block line would have been written
+    environment = str(_request(card, pack).get("environment") or "") or policy(_bound(pack))["privileged_env"]
+    rule = rule_for(pack, environment)
+    if rule is None:
+        raise CockpitError(f"this pack lends no privileged login for {environment or 'an unnamed environment'}")
+    source = _labelled_login(_items(), rule)
     if not source:
-        raise CockpitError("no privileged login stored")
+        raise CockpitError(f"no privileged login stored for {rule['environment'] or 'this request'}")
+    return environment or rule["environment"], rule, source
+
+
+def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
+    """Copy the privileged login of the request's environment into the lane vault for this card. The slot uses it for
+    this step only."""
+    if not str(lane or "").strip():
+        lane = _card_lane(pack, card)
+    environment, rule, source = _source(card, pack)
     if not str(lane or "").strip():
         raise CockpitError("no lane holds this card")
     _drop_previous_lend(card)
@@ -231,6 +326,7 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
                 "card": card,
                 "lane": lane,
                 "email": source.get("email") or "",
+                "environment": environment,
                 "at": int(time.time()),
                 "slot": number,
                 "item": item,
@@ -245,7 +341,7 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
     record("")
     item = place(
         lane,
-        source.get("origin") or "",
+        rule["origin"] or source.get("origin") or "",
         source.get("email") or "",
         source.get("secret") or "",
         source.get("otp") or "",
@@ -275,12 +371,14 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
     return "lent"
 
 
+def _request(card: str, pack=None) -> dict:
+    """This card's privileged-login request: {card, text, environment, step, why}. Empty when there is none."""
+    return next((row for row in [*_read("blocks.json"), *_asks_on_the_board(pack)] if row.get("card") == card), {})
+
+
 def _step_for(card: str, pack=None) -> str:
     """The step named on this card's privileged-login request. Empty when there is none."""
-    for row in [*_read("blocks.json"), *_asks_on_the_board(pack)]:
-        if row.get("card") == card:
-            return str(row.get("step") or "")
-    return ""
+    return str(_request(card, pack).get("step") or "")
 
 
 def use_step(card: str, step: str) -> str:
@@ -307,17 +405,21 @@ def use_step(card: str, step: str) -> str:
 
 
 def deny(card: str, pack=None) -> str:
-    """Deny leaves the row blocked. Undoing that denial is a new request."""
+    """Deny leaves the row blocked, or resumes the card when the rule of its environment says so. Undoing that denial
+    is a new request."""
+    from .pack import policy
     from .test_flow import accept_block
 
     asked = next((row.get("text") for row in _asks_on_the_board(pack) if row.get("card") == card), "") if card else ""
+    environment = str(_request(card, pack).get("environment") or "") if card else ""
     _write("blocks.json", [row for row in _read("blocks.json") if row.get("card") != card])
-    environment = ""
-    if pack:
-        environment = str((pack.get("privileged") or {}).get("environment") or "")
+    rule: dict = {}
+    if pack:  # the rule of the request's environment decides; a request no rule lends for takes the block's on_deny
+        environment = environment or policy(pack)["privileged_env"]
+        rule = rule_for(pack, environment) or {"on_deny": (pack.get("privileged") or {}).get("on_deny") or "block"}
     text = f"missing the privileged step in {environment}. who: the human".strip()
     accept_block(text)
-    resume = bool(pack) and str((pack.get("privileged") or {}).get("on_deny") or "block") == "resume"
+    resume = rule.get("on_deny") == "resume"
     if pack and card:
         from .acts import answer_card
 

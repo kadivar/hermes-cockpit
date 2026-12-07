@@ -625,6 +625,17 @@ CHECKS = {
         born=True,
     ),
     "python.yaml-missing": _c(W, "python3 -m venv .venv && .venv/bin/pip install -e . in {plugin}", born=True),
+    "privileged.unknown-environment": _c(
+        W,
+        "name that environment under environments in {pack}/pack.yaml, or correct its rule under privileged",
+        born=True,
+    ),
+    "privileged.login-missing": _c(
+        W,
+        "store that login with the line the warning prints, or correct the rule's label or origin under privileged in "
+        "{pack}/pack.yaml",
+        born=True,
+    ),
     "pack.finding-labels": _c(
         W, "write finding_labels in {pack}/pack.yaml as a list of tags, e.g. finding_labels: [B, Q]", born=True
     ),
@@ -836,6 +847,38 @@ def _repo_path_problems(pack) -> list:
     return missing
 
 
+def _file_text(path: str) -> str:
+    """A file's text; empty when there is no such file."""
+    return open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+
+
+def _privileged_problems(pack) -> list:
+    """(check, line) for each lending rule of privileged that cannot lend: an environment the pack's environments do
+    not list, or, once the human's privileged vault is in use, no stored privileged login the rule fits. Only the
+    vault's index is read, never a value; the line names the command that stores the login."""
+    from .lend import _fits, _stored, add_command, rules
+    from .pack import policy
+    from .vault_book import VaultBook
+
+    listed = {item.get("name") for item in pack.get("environments") or []}
+    in_use = os.path.isfile(VaultBook(pack=pack).scope(policy(pack)["privileged_scope"]).index_path)
+    stored = _stored(pack) if in_use else []
+    found = []
+    for rule in rules(pack):
+        name = rule["environment"] or "(no environment)"
+        if listed and rule["environment"] not in listed:
+            found.append(("privileged.unknown-environment", f"privileged login {name}: no environment of that name"))
+        if in_use and not any(_fits(row, rule) for row in stored):
+            found.append(
+                (
+                    "privileged.login-missing",
+                    f"privileged login {name}: no privileged login in the vault fits it; store it with "
+                    f"{add_command(pack, rule)}",
+                )
+            )
+    return found
+
+
 def _python_problems() -> list:
     """A cron or a hook starts cockpit with a bare PATH: its python3 has PyYAML, or the plugin has a .venv to fall back on."""
     import shutil
@@ -916,11 +959,7 @@ def _collect(pack, online: bool) -> tuple:
                 add("seat.plugin", line, lane)
             for line in _skill_problems(lane, folder, seat_skills_for(pack, kind)):
                 add("seat.skill", line, lane)
-            env = (
-                open(os.path.join(folder, ".env"), encoding="utf-8").read()
-                if os.path.isfile(os.path.join(folder, ".env"))
-                else ""
-            )
+            env = _file_text(os.path.join(folder, ".env"))
             if f"COCKPIT_LANE={lane}" not in env:
                 add("seat.env-lane", f"{lane} env lacks COCKPIT_LANE", lane)
             for line in _harness_problems(pack, lane, folder, env):
@@ -958,7 +997,7 @@ def _collect(pack, online: bool) -> tuple:
     staging = os.path.join(pack["_dir"], "staging.yaml")
     if not os.path.isfile(staging):
         add("staging.missing", "staging.yaml missing", staging)
-    if os.path.isfile(staging):
+    else:
         from . import pack_local
 
         origins = (pack_local.read(staging) or {}).get("origins") or {}
@@ -1052,6 +1091,8 @@ def _collect(pack, online: bool) -> tuple:
         add("repos.path-missing", f"repo {name}: missing {path}", name)
     for line in _python_problems():
         add("python.yaml-missing", line)
+    for check_id, line in _privileged_problems(pack):
+        add(check_id, line, line.split(": ", 1)[0])
     from .pr_watch import finding_labels_problem
 
     labels_problem = finding_labels_problem(pack)

@@ -12,7 +12,7 @@ import pytest
 
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
-from cockpitlib.pack import load
+from cockpitlib.pack import load, policy
 from tests.support.both_packs import PACKS, ROOT, _client, _other, _plugged
 
 
@@ -729,7 +729,7 @@ def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file
     for each in (load(path) for path in PACKS):
         names.update(str(each[key]) for key in ("name", "board", "workspace_branch"))
         names.update((str(each["forge"]["org"]), str(each["tracker"]["project"])))
-        names.update(str(each["privileged"][key]) for key in ("environment", "label"))
+        names.update(str(rule[key]) for rule in policy(each)["privileged_rules"] for key in ("environment", "label"))
         names.update(str(host) for host in each["refused"]["hosts"])
         names.update(str(store["name"]) for store in each["stores"])
     names.discard("master")
