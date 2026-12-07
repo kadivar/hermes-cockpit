@@ -12,7 +12,7 @@ import pytest
 
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
-from cockpitlib.pack import load
+from cockpitlib.pack import load, policy
 from tests.support.boards import put_card
 from tests.support.both_packs import PACKS, _client, _other
 
@@ -966,7 +966,7 @@ def test_housekeeping_sees_a_block_hermes_recorded(env, pack_file, monkeypatch):
     parked = place_card(board, f"{ticket}: work", "worker-1")
     other = place_card(board, f"{ticket}: other", "worker-1")
     writes = BoardWrites(board)
-    reason = f"CREDENTIALS NEEDED · {pack['privileged']['environment']} · qa@{pack['name']}.test"
+    reason = f"CREDENTIALS NEEDED · {policy(pack)['privileged_env']} · qa@{pack['name']}.test"
     writes.block(login, reason)
     writes.block(other, "missing the switch")
     assert writes.flush() == [True, True]

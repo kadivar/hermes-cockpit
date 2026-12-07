@@ -350,10 +350,13 @@ function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
   }
   return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
     detailHead(card ? `${card.ticket || row.card} · ${card.assignee}` : row.card || 'privileged login', { text: 'needs a decision', color: 'var(--ui-warning, #c98a00)' }, row.summary || ''),
+    row.environment ? h('div', { style: sub }, `Environment: ${row.environment}`) : null,
     h('div', { className: 'whitespace-pre-wrap' }, row.reason || ''),
     card ? h('div', { style: sub }, `The card ${card.id} is blocked on this request. Approve lends the login for the step named and resumes the card; Deny leaves the card blocked with your refusal.`) : null,
+    // no login to lend for this environment: the kernel says why and how to store one; Approve stays off until then
+    row.unavailable ? h('div', { className: 'whitespace-pre-wrap', style: { color: 'var(--ui-warning, #c98a00)' } }, row.unavailable) : null,
     h('div', { className: 'flex flex-wrap items-center gap-2' },
-      h('button', { type: 'button', disabled: busy, onClick: () => act('/privileged-approve'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, 'Approve this step'),
+      h('button', { type: 'button', disabled: busy || Boolean(row.unavailable), title: row.unavailable || '', onClick: () => act('/privileged-approve'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, 'Approve this step'),
       h('button', { type: 'button', disabled: busy, onClick: () => act('/privileged-deny'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-danger, #d33)', color: '#fff' } }, 'Deny'),
       openCard ? btn('Answer the card instead', openCard, { title: 'the card\'s own pane: a free answer, stop, or archive' }) : null))
 }
@@ -548,7 +551,7 @@ function Inbox({ rows, refresh, openAll }) {
     orphan: Boolean(p.orphan) })
   for (const p of privileged) {
     const c = cards.find((x) => x.id === p.card) || null
-    items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: (c && c.ticket) || p.card || 'login', what: `${c ? c.assignee + ' asks: ' : ''}${(p.reason || 'privileged login').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'approve or deny',
+    items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: (c && c.ticket) || p.card || 'login', what: `${c ? c.assignee + ' asks: ' : ''}${(p.reason || 'privileged login').replace(/\s+/g, ' ').slice(0, 140)}`, action: p.unavailable ? `no login for ${p.environment || 'this environment'}` : 'approve or deny',
       ts: c && c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', privileged: p, lendCard: c })
   }
   // A plugin row carrying a `detail` opens a pane here instead of navigating away. A row without one

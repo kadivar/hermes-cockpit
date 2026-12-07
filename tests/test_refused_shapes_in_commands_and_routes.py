@@ -302,7 +302,7 @@ def test_attach_evidence_skips_files_that_are_not_evidence(bare, monkeypatch):
     open(os.path.join(folder, "created", "a.json"), "w").write(
         json.dumps({"link": "https://public.example.test/video/1"})
     )
-    monkeypatch.setattr(acts, "_public_origin", lambda pack: "https://public.example.test")
+    monkeypatch.setattr(acts, "_public_origin", lambda pack, ticket="": "https://public.example.test")
     links = acts.attach_evidence(pack, "TASK-312")
     assert links == ["https://public.example.test/evidence/TASK-312/1-total.png", "https://public.example.test/video/1"]
 

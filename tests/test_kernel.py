@@ -25,7 +25,7 @@ from cockpitlib.kanban import card_flow, mentions, open_cards, open_same, ticket
 from cockpitlib.local_refs import find_local_refs
 from cockpitlib.migrate import discover, draft, rollback, secrets_scan
 from cockpitlib.outbox import create, endorse, hold, verify
-from cockpitlib.pack import load
+from cockpitlib.pack import load, policy
 from cockpitlib.patch_apply import actions, leave_open
 from cockpitlib.plan import append, init, sections
 from cockpitlib.publish import execute, forge_for, submit_review
@@ -1364,7 +1364,12 @@ def test_seat_vault_edges(env, monkeypatch, capsys, tmp_path):
     assert not any(item.get("lent") for item, _path in vault.entry_records())
     with pytest.raises(CockpitError, match="no lane holds this card"):
         vault.store_login(
-            "https://app.acme.test", "boss@acme.test", "pw-boss-1", privileged=True, pack=pack
+            "https://app.acme.test",
+            "boss@acme.test",
+            "pw-boss-1",
+            privileged=True,
+            pack=pack,
+            title=policy(pack)["privileged_label"],
         ) and lend.approve("nobody-card", "", pack=pack)
     # The scrub index notices a store that went away, and a lock that hid a change.
     os.remove(os.path.join(profile_dir("tester-1"), "vault", "vault.json.enc"))

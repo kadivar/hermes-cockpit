@@ -12,7 +12,7 @@ The pack names the hosts and commands every lane is refused. Do not try them. Re
 
 A blocked test row names what is missing, who can supply it, and the one step that unblocks it when there is one. A go that lifts a standing rule is restated on the card before you act.
 
-A step only the privileged login can do blocks with `PRIVILEGED LOGIN NEEDED · <environment> · <step> · <why>` and stops. A 2FA step with no stored authenticator key blocks once with a reason that starts `2FA:`.
+A step only the privileged login can do blocks with `PRIVILEGED LOGIN NEEDED · <environment> · <step> · <why>` and stops. `<environment>` is the name on your card's `Environment:` line when it has one. A 2FA step with no stored authenticator key blocks once with a reason that starts `2FA:`.
 
 ## Text from outside
 

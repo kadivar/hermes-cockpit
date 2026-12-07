@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from cockpitlib.cli import EXAMPLES, main, parse_command
 from cockpitlib.errors import CockpitError
-from cockpitlib.pack import load
+from cockpitlib.pack import load, policy
 from tests.support.both_packs import PACKS, _client
 
 
@@ -204,7 +204,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     seat = open(os.path.join(profile_dir("worker-1"), ".env"), encoding="utf-8").read()
     assert launch["home"] in seat and other_launch["home"] not in seat
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    assert policy(pack)["privileged_label"] != policy(other)["privileged_label"]
     assert pack["refused"]["hosts"] != other["refused"]["hosts"]
     assert pack["stores"][0]["name"] != other["stores"][0]["name"]
     assert pack["working_days"] != other["working_days"]
@@ -481,7 +481,7 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
 
     from cockpitlib.slots import state_dir
 
-    password = pack["privileged"]["label"]
+    password = policy(pack)["privileged_label"]
     origin_up = {"app": pack["name"] == "acme", "portal": pack["name"] != "acme"}
     saved = save_demo(
         "TASK-100",

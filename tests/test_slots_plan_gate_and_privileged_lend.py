@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from cockpitlib.errors import CockpitError
-from cockpitlib.pack import load
+from cockpitlib.pack import load, policy
 from tests.support import words
 from tests.support.boards import put_card
 
@@ -216,7 +216,15 @@ def test_a_privileged_request_is_an_inbox_row_from_the_board_and_approve_resumes
     monkeypatch.setattr("cockpitlib.vault.sealed_to", lambda: "FP")
     monkeypatch.setattr(
         "cockpitlib.vault._items",
-        lambda: [{"privileged": True, "email": "a@b.test", "origin": "https://x", "secret": "s", "label": "x"}],
+        lambda: [
+            {
+                "privileged": True,
+                "email": "a@b.test",
+                "origin": "https://x",
+                "secret": "s",
+                "title": policy(pack)["privileged_label"],
+            }
+        ],
     )
     monkeypatch.setattr("cockpitlib.lane_vault.place", lambda *a, **k: "item-1")
     monkeypatch.setattr("cockpitlib.scrub.rebuild", lambda *a, **k: None)
@@ -691,7 +699,15 @@ def test_the_first_batchs_edges_fail_quietly_and_say_why(env, pack_file, monkeyp
         patched.setattr("cockpitlib.vault.sealed_to", lambda: "FP")
         patched.setattr(
             "cockpitlib.vault._items",
-            lambda: [{"privileged": True, "email": "a@b.test", "origin": "https://x", "secret": "s", "label": "x"}],
+            lambda: [
+                {
+                    "privileged": True,
+                    "email": "a@b.test",
+                    "origin": "https://x",
+                    "secret": "s",
+                    "title": policy(pack)["privileged_label"],
+                }
+            ],
         )
         patched.setattr("cockpitlib.lane_vault.place", lambda *a, **k: "item-1")
         patched.setattr("cockpitlib.scrub.rebuild", lambda *a, **k: None)

@@ -402,7 +402,7 @@ Example:
 cockpit vault init --key <fingerprint>
 ```
 
-Options: `--fix`, `--force`, `--key`, `--lane`, `--to-keyring-key`.
+Options: `--fix`, `--force`, `--key`, `--lane`, `--title`, `--to-keyring-key`.
 
 ## session
 

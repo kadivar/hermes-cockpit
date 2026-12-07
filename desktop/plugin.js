@@ -1471,13 +1471,13 @@ function SecretField({ label, reveal, disabled, why, multiline, card }) {
 }
 
 // src/views/demo.js
-function StagingDemo({ d }) {
+function RemoteDemo({ d }) {
   const open = (url) => openWeb(url);
   const steps = d.steps || [];
   const apps = d.apps || [];
   return h(
     Section,
-    { title: "Demo \xB7 staging", open: steps.length > 0, extra: (d.links || []).slice(0, 2).map((l) => h("button", { key: l.url, type: "button", onClick: () => open(l.url), title: l.url, className: "rounded px-1.5 py-0.5 text-[0.6875rem]", style: { border: `1px solid ${stroke}`, color: "var(--ui-accent)" } }, "open " + (l.label || "link"))) },
+    { title: `Demo \xB7 ${d.env}`, open: steps.length > 0, extra: (d.links || []).slice(0, 2).map((l) => h("button", { key: l.url, type: "button", onClick: () => open(l.url), title: l.url, className: "rounded px-1.5 py-0.5 text-[0.6875rem]", style: { border: `1px solid ${stroke}`, color: "var(--ui-accent)" } }, "open " + (l.label || "link"))) },
     h(
       "div",
       { className: "cockpit-staging flex flex-col gap-3 text-xs" },
@@ -1499,9 +1499,9 @@ function StagingDemo({ d }) {
       h(
         "div",
         { className: "flex flex-col gap-1 rounded border px-2.5 py-2", style: { borderColor: stroke } },
-        h("div", { className: "cockpit-head" }, "login on staging (the test account)"),
+        h("div", { className: "cockpit-head" }, `login on ${d.env} (the test account)`),
         d.login ? h(CredRows, { username: d.login.username, password: d.login.password }) : h("div", { style: { color: "var(--ui-warning, #c98a00)" } }, d.login_error || "no login"),
-        h("div", { style: sub }, "One browser session is shared across these origins. A staging test account only.")
+        h("div", { style: sub }, `One browser session is shared across these origins. A ${d.env} test account only.`)
       ),
       d.notes ? h("div", { style: sub }, d.notes) : null
     )
@@ -1569,7 +1569,7 @@ function DemoSection({ ticket }) {
   const q2 = useQuery({ queryKey: ["cockpit", "demo", ticket], queryFn: () => CTX.rest("/demo?ticket=" + encodeURIComponent(ticket)), refetchInterval: 2e4, retry: 0, enabled: Boolean(ticket) });
   const [busy, setBusy] = useState7("");
   const d = q2.data;
-  if (ticket && d && d.env === "staging") return h(StagingDemo, { d });
+  if (ticket && d && d.remote) return h(RemoteDemo, { d });
   if (!ticket || !d || !d.slot) return null;
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit", "demo", ticket] });
   const open = (url) => openWeb(url);
@@ -4001,12 +4001,15 @@ function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
     "div",
     { className: "flex flex-col gap-2 p-3 text-xs" },
     detailHead(card ? `${card.ticket || row.card} \xB7 ${card.assignee}` : row.card || "privileged login", { text: "needs a decision", color: "var(--ui-warning, #c98a00)" }, row.summary || ""),
+    row.environment ? h("div", { style: sub }, `Environment: ${row.environment}`) : null,
     h("div", { className: "whitespace-pre-wrap" }, row.reason || ""),
     card ? h("div", { style: sub }, `The card ${card.id} is blocked on this request. Approve lends the login for the step named and resumes the card; Deny leaves the card blocked with your refusal.`) : null,
+    // no login to lend for this environment: the kernel says why and how to store one; Approve stays off until then
+    row.unavailable ? h("div", { className: "whitespace-pre-wrap", style: { color: "var(--ui-warning, #c98a00)" } }, row.unavailable) : null,
     h(
       "div",
       { className: "flex flex-wrap items-center gap-2" },
-      h("button", { type: "button", disabled: busy, onClick: () => act("/privileged-approve"), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" } }, "Approve this step"),
+      h("button", { type: "button", disabled: busy || Boolean(row.unavailable), title: row.unavailable || "", onClick: () => act("/privileged-approve"), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" } }, "Approve this step"),
       h("button", { type: "button", disabled: busy, onClick: () => act("/privileged-deny"), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-danger, #d33)", color: "#fff" } }, "Deny"),
       openCard ? btn("Answer the card instead", openCard, { title: "the card's own pane: a free answer, stop, or archive" }) : null
     )
@@ -4315,7 +4318,7 @@ function Inbox({ rows, refresh, openAll }) {
       icon: "\u{1F511}",
       ticket: c && c.ticket || p.card || "login",
       what: `${c ? c.assignee + " asks: " : ""}${(p.reason || "privileged login").replace(/\s+/g, " ").slice(0, 140)}`,
-      action: "approve or deny",
+      action: p.unavailable ? `no login for ${p.environment || "this environment"}` : "approve or deny",
       ts: c && c.created_at ? new Date(c.created_at * 1e3).toISOString() : null,
       color: "var(--ui-warning, #c98a00)",
       privileged: p,
@@ -6150,7 +6153,7 @@ function useLeaving(cards) {
 }
 var ticketChip = (ticket) => ticket ? h("span", { className: "cockpit-kb-ticket", style: mono }, ticket) : null;
 var ENV = { "test\xB7local": "local", "test\xB7staging": "stg" };
-var flowPill = (flow) => flow && flow !== "card" ? h("span", { className: "cockpit-kb-flow", title: ENV[flow] ? `test on ${flow === "test\xB7staging" ? "staging" : "the local slot"}` : "flow: " + flow }, ENV[flow] || flow) : null;
+var flowPill = (flow, environment) => environment && String(flow || "").startsWith("test") ? h("span", { className: "cockpit-kb-flow", title: `test on ${environment}` }, environment) : flow && flow !== "card" ? h("span", { className: "cockpit-kb-flow", title: ENV[flow] ? `test on ${flow === "test\xB7staging" ? "staging" : "the local slot"}` : "flow: " + flow }, ENV[flow] || flow) : null;
 var statusChip = (status) => h("span", { className: "cockpit-kb-status", style: { color: tone(status), background: `color-mix(in srgb, ${tone(status)} 15%, transparent)` } }, h("span", { className: "cockpit-kb-dot", style: { background: tone(status) } }), statusLabel(status));
 var laneBadge = (lane, size) => {
   if (!lane) return null;
@@ -6180,7 +6183,7 @@ function Card({ c, column, selected, onOpen, leaving }) {
     "div",
     { className: "cockpit-kb-card" + (selected ? " sel" : "") + (leaving ? " out" : "") + (column.closed ? " closed" : ""), onClick: () => onOpen(c.id), title: c.title || c.id, style: { "--cockpit-kb-tone": t, borderLeftColor: t } },
     arc && !selected ? h("span", { "aria-hidden": true, className: "cockpit-kb-arc" + (arc === "stale" ? " stale" : "") }) : null,
-    h("div", { className: "flex items-center gap-1.5 min-w-0" }, ticketChip(c.ticket), flowPill(c.flow), column.statuses.length > 1 ? h("span", { className: "cockpit-kb-sub", style: { color: t } }, statusLabel(c.status)) : null, h("span", { className: "ml-auto cockpit-kb-age" }, c.created ? ago(c.created) : "")),
+    h("div", { className: "flex items-center gap-1.5 min-w-0" }, ticketChip(c.ticket), flowPill(c.flow, c.environment), column.statuses.length > 1 ? h("span", { className: "cockpit-kb-sub", style: { color: t } }, statusLabel(c.status)) : null, h("span", { className: "ml-auto cockpit-kb-age" }, c.created ? ago(c.created) : "")),
     h("div", { className: "cockpit-kb-title" }, bareTitle(c)),
     c.status === "blocked" && c.question ? h("div", { className: "cockpit-kb-sum", style: { color: WARN3 } }, c.question) : null,
     c.error ? h("div", { className: "cockpit-kb-line", style: { color: DANGER3 } }, c.error) : null,
@@ -6315,7 +6318,7 @@ function LaneCardPane({ card, refresh }) {
       { className: "flex flex-wrap items-center gap-2" },
       statusChip(card.status),
       ticketChip(card.ticket),
-      flowPill(card.flow),
+      flowPill(card.flow, card.environment),
       h("div", { className: "font-medium text-sm min-w-0" }, bareTitle(card)),
       laneBadge(card.lane),
       h("div", { className: "ml-auto flex items-center gap-1.5" }, btn("Open in Kanban", () => host.navigate("/kanban"), { title: "the host Kanban page: drag, assign, edit" }))
@@ -6488,7 +6491,7 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
     { className: "flex flex-col gap-2 border-b px-3 py-2 text-xs", style: { borderColor: "var(--ui-accent)" } },
     h("div", { className: "flex items-center gap-2" }, h("div", { className: "font-medium" }, "Kick off"), tabs(mode, setMode, [...kickoffTabs(info.hints), ...added.map((m) => [m.mode, m.label])])),
     mode === "test" ? h("div", { className: "flex items-center gap-2" }, h("span", { style: sub }, "where"), tabs(env, setEnv, envs.map((e) => [e.name, e.slot ? `${e.name} (a slot of this machine)` : `${e.name} (test accounts)`]))) : null,
-    h("div", { style: sub }, mode === "intake" ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + " and describe it; intake proposes the ticket too." : mode === "test" ? !slotted ? 'A tester stakes out the test report comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.' : `A tester stakes out the test report comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket's worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.` : mode === "review" ? hintsOf(info.hints).review : mode === "bumps" ? hintsOf(info.hints).bumps : plugged ? plugged.text || plugged.label : "The analyst answers with evidence from code, staging and logs (read-only). Its answer and the files it wrote come to the Inbox as a row: reopen, rework or kick off with them in one click, ask for a patch plan, or dismiss."),
+    h("div", { style: sub }, mode === "intake" ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + " and describe it; intake proposes the ticket too." : mode === "test" ? !slotted ? `A tester stakes out the test report comment (init), writes the plan and asks you "go?". After your go it runs on ${env} with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.` : `A tester stakes out the test report comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket's worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.` : mode === "review" ? hintsOf(info.hints).review : mode === "bumps" ? hintsOf(info.hints).bumps : plugged ? plugged.text || plugged.label : "The analyst answers with evidence from code, staging and logs (read-only). Its answer and the files it wrote come to the Inbox as a row: reopen, rework or kick off with them in one click, ask for a patch plan, or dismiss."),
     h(
       "div",
       { className: "flex gap-2" },

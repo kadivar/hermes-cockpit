@@ -916,22 +916,53 @@
       }
     },
     "privileged": {
-      "description": "The privileged login: which environment it is for and who may hold it.",
+      "description": "The privileged logins a lane may borrow for one step: one login (environment, label), or a lending rule per environment under logins.",
       "type": "object",
       "properties": {
         "environment": {
-          "description": "The environment a privileged login is asked for; without it no lane can ask.",
+          "description": "The one privileged login's environment, the word a lane writes in its request; without it no lane can ask.",
           "type": [
             "string",
             "null"
           ]
         },
         "label": {
-          "description": "The vault label of the privileged account.",
+          "description": "The one privileged login's title, label or e-mail in the vault.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "logins": {
+          "description": "One lending rule per environment: a request lends the login of its own environment's rule, never another's.",
+          "type": "array",
+          "items": {
+            "properties": {
+              "environment": {
+                "description": "The environment the rule lends for: the word a lane writes in its request, its card's environment.",
+                "type": "string"
+              },
+              "label": {
+                "description": "The title or e-mail of the vault's privileged login this rule lends.",
+                "type": "string"
+              },
+              "on_deny": {
+                "description": "What a denial of this rule's ask does, over privileged.on_deny.",
+                "type": "string",
+                "enum": [
+                  "block",
+                  "resume"
+                ]
+              },
+              "origin": {
+                "description": "The origin the login is stored for and is lent at; it also chooses among logins of one label.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "environment"
+            ]
+          }
         },
         "on_deny": {
           "description": "What a denied privileged ask does to its card: it stays blocked, or the lane resumes and records the row.",
@@ -946,7 +977,7 @@
           ]
         },
         "scope": {
-          "description": "The vault scope a privileged secret is kept in.",
+          "description": "The vault scope every privileged secret is kept in.",
           "type": [
             "string",
             "null"

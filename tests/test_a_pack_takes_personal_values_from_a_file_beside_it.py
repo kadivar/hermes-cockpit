@@ -300,7 +300,7 @@ def test_every_file_beside_the_pack_is_filled_where_it_is_read(personal, home):
     assert "dev-one's stack" in [group["label"] for group in loaded["_helpers"]["groups"].values()]
     origin = "https://stage-one.example.test"
     assert origin in lane_vault.accepted_origins(loaded) and acts._public_origin(loaded) == origin
-    assert pages._staging(loaded)["origins"]["app"] == origin + "/"
+    assert pages._remote(loaded)["origins"]["app"] == origin + "/"
     assert environments.environments(loaded)[1]["origins"]["app"] == origin + "/"
     assert map_build.load_document(loaded)["areas"][0]["title"] == "dev-one's area"
     # in migrate.yaml {home} is the runtime's home, which the migration fills itself: only the names are filled

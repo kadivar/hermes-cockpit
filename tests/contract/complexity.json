@@ -29,7 +29,7 @@
    "lines": 1702
   },
   "dashboard/cockpit/routes/pages.py::mount.demo": {
-   "complexity": 34,
+   "complexity": 31,
    "lines": 85
   },
   "dashboard/cockpit/routes/pages.py::mount.session_card": {
@@ -37,7 +37,7 @@
    "lines": 39
   },
   "dashboard/cockpit/routes/pages.py::mount.staging_credentials.go": {
-   "complexity": 24,
+   "complexity": 22,
    "lines": 46
   },
   "dashboard/cockpit/routes/vault.py::mount": {
@@ -178,7 +178,7 @@
   },
   "kernel/cockpitlib/ci_watch.py::watch": {
    "complexity": 46,
-   "lines": 118
+   "lines": 114
   },
   "kernel/cockpitlib/cleanup.py::keep_reason": {
    "complexity": 18,
@@ -229,15 +229,15 @@
    "lines": 74
   },
   "kernel/cockpitlib/cli.py::cmd_vault": {
-   "complexity": 52,
-   "lines": 173
+   "complexity": 48,
+   "lines": 155
   },
   "kernel/cockpitlib/connector.py::runtime": {
    "complexity": 17,
    "lines": 20
   },
   "kernel/cockpitlib/decompose.py::check": {
-   "complexity": 19,
+   "complexity": 18,
    "lines": 39
   },
   "kernel/cockpitlib/demo.py::Demo.play": {
@@ -250,7 +250,7 @@
   },
   "kernel/cockpitlib/doctor.py::_collect": {
    "complexity": 80,
-   "lines": 207
+   "lines": 205
   },
   "kernel/cockpitlib/doctor.py::pack_read_problems": {
    "complexity": 20,
@@ -317,7 +317,7 @@
    "lines": 75
   },
   "kernel/cockpitlib/gate.py::auto_publish": {
-   "complexity": 23,
+   "complexity": 21,
    "lines": 54
   },
   "kernel/cockpitlib/gate.py::base_gone": {
@@ -452,13 +452,9 @@
    "complexity": 24,
    "lines": 55
   },
-  "kernel/cockpitlib/lend.py::_labelled_login": {
-   "complexity": 16,
-   "lines": 21
-  },
   "kernel/cockpitlib/lend.py::approve": {
-   "complexity": 17,
-   "lines": 69
+   "complexity": 16,
+   "lines": 65
   },
   "kernel/cockpitlib/lend.py::take_back": {
    "complexity": 22,
@@ -605,7 +601,7 @@
    "lines": 31
   },
   "kernel/cockpitlib/pack.py::policy": {
-   "complexity": 34,
+   "complexity": 32,
    "lines": 43
   },
   "kernel/cockpitlib/pack_effective.py::_Dump.walk": {
@@ -665,7 +661,7 @@
    "lines": 99
   },
   "kernel/cockpitlib/pr_watch.py::watched": {
-   "complexity": 25,
+   "complexity": 24,
    "lines": 42
   },
   "kernel/cockpitlib/publish.py::_pr_edit": {
@@ -701,8 +697,8 @@
    "lines": 79
   },
   "kernel/cockpitlib/publish.py::submit_review": {
-   "complexity": 19,
-   "lines": 57
+   "complexity": 16,
+   "lines": 51
   },
   "kernel/cockpitlib/qa_view.py::parse_results": {
    "complexity": 30,

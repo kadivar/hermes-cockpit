@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from cockpitlib.errors import CockpitError
-from cockpitlib.pack import load
+from cockpitlib.pack import load, policy
 from tests.support.boards import raw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -576,7 +576,15 @@ def test_a_privileged_login_request_from_an_analyst_card_is_lent_to_the_analyst_
     monkeypatch.setattr("cockpitlib.vault.sealed_to", lambda: "FP")
     monkeypatch.setattr(
         "cockpitlib.vault._items",
-        lambda: [{"privileged": True, "email": "a@b.test", "origin": "https://x", "secret": "s", "label": "x"}],
+        lambda: [
+            {
+                "privileged": True,
+                "email": "a@b.test",
+                "origin": "https://x",
+                "secret": "s",
+                "title": policy(pack)["privileged_label"],
+            }
+        ],
     )
     placed = []
     monkeypatch.setattr("cockpitlib.lane_vault.place", lambda lane, *a, **k: placed.append(lane) or "item-1")

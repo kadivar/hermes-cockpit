@@ -47,9 +47,12 @@ function useLeaving(cards) {
 
 // ---------- atoms: ticket chip, status chip, lane badge, run clock ----------
 const ticketChip = (ticket) => (ticket ? h('span', { className: 'cockpit-kb-ticket', style: mono }, ticket) : null)
-// the flow the card belongs to (the backend reads it from the title and the lane); a test card's pill is just where it tests: local · stg
+// the flow the card belongs to (the backend reads it from the title and the lane); a test card's pill is just where it tests:
+// the environment its card names (its Environment: line), else, for a card of an older title, local · stg
 const ENV = { 'test·local': 'local', 'test·staging': 'stg' }
-const flowPill = (flow) => (flow && flow !== 'card' ? h('span', { className: 'cockpit-kb-flow', title: ENV[flow] ? `test on ${flow === 'test·staging' ? 'staging' : 'the local slot'}` : 'flow: ' + flow }, ENV[flow] || flow) : null)
+const flowPill = (flow, environment) => (environment && String(flow || '').startsWith('test')
+  ? h('span', { className: 'cockpit-kb-flow', title: `test on ${environment}` }, environment)
+  : flow && flow !== 'card' ? h('span', { className: 'cockpit-kb-flow', title: ENV[flow] ? `test on ${flow === 'test·staging' ? 'staging' : 'the local slot'}` : 'flow: ' + flow }, ENV[flow] || flow) : null)
 const statusChip = (status) => h('span', { className: 'cockpit-kb-status', style: { color: tone(status), background: `color-mix(in srgb, ${tone(status)} 15%, transparent)` } }, h('span', { className: 'cockpit-kb-dot', style: { background: tone(status) } }), statusLabel(status))
 const laneBadge = (lane, size) => { if (!lane) return null; const hue = laneHue(lane); return h('span',
   { className: 'cockpit-kb-lane', title: `lane ${lane}`, style: { color: hue, background: `color-mix(in srgb, ${hue} 14%, transparent)` } },
@@ -69,7 +72,7 @@ function Card({ c, column, selected, onOpen, leaving }) {
   const last = c.last_comment && firstLine(c.last_comment.text)
   return h('div', { className: 'cockpit-kb-card' + (selected ? ' sel' : '') + (leaving ? ' out' : '') + (column.closed ? ' closed' : ''), onClick: () => onOpen(c.id), title: c.title || c.id, style: { '--cockpit-kb-tone': t, borderLeftColor: t } },
     arc && !selected ? h('span', { 'aria-hidden': true, className: 'cockpit-kb-arc' + (arc === 'stale' ? ' stale' : '') }) : null,
-    h('div', { className: 'flex items-center gap-1.5 min-w-0' }, ticketChip(c.ticket), flowPill(c.flow), column.statuses.length > 1 ? h('span', { className: 'cockpit-kb-sub', style: { color: t } }, statusLabel(c.status)) : null, h('span', { className: 'ml-auto cockpit-kb-age' }, c.created ? ago(c.created) : '')),
+    h('div', { className: 'flex items-center gap-1.5 min-w-0' }, ticketChip(c.ticket), flowPill(c.flow, c.environment), column.statuses.length > 1 ? h('span', { className: 'cockpit-kb-sub', style: { color: t } }, statusLabel(c.status)) : null, h('span', { className: 'ml-auto cockpit-kb-age' }, c.created ? ago(c.created) : '')),
     h('div', { className: 'cockpit-kb-title' }, bareTitle(c)),
     c.status === 'blocked' && c.question ? h('div', { className: 'cockpit-kb-sum', style: { color: WARN } }, c.question) : null,
     c.error ? h('div', { className: 'cockpit-kb-line', style: { color: DANGER } }, c.error) : null,
@@ -163,7 +166,7 @@ function LaneCardPane({ card, refresh }) {
   const blocked = card.status === 'blocked'
   const cq = useQuery({ queryKey: ['cockpit', 'card-detail', card.id], queryFn: () => CTX.rest('/card-detail?id=' + card.id), enabled: !blocked, refetchInterval: 15000, retry: 0 })
   return h('div', { className: 'flex min-h-0 flex-1 flex-col gap-2 p-3' },
-    h('div', { className: 'flex flex-wrap items-center gap-2' }, statusChip(card.status), ticketChip(card.ticket), flowPill(card.flow), h('div', { className: 'font-medium text-sm min-w-0' }, bareTitle(card)), laneBadge(card.lane),
+    h('div', { className: 'flex flex-wrap items-center gap-2' }, statusChip(card.status), ticketChip(card.ticket), flowPill(card.flow, card.environment), h('div', { className: 'font-medium text-sm min-w-0' }, bareTitle(card)), laneBadge(card.lane),
       h('div', { className: 'ml-auto flex items-center gap-1.5' }, btn('Open in Kanban', () => host.navigate('/kanban'), { title: 'the host Kanban page: drag, assign, edit' }))),
     h('div', { className: 'flex flex-wrap gap-2 text-xs', style: sub },
       card.created ? h('span', null, 'created ' + ago(card.created) + ' ago') : null, card.started ? h('span', null, 'started ' + ago(card.started) + ' ago') : null, card.completed ? h('span', null, 'completed ' + ago(card.completed) + ' ago') : null,

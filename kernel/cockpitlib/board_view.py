@@ -11,6 +11,7 @@ import sqlite3
 import time
 from datetime import UTC
 
+from .environments import named_in
 from .store import read_db
 
 COLUMNS = [
@@ -303,6 +304,7 @@ def board(pack, include_done_days=None) -> dict:
                         "lane": task.get("assignee") or "",
                         "ticket": ticket,
                         "flow": flows.get(card_id) or (card_flow(title) if ticket else ""),
+                        "environment": named_in(task.get("body")),  # where a test card runs (its Environment: line)
                         "created": _iso(task.get("created_at")),
                         "started": _iso(task.get("started_at")),
                         "completed": _iso(task.get("completed_at")),
@@ -342,9 +344,8 @@ def board(pack, include_done_days=None) -> dict:
         "ticket_titles": titles(pack, done_tickets) if done_tickets else {},
         "live": live,
         "done_days": days,
-        "recent_hours": int(
-            ((pack or {}).get("desktop") or {}).get("done_recent_hours") or 24
-        ),  # Done keeps a ticket in view this long
+        # Done keeps a ticket in view this long
+        "recent_hours": int(((pack or {}).get("desktop") or {}).get("done_recent_hours") or 24),
     }
 
 
