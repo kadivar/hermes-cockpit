@@ -69,6 +69,14 @@ def test_a_list_item_is_declared_for_every_index_with_brackets():
     assert not self_update._is_declared("repos.yaml:repos[3].pr_checks", ["repos.yaml:repos[0].pr_checks"])
 
 
+def test_a_declared_list_covers_every_key_of_its_items():
+    declared = ["privileged.logins"]
+    assert self_update._is_declared("privileged.logins[0].environment", declared)
+    assert self_update._is_declared("privileged.logins[1].origin", declared)
+    assert not self_update._is_declared("privileged.loginsx[0].label", declared)
+    assert not self_update._is_declared("privileged.label", declared)
+
+
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_declared_key_is_a_registry_key_or_one_a_pack_may_no_longer_write(pack_file, tmp_path):
     import shutil
