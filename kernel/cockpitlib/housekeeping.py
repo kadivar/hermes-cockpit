@@ -1092,7 +1092,7 @@ def _slot_waiters(pack) -> list:
 def _waited_slot(pack, slot: int, ticket: str) -> str:
     """Where a waiting test's slot stands: ready, still warming, or what keeps it from being ready. A slot that lost its
     claim and is free again is claimed and warmed once more; one another ticket or the human took is said."""
-    from .slots import read_owner, read_ticket, ready_answer
+    from .slots import read_owner, read_ticket, ready_answer, recheck_failed
 
     owner = read_owner(slot)
     if read_ticket(slot) != ticket or owner in ("free", ""):
@@ -1103,6 +1103,7 @@ def _waited_slot(pack, slot: int, ticket: str) -> str:
         return f"is bound to {read_ticket(slot)}"
     if owner == "human":
         return "is a manual session"
+    recheck_failed(slot, pack)  # the human's fix (a reset, a restart) shows here: the card starts on this sweep
     answer = ready_answer(slot, pack)
     if answer == "ready":
         answer = data_ready(pack, slot)

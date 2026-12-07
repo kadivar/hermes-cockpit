@@ -93,6 +93,9 @@ def test_a_test_on_a_slot_brings_the_tickets_slot_up_and_waits_for_it(env, pack_
     assert _card(pack, card)["status"] == "blocked" and _comments(pack, card) == []
 
     # a failed bring-up is said on the card once, with the log's tail; the card keeps waiting for the human's fix
+    # (the slot's own ready command still answers that a dependency is down)
+    broken = env["root"] / f"{'acme-slot' if pack['name'] == 'acme' else 'north'}-2.dependency"
+    broken.write_text("", encoding="utf-8")
     _state(2, "failed")
     open(os.path.join(state_dir(2), "bringup.log"), "w", encoding="utf-8").write(f"broke on {pack['name']}\n")
     assert release_slot_waiters(pack) == "0"
@@ -101,10 +104,12 @@ def test_a_test_on_a_slot_brings_the_tickets_slot_up_and_waits_for_it(env, pack_
     assert len(said) == 1 and "slot 2" in said[0]
     assert _card(pack, card)["status"] == "blocked"
 
-    # ready: the card starts
-    _state(2, "ready")
+    # the human fixes the slot by hand (no new bring-up): its ready command answers ok, the sweep clears the stored
+    # failure, and the card starts
+    os.remove(broken)
     assert release_slot_waiters(pack) == "1"
     assert _card(pack, card)["status"] == "ready"
+    assert open(os.path.join(state_dir(2), "state"), encoding="utf-8").read().strip() == "ready"
 
     # a remote environment needs nothing of this machine: the step is not run
     away = f"{project}-85"
