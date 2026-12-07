@@ -215,6 +215,8 @@ def _release_waiting_reviewer(connection, ticket: str) -> None:
 
 
 WAITING_FOR_TESTER = "waiting for the tester"
+# a test card the tester_slot_up step blocked while the slot it claimed warms (housekeeping.release_slot_waiters)
+WAITING_FOR_SLOT = "waiting for the slot"
 
 
 def release_reviewers(pack) -> str:

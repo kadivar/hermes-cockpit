@@ -7,6 +7,13 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- **A test kickoff that brings the ticket's slot up.** The preflight step `tester_slot_up` (`kickoff.preflight.test:
+  [tester_slot_up]`) keeps a ticket's own slot, checked as `tester_slot` does; for a ticket that holds none it claims a
+  free slot, warms it, and places the card on that slot's tester seat, blocked as `waiting for the slot`. The new
+  housekeeping step `release-slot-waiters` starts the card once the slot answers ready, and says a failed bring-up on
+  the card once. A card of the ticket still open on a worker or tester seat refuses the kickoff. A test on an
+  environment without a slot runs neither step. A pack that does not name the step behaves as before. See
+  `docs/customize/kickoff-preflight-and-lanes.md`.
 - **A privileged login per environment.** `privileged` may list one lending rule per environment under `logins`
   (`environment`, and optionally `label`, `origin`, `on_deny`), beside the block's `scope` and `on_deny`. A request
   lends the login of its own environment's rule, at that rule's origin; a request for an environment no rule lists, or
