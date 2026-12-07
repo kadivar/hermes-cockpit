@@ -41,6 +41,7 @@ The steps, run in the order listed, before the card is made:
 |---|---|
 | `bumps` | a repo's bumps already started elsewhere refuse the kickoff |
 | `tester_slot` | the ticket's slot is ready and not the human's session |
+| `tester_slot_up` | as `tester_slot` when the ticket holds a slot; else a free slot is claimed and warmed for it, and the card waits, blocked, on that slot's tester seat until the slot is ready. A card of the ticket still open on a worker or tester seat refuses it |
 | `intake_go` | an intake card still waiting for go refuses the kickoff |
 | `decision` | the ticket's plan has a recorded go |
 | `reviewer_ready` | the tester's run is done; otherwise the card waits, blocked, for it |
@@ -66,6 +67,18 @@ kickoff:
     intake: []
     test: [intake_go, decision]
 ```
+
+A test kickoff that brings the ticket's slot up itself, instead of refusing while no slot of the ticket is ready:
+
+```yaml
+kickoff:
+  preflight:
+    test: [tester_slot_up]
+```
+
+The card names the slot's tester seat (`tester-<slot>`) and waits, blocked as `waiting for the slot`. Housekeeping
+starts it once the slot answers ready; a failed bring-up is said on the card once, with the log's tail, and the card
+starts on the next sweep after the slot is fixed. A test on an environment without a slot runs neither step.
 
 ## How to test it
 

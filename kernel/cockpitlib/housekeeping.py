@@ -1069,6 +1069,80 @@ def slot_assign(pack) -> str:
     return str(commented)
 
 
+def _slot_waiters(pack) -> list:
+    """(card, slot, ticket) of every tester card the tester_slot_up step blocked while its slot warms."""
+    from .acts import WAITING_FOR_SLOT
+
+    connection = _db(pack)
+    if connection is None:
+        return []
+    try:
+        rows = connection.execute("select id, title, assignee from tasks where status = 'blocked'").fetchall()
+        return [
+            (str(card), int(str(assignee).split("-")[1]), ticket_of(title or ""))
+            for card, title, assignee in rows
+            if re.fullmatch(r"tester-\d+", str(assignee or "")) and block_reason(connection, card) == WAITING_FOR_SLOT
+        ]
+    except sqlite3.Error as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        connection.close()
+
+
+def _waited_slot(pack, slot: int, ticket: str) -> str:
+    """Where a waiting test's slot stands: ready, still warming, or what keeps it from being ready. A slot that lost its
+    claim and is free again is claimed and warmed once more; one another ticket or the human took is said."""
+    from .slots import read_owner, read_ticket, ready_answer
+
+    owner = read_owner(slot)
+    if read_ticket(slot) != ticket or owner in ("free", ""):
+        if owner in ("free", ""):
+            warm_slot(slot, ticket, f"lane:tester-{slot}", pack)
+            claim(slot)
+            return "still warming"
+        return f"is bound to {read_ticket(slot)}"
+    if owner == "human":
+        return "is a manual session"
+    answer = ready_answer(slot, pack)
+    if answer == "ready":
+        answer = data_ready(pack, slot)
+    return answer if answer in ("ready", "still warming") else f"is not ready: {answer}"
+
+
+def release_slot_waiters(pack) -> str:
+    """A test card the tester_slot_up step blocked while its slot warms starts once that slot is ready. What keeps the slot
+    from being ready (a failed bring-up's log tail, another ticket, the human's session) is said on the card once, and
+    the card keeps waiting: once the slot is fixed, it starts on the next sweep. Answers the cards started."""
+    from .acts import WAITING_FOR_SLOT
+    from .paths import watch_dir
+
+    waiting = _slot_waiters(pack)
+    if not waiting:
+        return "0"
+    path = os.path.join(watch_dir(), "slot-waiters.json")
+    try:
+        told = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        told = {}
+    writes = BoardWrites(pack["board"])
+    started = 0
+    for card, slot, ticket in waiting:
+        answer = _waited_slot(pack, slot, ticket)
+        if answer == "ready":
+            writes.unblock(card)
+            told.pop(card, None)
+            started += 1
+            continue
+        if answer == "still warming" or told.get(card) == answer:
+            continue
+        writes.comment(card, "cockpit", f"{WAITING_FOR_SLOT}: slot {slot} {answer}")
+        told[card] = answer
+    writes.flush()
+    os.makedirs(watch_dir(), exist_ok=True)
+    dump_json(path, told)
+    return str(started)
+
+
 def staging_audit(pack) -> str:
     """The seat stores hold what cockpit placed and nothing else. A finding turns housekeeping red until fixed."""
     from .lane_vault import audit, store_stamps
@@ -1114,6 +1188,7 @@ STEPS = (
     ),
     ("warm-waiting", warm_waiting),
     ("slot-assign", slot_assign),
+    ("release-slot-waiters", release_slot_waiters),
     ("staging-audit", staging_audit),
     ("auto-publish", auto_publish),
     ("sweep", sweep),

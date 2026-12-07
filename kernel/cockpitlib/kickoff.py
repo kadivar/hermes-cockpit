@@ -257,7 +257,7 @@ def start(
     place = pick(pack, environment) if (environment or entry["capacity_bucket"] == "test") else None
     if place is not None and not place["slot"]:
         steps = [
-            step for step in steps if step not in ("tester_slot", "manual_plan", "slot")
+            step for step in steps if step not in ("tester_slot", "tester_slot_up", "manual_plan", "slot")
         ]  # nothing of this machine
     proofs = _evidence(evidence)
     marker = halted(ticket) if ticket else None
@@ -287,10 +287,7 @@ def start(
         existing = bump_card(repo, list(prs))
         if existing:
             raise Conflict(f"already started on {existing}")
-    if "tester_slot" in steps:
-        from .slots import tester_slot
-
-        tester_slot(pack, ticket)
+    seat = _tester_seat(pack, ticket, steps)
     if "intake_go" in steps and ticket and policy != "release":
         from .acts import intake_waiting
 
@@ -356,6 +353,7 @@ def start(
 
         start_manual_plan(pack, ticket)
     lane = free_lane(entry["lane_kind"], pack, open_cards(pack["board"]), ticket=ticket)
+    lane, wait = _seat_up(pack, ticket, seat, lane)
     if "slot" in steps and seats["slots"]:
         from .acts import begin_change
 
@@ -405,14 +403,15 @@ def start(
             "cards": made,
             "display_name": pack["providers"]["coding"].get("display_name") or "Chat",
         }
+    wait = "waiting for the tester" if waiting_for_tester else wait
     card_id = place_card(
         pack["board"],
         title,
         lane,
-        "blocked" if waiting_for_tester else "ready",
+        "blocked" if wait else "ready",
         body=text,
         skills=skills,
-        reason="waiting for the tester" if waiting_for_tester else "",
+        reason=wait,
         kind=entry["title_kind"] if mode != "bumps" else ("bumps" if one_repo else ""),
         key=one_repo,
         ticket=ticket,
@@ -444,6 +443,85 @@ def _recorded(mode: str, named: list, repo: str, card_repos) -> list:
     if mode == "bumps":
         return [repo]
     return named or [str(item) for item in card_repos or () if str(item).strip()]
+
+
+def _tester_seat(pack, ticket: str, steps) -> dict:
+    """The tester's slot steps, before any card. tester_slot: the ticket's slot is ready and not the human's session.
+    tester_slot_up: the slot the tester will sit on, {slot, warm}: the ticket's own, checked as tester_slot does, else a
+    free one to claim and warm (warm true). {} when neither step is named."""
+    if "tester_slot" in steps:
+        from .slots import tester_slot
+
+        tester_slot(pack, ticket)
+    if "tester_slot_up" not in steps:
+        return {}
+    return _slot_up(pack, ticket)
+
+
+def _open_on_a_slot_seat(pack, ticket: str) -> dict:
+    """A card of the ticket still open on a worker or tester seat: it holds the slot and the records a test would use."""
+    import re
+
+    from .kanban import board_cards
+
+    return next(
+        (
+            card
+            for card in board_cards(pack["board"])
+            if card.get("ticket") == ticket
+            and re.fullmatch(r"(worker|tester)(-\d+)?", str(card.get("assignee") or ""))
+            and card.get("status") not in ("done", "archived")
+        ),
+        {},
+    )
+
+
+def _slot_up(pack, ticket: str) -> dict:
+    """tester_slot_up's choice. Refused: no ticket, a card of the ticket open on a worker or tester seat, or no free
+    slot whose tester seat is not frozen. Nothing is claimed here: the kickoff warms the slot once every other check
+    has passed (_seat_up)."""
+    from .settings import frozen
+    from .settings import load as load_settings
+    from .slots import free_slots, slot_of, tester_slot
+
+    if not ticket:
+        raise Conflict("a test on a slot names its ticket")
+    busy = _open_on_a_slot_seat(pack, ticket)
+    if busy:
+        raise Conflict(
+            f"card {busy['id']} of {ticket} is open on {busy['assignee']}: it holds the slot and the records this test "
+            "would use; finish it first"
+        )
+    count = load_settings(pack)["seats"]["slots"]
+    held = slot_of(ticket, count)
+    if held:
+        tester_slot(pack, ticket, held)
+        return {"slot": held, "warm": False}
+    shut = frozen()
+    free = [number for number in free_slots(count) if f"tester-{number}" not in shut]
+    if not free:
+        raise Conflict(f"no free slot for the test of {ticket}: every slot is taken")
+    return {"slot": free[0], "warm": True}
+
+
+def _seat_up(pack, ticket: str, seat: dict, lane: str) -> tuple:
+    """(lane, block reason) for tester_slot_up's seat: the tester sits on its slot's seat; a free slot is claimed for the
+    ticket and warmed, and the card waits for it (housekeeping.release_slot_waiters starts it once the slot is ready).
+    Without the step, the lane free_lane chose and no wait."""
+    if not seat:
+        return lane, ""
+    from .acts import WAITING_FOR_SLOT
+    from .slots import claim, read_ticket, warm_slot
+
+    slot = seat["slot"]
+    lane = f"tester-{slot}"
+    if not seat["warm"]:
+        return lane, ""
+    warm_slot(slot, ticket, f"lane:{lane}", pack)
+    claim(slot)
+    if read_ticket(slot) != ticket:  # another bring-up held the slot's lock: it was not ours to claim
+        raise Conflict(f"slot {slot} was taken meanwhile: start the test again")
+    return lane, WAITING_FOR_SLOT
 
 
 def _evidence(paths) -> list:
