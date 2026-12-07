@@ -569,12 +569,15 @@ def _declared(tree: str) -> list:
 
 
 def _is_declared(key: str, declared: list) -> bool:
-    """Whether a changed key is one a release declares: the key itself or a key below it (`name.`). A list item may be
-    declared for every index with `[]` (`repos.yaml:repos[].pr_checks` covers `repos.yaml:repos[3].pr_checks`), so a
-    key added to each entry of a list is declared without naming a pack's own order."""
+    """Whether a changed key is one a release declares: the key itself or a key below it (`name.`, or `name[` for the
+    items of a declared list: `privileged.logins` covers `privileged.logins[0].label`). A list item may be declared for
+    every index with `[]` (`repos.yaml:repos[].pr_checks` covers `repos.yaml:repos[3].pr_checks`), so a key added to
+    each entry of a list is declared without naming a pack's own order."""
     general = re.sub(r"\[\d+\]", "[]", key)
     return any(
-        candidate == name or candidate.startswith(name + ".") for name in declared for candidate in (key, general)
+        candidate == name or candidate.startswith((name + ".", name + "["))
+        for name in declared
+        for candidate in (key, general)
     )
 
 
