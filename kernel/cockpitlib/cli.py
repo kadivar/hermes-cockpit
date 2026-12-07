@@ -1390,9 +1390,7 @@ def cmd_slot(argv) -> int:
         print(verb)
         return 0
     if verb == "ready":
-        result = provider.ready(slot) if hasattr(provider, "ready") else {"state": "ok", "tail": "ready"}
-        print(result["state"] if result["state"] != "failed" else f"failed: {result['tail']}")
-        return {"ok": 0, "failed": 1, "working": 2, "dependency down": 3}.get(result["state"], 1)
+        return _slot_ready(provider, slot)
     if not hasattr(provider, "run"):
         raise CockpitError("this pack's slots run no commands (slots.provider: command)")
     if verb == "exec":
@@ -1401,9 +1399,31 @@ def cmd_slot(argv) -> int:
         result = provider.run(words[1], slot, args=passed)
     else:
         result = provider.toggle(words[1], words[2], slot)
+    return _slot_said(result)
+
+
+SLOT_EXIT = {"ok": 0, "failed": 1, "working": 2, "dependency down": 3}
+
+
+def _slot_ready(provider, slot: int) -> int:
+    """`slot ready`: the pack's answer, printed. An ok clears a stored failed bring-up, so the next kickoff does not
+    repeat it."""
+    result = provider.ready(slot) if hasattr(provider, "ready") else {"state": "ok", "tail": "ready"}
+    if result["state"] == "ok":
+        from .slots import clear_failed
+
+        clear_failed(slot)
+    print(result["state"] if result["state"] != "failed" else f"failed: {result['tail']}")
+    return SLOT_EXIT.get(result["state"], 1)
+
+
+def _slot_said(result) -> int:
+    """A slot command's stdout; one that failed and wrote only to stderr shows that tail instead of an empty line."""
     out = result["out"]
     print(json.dumps(out) if isinstance(out, (dict, list)) else out)
-    return {"ok": 0, "failed": 1, "working": 2, "dependency down": 3}.get(result["state"], 1)
+    if result["state"] != "ok" and out in ("", None) and result.get("tail"):
+        print(result["tail"], file=sys.stderr)
+    return SLOT_EXIT.get(result["state"], 1)
 
 
 def _header(reason: str, usage: str) -> None:

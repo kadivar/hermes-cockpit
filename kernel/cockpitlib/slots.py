@@ -375,6 +375,35 @@ def _log_line(path: str, line: str) -> None:
     append_line(path, line + "\n")
 
 
+def clear_failed(slot: int) -> bool:
+    """A failed bring-up stays failed until something says otherwise: the slot's own ready command answered ok since
+    (the human fixed it by hand: a reset, a restart of one of its services). The stored failure becomes ready, so a
+    kickoff no longer repeats the old log tail and a waiting test starts. A slot whose lock another process holds is
+    left to that bring-up. Answers whether it was cleared."""
+    path = os.path.join(state_dir(slot), "state")
+    if not os.path.isfile(path) or open(path, encoding="utf-8").read().strip() != "failed" or lock_busy(slot):
+        return False
+    write_text(path, "ready\n")
+    _log_line(os.path.join(state_dir(slot), "bringup.log"), "ready: ok (asked again after the failure)")
+    return True
+
+
+def recheck_failed(slot: int, pack=None) -> bool:
+    """When the slot's stored state is failed, ask its ready command once more and clear the failure when it answers ok.
+    Answers whether it was cleared; a slot that is not failed is not asked."""
+    path = os.path.join(state_dir(slot), "state")
+    if not os.path.isfile(path) or open(path, encoding="utf-8").read().strip() != "failed" or lock_busy(slot):
+        return False
+    provider = provider_for((pack or {}).get("slot_provider"), pack)
+    if not getattr(provider, "has", lambda _verb: False)("ready"):
+        return False
+    try:
+        answer = provider.run("ready", slot)
+    except CockpitError:
+        return False
+    return answer["state"] == "ok" and clear_failed(slot)
+
+
 def _finish(slot: int, state: str) -> str:
     mark_ready(slot, state)
     return open(os.path.join(state_dir(slot), "state"), encoding="utf-8").read().strip()
@@ -668,6 +697,7 @@ def tester_slot(pack, ticket: str, slot: int = 0) -> None:
     ready = data_ready(pack, chosen)
     if ready != "ready":
         raise CockpitError(ready)
+    recheck_failed(chosen, pack)  # fixed by hand since its bring-up failed: the stored failure is not repeated
     answer = ready_answer(chosen, pack)
     if answer != "ready":
         raise CockpitError(answer)
