@@ -192,8 +192,46 @@ def open_reports(output: str) -> int:
     return len(re.findall(r"^BUG \S+ \(", output, re.MULTILINE))
 
 
-def suite_checks(code: int, output: str, junit: str, want_coverage: bool, enforce: bool) -> list:
-    """The `tests` row, and the `coverage` row when it was asked for, from one run of the suite."""
+# Percentage points a run off CI must clear above the gate: a CI runner counts a few hundredths lower than a laptop, so a
+# local pass that close to the gate fails there. CHECK_COVERAGE_MARGIN sets it; CI (CI set) runs with 0.
+LOCAL_MARGIN = "0.03"
+
+
+def margin_text(environ) -> str:
+    """The margin this run asks above the gate, as written: CHECK_COVERAGE_MARGIN, else 0 under CI and LOCAL_MARGIN
+    elsewhere."""
+    return environ.get("CHECK_COVERAGE_MARGIN", "") or ("0" if environ.get("CI") else LOCAL_MARGIN)
+
+
+def margin(text: str) -> float:
+    """A margin in percentage points, from 0 to under 1; anything else is refused as usage."""
+    try:
+        value = float(text)
+    except ValueError:
+        value = -1.0
+    if not 0 <= value < 1:
+        raise argparse.ArgumentTypeError(
+            f"CHECK_COVERAGE_MARGIN takes percentage points from 0 to under 1 (got {text!r}), e.g. 0.03"
+        )
+    return value
+
+
+def short_of_margin(covered, margin: float) -> str:
+    """The failure message of a total that reaches the gate but not the gate plus this run's margin; '' otherwise."""
+    if covered is None or not covered[0] or not margin:
+        return ""
+    wanted = round(float(covered[2]) + margin, 2)
+    if round(float(covered[1]), 2) >= wanted:
+        return ""
+    return (
+        f"total coverage {covered[1]}% reaches CI's {covered[2]}% but not the {wanted:.2f}% asked here: a CI runner "
+        f"counts a little lower, so this run keeps a margin of {margin:g} points (CHECK_COVERAGE_MARGIN; 0 in CI)"
+    )
+
+
+def suite_checks(code: int, output: str, junit: str, want_coverage: bool, enforce: bool, margin: float = 0.0) -> list:
+    """The `tests` row, and the `coverage` row when it was asked for, from one run of the suite. Off CI the total must
+    also clear the gate by `margin` points."""
     failures = junit_failures(junit) or (summary_failures(output) if code else [])
     covered = coverage_total(output) if want_coverage and enforce else None
     below = covered is not None and not covered[0]
@@ -218,19 +256,21 @@ def suite_checks(code: int, output: str, junit: str, want_coverage: bool, enforc
             )
         )
     else:
-        rows.append(
-            check(
-                "coverage",
-                "pass" if covered[0] else "fail",
-                f"{covered[1]}% of the {covered[2]}% required",
-                []
-                if covered[0]
-                else [
-                    failure("coverage", "pyproject.toml", None, f"total coverage {covered[1]}% is under {covered[2]}%")
-                ],
-            )
-        )
+        rows.append(coverage_row(covered, margin))
     return rows
+
+
+def coverage_row(covered: tuple, margin: float) -> dict:
+    """The `coverage` row of a run that printed its total: under the gate, short of this run's margin, or a pass."""
+    told = f"{covered[1]}% of the {covered[2]}% required" + (f" · {margin:g} points of margin off CI" if margin else "")
+    short = short_of_margin(covered, margin)
+    if not covered[0]:
+        message = f"total coverage {covered[1]}% is under {covered[2]}%"
+    elif short:
+        message = short
+    else:
+        return check("coverage", "pass", told)
+    return check("coverage", "fail", told, [failure("coverage", "pyproject.toml", None, message)])
 
 
 # ---------- open bug reports ----------
@@ -716,7 +756,7 @@ def step_tests(options) -> list:
     want = "coverage" in options.selected
     argv = ["-rs", *(COVERAGE if want and options.enforce else ()), *shlex.split(os.environ.get("CHECK_TEST_ARGS", ""))]
     code, output, junit = _pytest(argv, str(options.workers))
-    return suite_checks(code, output, junit, want, options.enforce)
+    return suite_checks(code, output, junit, want, options.enforce, options.coverage_margin)
 
 
 def step_dashboard(options) -> list:
@@ -789,6 +829,8 @@ def parser() -> argparse.ArgumentParser:
         description="Everything CI runs, cheapest first. Ids, in order: " + ", ".join(IDS) + ".",
         epilog="CHECK_TEST_ARGS adds arguments to the suite's pytest (a file narrows the run to it): for trying this "
         "script, never for a result you report. CHECK_BASE is --base; CHECK_COVERAGE=0 is --no-coverage. "
+        f"CHECK_COVERAGE_MARGIN is how many points above the gate a run off CI must reach (default {LOCAL_MARGIN}; 0 "
+        "where CI is set, as on a CI runner). "
         "COCKPIT_EXTRA_TOKENS names a local file of private names the token guard also refuses; in CI their text "
         "comes as EXTRA_TOKENS, and CHECK_EXTRA_TOKENS=required fails the tokens step when it is empty. "
         "lint, typecheck and workflows are skipped where their tool is not installed; CHECK_LINT=required, "
@@ -813,6 +855,13 @@ def parser() -> argparse.ArgumentParser:
         default=os.environ.get("CHECK_BASE", ""),
         metavar="REF",
         help="the ref security-surface and preflight compare with (default: origin/HEAD when it exists)",
+    )
+    made.add_argument(
+        "--coverage-margin",
+        type=margin,
+        default=margin_text(os.environ),
+        metavar="POINTS",
+        help=f"how far above the gate the total must be (CHECK_COVERAGE_MARGIN; default {LOCAL_MARGIN}, 0 where CI is set)",
     )
     made.add_argument(
         "--no-coverage", action="store_true", help="run the suite without the coverage gate; CI enforces it on one cell"

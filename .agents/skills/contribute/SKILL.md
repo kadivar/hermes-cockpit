@@ -180,7 +180,8 @@ was not verified.
    `coverage`, `dashboard`, `desktop`. `lint` (`ruff`), `typecheck` (`mypy`) and `workflows` (`zizmor`) are skipped with a note
    when the tool is not installed (`requirements-dev.lock` installs all three); CI requires them, so install them
    before you report a pass. `security-surface` and `preflight` compare with `--base` (`CHECK_BASE`, else
-   `origin/HEAD`): give the branch your pull request targets.
+   `origin/HEAD`): give the branch your pull request targets. Off CI, `coverage` asks a small margin above the gate
+   (`CHECK_COVERAGE_MARGIN`), because a CI runner counts a little lower than a laptop.
 2. Read the **last line**: `CHECK pass` or `CHECK fail · <ids>`. Nothing else is the verdict.
 3. For each failed id, read its failures (add `--json` and read `check-result.json`: each has `test`, `file`, `line`,
    `message` and a `rerun` command). Fix the cause, then run that `rerun` command.
