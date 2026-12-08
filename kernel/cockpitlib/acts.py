@@ -347,7 +347,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         ).startswith("tester"):
             # a plain go accepts a run: only a finished one ("go without screenshots" waives only the missing screenshots)
             from .kanban import block_reason, ticket_of
-            from .test_flow import run_not_ready
+            from .test_flow import not_ready_go, run_not_ready
 
             still = run_not_ready(
                 pack,
@@ -358,9 +358,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             if waived:
                 still = [item for item in still if not item.endswith("·screenshot")]
             if still:
-                raise Conflict(
-                    "not ready for your go: rows " + ", ".join(still) + " are not finished. Send it back instead."
-                )
+                raise Conflict(not_ready_go(still))
         if text.lower().startswith("complete"):
             assignee_done = row["assignee"] if "assignee" in row.keys() else ""
             title_done = row["title"] if "title" in row.keys() else ""

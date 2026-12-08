@@ -176,7 +176,8 @@ def _send_back_testers(pack) -> int:
             or _hand_over(owned, card["id"])
         ):
             continue
-        rows = ", ".join(str(item).replace("·", " ") for item in card["not_ready"])
+        from .test_flow import not_ready_comment
+
         video = ""
         if any(str(item).endswith("·video") for item in card["not_ready"]):
             from .test_flow import video_refusal
@@ -185,8 +186,7 @@ def _send_back_testers(pack) -> int:
         writes.comment(
             card["id"],
             "cockpit",
-            f"Not ready for the human's review: {rows}. Finish those rows (rerun them once unblocked, make a row only a "
-            "person can run a 👤 row, or ask about those rows only), then ask for the review again." + video,
+            not_ready_comment(card["not_ready"]) + video,
         )
         writes.unblock(card["id"])
         cards.append(card["id"])
