@@ -50,7 +50,7 @@ writeFileSync(
 const entry = [
   `export { default as plugin } from ${JSON.stringify(src('index.js'))}`,
   `export { OutboxPage, KickoffForm } from ${JSON.stringify(src('app.js'))}`,
-  `export { Detail, CiOverride } from ${JSON.stringify(src('views/outbox.js'))}`,
+  `export { Detail, CiOverride, SubmitReviewForm } from ${JSON.stringify(src('views/outbox.js'))}`,
   `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, PrivilegedPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
   `export { DiffView, DiffPanel, baseCommits } from ${JSON.stringify(src('lib/diff.js'))}`,
   `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
@@ -99,7 +99,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { clockOf, OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane, openWeb, isWeb, DiffPanel, baseCommits } = mod
+const { clockOf, OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, SubmitReviewForm, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane, openWeb, isWeb, DiffPanel, baseCommits } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -324,6 +324,20 @@ test('ci override: offered on an open approval the pack allows; a given override
   assert.match(given, /flaky e2e/)
   const moved = render(createElement(CiOverride, { r: { ...base, ci_override_allowed: true, ci_override: { sha: 'old', reason: 'x' } }, onDone() {} }))
   assert.match(moved, /Approve despite CI…/)
+  // the lane proposed a comment: the standalone offer stays away (the publish form offers it once Approve is picked)
+  assert.equal(render(createElement(CiOverride, { r: { ...base, ci_override_allowed: true, payload: { sha: 'a1', event: 'COMMENT' } }, onDone() {} })), '')
+})
+test('publish form: Approve offers a warning Approve despite CI between Publish as approve and Cancel; other verdicts and a forbidding pack do not', () => {
+  const base = { id: 'TASK-1/001-pr-review-submit', type: 'pr-review-submit', status: 'posted', target: 'shop#5', payload: { sha: 'a1', event: 'APPROVE' }, ci_override_allowed: true }
+  const form = (r) => render(createElement(SubmitReviewForm, { r, busy: false, setBusy() {}, onDone() {} }))
+  const html = form(base)
+  const at = (text) => html.indexOf(text)
+  assert.ok(at('Publish as approve') > -1 && at('Publish as approve') < at('Approve despite CI…') && at('Approve despite CI…') < at('Cancel'), html)
+  assert.match(html, /data-ci-override="offer"[^>]*style="[^"]*--ui-warning/)
+  assert.doesNotMatch(form({ ...base, payload: { sha: 'a1', event: 'COMMENT' } }), /Approve despite CI/)
+  assert.doesNotMatch(form({ ...base, ci_override_allowed: false }), /Approve despite CI/)
+  assert.match(form({ ...base, ci_override: { sha: 'a1', reason: 'bot skipped' } }), /CI overridden at this commit/)
+  assert.match(form({ ...base, ci_override: { sha: 'old', reason: 'x' } }), /Approve despite CI…/)
 })
 test('session card: an open manual session shows the slot apps as links and the pack default login preselected; closed shows nothing', () => {
   setFx({ 'session-card': { open: true, ticket: 'TASK-1', slot: 2, default: 'admin', current: { username: 'a@x.test', password: 'pw-1' },

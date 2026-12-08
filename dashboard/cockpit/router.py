@@ -464,7 +464,7 @@ def ci_override_route(body: dict):
     from cockpitlib.outbox import ci_override
 
     try:
-        intent = ci_override(pack, body.get("id") or "", body.get("reason") or "")
+        intent = ci_override(pack, body.get("id") or "", body.get("reason") or "", body.get("event") or "")
     except CockpitError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"ok": True, "id": intent["id"], "ci_override": intent["ci_override"]}

@@ -134,10 +134,12 @@ function PrBox({ pr, ticket, repo, refresh }) {
 }
 
 // ---------- the human approves despite CI (the pack's outbox.ci_override): one approval, this commit, with a reason ----------
+const proposedEvent = (r) => String((r.payload && r.payload.event) || (r.review && r.review.proposed_event) || '').toUpperCase()
+const overrideAtSha = (r) => r.ci_override && r.payload && r.ci_override.sha === (r.payload.sha || '') ? r.ci_override : null
 function CiOverride({ r, onDone }) {
   const [open, setOpen] = useState(false); const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false)
-  if (!r.ci_override_allowed || !OPEN.has(r.status)) return null
-  const given = r.ci_override && r.payload && r.ci_override.sha === (r.payload.sha || '') ? r.ci_override : null
+  if (!r.ci_override_allowed || !OPEN.has(r.status) || proposedEvent(r) !== 'APPROVE') return null
+  const given = overrideAtSha(r)
   if (given) return h('div', { className: 'text-xs', 'data-ci-override': 'given', style: { color: 'var(--ui-warning, #c98a00)' } }, `CI overridden by you ${given.time ? ago(given.time) + ' ago' : ''}: ${given.reason}`)
   const go = async () => { setBusy(true); try { await post('/ci-override', { id: r.id, reason }); host.notify({ kind: 'info', message: 'CI overridden for this approval' }); setOpen(false); onDone() } catch (e) { host.notifyError(e, 'override failed') } finally { setBusy(false) } }
   if (!open) return h('div', { className: 'text-xs' }, btn('Approve despite CI…', () => setOpen(true), { title: 'skip the green-CI wait for this approval at this commit; recorded with your reason' }))
@@ -147,14 +149,28 @@ function CiOverride({ r, onDone }) {
     h('div', { className: 'flex gap-1.5' }, btn(busy ? 'working…' : 'Override CI', go, { accent: true, disabled: !reason.trim() || busy }), btn('Cancel', () => setOpen(false))))
 }
 
+// the warning button beside Publish as approve: the approval goes out without waiting for green CI, at this commit, with a reason
+const WARN = { background: 'var(--ui-warning, #c98a00)', color: '#fff' }
+function DespiteCi({ r, busy, open, setOpen, reason, setReason, publish }) {
+  if (!r.ci_override_allowed) return null
+  if (overrideAtSha(r)) return h('span', { 'data-ci-override': 'given', style: { color: 'var(--ui-warning, #c98a00)' } }, 'CI overridden at this commit')
+  if (!open) return h('button', { type: 'button', disabled: busy, onClick: () => setOpen(true), 'data-ci-override': 'offer', className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: WARN, title: 'publish this approval without waiting for green CI at this commit; your reason is kept on the intent' }, 'Approve despite CI…')
+  return h('span', { className: 'flex flex-1 items-center gap-1.5', 'data-ci-override': 'ask' },
+    h('input', { value: reason, onChange: (e) => setReason(e.target.value), placeholder: 'why CI does not count here (kept on the intent)', className: 'flex-1 rounded border bg-transparent px-1', style: { borderColor: 'var(--ui-warning, #c98a00)' } }),
+    h('button', { type: 'button', disabled: busy || !reason.trim(), onClick: publish, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: WARN }, busy ? 'working' : 'Override CI and publish'))
+}
+
 // ---------- stage 2 of a review: the human confirms the verdict and the summary, then it is submitted ----------
 function SubmitReviewForm({ r, busy, setBusy, onDone }) {
   const [event, setEvent] = useState((r.review && r.review.proposed_event) || (r.payload && r.payload.event) || 'COMMENT')
   const [summary, setSummary] = useState((r.file_contents && r.file_contents.body_file) || '')
-  const go = async () => {
+  const [despite, setDespite] = useState(false); const [reason, setReason] = useState('')
+  const go = async (override) => {
     if (busy) return; setBusy(true)
-    try { const res = await post('/publish', { id: r.id, confirm: r.id, event, summary }); host.notify({ kind: 'success', title: 'Review published', message: res.out.slice(0, 400) }); onDone() }
-    catch (e) { host.notifyError(e, 'publish failed') } finally { setBusy(false) }
+    try {
+      if (override) await post('/ci-override', { id: r.id, reason, event: 'APPROVE' })
+      const res = await post('/publish', { id: r.id, confirm: r.id, event, summary }); host.notify({ kind: 'success', title: 'Review published', message: res.out.slice(0, 400) }); onDone()
+    } catch (e) { host.notifyError(e, 'publish failed') } finally { setBusy(false) }
   }
   const opt = (v, label) => h('label', { className: 'flex items-center gap-1 cursor-pointer' }, h('input', { type: 'radio', name: 'ev', checked: event === v, onChange: () => setEvent(v) }), label)
   return h('div', { className: 'flex flex-col gap-2 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-success, #2a9d5c)' } },
@@ -164,7 +180,8 @@ function SubmitReviewForm({ r, busy, setBusy, onDone }) {
     event === 'APPROVE' ? h('div', { style: { color: 'var(--ui-warning, #c98a00)' } }, 'Approve is yours alone: the lane proposed ' + ((r.review && r.review.proposed_event) || (r.payload && r.payload.event) || 'a verdict') + '.') : null,
     h(ClearableTextarea, { value: summary, onChange: (e) => setSummary(e.target.value), rows: 10, className: 'rounded border bg-transparent px-2 py-1', style: { ...mono, borderColor: stroke } }),
     h('div', { className: 'flex gap-1.5' },
-      h('button', { type: 'button', disabled: busy, onClick: go, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, busy ? 'working' : `Publish as ${event.replace('_', ' ').toLowerCase()}`),
+      h('button', { type: 'button', disabled: busy, onClick: () => go(false), className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, busy ? 'working' : `Publish as ${event.replace('_', ' ').toLowerCase()}`),
+      event === 'APPROVE' ? h(DespiteCi, { r, busy, open: despite, setOpen: setDespite, reason, setReason, publish: () => go(true) }) : null,
       btn('Cancel', onDone)))
 }
 
