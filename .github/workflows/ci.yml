@@ -59,6 +59,8 @@ jobs:
         env:
           # the coverage gate is counted on one cell; the others run the suite without it
           CHECK_COVERAGE: ${{ matrix.coverage && '1' || '0' }}
+          # the gate itself and no more: the margin a laptop keeps above it is for runs off CI
+          CHECK_COVERAGE_MARGIN: "0"
           CHECK_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
           # a contributor without the dev extra gets a skip and the line that installs it; here the step must run
           CHECK_LINT: required
