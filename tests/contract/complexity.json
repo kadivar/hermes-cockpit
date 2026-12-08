@@ -62,7 +62,7 @@
   },
   "kernel/cockpitlib/acts.py::answer_card": {
    "complexity": 72,
-   "lines": 193
+   "lines": 191
   },
   "kernel/cockpitlib/acts.py::attach_evidence": {
    "complexity": 21,
@@ -218,7 +218,7 @@
   },
   "kernel/cockpitlib/cli.py::cmd_slot": {
    "complexity": 23,
-   "lines": 96
+   "lines": 92
   },
   "kernel/cockpitlib/cli.py::cmd_ticket": {
    "complexity": 17,
@@ -408,10 +408,6 @@
    "complexity": 73,
    "lines": 136
   },
-  "kernel/cockpitlib/intent_view.py::enrich": {
-   "complexity": 17,
-   "lines": 41
-  },
   "kernel/cockpitlib/intent_view.py::push_shape": {
    "complexity": 16,
    "lines": 30
@@ -441,8 +437,8 @@
    "lines": 28
   },
   "kernel/cockpitlib/kickoff.py::start": {
-   "complexity": 73,
-   "lines": 230
+   "complexity": 72,
+   "lines": 229
   },
   "kernel/cockpitlib/lane_feed.py::job_stream": {
    "complexity": 19,

@@ -1987,12 +1987,14 @@ function PrBox({ pr, ticket, repo, refresh }) {
     ) : null
   );
 }
+var proposedEvent = (r) => String(r.payload && r.payload.event || r.review && r.review.proposed_event || "").toUpperCase();
+var overrideAtSha = (r) => r.ci_override && r.payload && r.ci_override.sha === (r.payload.sha || "") ? r.ci_override : null;
 function CiOverride({ r, onDone }) {
   const [open, setOpen] = useState9(false);
   const [reason, setReason] = useState9("");
   const [busy, setBusy] = useState9(false);
-  if (!r.ci_override_allowed || !OPEN.has(r.status)) return null;
-  const given = r.ci_override && r.payload && r.ci_override.sha === (r.payload.sha || "") ? r.ci_override : null;
+  if (!r.ci_override_allowed || !OPEN.has(r.status) || proposedEvent(r) !== "APPROVE") return null;
+  const given = overrideAtSha(r);
   if (given) return h("div", { className: "text-xs", "data-ci-override": "given", style: { color: "var(--ui-warning, #c98a00)" } }, `CI overridden by you ${given.time ? ago(given.time) + " ago" : ""}: ${given.reason}`);
   const go = async () => {
     setBusy(true);
@@ -2016,13 +2018,28 @@ function CiOverride({ r, onDone }) {
     h("div", { className: "flex gap-1.5" }, btn(busy ? "working\u2026" : "Override CI", go, { accent: true, disabled: !reason.trim() || busy }), btn("Cancel", () => setOpen(false)))
   );
 }
+var WARN2 = { background: "var(--ui-warning, #c98a00)", color: "#fff" };
+function DespiteCi({ r, busy, open, setOpen, reason, setReason, publish }) {
+  if (!r.ci_override_allowed) return null;
+  if (overrideAtSha(r)) return h("span", { "data-ci-override": "given", style: { color: "var(--ui-warning, #c98a00)" } }, "CI overridden at this commit");
+  if (!open) return h("button", { type: "button", disabled: busy, onClick: () => setOpen(true), "data-ci-override": "offer", className: "rounded px-2.5 py-0.5 text-xs font-medium", style: WARN2, title: "publish this approval without waiting for green CI at this commit; your reason is kept on the intent" }, "Approve despite CI\u2026");
+  return h(
+    "span",
+    { className: "flex flex-1 items-center gap-1.5", "data-ci-override": "ask" },
+    h("input", { value: reason, onChange: (e) => setReason(e.target.value), placeholder: "why CI does not count here (kept on the intent)", className: "flex-1 rounded border bg-transparent px-1", style: { borderColor: "var(--ui-warning, #c98a00)" } }),
+    h("button", { type: "button", disabled: busy || !reason.trim(), onClick: publish, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: WARN2 }, busy ? "working" : "Override CI and publish")
+  );
+}
 function SubmitReviewForm({ r, busy, setBusy, onDone }) {
   const [event, setEvent] = useState9(r.review && r.review.proposed_event || r.payload && r.payload.event || "COMMENT");
   const [summary, setSummary] = useState9(r.file_contents && r.file_contents.body_file || "");
-  const go = async () => {
+  const [despite, setDespite] = useState9(false);
+  const [reason, setReason] = useState9("");
+  const go = async (override) => {
     if (busy) return;
     setBusy(true);
     try {
+      if (override) await post("/ci-override", { id: r.id, reason, event: "APPROVE" });
       const res = await post("/publish", { id: r.id, confirm: r.id, event, summary });
       host.notify({ kind: "success", title: "Review published", message: res.out.slice(0, 400) });
       onDone();
@@ -2044,7 +2061,8 @@ function SubmitReviewForm({ r, busy, setBusy, onDone }) {
     h(
       "div",
       { className: "flex gap-1.5" },
-      h("button", { type: "button", disabled: busy, onClick: go, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" } }, busy ? "working" : `Publish as ${event.replace("_", " ").toLowerCase()}`),
+      h("button", { type: "button", disabled: busy, onClick: () => go(false), className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" } }, busy ? "working" : `Publish as ${event.replace("_", " ").toLowerCase()}`),
+      event === "APPROVE" ? h(DespiteCi, { r, busy, open: despite, setOpen: setDespite, reason, setReason, publish: () => go(true) }) : null,
       btn("Cancel", onDone)
     )
   );
@@ -3223,10 +3241,10 @@ function LaneDetail({ sel }) {
 
 // src/views/advisories.js
 var DANGER = "var(--ui-danger, #d33)";
-var WARN2 = "var(--ui-warning, #c98a00)";
+var WARN3 = "var(--ui-warning, #c98a00)";
 var ACCENT = "var(--ui-accent)";
 var QUIET = "var(--ui-text-tertiary)";
-var severityColor = (a) => a.severity === "critical" || a.exploited ? DANGER : a.severity === "high" ? WARN2 : a.severity === "medium" ? ACCENT : QUIET;
+var severityColor = (a) => a.severity === "critical" || a.exploited ? DANGER : a.severity === "high" ? WARN3 : a.severity === "medium" ? ACCENT : QUIET;
 var prodHits = (a) => (a.hits || []).filter((x) => x.production);
 var hitNames = (a, n = 3) => {
   const hs = [...prodHits(a), ...(a.hits || []).filter((x) => !x.production)].slice(0, n).map((x) => `${x.name}${x.version ? " " + x.version : ""}`);
@@ -6183,7 +6201,7 @@ var initials = (name) => {
   const p = String(name || "").trim().split(/[\s_\-./]+/).filter(Boolean);
   return `${(p[0] || "?")[0]}${p[1] ? p[1][0] : ""}`.toUpperCase();
 };
-var WARN3 = "var(--ui-warning, #c98a00)";
+var WARN4 = "var(--ui-warning, #c98a00)";
 var DANGER3 = "var(--ui-danger, #d33)";
 var NONE = [];
 var ts = (iso) => iso ? new Date(iso).getTime() : 0;
@@ -6254,7 +6272,7 @@ function Card({ c, column, selected, onOpen, leaving }) {
     arc && !selected ? h("span", { "aria-hidden": true, className: "cockpit-kb-arc" + (arc === "stale" ? " stale" : "") }) : null,
     h("div", { className: "flex items-center gap-1.5 min-w-0" }, ticketChip(c.ticket), flowPill(c.flow, c.environment), column.statuses.length > 1 ? h("span", { className: "cockpit-kb-sub", style: { color: t } }, statusLabel(c.status)) : null, h("span", { className: "ml-auto cockpit-kb-age" }, c.created ? ago(c.created) : "")),
     h("div", { className: "cockpit-kb-title" }, bareTitle(c)),
-    c.status === "blocked" && c.question ? h("div", { className: "cockpit-kb-sum", style: { color: WARN3 } }, c.question) : null,
+    c.status === "blocked" && c.question ? h("div", { className: "cockpit-kb-sum", style: { color: WARN4 } }, c.question) : null,
     c.error ? h("div", { className: "cockpit-kb-line", style: { color: DANGER3 } }, c.error) : null,
     last ? h("div", { className: "cockpit-kb-line", style: sub }, `${c.last_comment.author}: ${last}`) : null,
     h(
