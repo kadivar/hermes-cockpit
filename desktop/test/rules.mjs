@@ -59,6 +59,7 @@ const entry = [
   `export { Usage, PacePanel } from ${JSON.stringify(src('views/usage.js'))}`,
   `export { Settings } from ${JSON.stringify(src('views/settings.js'))}`,
   `export { Tickets } from ${JSON.stringify(src('views/tickets.js'))}`,
+  `export { FindPrs, findPrsOn, pickedPrs } from ${JSON.stringify(src('views/find-prs.js'))}`,
   `export { Vault, RecordDetail, Danger, KeyBar } from ${JSON.stringify(src('views/vault.js'))}`,
   `export { RecordForm, KIND_FIELDS } from ${JSON.stringify(src('views/vault-record.js'))}`,
   `export { genPassword, SecretField } from ${JSON.stringify(src('lib/secret.js'))}`,
@@ -1714,6 +1715,37 @@ test('live: the lanes are listed in the order of the pack\'s seats, and in the p
   // a pack with no advisor seat, and one with no analyst: the names that are no seat still have a place
   assert.deepEqual(laneOrder(['intake', 'reviewer', 'gatekeeper', 'analyst']), ['intake', 'orchestrator', 'reviewer', 'gatekeeper', 'analyst', TOOL_PROFILE, 'default'])
   assert.deepEqual(laneOrder(['reviewer', 'gatekeeper', 'advisor']), ['orchestrator', 'reviewer', 'gatekeeper', TOOL_PROFILE, 'advisor', 'default'])
+})
+
+test('tickets: Find PRs shows only when the pack turns forge.find_ticket_prs on, and only a new PR can be ticked', () => {
+  const { FindPrs, findPrsOn, pickedPrs } = mod
+  const view = (over) => render(createElement(FindPrs, { ticket: 'TASK-101', ...over }))
+  for (const off of [undefined, null, {}, { enabled: false }, { enabled: 'true' }]) assert.equal(findPrsOn(off), false)
+  assert.equal(findPrsOn({ enabled: true }), true)
+  setFx({ 'ticket-prs-on': { ticket: 'TASK-101', enabled: false, prs: [] } })
+  assert.equal(view(), '', 'the key absent: no button, nothing at all')
+  assert.equal(view({ initialOpen: true }), '')
+  setFx()   // a kernel that does not answer the route: nothing either
+  assert.equal(view(), '')
+  const prs = [{ repo: 'api', number: 1, title: 'TASK-101 the reader', url: 'u1', author: 'someone', head_ref: 'work/a', watched: true },
+    { repo: 'web', number: 2, title: '[TASK-101] the page', url: 'u2', author: 'other', head_ref: 'work/b', watched: false }]
+  setFx({ 'ticket-prs-on': { ticket: 'TASK-101', enabled: true, prs: [] }, 'ticket-prs': { ticket: 'TASK-101', enabled: true, prs } })
+  const shut = view()
+  assert.equal(buttons(shut, 'Find PRs').length, 1, 'the key on: the button')
+  assert.ok(!shut.includes('api#1') && !shut.includes('Watch'), 'nothing is listed before it is pressed')
+  const open = view({ initialOpen: true })
+  const boxes = all(parse(open), (n) => n.tag === 'input' && n.attrs.type === 'checkbox')
+  assert.equal(boxes.length, 1, 'only the new PR has a box: a watched one is marked, never ticked again')
+  assert.ok(open.includes('api#1') && open.includes('web#2') && open.includes('watched') && open.includes('someone · work/a'), open)
+  const watch = buttons(open, 'Watch 0')
+  assert.equal(watch.length, 1); assert.ok('disabled' in watch[0].attrs, 'nothing ticked: nothing to confirm')
+  assert.deepEqual(pickedPrs(prs, { 'api#1': true, 'web#2': true }), [{ repo: 'web', number: 2, url: 'u2' }])
+  assert.deepEqual(pickedPrs(prs, { 'web#2': false }), []); assert.deepEqual(pickedPrs(undefined, {}), [])
+  setFx({ 'ticket-prs-on': { enabled: true }, 'ticket-prs': { enabled: true, prs: [prs[0]] } })
+  const allWatched = view({ initialOpen: true })
+  assert.ok(!buttons(allWatched, /^Watch/).length && allWatched.includes('watched'), 'every PR watched: nothing to confirm')
+  setFx({ 'ticket-prs-on': { enabled: true }, 'ticket-prs': { enabled: true, prs: [] } })
+  assert.ok(view({ initialOpen: true }).includes('no open PR names this ticket'))
 })
 
 // ---------- a page that can be used without a mouse ----------

@@ -8,6 +8,7 @@ import { Evidence } from './qa.js'
 import { ReopenForm, ReworkForm } from './outbox.js'
 import { CardView } from './inbox.js'
 import { TicketTools } from './demo.js'
+import { FindPrs } from './find-prs.js'
 
 // ---------- the ticket's plan on disk (qa/<ticket>/plan.md): approved outline → worker plan → delivered → tested → reviewed ----------
 function PlanView({ path, sections }) {
@@ -44,6 +45,7 @@ function TicketDetail({ ticket, refresh }) {
     detailHead(t.ticket, { text: halted ? 'HALTED' : t.phase, color: halted ? 'var(--ui-danger, #d33)' : phaseColor(t.phase) }, (halted ? `halted ${ago(halted.time)} ago${halted.note ? ' · ' + halted.note : ''} · ` : '') + (t.slot ? `slot ${t.slot.slot} · ${t.slot.owner.replace('lane:', '')}` : 'no slot')),
     t.summary || t.plan_line ? h('div', { className: 'text-xs', style: sub }, [t.summary, t.plan_line].filter(Boolean).join(' · ')) : null,
     (t.prs || []).length ? h('div', { className: 'flex items-center gap-2 text-xs' }, h('span', { style: sub }, 'PRs:'), prList(t.prs)) : null,
+    h(FindPrs, { ticket: t.ticket }),
     h('div', { className: 'flex flex-wrap items-center gap-1.5' },
       (t.worktrees || []).length ? btn('Open IDE', () => openIde({ ticket: t.ticket }), { accent: true, title: 'VS Code on the ticket workspace' }) : null,
       !human ? h('span', { className: 'flex items-center gap-1' }, btn('Manual session', () => setAsk(ask === 'session' ? null : 'session'), { title: 'take a slot yourself: stack + worktrees + own Chrome + VS Code; the lanes keep off it' })) : null,
