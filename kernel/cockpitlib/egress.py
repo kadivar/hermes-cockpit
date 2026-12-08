@@ -1811,7 +1811,10 @@ def _loan_expired(record, pack) -> bool:
     return now > int(started) + int(hours * 3600)
 
 
-CDP = re.compile(r"/json(/|\b)|/devtools/|connect_over_cdp|puppeteer\.connect|chrome-remote-interface|remote-debugging")
+CDP = re.compile(
+    r"/json/(?:version|list|new|close|activate)\b|/devtools/(?:browser|page)/"
+    r"|connect_over_cdp|puppeteer\.connect|chrome-remote-interface|remote-debugging"
+)
 
 
 def _uses_human_browser(text: str, pack) -> bool:
