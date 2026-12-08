@@ -1467,6 +1467,12 @@ _TOP = (
         True,
     ),
     _k("forge.discover_prs", "bool", "The watch also finds the human's PRs it was never told about.", True),
+    _k(
+        "forge.find_ticket_prs",
+        "bool",
+        "A ticket's page offers Find PRs: the open PRs of the forge's organisation that name the ticket, to watch.",
+        True,
+    ),
     _k("forge.bumps_shipped_only", "bool", "The bump scan reads only the repos that ship.", True),
     _k(
         "forge.bump_push_prefix",

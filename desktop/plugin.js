@@ -334,7 +334,7 @@ var gateOf = () => "gatekeeper";
 var endorserOf = (r) => r && r.endorsed && r.endorsed.by || "gatekeeper";
 
 // src/app.js
-import { useState as useState20, useEffect as useEffect12 } from "react";
+import { useState as useState21, useEffect as useEffect12 } from "react";
 
 // src/lib/packwords.js
 var RUN_NAMES = { title: "Test run", results: "test-results.md", evidence: "evidence", plan: "test-plan.md" };
@@ -4644,7 +4644,72 @@ function WatcherPanel({ w }) {
 }
 
 // src/views/tickets.js
-import { useState as useState14, useEffect as useEffect9 } from "react";
+import { useState as useState15, useEffect as useEffect9 } from "react";
+
+// src/views/find-prs.js
+import { useState as useState14 } from "react";
+var prsUrl = (ticket, look) => "/ticket-prs?ticket=" + encodeURIComponent(ticket) + (look ? "&look=true" : "");
+var findPrsOn = (data) => Boolean(data && data.enabled === true);
+var pickedPrs = (prs, picked) => (prs || []).filter((p) => !p.watched && picked[`${p.repo}#${p.number}`]).map((p) => ({ repo: p.repo, number: p.number, url: p.url }));
+function Candidate({ p, picked, setPicked }) {
+  const id = `${p.repo}#${p.number}`;
+  return h(
+    "label",
+    { className: "flex items-center gap-2" },
+    p.watched ? h("span", { style: { minWidth: "4rem", color: "var(--ui-success, #2a9d5c)" } }, "watched") : h("span", { style: { minWidth: "4rem" } }, h("input", { type: "checkbox", checked: Boolean(picked[id]), onChange: (e) => setPicked({ ...picked, [id]: e.target.checked }) }), " new"),
+    h("span", { style: mono }, id),
+    h("span", { className: "truncate" }, p.title),
+    h("span", { style: sub }, [p.author, p.head_ref].filter(Boolean).join(" \xB7 "))
+  );
+}
+function FindPrs({ ticket, initialOpen = false }) {
+  const [open, setOpen] = useState14(initialOpen);
+  const [picked, setPicked] = useState14({});
+  const [busy, setBusy] = useState14(false);
+  const qc = useQueryClient();
+  const on = useQuery({ queryKey: ["cockpit", "ticket-prs-on", ticket], queryFn: () => CTX.rest(prsUrl(ticket, false)), retry: 0 });
+  const found = useQuery({ queryKey: ["cockpit", "ticket-prs", ticket], queryFn: () => CTX.rest(prsUrl(ticket, true)), enabled: open && findPrsOn(on.data), retry: 0 });
+  if (!findPrsOn(on.data)) return null;
+  const prs = found.data && found.data.prs || [];
+  const chosen = pickedPrs(prs, picked);
+  const add = async () => {
+    setBusy(true);
+    try {
+      const r = await post("/ticket-prs-add", { ticket, prs: chosen });
+      host.notify({ kind: "success", title: "PRs watched", message: `${(r.added || []).length} added, ${(r.kept || []).length} already watched` });
+      setPicked({});
+      qc.invalidateQueries({ queryKey: ["cockpit"] });
+    } catch (e) {
+      host.notifyError(e, "watching the PRs failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h(
+    "div",
+    { className: "flex flex-col gap-1 text-xs" },
+    h("div", null, btn("Find PRs", () => setOpen(!open), { title: "the open PRs of the organisation whose title or branch names this ticket, to watch" })),
+    open ? h(
+      "div",
+      { className: "flex flex-col gap-1 rounded border p-2", style: { borderColor: stroke } },
+      found.isLoading ? h("div", { style: sub }, "asking the forge") : null,
+      found.error ? h("div", { style: { color: "var(--ui-danger, #d33)" } }, String(found.error.message || found.error)) : null,
+      !found.isLoading && !found.error && !prs.length ? h("div", { style: sub }, "no open PR names this ticket") : null,
+      ...prs.map((p) => h(Candidate, { key: `${p.repo}#${p.number}`, p, picked, setPicked })),
+      prs.some((p) => !p.watched) ? h(
+        "div",
+        { className: "flex gap-1.5" },
+        h("button", { type: "button", disabled: busy || !chosen.length, onClick: add, className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : `Watch ${chosen.length}`),
+        btn("Cancel", () => {
+          setPicked({});
+          setOpen(false);
+        })
+      ) : null
+    ) : null
+  );
+}
+
+// src/views/tickets.js
 function PlanView({ path, sections }) {
   const q2 = useQuery({ queryKey: ["cockpit", "plan", path], queryFn: () => CTX.rest("/qa-file?path=" + encodeURIComponent(path)), refetchInterval: 2e4, retry: 1 });
   if (q2.isLoading) return h("div", { className: "text-xs", style: sub }, "loading");
@@ -4675,13 +4740,13 @@ var TICKET_COLS = "9rem 6rem 8rem 5rem 5.5rem 1fr 4rem 7rem 4rem";
 var phaseColor = (p) => p === "blocked" ? "var(--ui-danger, #d33)" : p === "running" || p === "in review" ? "var(--ui-accent)" : p === "at the gate" ? "var(--ui-success, #2a9d5c)" : p === "manual session" ? "var(--ui-warning, #c98a00)" : p.startsWith("done (unpushed") ? "var(--ui-warning, #c98a00)" : "var(--ui-text-tertiary)";
 function TicketDetail({ ticket, refresh }) {
   const q2 = useQuery({ queryKey: ["cockpit", "ticket", ticket], queryFn: () => CTX.rest("/ticket?ticket=" + encodeURIComponent(ticket)), refetchInterval: 15e3, retry: 1 });
-  const [tab, setTab] = useState14("overview");
-  const [ask, setAsk] = useState14(null);
-  const [force, setForce] = useState14(false);
-  const [busy, setBusy] = useState14(false);
-  const [note, setNote] = useState14("");
-  const [slot, setSlot] = useState14("auto");
-  const [cardId, setCardId] = useState14(null);
+  const [tab, setTab] = useState15("overview");
+  const [ask, setAsk] = useState15(null);
+  const [force, setForce] = useState15(false);
+  const [busy, setBusy] = useState15(false);
+  const [note, setNote] = useState15("");
+  const [slot, setSlot] = useState15("auto");
+  const [cardId, setCardId] = useState15(null);
   const cq = useQuery({ queryKey: ["cockpit", "card-detail", cardId], queryFn: () => CTX.rest("/card-detail?id=" + cardId), enabled: Boolean(cardId), retry: 0 });
   useEffect9(() => {
     setTab("overview");
@@ -4713,6 +4778,7 @@ function TicketDetail({ ticket, refresh }) {
     detailHead(t.ticket, { text: halted ? "HALTED" : t.phase, color: halted ? "var(--ui-danger, #d33)" : phaseColor(t.phase) }, (halted ? `halted ${ago(halted.time)} ago${halted.note ? " \xB7 " + halted.note : ""} \xB7 ` : "") + (t.slot ? `slot ${t.slot.slot} \xB7 ${t.slot.owner.replace("lane:", "")}` : "no slot")),
     t.summary || t.plan_line ? h("div", { className: "text-xs", style: sub }, [t.summary, t.plan_line].filter(Boolean).join(" \xB7 ")) : null,
     (t.prs || []).length ? h("div", { className: "flex items-center gap-2 text-xs" }, h("span", { style: sub }, "PRs:"), prList(t.prs)) : null,
+    h(FindPrs, { ticket: t.ticket }),
     h(
       "div",
       { className: "flex flex-wrap items-center gap-1.5" },
@@ -4847,8 +4913,8 @@ function TicketDetail({ ticket, refresh }) {
 function Tickets() {
   const q2 = useQuery({ queryKey: ["cockpit", "tickets"], queryFn: () => CTX.rest("/tickets"), refetchInterval: 3e4, retry: 1 });
   const qc = useQueryClient();
-  const [selected, setSelected] = useState14(null);
-  const [showAll, setShowAll] = useState14(false);
+  const [selected, setSelected] = useState15(null);
+  const [showAll, setShowAll] = useState15(false);
   if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
   if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
   const all = q2.data.tickets || [];
@@ -4912,7 +4978,7 @@ function Tickets() {
 }
 
 // src/views/usage.js
-import { useState as useState15 } from "react";
+import { useState as useState16 } from "react";
 var fmtN = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : n >= 1e7 ? 1 : 2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n || 0);
 var fmt$ = (c) => c ? "$" + c.toFixed(2) : "\u2013";
 var USAGE_COLS = "1fr 4rem 5rem 5rem 5rem 5.5rem 5rem 5.5rem 4.5rem";
@@ -4941,7 +5007,7 @@ function PaceBar({ w, target }) {
   );
 }
 function PacePanel() {
-  const [round, setRound] = useState15(0);
+  const [round, setRound] = useState16(0);
   const q2 = useQuery({ queryKey: ["cockpit", "pace", round], queryFn: () => CTX.rest(round ? "/pace?fresh=1" : "/pace"), refetchInterval: 3e5, retry: 1 });
   const p = q2.data;
   if (!p || !p.target_pct) return null;
@@ -4982,9 +5048,9 @@ function PacePanel() {
   );
 }
 function Usage() {
-  const [period, setPeriod] = useState15("week");
-  const [by, setBy] = useState15("who");
-  const [stackOnly, setStackOnlyRaw] = useState15(() => CTX.storage.get("usageStackOnly", true));
+  const [period, setPeriod] = useState16("week");
+  const [by, setBy] = useState16("who");
+  const [stackOnly, setStackOnlyRaw] = useState16(() => CTX.storage.get("usageStackOnly", true));
   const setStackOnly = (v) => {
     setStackOnlyRaw(v);
     CTX.storage.set("usageStackOnly", v);
@@ -5118,10 +5184,10 @@ function Usage() {
 }
 
 // src/views/vault.js
-import { useState as useState17 } from "react";
+import { useState as useState18 } from "react";
 
 // src/views/vault-record.js
-import { useState as useState16 } from "react";
+import { useState as useState17 } from "react";
 var KIND_FIELDS = {
   login: [["title", "Title (optional)", "text"], ["origin", "Website (URL)", "url"], ["email", "Username", "text"], ["secret", "Password", "secret"], ["otp", "Authenticator key (2FA, optional)", "secret"], ["lane", "Lane that fills it (optional)", "text"]],
   key: [["title", "Name", "text"], ["origin", "Service (URL, optional)", "url"], ["secret", "Key or token", "secret"]],
@@ -5130,10 +5196,10 @@ var KIND_FIELDS = {
 var NEEDS = { login: ["origin", "email"], key: ["title"], note: ["title"] };
 function RecordForm({ vault, kinds, record, placed, onDone, onCancel }) {
   const editing = Boolean(record);
-  const [kind, setKind] = useState16(record ? record.kind : "login");
-  const [f, setF] = useState16(() => ({ title: record?.title || "", origin: record?.origin || "", email: record?.email || "", lane: record?.lane || "", tags: (record?.tags || []).join(", "), secret: "", otp: "", notes: "" }));
-  const [notesTouched, setNotesTouched] = useState16(false);
-  const [busy, setBusy] = useState16(false);
+  const [kind, setKind] = useState17(record ? record.kind : "login");
+  const [f, setF] = useState17(() => ({ title: record?.title || "", origin: record?.origin || "", email: record?.email || "", lane: record?.lane || "", tags: (record?.tags || []).join(", "), secret: "", otp: "", notes: "" }));
+  const [notesTouched, setNotesTouched] = useState17(false);
+  const [busy, setBusy] = useState17(false);
   const qc = useQueryClient();
   const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
   const missing = NEEDS[kind].filter((k) => !String(f[k] || "").trim());
@@ -5210,7 +5276,7 @@ var DANGER2 = "var(--ui-danger, #d33)";
 var COLS = "5.5rem minmax(0,1.4fr) minmax(0,1.4fr) minmax(0,1fr) 4rem";
 var q = (o) => Object.entries(o).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
 function Danger({ label, what, explain, run }) {
-  const [ask, setAsk] = useState17(false);
+  const [ask, setAsk] = useState18(false);
   if (!ask) return btn(label, () => setAsk(true), { danger: true });
   return h(
     "div",
@@ -5230,7 +5296,7 @@ function Danger({ label, what, explain, run }) {
 function RecordDetail({ vault, id, state, vaults, placed, onEdit, onGone }) {
   const qc = useQueryClient();
   const d = useQuery({ queryKey: ["cockpit", "vault-record", vault, id], queryFn: () => CTX.rest(`/vault-record?${q({ vault, id })}`), retry: 0 });
-  const [to, setTo] = useState17("");
+  const [to, setTo] = useState18("");
   if (d.error) return h("div", { className: "p-3 text-xs", style: { color: DANGER2 } }, String(d.error.message || d.error));
   if (!d.data) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
   const r = d.data.record;
@@ -5291,9 +5357,9 @@ function RecordDetail({ vault, id, state, vaults, placed, onEdit, onGone }) {
 var KEY_TEXT = { "": "vault key open on this machine", passphrase: "vault key locked", locked: "vault key locked", card: "vault key on a security key", elsewhere: "private key not on this machine", unsealed: "vault not sealed" };
 function KeyBar({ state, refresh }) {
   const key = state.key || {};
-  const [open, setOpen] = useState17(false);
-  const [secret, setSecret] = useState17("");
-  const [busy, setBusy] = useState17(false);
+  const [open, setOpen] = useState18(false);
+  const [secret, setSecret] = useState18("");
+  const [busy, setBusy] = useState18(false);
   const unlock = async () => {
     if (!secret || busy) return;
     setBusy(true);
@@ -5360,10 +5426,10 @@ function KeyBar({ state, refresh }) {
   );
 }
 function VaultRail({ vaults, vault, setVault, refresh }) {
-  const [adding, setAdding] = useState17(false);
-  const [name, setName] = useState17("");
-  const [renaming, setRenaming] = useState17(false);
-  const [to, setTo] = useState17("");
+  const [adding, setAdding] = useState18(false);
+  const [name, setName] = useState18("");
+  const [renaming, setRenaming] = useState18(false);
+  const [to, setTo] = useState18("");
   const act = async (path, body, title) => {
     try {
       const x = await post(path, body);
@@ -5418,18 +5484,18 @@ function VaultRail({ vaults, vault, setVault, refresh }) {
 function Vault() {
   const qc = useQueryClient();
   const vq = useQuery({ queryKey: ["cockpit", "vaults"], queryFn: () => CTX.rest("/vaults"), refetchInterval: 2e4, retry: 1 });
-  const [vault, setVaultRaw] = useState17(() => CTX.storage.get("vault.current", ""));
+  const [vault, setVaultRaw] = useState18(() => CTX.storage.get("vault.current", ""));
   const setVault = (v) => {
     setVaultRaw(v);
     CTX.storage.set("vault.current", v);
     setSel(null);
     setMode(null);
   };
-  const [query, setQuery] = useState17("");
-  const [kind, setKind] = useState17("");
-  const [tag, setTag] = useState17("");
-  const [sel, setSel] = useState17(null);
-  const [mode, setMode] = useState17(null);
+  const [query, setQuery] = useState18("");
+  const [kind, setKind] = useState18("");
+  const [tag, setTag] = useState18("");
+  const [sel, setSel] = useState18(null);
+  const [mode, setMode] = useState18(null);
   const vaults = vq.data && vq.data.vaults || [];
   const active = vaults.find((v) => v.name === vault) || vaults[0];
   const name = active ? active.name : "";
@@ -5500,7 +5566,7 @@ function Vault() {
 }
 
 // src/views/platform.js
-import { useState as useState18, useEffect as useEffect10, useMemo as useMemo4, useRef as useRef3 } from "react";
+import { useState as useState19, useEffect as useEffect10, useMemo as useMemo4, useRef as useRef3 } from "react";
 var RANGE_LABEL = { 1: "24 h", 7: "1 week", 14: "2 weeks", 30: "1 month" };
 function changeLabel(c) {
   if (c && typeof c.verdict === "string" && String(c.verdict).trim()) return c.verdict;
@@ -5523,8 +5589,8 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
   const q2 = useQuery({ queryKey: ["cockpit", "platform-change", repo, number], queryFn: () => CTX.rest(`/platform-change?repo=${encodeURIComponent(repo)}&number=${number}`), retry: 0 });
   const c = q2.data;
   const verdictText = c && typeof c.verdict === "string" ? c.verdict : "";
-  const [text, setText] = useState18(verdictText);
-  const [busy, setBusy] = useState18(false);
+  const [text, setText] = useState19(verdictText);
+  const [busy, setBusy] = useState19(false);
   useEffect10(() => {
     const k = (e) => {
       if (e.key === "Escape") onClose();
@@ -5638,8 +5704,8 @@ function layoutMap(nodes) {
 }
 function MapGraph({ nodes, byId, counts, inherited, onPick, picked }) {
   const { W, H, pos } = useMemo4(() => layoutMap(nodes), [nodes]);
-  const [hover, setHover] = useState18(null);
-  const [vb, setVb] = useState18({ x: 0, y: 0, w: W, h: H });
+  const [hover, setHover] = useState19(null);
+  const [vb, setVb] = useState19({ x: 0, y: 0, w: W, h: H });
   const drag = useRef3(null);
   const unseen = (id) => ((counts[id] || {}).unseen || 0) + ((inherited[id] || {}).unseen || 0);
   const total = (id) => ((counts[id] || {}).total || 0) + ((inherited[id] || {}).total || 0);
@@ -5767,7 +5833,7 @@ function MapPopover({ node, byId, changes, onDetails, onClose, onOpenChange, onR
   );
 }
 function AnchorsCard({ node, root, days, base = "the base branch" }) {
-  const [tab, setTab] = useState18("anchors");
+  const [tab, setTab] = useState19("anchors");
   return h(
     "div",
     { className: "flex flex-col gap-2" },
@@ -5804,7 +5870,7 @@ function NodeDiff({ id, days, base = "the base branch" }) {
 }
 function Platform() {
   const qc = useQueryClient();
-  const [days, setDaysRaw] = useState18(() => {
+  const [days, setDaysRaw] = useState19(() => {
     try {
       return Number(CTX.storage.get("platformDays", 1)) || 1;
     } catch (e) {
@@ -5820,12 +5886,12 @@ function Platform() {
   };
   const q2 = useQuery({ queryKey: ["cockpit", "platform", days], queryFn: () => CTX.rest("/platform?days=" + days), refetchInterval: 3e4, retry: 1 });
   const aq = useQuery({ queryKey: ["cockpit", "advisories"], queryFn: () => CTX.rest("/advisories"), refetchInterval: 18e4, retry: 0 });
-  const [sel, setSel] = useState18(null);
-  const [picked, setPicked] = useState18(null);
-  const [mode, setMode] = useState18("tree");
-  const [showAll, setShowAll] = useState18(false);
-  const [openChange, setOpenChange] = useState18(null);
-  const [busy, setBusy] = useState18(false);
+  const [sel, setSel] = useState19(null);
+  const [picked, setPicked] = useState19(null);
+  const [mode, setMode] = useState19("tree");
+  const [showAll, setShowAll] = useState19(false);
+  const [openChange, setOpenChange] = useState19(null);
+  const [busy, setBusy] = useState19(false);
   useEffect10(() => {
     const k = (e) => {
       if (e.key === "Escape" && !window.__cockpitModalOpen && picked) setPicked(null);
@@ -5833,7 +5899,7 @@ function Platform() {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [picked]);
-  const [collapsed, setCollapsed] = useState18(() => {
+  const [collapsed, setCollapsed] = useState19(() => {
     try {
       return new Set(CTX.storage.get("platformCollapsed", []));
     } catch (e) {
@@ -6097,7 +6163,7 @@ function Platform() {
 }
 
 // src/views/board.js
-import { useState as useState19, useEffect as useEffect11, useMemo as useMemo5, useRef as useRef4 } from "react";
+import { useState as useState20, useEffect as useEffect11, useMemo as useMemo5, useRef as useRef4 } from "react";
 var TONE = { triage: "var(--ui-text-tertiary)", todo: "var(--ui-text-secondary)", ready: "#60a5fa", claimed: "#34d399", in_progress: "#34d399", running: "#34d399", review: "#fbbf24", blocked: "#f87171", done: "var(--ui-text-tertiary)", archived: "var(--ui-text-quaternary)", cancelled: "var(--ui-text-quaternary)" };
 var tone = (status) => TONE[status] || "var(--ui-text-secondary)";
 var STATUS_LABEL = { in_progress: "in progress" };
@@ -6134,7 +6200,7 @@ var elapsed = (iso) => {
   return s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
 };
 function useTick(on) {
-  const [, force] = useState19(0);
+  const [, force] = useState20(0);
   useEffect11(() => {
     if (!on) return;
     const id = window.setInterval(() => force((n) => n + 1), 5e3);
@@ -6143,7 +6209,7 @@ function useTick(on) {
 }
 function useLeaving(cards) {
   const prev = useRef4(/* @__PURE__ */ new Map());
-  const [ghosts, setGhosts] = useState19([]);
+  const [ghosts, setGhosts] = useState20([]);
   useEffect11(() => {
     const now = new Map(cards.map((c) => [c.id, c]));
     const gone = [...prev.current.values()].filter((c) => !now.has(c.id));
@@ -6236,7 +6302,7 @@ var stackByTicket = (cards) => {
 };
 function Stack({ s, title, waits, column, selected, onOpen, leaving }) {
   const holds = s.cards.some((c) => c.id === selected);
-  const [open, setOpen] = useState19(false);
+  const [open, setOpen] = useState20(false);
   const top = s.cards[0];
   const lanes = [...new Set(s.cards.map((c) => c.lane).filter(Boolean))];
   const t = tone("done");
@@ -6262,7 +6328,7 @@ function Stack({ s, title, waits, column, selected, onOpen, leaving }) {
 }
 var Unit = ({ u, titles, live, column, selected, onOpen, leaving }) => u.stack ? h(Stack, { s: u, title: (titles || {})[u.ticket], waits: waitsLine((live || {})[u.ticket]), column, selected, onOpen, leaving }) : h(Card, { c: u, column, selected: !leaving && u.id === selected, onOpen, leaving });
 function Column({ column, cards, activity, titles, live, selected, onOpen, recentHours }) {
-  const [showDone, setShowDone] = useState19(false);
+  const [showDone, setShowDone] = useState20(false);
   const { recent, hidden } = column.closed ? splitDone(cards, activity, Date.now(), recentHours || RECENT_HOURS, live) : { recent: cards, hidden: NONE };
   const visible = !column.closed || showDone ? cards : recent;
   const shown = useMemo5(() => column.closed ? stackByTicket(visible) : visible, [column.closed, visible]);
@@ -6346,7 +6412,7 @@ function LaneCardPane({ card, refresh }) {
 function Board() {
   const q2 = useQuery({ queryKey: ["cockpit", "board"], queryFn: () => CTX.rest("/board"), refetchInterval: 5e3, retry: 1 });
   const qc = useQueryClient();
-  const [lanes, setLanesRaw] = useState19(() => {
+  const [lanes, setLanesRaw] = useState20(() => {
     const v = CTX.storage.get("boardLanes", []);
     return Array.isArray(v) ? v : [];
   });
@@ -6354,8 +6420,8 @@ function Board() {
     setLanesRaw(v);
     CTX.storage.set("boardLanes", v);
   };
-  const [text, setText] = useState19("");
-  const [selected, setSelected] = useState19(null);
+  const [text, setText] = useState20("");
+  const [selected, setSelected] = useState20(null);
   const cards = q2.data && q2.data.cards || [];
   const allLanes = useMemo5(() => [.../* @__PURE__ */ new Set([...q2.data && q2.data.lanes || [], ...lanes])].sort(), [q2.data, lanes]);
   const needle = text.trim().toLowerCase();
@@ -6443,16 +6509,16 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
   const info = useRepoInfo();
   const REPOS = info.repos || [];
   const PROJECT = info.project;
-  const [ticket, setTicket] = useState20("");
-  const [prompt, setPrompt] = useState20("");
-  const [files, setFiles] = useState20([]);
-  const [busy, setBusy] = useState20(false);
-  const [mode, setMode] = useState20(initialMode);
-  const [pickedEnv, setEnv] = useState20("");
-  const [chrome, setChrome] = useState20(false);
+  const [ticket, setTicket] = useState21("");
+  const [prompt, setPrompt] = useState21("");
+  const [files, setFiles] = useState21([]);
+  const [busy, setBusy] = useState21(false);
+  const [mode, setMode] = useState21(initialMode);
+  const [pickedEnv, setEnv] = useState21("");
+  const [chrome, setChrome] = useState21(false);
   const scq = useQuery({ queryKey: ["cockpit", "shared-chrome"], queryFn: () => CTX.rest("/shared-chrome"), refetchInterval: POLL_MS * 2, retry: 0 });
   const lent = scq.data && scq.data.ticket ? scq.data : null;
-  const [repos, setRepos] = useState20([]);
+  const [repos, setRepos] = useState21([]);
   const qc = useQueryClient();
   const key = ticket.trim().toUpperCase();
   const mq = useQuery({ queryKey: ["cockpit", "kickoff-modes"], queryFn: () => CTX.rest("/kickoff-modes"), staleTime: POLL_MS * 6, retry: 0 });
@@ -6553,7 +6619,7 @@ function OutboxPage({ initialView, openGroups } = {}) {
       return false;
     }
   };
-  const [view, setViewRaw] = useState20(() => {
+  const [view, setViewRaw] = useState21(() => {
     if (asksInbox()) return "inbox";
     const v = initialView ?? CTX.storage.get("view3", "inbox");
     return v === "outbox" ? "inbox" : v;
@@ -6562,8 +6628,8 @@ function OutboxPage({ initialView, openGroups } = {}) {
     setViewRaw(v);
     CTX.storage.set("view3", v);
   };
-  const [kick, setKick] = useState20(false);
-  const [tools, setTools] = useState20(false);
+  const [kick, setKick] = useState21(false);
+  const [tools, setTools] = useState21(false);
   useEffect12(() => {
     if (typeof window === "undefined" || !window.addEventListener) return void 0;
     const follow = () => {

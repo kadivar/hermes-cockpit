@@ -503,6 +503,10 @@
           "description": "The watch also finds the human's PRs it was never told about.",
           "type": "boolean"
         },
+        "find_ticket_prs": {
+          "description": "A ticket's page offers Find PRs: the open PRs of the forge's organisation that name the ticket, to watch.",
+          "type": "boolean"
+        },
         "host": {
           "description": "The forge's own host, for a GitHub Enterprise server: pages, `gh` and the fence use it.",
           "type": [

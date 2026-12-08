@@ -1908,11 +1908,20 @@ FORGE_KEYS = {
     "skip_outdated",
     "rereview_at_once",
     "discover_prs",
+    "find_ticket_prs",
     "bumps_shipped_only",
     "bump_push_prefix",
     "rereview_job",
     "tagged_comments_only",
 }
+FORGE_FLAGS = (
+    "skip_outdated",
+    "rereview_at_once",
+    "discover_prs",
+    "find_ticket_prs",
+    "bumps_shipped_only",
+    "tagged_comments_only",
+)
 FORGE_HOST = r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d{1,5})?"
 REREVIEW_FIELDS = {
     "ticket": "T-1",
@@ -2323,7 +2332,7 @@ def _forge(data) -> None:
             not isinstance(value, list) or not all(isinstance(item, str) and item for item in value)
         ):
             raise PackError(f"forge.{field} is a list of names")
-    for field in ("skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only", "tagged_comments_only"):
+    for field in FORGE_FLAGS:
         if raw.get(field) is not None and not isinstance(raw[field], bool):
             raise PackError(f"forge.{field} is true or false")
     if raw.get("rereview_job") is not None:

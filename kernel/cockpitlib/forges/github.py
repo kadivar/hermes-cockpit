@@ -29,6 +29,12 @@ ADD_THREAD = (
     "mutation($review:ID!,$path:String!,$body:String!,$line:Int!,$side:DiffSide){addPullRequestReviewThread(input:"
     "{pullRequestReviewId:$review,path:$path,body:$body,line:$line,side:$side}){thread{id comments(first:1){nodes{databaseId}}}}}"
 )
+# a ticket's PRs: GitHub's search reads a title's words, and a head branch only by its start (`head:`), so both are asked
+SEARCH_PRS = (
+    "query($t:String!,$h:String!){t:search(query:$t,type:ISSUE,first:50){nodes{...p}}"
+    "h:search(query:$h,type:ISSUE,first:50){nodes{...p}}}"
+    "fragment p on PullRequest{number title url headRefName author{login} repository{name}}"
+)
 READY = "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{isDraft}}}"
 GREEN = ("success", "skipped", "neutral")
 # GitHub gives check runs to an app's token only: a fine-grained personal access token is refused whatever its
@@ -578,6 +584,24 @@ class GitHubForge(Forge):
                 }
             )
         return rows
+
+    def search_prs(self, text: str) -> list:
+        org = self.repo("_").split("/", 1)[0]
+        scope = f"is:pr is:open org:{org}"
+        found = self.graphql(SEARCH_PRS, {"t": f'{scope} "{text}" in:title', "h": f"{scope} head:{text}"})
+        rows = {}
+        for node in [*((found.get("t") or {}).get("nodes") or []), *((found.get("h") or {}).get("nodes") or [])]:
+            if isinstance(node, dict) and node.get("number"):
+                repo = str((node.get("repository") or {}).get("name") or "")
+                rows[(repo, node["number"])] = {
+                    "repo": repo,
+                    "number": node["number"],
+                    "title": node.get("title") or "",
+                    "url": node.get("url") or "",
+                    "author": (node.get("author") or {}).get("login") or "",
+                    "head_ref": node.get("headRefName") or "",
+                }
+        return list(rows.values())
 
     # ---- issues
     @staticmethod
