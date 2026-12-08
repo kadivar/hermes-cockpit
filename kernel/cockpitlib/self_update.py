@@ -581,6 +581,49 @@ def _is_declared(key: str, declared: list) -> bool:
     )
 
 
+def _kind(before: dict, after: dict, key: str) -> str:
+    """How a key's row moved between two flat descriptions: new, gone or changed."""
+    return "new" if key not in before else "gone" if key not in after else "changed"
+
+
+def _compare(old: str, new: str, python: str, env: dict, names: tuple) -> dict:
+    """The pack's effective values under two trees, compared as the pre-flight compares them, and checked against what the
+    new tree declares (CHANGES_FILE): {compared, note, differs, changes ({key: new | gone | changed}), silent (the keys it
+    does not declare)}. `names` is how a message calls the new tree and the old one. The new tree is asked first; when it
+    or the old one has no `pack effective`, nothing is compared, and the note says so when only the old one lacks it."""
+    found = {"compared": False, "note": "", "differs": [], "changes": {}, "silent": []}
+    theirs = _effective(new, python, env, names[0])
+    ours = _effective(old, python, env, names[1]) if theirs is not None else None
+    if theirs is not None and ours is None:
+        found["note"] = (
+            f"pre-flight: {names[0]} prints the pack's effective values and {names[1]} does not, "
+            "so they were not compared this once"
+        )
+    if theirs is None or ours is None:
+        return found
+    before, after = _flat(ours), _flat(theirs)
+    missing = object()
+    differs = sorted(key for key in set(before) | set(after) if before.get(key, missing) != after.get(key, missing))
+    declared = _declared(new)
+    found.update(
+        compared=True,
+        differs=differs,
+        changes={key: _kind(before, after, key) for key in differs},
+        silent=[key for key in differs if not _is_declared(key, declared)],
+    )
+    return found
+
+
+def undeclared_message(name: str, silent: list) -> str:
+    """The pre-flight's words for changed pack values a release does not declare: the first eight keys, and a count."""
+    return (
+        f"{name} changes what the live pack means without declaring it ("
+        + ", ".join(silent[:8])
+        + (f" and {len(silent) - 8} more" if len(silent) > 8 else "")
+        + f"): a release lists such keys under effective_changes in {CHANGES_FILE}"
+    )
+
+
 def _preflight(root: str, commit: str, compare: bool = True) -> dict:
     """The commit's own code run against the live pack before the checkout moves to it. Its `pack check` must pass; and
     when both it and the installed kernel print the pack's effective values, every value must be the same, save the keys
@@ -619,33 +662,18 @@ def _preflight(root: str, commit: str, compare: bool = True) -> dict:
                 f"update refused: the live pack ({pack}) does not load under {commit[:7]}, and a pack that does not "
                 f"load stops every lane: {_last_line(checked)}{hint}"
             )
-        theirs = _effective(tree, python, env, commit[:7]) if compare else None
-        ours = _effective(root, python, env, "the installed kernel") if theirs is not None else None
-        if theirs is not None and ours is None:
-            found["notes"].append(
-                f"pre-flight: {commit[:7]} prints the pack's effective values and the installed kernel does not, "
-                "so they were not compared this once"
-            )
-        if theirs is not None and ours is not None:
+        compared = _compare(root, tree, python, env, (commit[:7], "the installed kernel")) if compare else None
+        if compared and compared["note"]:
+            found["notes"].append(compared["note"])
+        if compared and compared["compared"]:
             found["checks"].append("pack effective")
-            before, after = _flat(ours), _flat(theirs)
-            missing = object()
-            differs = sorted(
-                key for key in set(before) | set(after) if before.get(key, missing) != after.get(key, missing)
-            )
-            declared = _declared(tree)
-            silent = [key for key in differs if not _is_declared(key, declared)]
-            if silent:
-                raise CockpitError(
-                    f"update refused: {commit[:7]} changes what the live pack means without declaring it ("
-                    + ", ".join(silent[:8])
-                    + (f" and {len(silent) - 8} more" if len(silent) > 8 else "")
-                    + f"): a release lists such keys under effective_changes in {CHANGES_FILE}"
-                )
-            if differs:
-                found["effective_changes"] = differs
+            if compared["silent"]:
+                raise CockpitError("update refused: " + undeclared_message(commit[:7], compared["silent"]))
+            if compared["differs"]:
+                found["effective_changes"] = compared["differs"]
                 found["notes"].append(
-                    "pre-flight: the update changes these pack values, as it declares: " + ", ".join(differs)
+                    "pre-flight: the update changes these pack values, as it declares: "
+                    + ", ".join(compared["differs"])
                 )
     finally:
         shutil.rmtree(folder, ignore_errors=True)

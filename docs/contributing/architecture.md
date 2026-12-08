@@ -46,7 +46,7 @@ Each module's first docstring line says what it is. Grouped:
 | **Housekeeping and watchers** | `housekeeping`, `scheduled`, `ops`, `health`, `record_write`, `state_commit`, `notify`, `standup_note`, `window`, `advisories/` | The minute pass; what the crons run; watcher health; committing records; notifications; the standup note; the advisory watch. |
 | **What the pages read** | `acts`, `board_view`, `lane_feed`, `lane_transcripts`, `activity`, `inbox`, `own_rows`, `map_build`, `render`, `chat`, `live_cli`, `skill_log` | What the page buttons change; the board, Live, activity and Inbox as the pages read them; markdown to safe HTML; the chat terminal. |
 | **Usage and budget** | `usage`, `quota`, `pace`, `plan`, `plan_windows` | Token totals; provider quotas the budget gate respects; plan pace; the plan file; a subscription's own usage windows, asked of the coding tool's endpoint when Hermes's reader cannot answer. |
-| **Itself** | `cli`, `plugin_api`, `describe`, `self_update`, `rehome`, `after_update`, `errors`, `paths`, `store`, `time_util` | The command line; the functions a plugin may call; the kernel as data; the self-update and the move to another repository; errors, paths, atomic records. |
+| **Itself** | `cli`, `plugin_api`, `describe`, `self_update`, `update_dry_run`, `rehome`, `after_update`, `errors`, `paths`, `store`, `time_util` | The command line; the functions a plugin may call; the kernel as data; the self-update, its pre-flight run before a merge (`scripts/preflight`), and the move to another repository; errors, paths, atomic records. |
 
 House rules that explain the shape of the code:
 
@@ -71,7 +71,10 @@ House rules that explain the shape of the code:
 4. A default applied where the key is read (`.get("key") or DEFAULT`) goes on the reviewed list
    `tests/contract/pack-defaults.json`.
 5. **An absent key is exactly today's behaviour.** Test that, on both fixture packs.
-6. Run `scripts/gen`, and the tests `tests/test_the_key_registry_matches_the_validators.py`,
+6. A key added, a default changed or a key removed is declared under `effective_changes` in `UPDATE-CHANGES.json`: the
+   `preflight` step of `scripts/check` fails until it is, as `cockpit update apply` would refuse the release. Run
+   `scripts/preflight --base <the commit your installation runs> --pack <your pack.yaml>` to see your own pack's answer.
+7. Run `scripts/gen`, and the tests `tests/test_the_key_registry_matches_the_validators.py`,
    `tests/test_no_default_hides_from_the_registry.py`, `tests/test_generated_docs_are_current.py` and
    `tests/test_both_fixture_packs_fit_the_editor_schemas.py`.
 

@@ -6,6 +6,9 @@ Nothing here checks a pack: pack.load and its validators do that, and this table
 what the readers do with an absent value. A path is dotted; `*` stands for a name the pack chooses and `[]` for each
 item of a list. A default is a literal, a Ref to the constant the reader itself uses (resolved on use, so this module
 imports nothing), or a Key: the other pack key whose value stands in.
+
+A key added here, a default changed or a key removed changes what `cockpit pack effective` prints for existing packs:
+it is declared under `effective_changes` in UPDATE-CHANGES.json, which the `preflight` step of scripts/check enforces.
 """
 
 PACK, REPOS, SKILLS, EGRESS = "pack.yaml", "repos.yaml", "skills.yaml", "egress.yaml"
