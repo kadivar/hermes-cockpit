@@ -147,6 +147,9 @@ Required output: the test's name, its failing output before the change, `CHECK p
    - **A pack key.** `KNOWN` and a `_<key>(data)` validator in `kernel/cockpitlib/pack.py` (its `PackError` states
      the valid shape), called from `_load`; an entry in `kernel/cockpitlib/pack_keys.py` (path, type, default, one
      sentence, an example); a default applied where the key is read goes on `tests/contract/pack-defaults.json`.
+     A key added, a default changed or a key removed changes what an existing pack prints in `cockpit pack effective`:
+     declare it under `effective_changes` in `UPDATE-CHANGES.json`, or `cockpit update apply` refuses the release.
+     The `preflight` step of `scripts/check` runs that same comparison against the base and fails until it is declared.
    - **A CLI verb.** `cmd_<verb>(argv) -> int` in `kernel/cockpitlib/cli.py`, an entry in `EXAMPLES` and in `FLAGS`
      (or `SELF_PARSED` / `ZERO_ARGS`), registration in `COMMANDS`. Every example must parse and every verb must
      refuse an unknown flag with exit 2; `tests/contract/describe.json` pins the list.
@@ -173,10 +176,11 @@ was not verified.
 ## Mode: check
 
 1. Run `scripts/check` (or `scripts/check --quick` while you are still editing). It runs, cheapest first: `env`,
-   `generated`, `tokens`, `lint`, `typecheck`, `workflows`, `structure`, `security-surface`, `tests`, `coverage`,
-   `dashboard`, `desktop`. `lint` (`ruff`), `typecheck` (`mypy`) and `workflows` (`zizmor`) are skipped with a note
+   `generated`, `tokens`, `lint`, `typecheck`, `workflows`, `structure`, `security-surface`, `preflight`, `tests`,
+   `coverage`, `dashboard`, `desktop`. `lint` (`ruff`), `typecheck` (`mypy`) and `workflows` (`zizmor`) are skipped with a note
    when the tool is not installed (`requirements-dev.lock` installs all three); CI requires them, so install them
-   before you report a pass.
+   before you report a pass. `security-surface` and `preflight` compare with `--base` (`CHECK_BASE`, else
+   `origin/HEAD`): give the branch your pull request targets.
 2. Read the **last line**: `CHECK pass` or `CHECK fail · <ids>`. Nothing else is the verdict.
 3. For each failed id, read its failures (add `--json` and read `check-result.json`: each has `test`, `file`, `line`,
    `message` and a `rerun` command). Fix the cause, then run that `rerun` command.
@@ -285,7 +289,8 @@ Two rules: a pack that loads today loads tomorrow and does the same, and a recor
 - **One name for one thing.** A public name (pack key, intent type, CLI verb, flag, environment variable, route,
   record file name) has one spelling. A rename is a breaking change: it changes the name everywhere in one change,
   keeps no alias, is listed under "Removed" in `CHANGELOG.md` and, for a pack key, is declared in
-  `UPDATE-CHANGES.json` so an update says which key a pack must rewrite.
+  `UPDATE-CHANGES.json` `effective_changes` so an update says which key a pack must rewrite. The same holds for a key
+  added and a default changed: `scripts/check` (step `preflight`) fails on any of the three left undeclared.
 - **A removed key is a refusal**, never a silent ignore: the pack does not load, and the error is the ordinary
   `unknown key <name>`.
 - **The plugin API is additive.** A new function, or a new argument with a default that means "as before". Anything
@@ -298,6 +303,10 @@ Two rules: a pack that loads today loads tomorrow and does the same, and a recor
   the writes that are not records.
 - **The registry and the defaults list move with the code**: `kernel/cockpitlib/pack_keys.py` and
   `tests/contract/pack-defaults.json`, in the same commit as the key.
+- **Run the update's pre-flight against your own pack** before a pull request that touches the kernel or a pack key:
+  `scripts/preflight --base <the commit your installation runs> --pack <your pack.yaml>`. It loads the pack under
+  your branch and compares its effective values with the base's kernel, as `cockpit update apply` will; it only reads
+  the pack and installs nothing.
 - In the pull request, write: "Existing packs: unchanged because …". If you cannot finish that sentence, stop.
 
 ## The invariants

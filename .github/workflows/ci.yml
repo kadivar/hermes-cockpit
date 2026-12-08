@@ -30,7 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # a pull request's run is its merge commit: one parent back is the base the security-surface step compares with
+          # a pull request's run is its merge commit: one parent back is the base the security-surface and preflight steps
+          # compare with
           fetch-depth: 2
           # nothing after this step pushes or fetches: the token is not left in .git/config for the steps to read
           persist-credentials: false

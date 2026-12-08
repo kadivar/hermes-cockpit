@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""The update's pre-flight against packs, before a merge: what `cockpit update apply` would refuse, said now.
+
+  scripts/preflight --base origin/rc                        the base's fixture packs, under the base's kernel and this one
+  scripts/preflight --base origin/rc --pack <pack.yaml>     your own pack instead (repeat --pack for more); only read
+
+Each pack must load under this checkout, and every effective value it prints differently from the base's kernel (a key
+added, a default changed, a key removed) must be declared in UPDATE-CHANGES.json. The base is the merge base of the ref
+and HEAD. Nothing is installed and no pack is written. Exit 0 when all holds, 1 when not, 2 for a ref or a pack that is
+not there. scripts/check runs it as the `preflight` step."""
+
+import argparse
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "kernel"))
+
+
+def main(argv=None) -> int:
+    made = argparse.ArgumentParser(prog="scripts/preflight", description=(__doc__ or "").splitlines()[0])
+    made.add_argument("--base", required=True, metavar="REF", help="the commit the installation runs, e.g. origin/rc")
+    made.add_argument("--pack", action="append", default=[], metavar="FILE", help="a pack.yaml to check (only read)")
+    options = made.parse_args(argv)
+    missing = [pack for pack in options.pack if not os.path.isfile(pack)]
+    if missing:
+        print(f"scripts/preflight: no such pack file: {', '.join(missing)}", file=sys.stderr)
+        return 2
+    from cockpitlib import update_dry_run
+    from cockpitlib.errors import CockpitError
+
+    try:
+        result = update_dry_run.run(ROOT, options.base, options.pack or None)
+    except CockpitError as exc:
+        print(f"scripts/preflight: {exc}", file=sys.stderr)
+        return 2
+    code, lines = update_dry_run.report(result)
+    print("\n".join(lines), flush=True)
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

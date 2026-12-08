@@ -81,6 +81,7 @@ def test_with_no_selection_every_step_runs_cheapest_first():
         "workflows",
         "structure",
         "security-surface",
+        "preflight",
         "tests",
         "coverage",
         "dashboard",
@@ -98,6 +99,7 @@ def test_quick_is_everything_before_the_suite():
         "workflows",
         "structure",
         "security-surface",
+        "preflight",
     ]
 
 
@@ -490,7 +492,7 @@ def test_an_unknown_id_exits_two_and_names_the_ids(tmp_path):
     done = _check(_tree(tmp_path), "--only", "nope")
     assert (
         done.returncode == 2
-        and "env, generated, tokens, lint, typecheck, workflows, structure, security-surface, tests, coverage, dashboard, desktop"
+        and "env, generated, tokens, lint, typecheck, workflows, structure, security-surface, preflight, tests, coverage, dashboard, desktop"
         in done.stderr
     )
     assert "CHECK" not in done.stdout
@@ -513,7 +515,7 @@ def test_reports_lists_the_open_reports_and_runs_nothing(tmp_path):
 def test_help_names_every_id_and_warns_about_the_worker_count(tmp_path):
     done = _check(_tree(tmp_path), "--help")
     flat = " ".join(done.stdout.split())
-    assert done.returncode == 0 and "security-surface, tests, coverage, dashboard, desktop" in flat
+    assert done.returncode == 0 and "security-surface, preflight, tests, coverage, dashboard, desktop" in flat
     assert "A higher number can starve everything else on a laptop" in flat and "CHECK_TEST_ARGS" in flat
 
 

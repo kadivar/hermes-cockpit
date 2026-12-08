@@ -87,6 +87,11 @@ A pack that fails to load stops every lane, so an update is checked against the 
    compared and any value that differs refuses the update, unless the incoming tree lists the key under
    `effective_changes` in `UPDATE-CHANGES.json` (a key covers what is under it). Declared changes are printed.
 
+The same comparison runs before a merge, with nothing installed: `scripts/preflight --base <the commit your
+installation runs> --pack <your pack.yaml>` in a checkout of the incoming branch loads the pack (only reads it) under
+that branch and compares its effective values with the base's kernel; `scripts/check` runs it on the fixture packs as
+the step `preflight`.
+
 No flag skips it. An installation with no workspace bound has no live pack: it updates and says the pre-flight was
 skipped. The check runs on the plugin's present environment, so a commit that needs a new dependency to load the pack is
 refused until that dependency is installed; the refusal says so when `pyproject.toml` changes with it.

@@ -54,7 +54,9 @@ MOVED = (
 )
 
 
-# The keys this release adds: the dump prints each for every pack, a row the installed kernel never printed.
+# The keys this release adds: the dump prints each for every pack, a row the installed kernel never printed. The
+# `preflight` step of scripts/check compares with the base alone, so once a key is in the base it no longer sees its
+# declaration go; this list keeps it declared for the installations that predate the key, as REMOVED and MOVED do.
 ADDED = ("forge.find_ticket_prs",)
 
 

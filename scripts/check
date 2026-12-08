@@ -34,6 +34,7 @@ IDS = (
     "workflows",
     "structure",
     "security-surface",
+    "preflight",
     "tests",
     "coverage",
     "dashboard",
@@ -651,11 +652,18 @@ def step_structure(options) -> list:
     return [check("structure", "fail" if code else "pass", counts(output) or f"pytest exited {code}", problems)]
 
 
-def step_surface(options) -> list:
+def base_ref(options) -> str:
+    """The ref a base-dependent step compares with: --base (CHECK_BASE), else origin/HEAD when it exists; '' when the
+    one chosen is no commit of this checkout."""
     base = options.base
     if not base and _git("rev-parse", "--verify", "--quiet", "origin/HEAD")[0] == 0:
         base = "origin/HEAD"
-    if not base or _git("rev-parse", "--verify", "--quiet", base + "^{commit}")[0] != 0:
+    return base if base and _git("rev-parse", "--verify", "--quiet", base + "^{commit}")[0] == 0 else ""
+
+
+def step_surface(options) -> list:
+    base = base_ref(options)
+    if not base:
         print("no base to compare with: pass --base <ref> (or CHECK_BASE)", flush=True)
         return [check("security-surface", "skip", "no base ref: pass --base <ref> or set CHECK_BASE")]
     found = surface(base)
@@ -667,6 +675,41 @@ def step_surface(options) -> list:
         else "touches none of the owner-only surfaces"
     )
     return [check("security-surface", "pass", told)]
+
+
+# `UNDECLARED <pack> <key> (<how>)` and `REFUSED <pack>: <why>`: scripts/preflight's lines that fail it
+UNDECLARED = re.compile(r"^UNDECLARED (\S+) (\S+) \((\w+)\)$")
+REFUSED = re.compile(r"^REFUSED (\S+): (.*)$")
+
+
+def step_preflight(options) -> list:
+    """The update's own pre-flight (scripts/preflight) against the base: the fixture packs as the base wrote them, under
+    the base's kernel and this checkout's, and every changed effective value declared in UPDATE-CHANGES.json, so a
+    change `cockpit update apply` would refuse never merges. No base given and none found is a skip, as for the
+    security surface; a base that was given and is no commit here is a failure."""
+    base = base_ref(options)
+    if not base and options.base:
+        told = f"the base {options.base} is not a commit of this checkout (CI fetches one parent: fetch-depth 2)"
+        print(f"scripts/check: {told}", flush=True)
+        return [check("preflight", "fail", told, [failure("preflight", "", None, told)])]
+    if not base:
+        print("no base to compare with: pass --base <ref> (or CHECK_BASE)", flush=True)
+        return [check("preflight", "skip", "no base ref: pass --base <ref> or set CHECK_BASE")]
+    code, output = run([python(), os.path.join("scripts", "preflight"), "--base", base])
+    last = (output.strip().splitlines() or [f"scripts/preflight exited {code}"])[-1]
+    if not code:
+        return [check("preflight", "pass", f"against {base}: " + ("; ".join(output.strip().splitlines()[1:]) or last))]
+    problems = []
+    for line in output.splitlines():
+        found, refused = UNDECLARED.match(line), REFUSED.match(line)
+        if found:
+            message = f"{found[1]}: {found[2]} is {found[3]} and not declared under effective_changes"
+            problems.append(failure(found[2], "UPDATE-CHANGES.json", None, message))
+        elif refused:
+            problems.append(failure("pack check", refused[1], None, refused[2]))
+    keys = sorted({row["test"] for row in problems if row["file"] == "UPDATE-CHANGES.json"})
+    told = ("not declared: " + ", ".join(keys)) if keys else last
+    return [check("preflight", "fail", told, problems or [failure("preflight", "scripts/preflight", None, last)])]
 
 
 def step_tests(options) -> list:
@@ -733,6 +776,7 @@ STEPS = {
     "workflows": step_workflows,
     "structure": step_structure,
     "security-surface": step_surface,
+    "preflight": step_preflight,
     "tests": step_tests,
     "dashboard": step_dashboard,
     "desktop": step_desktop,
@@ -768,7 +812,7 @@ def parser() -> argparse.ArgumentParser:
         "--base",
         default=os.environ.get("CHECK_BASE", ""),
         metavar="REF",
-        help="the ref security-surface compares with (default: origin/HEAD when it exists)",
+        help="the ref security-surface and preflight compare with (default: origin/HEAD when it exists)",
     )
     made.add_argument(
         "--no-coverage", action="store_true", help="run the suite without the coverage gate; CI enforces it on one cell"
