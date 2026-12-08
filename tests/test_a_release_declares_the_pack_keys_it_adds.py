@@ -54,6 +54,10 @@ MOVED = (
 )
 
 
+# The keys this release adds: the dump prints each for every pack, a row the installed kernel never printed.
+ADDED = ("forge.find_ticket_prs",)
+
+
 def _covered(key: str, declared) -> bool:
     """As the pre-flight reads a declaration: a key covers what is under it, and `[]` covers every index of a list."""
     return self_update._is_declared(key, declared)
@@ -103,7 +107,7 @@ def test_a_declared_key_is_a_registry_key_or_one_a_pack_may_no_longer_write(pack
 
 def test_every_removed_key_and_every_changed_default_is_declared():
     declared = self_update._declared(ROOT)
-    assert [name for name in (*REMOVED, *MOVED) if not _covered(name, declared)] == []
+    assert [name for name in (*REMOVED, *MOVED, *ADDED) if not _covered(name, declared)] == []
     for name in MOVED:
         entry = pack_keys.find(name)
         assert entry is not None and "default" in entry, name

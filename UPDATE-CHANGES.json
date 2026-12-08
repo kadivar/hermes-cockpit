@@ -4,6 +4,7 @@
   "desktop.diff_held_suffix",
   "desktop.hints",
   "finding_labels",
+  "forge.find_ticket_prs",
   "forge.rereview_job",
   "github_org",
   "jira_project",
