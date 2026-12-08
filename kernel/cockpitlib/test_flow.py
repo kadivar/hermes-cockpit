@@ -544,10 +544,76 @@ REVIEW_MARK = "ready for review"
 HUMAN_GO = re.compile(r"^\s*(?:human:\s*)?go(?:\s+without\s+screenshots\b[^\n]*|\s*[.!]?\s*)$", re.I)
 
 
+PLAN_MARK = "plan ready"  # the tester's "Test plan ready: … go?" (acts reads the same words)
+NO_INIT = "(no init comment)"
+
+
+def _kickoff_cards(pack, card: str) -> set:
+    """The test kickoff's own cards around card: itself, the run card it was posted from, the plan cards posted from it."""
+    from .kanban import _index
+
+    cards = (_index().get(str((pack or {}).get("board") or "")) or {}) if card else {}
+    linked = {card, str((cards.get(card) or {}).get("run_card") or "")}
+    linked |= {other for other, entry in cards.items() if isinstance(entry, dict) and entry.get("run_card") == card}
+    return linked - {""}
+
+
+def init_missing(pack, ticket: str, question: str, card: str = "") -> bool:
+    """A Test kickoff's plan offered for the human's go before its run's init comment was written. Only where the
+    pack posts test reports from a Test kickoff (testflow.test_run_posts: kickoff), only on a test kickoff's own card
+    (a tester phase inside a dev or another flow posts nothing to the tracker, so it has no init to write), and only for
+    the plan's block. The init is a tracker-comment intent of the ticket written from one of the kickoff's cards, in
+    any status: one the human dropped was still written."""
+    if ((pack or {}).get("testflow") or {}).get("test_run_posts") != "kickoff":
+        return False
+    if not ticket or not card or PLAN_MARK not in (question or "").lower():
+        return False
+    from .browser_card import facts
+
+    try:
+        if not facts(pack, card).get("test_kickoff"):
+            return False
+    except Exception:  # noqa: BLE001 - no board, no index: not a card this gate knows
+        return False
+    from .intents import all_intents
+
+    cards = _kickoff_cards(pack, card)
+    return not any(
+        intent.get("type") == "tracker-comment" and intent.get("card_id") in cards for intent in all_intents(ticket)
+    )
+
+
+INIT_FIRST = (
+    "this run's init comment is not written: write it first (a tracker-comment intent from this card, the test report's "
+    "skeleton with its in-progress banner), then offer the plan again."
+)
+
+
+def not_ready_go(still: list) -> str:
+    """Why the human's plain go is refused: the plan before its init, or the rows of a run that is not finished."""
+    if NO_INIT in still:
+        return "not ready for your go: " + INIT_FIRST + " Send it back instead."
+    return "not ready for your go: rows " + ", ".join(still) + " are not finished. Send it back instead."
+
+
+def not_ready_comment(still: list) -> str:
+    """The comment that sends a tester back: to write the init before the plan's go, or to finish the run's rows."""
+    if NO_INIT in still:
+        return "Not ready for the human's go: " + INIT_FIRST
+    rows = ", ".join(str(item).replace("·", " ") for item in still)
+    return (
+        f"Not ready for the human's review: {rows}. Finish those rows (rerun them once unblocked, make a row only a "
+        "person can run a 👤 row, or ask about those rows only), then ask for the review again."
+    )
+
+
 def run_not_ready(pack, ticket: str, question: str, card: str = "") -> list:
     """What keeps a tester's run from the human's review, when its block asks for that review: each open row ("n·open"),
     each row without its screenshot ("n·screenshot"), or "(no results table)". Any other question has nothing to say.
-    On a test kickoff's run card (card), each Fail row without a failure video that plays ("n·video") too."""
+    On a test kickoff's run card (card), each Fail row without a failure video that plays ("n·video") too.
+    A test kickoff's plan, offered before its init comment was written, is not ready for the go either (NO_INIT)."""
+    if init_missing(pack, ticket, question, card):
+        return [NO_INIT]
     mark = str(((pack or {}).get("testflow") or {}).get("review_mark") or REVIEW_MARK).lower()
     if not ticket or mark not in (question or "").lower():
         return []

@@ -3516,6 +3516,9 @@ function PackAskForm({ c, refresh }) {
 var notReady = (c) => (c.not_ready || []).length > 0;
 var onlyShots = (c) => notReady(c) && c.not_ready.every((r) => String(r).endsWith("\xB7screenshot"));
 var rowsOf = (c) => c.not_ready.map((r) => String(r).replace(/·.*$/, ""));
+var noInit = (c) => notReady(c) && c.not_ready.includes("(no init comment)");
+var NO_INIT_SAID = "The tester has not written this run's init comment (the test report in progress) yet.";
+var INIT_FIRST = "write this run's init comment first (a tracker-comment intent from this card, the test report's skeleton with its in-progress banner), then offer the plan again";
 var SEND_BACK_GRACE_S = 120;
 var ROW_TONE = { info: "var(--ui-accent)", ok: "var(--ui-success, #2a9d5c)", warn: "var(--ui-warning, #c98a00)", danger: "var(--ui-danger, #d33)" };
 function BlockedCard({ c, refresh }) {
@@ -3563,14 +3566,14 @@ function BlockedCard({ c, refresh }) {
       notReady(c) ? h(
         "div",
         { className: "rounded-md border px-3 py-2 text-xs", style: { borderColor: "var(--ui-danger, #d33)" } },
-        h("div", { className: "cockpit-head mb-1", style: { color: "var(--ui-danger, #d33)" } }, "not ready for your review"),
-        h("div", { className: "mb-2" }, c.not_ready.includes("(no results table)") ? "No results table was found for this run (a table with a Result column)." : onlyShots(c) ? `Rows ${rowsOf(c).join(", ")} passed but link no screenshot of the verified state (text evidence only).` : `Rows ${rowsOf(c).join(", ")} are still blocked, not run or waiting for your result, so the run is not finished.`),
+        h("div", { className: "cockpit-head mb-1", style: { color: "var(--ui-danger, #d33)" } }, noInit(c) ? "not ready for your go" : "not ready for your review"),
+        h("div", { className: "mb-2" }, noInit(c) ? NO_INIT_SAID : c.not_ready.includes("(no results table)") ? "No results table was found for this run (a table with a Result column)." : onlyShots(c) ? `Rows ${rowsOf(c).join(", ")} passed but link no screenshot of the verified state (text evidence only).` : `Rows ${rowsOf(c).join(", ")} are still blocked, not run or waiting for your result, so the run is not finished.`),
         h(
           "div",
           { className: "flex flex-wrap items-center gap-2" },
           primary(
-            onlyShots(c) ? "Send back: take the screenshots" : "Send back: finish those rows",
-            () => send(onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(", ")} first (a screenshot from your browser_exec session, copied to the run's evidence folder), then ask for the review again` : `finish rows ${rowsOf(c).join(", ")} first: a run with blocked or not-run rows is not finished, so it is not ready for review`),
+            noInit(c) ? "Send back: write the init first" : onlyShots(c) ? "Send back: take the screenshots" : "Send back: finish those rows",
+            () => send(noInit(c) ? INIT_FIRST : onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(", ")} first (a screenshot from your browser_exec session, copied to the run's evidence folder), then ask for the review again` : `finish rows ${rowsOf(c).join(", ")} first: a run with blocked or not-run rows is not finished, so it is not ready for review`),
             { bg: "var(--ui-danger, #d33)" }
           ),
           onlyShots(c) ? primary("go without screenshots", () => send("go without screenshots: the text evidence is accepted for this run"), { title: "accept this run as it is: the text evidence stands for these rows, the results post may follow", bg: "var(--ui-success, #2a9d5c)" }) : null
