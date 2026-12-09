@@ -931,10 +931,16 @@ def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
     return {"logged_out": True, "path": path, "rows": ordered}
 
 
+# A write whose ticket cannot be found is refused: no ticket key would read the qa folder's own level for the plan.
+NO_TICKET = "no ticket for this call: the guard cannot tell which card this run belongs to"
+
+
 def run_listed(ticket: str, request: str, pack=None) -> str:
-    """A scripted write runs only when the accepted plan lists that one line."""
+    """A scripted write runs only when the accepted plan lists that one line, of a ticket that is named."""
     from .test_flow import scripted_line
 
+    if not ticket:
+        raise CockpitError(NO_TICKET)
     if not _plan_accepted(ticket):
         raise CockpitError("the plan is not accepted")
     path = qa_of(ticket, "test-kickoff.md")
