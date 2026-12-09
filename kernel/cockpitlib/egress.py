@@ -223,10 +223,9 @@ def _staging_write(texts, pack) -> str:
         return "never written: " + line
     from .acts import run_listed
     from .errors import CockpitError
-    from .skill_log import current_ticket
 
     try:
-        run_listed(current_ticket(), line, pack)
+        run_listed(guard_ticket(pack), line, pack)
     except CockpitError as exc:
         return f"{exc}: {line}"
     return ""
@@ -1420,6 +1419,21 @@ def running_card(pack=None) -> tuple:
     Hermes removes HERMES_KANBAN_TASK from the environment of every process a worker starts, and the command hook is
     one: there the card is only in the hook's payload (`extra.kanban_task_id`). So: the hook's input first, then
     Hermes's own answer when this runs inside Hermes, then the environment (a lane's own shell, older Hermes)."""
+    card, source = _find_running_card(pack)
+    if card and source not in _SEEN_SOURCES:  # once per process: an install can be checked from its log
+        _SEEN_SOURCES.add(source)
+        try:
+            from .store import log
+
+            log(f"FENCE the running card comes from {source}")
+        except Exception:  # noqa: BLE001, S110 - a log line never refuses a call
+            pass
+    return card, source
+
+
+def _find_running_card(pack=None) -> tuple:
+    """running_card without its log line: the guard asks it on every tool call, and the command hook is a process of
+    its own per call, so a line once per process would be a line per call."""
     if not os.environ.get("COCKPIT_LANE"):
         return "", ""
     board = os.environ.get("HERMES_KANBAN_BOARD") or str((pack or {}).get("board") or "")
@@ -1431,15 +1445,23 @@ def running_card(pack=None) -> tuple:
         card, source = (os.environ.get("HERMES_KANBAN_TASK") or "").strip(), "env HERMES_KANBAN_TASK"
     if not card:
         return "", ""
-    if source not in _SEEN_SOURCES:  # once per process: an install can be checked from its log
-        _SEEN_SOURCES.add(source)
-        try:
-            from .store import log
-
-            log(f"FENCE the running card comes from {source}")
-        except Exception:  # noqa: BLE001, S110 - a log line never refuses a call
-            pass
     return card, source
+
+
+def guard_ticket(pack=None) -> str:
+    """The ticket of the tool call the guard checks: COCKPIT_TICKET or the card this process's environment names
+    (skill_log.current_ticket), else the ticket of the lane's running card as the hook names it. A command hook gets
+    the card only in its payload, never in its environment, so the environment alone would leave it no ticket."""
+    from .skill_log import card_of, current_ticket
+
+    ticket = current_ticket()
+    if ticket:
+        return ticket
+    card, _source = _find_running_card(pack)
+    if not card:
+        return ""
+    board = os.environ.get("HERMES_KANBAN_BOARD") or str((pack or {}).get("board") or "")
+    return str(card_of(board, card).get("ticket") or "")
 
 
 READ_TOOLS = {"read", "read_file", "grep", "search", "search_files", "list", "glob"}
@@ -1472,9 +1494,7 @@ def _note_review_read(name, tool_input) -> None:
     lane = os.environ.get("COCKPIT_LANE") or ""
     if not lane.startswith("reviewer") or not isinstance(tool_input, dict):
         return
-    from .skill_log import current_ticket
-
-    ticket = current_ticket()
+    ticket = guard_ticket()
     if not ticket:
         return
     if (name or "").lower() not in READ_TOOLS:
@@ -1552,10 +1572,9 @@ def _touch_slot(pack) -> None:
     """A lane's tool call on its ticket keeps that ticket's slot from being collected as idle."""
     if not os.environ.get("COCKPIT_LANE") or not pack:
         return
-    from .skill_log import current_ticket
     from .slots import touch_ticket
 
-    ticket = current_ticket()
+    ticket = guard_ticket(pack)
     if ticket:
         touch_ticket(ticket)
 
@@ -1579,11 +1598,9 @@ def _browser_session(name: str, tool_input, pack) -> str:
         return ""
     if isinstance(tool_input, dict) and str(tool_input.get("session") or "").strip():
         return ""
-    from .skill_log import current_ticket
-
     return (
         "browser_exec needs a session: a lane's browser runs in its own session, never the default one shared by every "
-        f'lane; pass session "{lane}-{current_ticket() or "<ticket>"}" on every call of this card'
+        f'lane; pass session "{lane}-{guard_ticket(pack) or "<ticket>"}" on every call of this card'
     )
 
 
@@ -1856,9 +1873,7 @@ def _shared_browser(command: str, pack) -> str:
             record = {}
     if not isinstance(record, dict) or not record.get("ticket"):
         return _blocked("the human's Chrome is not lent to a ticket")
-    from .skill_log import current_ticket
-
-    if current_ticket() != record.get("ticket"):
+    if guard_ticket(pack) != record.get("ticket"):
         return "the browser is lent to another ticket"
     if _loan_expired(record, pack):
         return _blocked("the loan of the human's Chrome has expired")
