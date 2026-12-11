@@ -52,6 +52,21 @@ card id instead.
 A file at `<records>/inbox/<plugin>/<id>.json`, `{id, icon, what, action_label, href, tone}`, is a row on the human's
 Inbox that links to the plugin's page. `api.inbox_row` writes one.
 
+A row may also carry `detail`, and then the Inbox opens a pane for it:
+`{title, status: {text, color}, brief, fields, actions, footer}`. `brief` is markdown, and each of `fields` is
+`{label, text}` or `{label, items}`. A row that names its `ticket` also gets Chat and Open IDE.
+
+Each of `actions` is `{label, hint, danger}` and one of these fields, which says what its button does:
+
+| Field | A press |
+|---|---|
+| `act` | hands it back to the plugin, as `act` in `<records>/acts/<plugin>/<id>-<place>.json`, `<place>` being the action's index in the list. The plugin deletes the file when it takes it |
+| `href` | opens that page of the app |
+
+An action with no `label`, or with none of these fields, gets no button. Having taken a press, the plugin may write on
+the row `detail.said` (what came of it, markdown) and `detail.pressed` (the places it took, so their buttons are not
+offered again).
+
 ## Linking a plugin into the seats
 
 `extra_plugins` in `pack.yaml` names plugins cockpit links beside itself: each `{name, path, where}`, where `where` is
