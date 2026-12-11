@@ -26,7 +26,7 @@ from .store import read_db
 # The Hermes minor versions whose hook, board, delegation, and config shapes this plugin was checked against
 # (recorded under tests/contract). A newer Hermes may change them, so doctor asks for a check before trusting it:
 # a newer minor is accepted, with a note, only when a live probe of its hooks answers the recorded shapes (hook_probe).
-HERMES_VERIFIED = ("0.22", "0.23")
+HERMES_VERIFIED = ("0.22", "0.23", "1.0")
 
 
 VERSION_TIMEOUT = 180  # a fresh Hermes home prepares its runtime on the first call
@@ -904,7 +904,7 @@ def _collect(pack, online: bool) -> tuple:
         "pack": pack.get("_dir") or "",
         "home": hermes_home(),
         "plugin": plugin_root(),
-        "verified": " or ".join(HERMES_VERIFIED),
+        "verified": ", ".join(HERMES_VERIFIED[:-1]) + " or " + HERMES_VERIFIED[-1],
     }
     found = []
 

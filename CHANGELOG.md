@@ -138,6 +138,10 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Changed
 
+- **Hermes 1.0 is a checked version.** `cockpit doctor` no longer refuses Hermes 1.0 as another major version. The recorded
+  config, tool and board shapes were re-read from Hermes 1.0.2 and its hook probe passes; what changed (new tools, three
+  new tool inputs, a few config keys) is in the commit. Behaviour of the board functions was not run again.
+
 - **The release's Python SBOM is written by `scripts/sbom`**, from `requirements.lock` alone, instead of a third-party
   action that installed its generator at release time without pinning it. The document is CycloneDX 1.5 JSON, like
   the desktop's, and the same lock writes the same file. `scripts/check` gains a `workflows` step that reads the

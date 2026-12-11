@@ -4,7 +4,7 @@
 
 `cockpit doctor` checks the bound workspace and this machine's installation. Every finding belongs to one registered check with a fixed tier: no flag, environment variable or pack key changes the tier of a check. Doctor prints the errors, then the warnings, each followed by a `fix:` line, and exits 1 when there is an error; otherwise it prints `doctor: OK` (with the count of warnings) and exits 0. `--strict` makes a warning fail too, `--online` adds the probes that need the network, and `--json` prints the verdict and every finding as data. `cockpit setup` ends with the same checks.
 
-Hermes versions this kernel was checked against: 0.22, 0.23. A newer minor is accepted, with a note, only when a live probe of its hooks answers the recorded shapes.
+Hermes versions this kernel was checked against: 0.22, 0.23, 1.0. A newer minor is accepted, with a note, only when a live probe of its hooks answers the recorded shapes.
 
 A check marked **security** guards a boundary (the fence, the stored secrets, a seat's isolation): each is an error, and the list of them is pinned by `tests/contract/doctor-security.json`. In a line, a name in angle brackets is a value doctor fills in. *What resolves it* is the `fix:` line doctor prints under the finding; in it, `<subject>` is what the line is about, `<pack>` the pack's folder, `<Hermes home>` the Hermes home and `<plugin>` this plugin's folder.
 
@@ -47,8 +47,8 @@ An error fails doctor and `cockpit setup`.
 | `seat.drift` | **security** | `seat render failed: <exc>`<br>`seat drift <lane> (cockpit setup --rerender --seat <lane>)`<br>`seat drift <seat_cockpit(lane)> (cockpit setup)`<br>`seat render failed <lane>: <exc>` | `cockpit setup --rerender` |
 | `gateway.state` |  | `gateway state unreadable` | `hermes gateway status, then cockpit up` |
 | `cron.script-missing` |  | `<name> script missing` | `cockpit setup` |
-| `hermes.version` |  | `hermes not found`<br>`hermes version unreadable`<br>`hermes <version> is not a version this plugin was checked against (<', '.join(HERMES_VERIFIED)>)`<br>`hermes --version did not answer within <VERSION_TIMEOUT> s`<br>`hermes <version> is older than <floor>, the oldest version this plugin runs on (plugin.yaml requires_hermes)` | ``install Hermes 0.22 or 0.23 and put `hermes` on PATH`` |
-| `hermes.newer-unprobed` | **security** | `hermes <version> is not a version this plugin was checked against (<', '.join(HERMES_VERIFIED)>)` | `install Hermes 0.22 or 0.23, or a plugin checked against this Hermes (cockpit update check)` |
+| `hermes.version` |  | `hermes not found`<br>`hermes version unreadable`<br>`hermes <version> is not a version this plugin was checked against (<', '.join(HERMES_VERIFIED)>)`<br>`hermes --version did not answer within <VERSION_TIMEOUT> s`<br>`hermes <version> is older than <floor>, the oldest version this plugin runs on (plugin.yaml requires_hermes)` | ``install Hermes 0.22 or 0.23 or 1.0 and put `hermes` on PATH`` |
+| `hermes.newer-unprobed` | **security** | `hermes <version> is not a version this plugin was checked against (<', '.join(HERMES_VERIFIED)>)` | `install Hermes 0.22 or 0.23 or 1.0, or a plugin checked against this Hermes (cockpit update check)` |
 | `cron.not-registered` |  | `<action['name']> cron not registered` | `cockpit setup` |
 
 ## Warnings
