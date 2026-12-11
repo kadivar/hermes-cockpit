@@ -1465,6 +1465,23 @@ test('a plugin pane draws only the buttons it can carry out, and each one sends 
   assert.ok(queued.includes('Retry · queued'), 'and is marked by that same place')
 })
 
+test('a plugin row\'s copy button puts its text on the clipboard and sends nothing to the plugin', async () => {
+  const row = { id: 'r1', plugin: 'ledger-view', what: 'stuck', tone: 'danger', at: 1,
+    detail: { title: 'message', actions: [{ label: 'Copy the steps', copy: 'first this\nthen that' }] } }
+  const copied = []
+  const was = ctx.os.writeClipboard
+  ctx.os.writeClipboard = (text) => copied.push(text)
+  try {
+    const seen = (globalThis.__cockpitElements ||= [])
+    const before = seen.length   // the rules at the end of this file read every element, so none is dropped
+    const pane = render(createElement(PluginPanel, { row }))
+    assert.equal(buttons(pane, 'Copy the steps').length, 1)
+    assert.equal(pane.includes('data-act="0"'), false, 'not a request')
+    seen.slice(before).find((e) => e.tag === 'button' && e.props.children === 'Copy the steps').props.onClick({ stopPropagation() {} })
+    assert.deepEqual(copied, ['first this\nthen that'])
+  } finally { ctx.os.writeClipboard = was }
+})
+
 test('the plugin docs list exactly the buttons the Inbox can draw', () => {
   const section = readFileSync(path.join(root, '..', 'docs', 'plugins.md'), 'utf8').split('## Its Inbox rows')[1].split('\n## ')[0]
   const listed = [...section.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1])

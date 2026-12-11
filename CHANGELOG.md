@@ -7,6 +7,8 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- **A plugin's Inbox row can offer a copy button.** An action with `copy` puts that text on the clipboard, such as a
+  command or a prompt for a coding assistant. See `docs/plugins.md`.
 - **A test kickoff that brings the ticket's slot up.** The preflight step `tester_slot_up` (`kickoff.preflight.test:
   [tester_slot_up]`) keeps a ticket's own slot, checked as `tester_slot` does; for a ticket that holds none it claims a
   free slot, warms it, and places the card on that slot's tester seat, blocked as `waiting for the slot`. The new
