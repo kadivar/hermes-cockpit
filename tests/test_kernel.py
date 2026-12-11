@@ -1002,6 +1002,9 @@ def test_a_seat_file_cockpit_cannot_read_is_still_given_the_plugin(env, tmp_path
     assert "    - cockpit" in open(path, encoding="utf-8").read()
     assert _settings_of("a: [unclosed") == "a: [unclosed"
     assert _settings_of("- one\n- two\n") == ["one", "two"]
+    # Hermes's own bookkeeping, whatever it is called next, is not drift; a setting cockpit renders still is
+    assert _settings_of("a: 1\n_config_version: 5\n_default_plugins_installed: [x]\nvault: {}\n") == {"a": 1}
+    assert _settings_of("a: 1\nextra: 2\n") == {"a": 1, "extra": 2}
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
