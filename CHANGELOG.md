@@ -219,6 +219,11 @@ means is refused or announced by its pre-flight (`docs/operations/update.md`).
 
 ### Fixed
 
+- **`cockpit doctor` no longer calls a seat drifted for a setting Hermes keeps itself.** Any top-level key of a seat's
+  `config.yaml` that starts with an underscore (`_config_version`, `_default_plugins_installed`) is Hermes's own
+  bookkeeping: it is neither compared nor wiped by `cockpit setup --rerender`. A seat that differs in a setting cockpit
+  renders is still reported.
+
 - **A plugin's Inbox row shows only the buttons that work.** An action with no way to act was drawn as a button that
   did nothing, and an action with no label shifted the ones after it, so a press sent another button's request. The
   kinds of button are now listed in `docs/plugins.md`.

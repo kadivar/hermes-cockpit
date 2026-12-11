@@ -347,7 +347,7 @@ def _with_stamped(text: str, path: str) -> str:
         current = yaml.safe_load(open(path, encoding="utf-8"))
     except yaml.YAMLError:
         return text
-    kept = {key: current[key] for key in HERMES_STAMPED if isinstance(current, dict) and key in current}
+    kept = {key: value for key, value in current.items() if stamped(key)} if isinstance(current, dict) else {}
     if not kept:
         return text
     data = yaml.safe_load(text) or {}
@@ -650,8 +650,14 @@ def _render_seat(pack, lane: str, kind: str) -> dict:
     return {"config": config_text, "soul": soul_text}
 
 
-# Keys Hermes writes into a profile itself. They are not drift.
-HERMES_STAMPED = ("_config_version", "vault")  # Hermes writes these into a profile itself (vault: its key storage)
+# Keys Hermes writes into a profile itself. They are not drift. Its own bookkeeping starts with an underscore
+# (`_config_version`, `_default_plugins_installed`): a new one it adds must not turn every seat into a false alarm.
+HERMES_STAMPED = ("vault",)  # Hermes's key storage
+
+
+def stamped(key) -> bool:
+    """Whether Hermes owns this top-level key of a profile's config: cockpit neither renders nor compares it."""
+    return key in HERMES_STAMPED or str(key).startswith("_")
 
 
 def _settings_of(text: str):
@@ -664,7 +670,7 @@ def _settings_of(text: str):
         return text
     if not isinstance(data, dict):
         return data
-    return {key: value for key, value in data.items() if key not in HERMES_STAMPED}
+    return {key: value for key, value in data.items() if not stamped(key)}
 
 
 def seat_drift(pack) -> list:

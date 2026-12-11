@@ -778,8 +778,13 @@ def test_a_seat_carries_the_packs_settings_under_the_ones_cockpit_owns(env, pack
     path = os.path.join(profile_dir("gatekeeper"), "config.yaml")
     stamped = seat("gatekeeper")
     stamped["_config_version"] = 99
+    stamped["_default_plugins_installed"] = ["example-plugin"]
     open(path, "w", encoding="utf-8").write(yaml.safe_dump(stamped))
     assert seat_drift(pack) == []
+    from cockpitlib.setup import _with_stamped
+
+    rerendered = yaml.safe_load(_with_stamped(yaml.safe_dump(seat("gatekeeper")), path))
+    assert rerendered["_default_plugins_installed"] == ["example-plugin"] and rerendered["_config_version"] == 99
     stamped["agent"]["max_turns"] = 1
     open(path, "w", encoding="utf-8").write(yaml.safe_dump(stamped))
     assert seat_drift(pack) == ["seat drift gatekeeper (cockpit setup --rerender --seat gatekeeper)"]
