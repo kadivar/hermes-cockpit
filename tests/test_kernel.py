@@ -917,11 +917,11 @@ def test_doctor_names_a_hermes_this_plugin_was_not_checked_against(env, monkeypa
     assert hermes_version_problem() == ""
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.23.0")
     assert hermes_version_problem() == ""
-    monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.24.0")
+    monkeypatch.setenv("COCKPIT_STUB_VERSION", "1.1.0")
     monkeypatch.setenv(
         "COCKPIT_STUB_HOOKS", "no-block"
     )  # a newer Hermes whose hooks no longer answer the recorded shapes
-    assert hermes_version_problem() == "hermes 0.24.0 is not a version this plugin was checked against (0.22, 0.23)"
+    assert hermes_version_problem() == "hermes 1.1.0 is not a version this plugin was checked against (0.22, 0.23, 1.0)"
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "nope")
     assert hermes_version_problem() == "hermes version unreadable"
     from cockpitlib import doctor

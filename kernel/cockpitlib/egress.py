@@ -1513,7 +1513,7 @@ def _note_review_read(name, tool_input) -> None:
     note_read(ticket, f"{path}:{line}")
 
 
-# Hermes 0.22/0.23 tool inputs (tests/contract/hermes-tools.json; browser_console and the other 0.22 browser_* tools
+# Hermes 0.22, 0.23 and 1.0 tool inputs (tests/contract/hermes-tools.json; browser_console and the other 0.22 browser_* tools
 # left core in 0.23 and live on in the camofox plugin, so their inputs stay checked). What runs is checked like a shell line; what is
 # fetched is checked for refused hosts; any other tool's string leaves are checked for refused hosts too.
 EXEC_INPUTS = {
