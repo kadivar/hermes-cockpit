@@ -4,11 +4,13 @@
 // The buttons a plugin's Inbox row can offer. An action is {label, hint, danger} and one of the fields below, which
 // says what a press does. A new kind of button is a new entry here and a line in docs/plugins.md ("Its Inbox rows").
 import { host } from './sdk.js'
+import { copy } from './secret.js'
 
 export const ROW_ACTIONS = {
   // handed back to the plugin that wrote the row
   act: (action, { send }) => send(),
   href: (action) => host.navigate(action.href),
+  copy: (action) => copy(action.copy, 'text'),
 }
 
 // The actions a pane can draw, each with its place in the row's own list: a press is sent by that place, so one that

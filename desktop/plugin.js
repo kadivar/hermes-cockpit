@@ -2617,7 +2617,8 @@ function Detail({ id }) {
 var ROW_ACTIONS = {
   // handed back to the plugin that wrote the row
   act: (action, { send }) => send(),
-  href: (action) => host.navigate(action.href)
+  href: (action) => host.navigate(action.href),
+  copy: (action) => copy(action.copy, "text")
 };
 var drawable = (actions) => (actions || []).map((action, place) => ({ action, place, kind: action && action.label ? Object.keys(ROW_ACTIONS).find((k) => action[k]) : void 0 })).filter((x) => x.kind);
 

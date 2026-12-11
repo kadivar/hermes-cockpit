@@ -62,6 +62,7 @@ Each of `actions` is `{label, hint, danger}` and one of these fields, which says
 |---|---|
 | `act` | hands it back to the plugin, as `act` in `<records>/acts/<plugin>/<id>-<place>.json`, `<place>` being the action's index in the list. The plugin deletes the file when it takes it |
 | `href` | opens that page of the app |
+| `copy` | copies that text to the clipboard, such as a command or a prompt for a coding assistant |
 
 An action with no `label`, or with none of these fields, gets no button. Having taken a press, the plugin may write on
 the row `detail.said` (what came of it, markdown) and `detail.pressed` (the places it took, so their buttons are not
