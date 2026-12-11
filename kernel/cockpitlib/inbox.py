@@ -23,10 +23,10 @@ import time
 from .store import append_line, dump_json
 
 TONES = ("info", "warn", "danger", "ok")
-# `detail`, when a row carries one: {title, status: {text, color}, fields: [{label, text, items}],
-# actions: [{label, href, hint, act, chat, ide}]}. `fields` renders as a Brief. An action is a link the
-# human follows (`href`), a request relayed back to the plugin (`act`), or one of cockpit's own doors on
-# the row's `ticket` (`chat`, `ide`).
+# `detail`, when a row carries one: {title, status: {text, color}, brief, fields: [{label, text, items}], actions,
+# footer}. `fields` renders as a Brief. The kinds of button an action can be are one list, in
+# desktop/src/lib/row-actions.js, and docs/plugins.md says what each does. A row that names its `ticket` also gets
+# the pane's own Chat and Open IDE.
 FIELDS = ("id", "icon", "what", "action_label", "href", "tone", "ticket", "detail")
 ROW_ID = re.compile(r"[^A-Za-z0-9._-]+")
 

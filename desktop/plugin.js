@@ -2613,6 +2613,14 @@ function Detail({ id }) {
   );
 }
 
+// src/lib/row-actions.js
+var ROW_ACTIONS = {
+  // handed back to the plugin that wrote the row
+  act: (action, { send }) => send(),
+  href: (action) => host.navigate(action.href)
+};
+var drawable = (actions) => (actions || []).map((action, place) => ({ action, place, kind: action && action.label ? Object.keys(ROW_ACTIONS).find((k) => action[k]) : void 0 })).filter((x) => x.kind);
+
 // src/views/settings.js
 import { useState as useState10 } from "react";
 var SEATS = [["slots", "Agent slots", "a worker and a tester per slot (the slot stacks exist for three)"], ["intake", "Intake seats", "Dev kickoffs: intake reproduces and proposes"], ["reviewer", "Reviewer seats", "Review and Bump"], ["analyst", "Analyst seats", "Question"]];
@@ -4505,7 +4513,7 @@ function PluginPanel({ row, initialDone = {}, onDone = null }) {
   const [done, setDone] = useState13(initialDone);
   const [busy, setBusy] = useState13(null);
   const pressed = [.../* @__PURE__ */ new Set([...done[row.id] || [], ...row.queued || [], ...d.pressed || []])];
-  const actions = (d.actions || []).filter((a) => a && a.label);
+  const actions = drawable(d.actions);
   const act = async (a, i) => {
     const key = `${row.id}:${i}`;
     if (busy === key) return;
@@ -4557,21 +4565,18 @@ function PluginPanel({ row, initialDone = {}, onDone = null }) {
     actions.length ? h(
       "div",
       { className: "flex flex-wrap items-center gap-2" },
-      ...actions.map((a, i) => h(
+      ...actions.map(({ action: a, place: i, kind }, shown) => h(
         "span",
         {
           key: i,
           title: a.hint || "",
-          "data-act": a.act ? String(i) : void 0,
+          "data-act": kind === "act" ? String(i) : void 0,
           "data-act-queued": pressed.includes(i) ? String(i) : void 0
         },
         pressed.includes(i) ? h("span", { style: sub }, `${a.label} \xB7 queued`) : busy === `${row.id}:${i}` ? h("span", { style: sub }, `${a.label} \xB7 sending`) : btn(
           a.label,
-          () => {
-            if (a.act) act(a, i);
-            else if (a.href) host.navigate(a.href);
-          },
-          { accent: i === 0, danger: Boolean(a.danger) }
+          () => ROW_ACTIONS[kind](a, { send: () => act(a, i) }),
+          { accent: shown === 0, danger: Boolean(a.danger) }
         )
       ))
     ) : null,

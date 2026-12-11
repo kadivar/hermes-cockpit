@@ -72,6 +72,7 @@ const entry = [
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
   `export { post, CSS, openWeb, isWeb } from ${JSON.stringify(src('lib/sdk.js'))}`,
   `export { escapeHtml } from ${JSON.stringify(src('lib/markdown.js'))}`,
+  `export { ROW_ACTIONS } from ${JSON.stringify(src('lib/row-actions.js'))}`,
   `export { pressable, iconOnly } from ${JSON.stringify(src('lib/a11y.js'))}`,
   `export * as words from ${JSON.stringify(src('lib/packwords.js'))}`,
 ].join('\n')
@@ -1446,6 +1447,28 @@ test('a press the server holds stays pressed however the pane is drawn again: no
   assert.ok(taken.includes('Waive · queued') && !taken.includes('Requeue · queued'), 'taken by the plugin: still not offered again')
   const clean = render(createElement(PluginPanel, { row }))
   assert.ok(!clean.includes('· queued'), 'nothing pressed: every button offered')
+})
+
+test('a plugin pane draws only the buttons it can carry out, and each one sends the action at its own place in the row', () => {
+  // A request is sent as the action's position in the row's file, so leaving one out of the pane must not move the others.
+  const row = { id: 'r1', plugin: 'ledger-view', what: 'stuck', tone: 'danger', at: 1,
+    detail: { title: 'message', actions: [
+      { act: { do: 'no-label' } },
+      { label: 'Talk', chat: true },
+      { label: 'Nothing', hint: 'names no kind' },
+      { label: 'Retry', act: { do: 'retry' } }] } }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], plugins: [row] }, 'sweep-state': { running: false, requested: false } })
+  const pane = render(createElement(PluginPanel, { row }))
+  assert.equal(buttons(pane, 'Talk').length + buttons(pane, 'Nothing').length, 0, 'a button that would do nothing is not drawn')
+  assert.ok(pane.includes('data-act="3"'), `Retry sends the fourth action, which is its own: ${pane}`)
+  const queued = render(createElement(PluginPanel, { row: { ...row, queued: [3] } }))
+  assert.ok(queued.includes('Retry · queued'), 'and is marked by that same place')
+})
+
+test('the plugin docs list exactly the buttons the Inbox can draw', () => {
+  const section = readFileSync(path.join(root, '..', 'docs', 'plugins.md'), 'utf8').split('## Its Inbox rows')[1].split('\n## ')[0]
+  const listed = [...section.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1])
+  assert.deepEqual(listed.sort(), Object.keys(mod.ROW_ACTIONS).sort())
 })
 
 test('a plugin page can send the reader to one of its rows: the hash opens the Inbox on it', () => {

@@ -9,6 +9,7 @@ import { ReworkForm, ReopenForm, Row, Detail, typeCell, prCell, ciCell, typeColo
 import { Viewer, fmtSize } from './qa.js'
 import { TicketTools, ticketOf, intentCard } from './demo.js'
 import { copyBtn } from '../lib/secret.js'
+import { ROW_ACTIONS, drawable } from '../lib/row-actions.js'
 import { NextLine } from './settings.js'
 import { endorserOf } from '../lib/sdk.js'
 import { DecidePanel } from './decide.js'
@@ -642,7 +643,7 @@ function MergePanel({ m }) {
 // a failing watcher: why, in one sentence, with the counts; the raw output (a stack trace, usually) folded under it, with a copy button
 // ---------- a plugin's own message, read here instead of followed away ----------
 // Generic on purpose: cockpit knows nothing about the plugin that wrote the row. The `detail` is a
-// Brief, and an action is a link to follow or a request handed back to the plugin that wrote it —
+// Brief, and an action is one of the buttons of lib/row-actions.js —
 // so any plugin can say what happened and offer what answers it without cockpit learning its
 // vocabulary. The payload of an act is read off the row file, never taken from this page. Chat and
 // Open IDE are cockpit's own doors on the row's ticket, the same ones every other pane gets.
@@ -659,7 +660,7 @@ function PluginPanel({ row, initialDone = {}, onDone = null }) {   // initialDon
   // (`row.queued`) and one the plugin has taken (`detail.pressed`) stay pressed however often the pane is drawn
   // again — closed and reopened, the Inbox polled — or a second press would run the same thing twice.
   const pressed = [...new Set([...(done[row.id] || []), ...(row.queued || []), ...(d.pressed || [])])]
-  const actions = (d.actions || []).filter((a) => a && a.label)
+  const actions = drawable(d.actions)
   const act = async (a, i) => {
     const key = `${row.id}:${i}`
     if (busy === key) return
@@ -688,12 +689,12 @@ function PluginPanel({ row, initialDone = {}, onDone = null }) {   // initialDon
       style: { background: 'rgba(127,127,127,.12)', color: /^refused/.test(d.said) ? 'var(--ui-danger, #d33)' : 'var(--ui-text-secondary)' } },
       d.said_html ? h(RichMd, { html: d.said_html }) : d.said) : null,
     actions.length ? h('div', { className: 'flex flex-wrap items-center gap-2' },
-      ...actions.map((a, i) => h('span', { key: i, title: a.hint || '', 'data-act': a.act ? String(i) : undefined,
+      ...actions.map(({ action: a, place: i, kind }, shown) => h('span', { key: i, title: a.hint || '', 'data-act': kind === 'act' ? String(i) : undefined,
         'data-act-queued': pressed.includes(i) ? String(i) : undefined },
         pressed.includes(i) ? h('span', { style: sub }, `${a.label} · queued`)
           : busy === `${row.id}:${i}` ? h('span', { style: sub }, `${a.label} · sending`)
-            : btn(a.label, () => { if (a.act) act(a, i); else if (a.href) host.navigate(a.href) },
-              { accent: i === 0, danger: Boolean(a.danger) })))) : null,
+            : btn(a.label, () => ROW_ACTIONS[kind](a, { send: () => act(a, i) }),
+              { accent: shown === 0, danger: Boolean(a.danger) })))) : null,
     d.footer ? h('div', { style: sub }, d.footer) : null,
     !row.detail && !row.orphan ? h('div', { 'data-row-plain': '1', style: sub }, `${row.plugin || 'The plugin'} gave this row no page and no detail: it takes the row away when the matter is settled.`) : null,
     row.orphan ? h('div', { 'data-row-orphan': '1', className: 'flex flex-wrap items-center gap-2' },
