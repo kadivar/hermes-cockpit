@@ -216,6 +216,13 @@ def _left_watch(ticket: str, repo: str, number, done: bool) -> bool:
     return bool(record.get("merged")) and (done or record.get("role") == "reviewer")
 
 
+def _not_dropped(intents: list) -> list:
+    """The intents that can name a PR to watch: an intent is kept for ever, and one that was dropped never published
+    anything, so a PR only it names has nothing to watch for. A dropped ticket-done still marks its ticket's lifecycle as
+    over, so `watched` reads that from every intent."""
+    return [intent for intent in intents if intent.get("status") != "dropped"]
+
+
 def watched() -> list:
     """(ticket, repo, number) for every PR an intent names, and every PR record still open.
 
@@ -229,7 +236,7 @@ def watched() -> list:
     found = {}
     intents = all_intents()
     acked = {intent["ticket"] for intent in intents if intent.get("type") == "ticket-done"}
-    for intent in intents:
+    for intent in _not_dropped(intents):
         payload = intent.get("payload") or {}
         if payload.get("repo") and payload.get("number") and intent.get("type") != "ticket-done":
             key = (intent["ticket"], payload["repo"], int(payload["number"]))
