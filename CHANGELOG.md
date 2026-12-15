@@ -232,6 +232,16 @@ means is refused or announced by its pre-flight (`docs/operations/update.md`).
 
 ### Fixed
 
+- **An intent that names a PR in a repo the pack does not have is refused when it is written.** A `pr-comment`,
+  `pr-edit`, `pr-review-submit` or `pr-patch-apply` for a repo that is neither one of the pack's nor already recorded
+  for that ticket (a short label instead of the repo's name, a typo) was accepted, failed at every publish with "not
+  found", and kept the pull request watch red for ever. The refusal lists the pack's repos and names the one the given
+  name starts, when there is one. A pack that lists no repos takes any name, as before.
+
+- **A dropped intent no longer keeps its PR in the pull request watch.** The watch followed every PR any intent named,
+  and the outbox keeps a dropped intent for ever, so dropping an intent for an unreachable PR did not turn the watch
+  green. A PR that a dropped intent alone names is no longer read.
+
 - **`cockpit doctor` no longer calls a seat drifted for a setting Hermes keeps itself.** Any top-level key of a seat's
   `config.yaml` that starts with an underscore (`_config_version`, `_default_plugins_installed`) is Hermes's own
   bookkeeping: it is neither compared nor wiped by `cockpit setup --rerender`. A seat that differs in a setting cockpit
