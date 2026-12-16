@@ -839,3 +839,23 @@ class LocalForge(Forge):
                 ]:
                     rows.append({"repo": full.split("/", 1)[1], "number": pull["number"], "title": pull["title"]})
         return rows
+
+    def search_prs(self, text: str) -> list:
+        wanted = text.lower()
+        rows = []
+        for full in self._repos():
+            for _number, pull in sorted(self._load(full)["pulls"].items(), key=lambda item: int(item[0])):
+                if pull["state"] == "open" and (
+                    wanted in pull["title"].lower() or wanted in pull["head"]["ref"].lower()
+                ):
+                    rows.append(
+                        {
+                            "repo": full.split("/", 1)[1],
+                            "number": pull["number"],
+                            "title": pull["title"],
+                            "url": pull["html_url"],
+                            "author": (pull.get("user") or {}).get("login") or "",
+                            "head_ref": pull["head"]["ref"],
+                        }
+                    )
+        return rows

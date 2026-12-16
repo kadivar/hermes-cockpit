@@ -50,7 +50,7 @@ writeFileSync(
 const entry = [
   `export { default as plugin } from ${JSON.stringify(src('index.js'))}`,
   `export { OutboxPage, KickoffForm } from ${JSON.stringify(src('app.js'))}`,
-  `export { Detail, CiOverride } from ${JSON.stringify(src('views/outbox.js'))}`,
+  `export { Detail, CiOverride, SubmitReviewForm } from ${JSON.stringify(src('views/outbox.js'))}`,
   `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, PrivilegedPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
   `export { DiffView, DiffPanel, baseCommits } from ${JSON.stringify(src('lib/diff.js'))}`,
   `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
@@ -59,6 +59,7 @@ const entry = [
   `export { Usage, PacePanel } from ${JSON.stringify(src('views/usage.js'))}`,
   `export { Settings } from ${JSON.stringify(src('views/settings.js'))}`,
   `export { Tickets } from ${JSON.stringify(src('views/tickets.js'))}`,
+  `export { FindPrs, findPrsOn, pickedPrs } from ${JSON.stringify(src('views/find-prs.js'))}`,
   `export { Vault, RecordDetail, Danger, KeyBar } from ${JSON.stringify(src('views/vault.js'))}`,
   `export { RecordForm, KIND_FIELDS } from ${JSON.stringify(src('views/vault-record.js'))}`,
   `export { genPassword, SecretField } from ${JSON.stringify(src('lib/secret.js'))}`,
@@ -71,6 +72,7 @@ const entry = [
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
   `export { post, CSS, openWeb, isWeb } from ${JSON.stringify(src('lib/sdk.js'))}`,
   `export { escapeHtml } from ${JSON.stringify(src('lib/markdown.js'))}`,
+  `export { ROW_ACTIONS } from ${JSON.stringify(src('lib/row-actions.js'))}`,
   `export { pressable, iconOnly } from ${JSON.stringify(src('lib/a11y.js'))}`,
   `export * as words from ${JSON.stringify(src('lib/packwords.js'))}`,
 ].join('\n')
@@ -98,7 +100,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { clockOf, OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane, openWeb, isWeb, DiffPanel, baseCommits } = mod
+const { clockOf, OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, SubmitReviewForm, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane, openWeb, isWeb, DiffPanel, baseCommits } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -323,6 +325,20 @@ test('ci override: offered on an open approval the pack allows; a given override
   assert.match(given, /flaky e2e/)
   const moved = render(createElement(CiOverride, { r: { ...base, ci_override_allowed: true, ci_override: { sha: 'old', reason: 'x' } }, onDone() {} }))
   assert.match(moved, /Approve despite CI…/)
+  // the lane proposed a comment: the standalone offer stays away (the publish form offers it once Approve is picked)
+  assert.equal(render(createElement(CiOverride, { r: { ...base, ci_override_allowed: true, payload: { sha: 'a1', event: 'COMMENT' } }, onDone() {} })), '')
+})
+test('publish form: Approve offers a warning Approve despite CI between Publish as approve and Cancel; other verdicts and a forbidding pack do not', () => {
+  const base = { id: 'TASK-1/001-pr-review-submit', type: 'pr-review-submit', status: 'posted', target: 'shop#5', payload: { sha: 'a1', event: 'APPROVE' }, ci_override_allowed: true }
+  const form = (r) => render(createElement(SubmitReviewForm, { r, busy: false, setBusy() {}, onDone() {} }))
+  const html = form(base)
+  const at = (text) => html.indexOf(text)
+  assert.ok(at('Publish as approve') > -1 && at('Publish as approve') < at('Approve despite CI…') && at('Approve despite CI…') < at('Cancel'), html)
+  assert.match(html, /data-ci-override="offer"[^>]*style="[^"]*--ui-warning/)
+  assert.doesNotMatch(form({ ...base, payload: { sha: 'a1', event: 'COMMENT' } }), /Approve despite CI/)
+  assert.doesNotMatch(form({ ...base, ci_override_allowed: false }), /Approve despite CI/)
+  assert.match(form({ ...base, ci_override: { sha: 'a1', reason: 'bot skipped' } }), /CI overridden at this commit/)
+  assert.match(form({ ...base, ci_override: { sha: 'old', reason: 'x' } }), /Approve despite CI…/)
 })
 test('session card: an open manual session shows the slot apps as links and the pack default login preselected; closed shows nothing', () => {
   setFx({ 'session-card': { open: true, ticket: 'TASK-1', slot: 2, default: 'admin', current: { username: 'a@x.test', password: 'pw-1' },
@@ -339,7 +355,7 @@ test('session card: an open manual session shows the slot apps as links and the 
   assert.equal(render(createElement(SessionCard, { ticket: 'TASK-1' })), '')
 })
 test('demo: a staging Test run shows its prepared record, your steps and the test account (password masked); a slot demo is unchanged', () => {
-  setFx({ demo: { env: 'staging', ticket: 'TASK-1', links: [{ label: 'QA TASK-1 run 001 · #11 · voiceover', url: 'https://staging.example.test/abc123' }],
+  setFx({ demo: { env: 'staging', remote: true, ticket: 'TASK-1', links: [{ label: 'QA TASK-1 run 001 · #11 · voiceover', url: 'https://staging.example.test/abc123' }],
     apps: [{ name: 'app', url: 'https://app.example.test', up: true }, { name: 'api', url: 'https://api.example.test', up: false }],
     steps: ['Open the order with VoiceOver on', 'Swipe to the total'], notes: 'Reply with what VoiceOver read', login: { username: 'qa+admin@acme.test', password: 's3cret' }, login_error: '' } })
   const html = render(createElement(DemoSection, { ticket: 'TASK-1' }))
@@ -347,11 +363,20 @@ test('demo: a staging Test run shows its prepared record, your steps and the tes
   assert.match(html, /●/); assert.match(html, /○/); assert.match(html, />app</); assert.match(html, />api</)
   assert.match(html, /<li>Open the order with VoiceOver on<\/li><li>Swipe to the total<\/li>/); assert.match(html, /qa\+admin@acme\.test/)
   assert.doesNotMatch(html, /s3cret/); assert.match(html, /••••••••••••/)                       // masked until "show"
-  setFx({ demo: { env: 'staging', links: [], steps: ['Open it'], login: null, login_error: 'no stored staging login for x@acme.test' } })
+  setFx({ demo: { env: 'staging', remote: true, links: [], steps: ['Open it'], login: null, login_error: 'no stored staging login for x@acme.test' } })
   const none = render(createElement(DemoSection, { ticket: 'TASK-1' })); assert.match(none, /no stored staging login for x@acme\.test/); assert.match(none, /no link recorded yet/)
-  setFx({ demo: { env: 'staging', links: [], steps: [], login: null, login_error: '' } })
+  setFx({ demo: { env: 'staging', remote: true, links: [], steps: [], login: null, login_error: '' } })
   const quiet = render(createElement(DemoSection, { ticket: 'TASK-1' })); assert.match(quiet, /Demo · staging/); assert.doesNotMatch(quiet, /your steps/)   // nothing for you to do: folded
   setFx({ demo: DEMO }); assert.match(render(createElement(DemoSection, { ticket: 'TASK-1' })), /Demo · slot 3/)
+})
+test('demo: a Test run on any environment without a slot shows the same record and login, named for that environment', () => {
+  setFx({ demo: { env: 'qa', remote: true, links: [], steps: ['Open it'], login: { username: 'qa+admin@acme.test', password: 's3cret' }, login_error: '' } })
+  const html = render(createElement(DemoSection, { ticket: 'TASK-1' }))
+  assert.match(html, /Demo · qa/); assert.match(html, /login on qa \(the test account\)/); assert.match(html, /A qa test account only/)
+  assert.doesNotMatch(html, /on staging|staging test account/); assert.doesNotMatch(html, /s3cret/)
+  // a record naming an environment the route does not call remote is no account demo: without a slot nothing shows
+  setFx({ demo: { env: 'qa', remote: false, links: [], steps: [], login: null } })
+  assert.doesNotMatch(render(createElement(DemoSection, { ticket: 'TASK-1' })), /Demo · qa/)
 })
 test('inbox: one row per PR — three held replies on api#44 are one row; another PR and a lone item stay their own', () => {
   const held = (n) => intent({ ticket: 'TASK-167', type: 'pr-comment', status: 'held', payload: { repo: 'api', number: 44 }, hold: { waits: 'human', reason: `reply ${n} waits for the push`, time: ago(30 + n) } })
@@ -1066,6 +1091,12 @@ test('board: a test card\'s pill is its environment only — local or stg — an
   setFx({ board: b }); const html = render(createElement(Board, {}))
   assert.ok(html.includes('class="cockpit-kb-flow" title="test on staging">stg<') && html.includes('title="test on the local slot">local<') && html.includes('title="flow: intake">intake<'), html.match(/cockpit-kb-flow[^<]*</g))
 })
+test('board: a test card that names its environment carries that name as its pill, whatever the environment is called', () => {
+  setFx(); const b = structuredClone(BASE.board); const c0 = b.cards.find((c) => c.id === 't_c101'); const extra = [{ ...c0, id: 't_c903', title: 'TASK-137: test', flow: 'test', environment: 'qa', status: c0.status }, { ...c0, id: 't_c904', title: 'TASK-137: test on staging', flow: 'test·staging', environment: 'preview', status: c0.status }]
+  b.cards.push(...extra); for (const k of Object.keys(b.by_status || {})) if (b.by_status[k].some((c) => c.id === 't_c101')) b.by_status[k].push(...extra)
+  setFx({ board: b }); const html = render(createElement(Board, {}))
+  assert.ok(html.includes('class="cockpit-kb-flow" title="test on qa">qa<') && html.includes('title="test on preview">preview<') && html.includes('title="flow: intake">intake<'), html.match(/cockpit-kb-flow[^<]*</g))
+})
 
 test('toolbar: five capacity pills in order — Dev · Test · Review · Bump · Question — the number that can start now; the Kick off form refuses at zero and says why', () => {
   setFx(); const html = render(createElement(OutboxPage, { initialView: 'inbox' }))
@@ -1292,6 +1323,19 @@ test('inbox: a card blocked on a privileged-login request is one row, the 🔑 o
   assert.match(pane, /TASK-124 · tester-1/); assert.match(pane, /The card t_00000003 is blocked on this request/)
   const bare = render(createElement(PrivilegedPanel, { row: p, onDone() {} }))
   assert.equal(buttons(bare, 'Answer the card instead').length, 0); assert.equal(buttons(bare, 'Approve this step').length, 1)
+  assert.ok(!('disabled' in buttons(pane, 'Approve this step')[0].attrs), 'a login to lend: Approve is on')
+})
+test('inbox: a privileged request for an environment with no login to lend names that environment, says why, and offers only Deny', () => {
+  const ask = 'PRIVILEGED LOGIN NEEDED · qa · refund the order as its owner · the test account is not in that organization'
+  const asked = card({ id: 't_00000004', ticket: 'TASK-126', assignee: 'tester-2', title: 'TASK-126: test', question: ask, block_reason: ask })
+  const why = 'no privileged login for qa in the vault: store it first'
+  const p = { name: 'privileged', ok: false, reason: ask, summary: 'refund the order as its owner', card: 't_00000004', environment: 'qa', unavailable: why, options: ['Deny'] }
+  const key = only(inbox([], { cards: [asked], privileged: [p] }))
+  assert.equal(key.action, 'no login for qa')
+  const pane = render(createElement(PrivilegedPanel, { row: p, card: asked, openCard() {}, onDone() {} }))
+  assert.match(pane, /Environment: qa/); assert.match(pane, /no privileged login for qa in the vault: store it first/)
+  assert.ok('disabled' in buttons(pane, 'Approve this step')[0].attrs, 'nothing to lend: Approve is off')
+  assert.ok(!('disabled' in buttons(pane, 'Deny')[0].attrs), 'Deny stays')
 })
 test('inbox: a triage card (asked twice) is answered like a blocked one, and a plugin\'s row names that plugin', () => {
   const c = { id: 't_9', title: 'TASK-77: analyst', status: 'triage', assignee: 'analyst-1', ticket: 'TASK-77', block_reason: 'which window should the plan use?', question: 'which window should the plan use?', created_at: 1792200000, blocked_at: 1 }
@@ -1403,6 +1447,45 @@ test('a press the server holds stays pressed however the pane is drawn again: no
   assert.ok(taken.includes('Waive · queued') && !taken.includes('Requeue · queued'), 'taken by the plugin: still not offered again')
   const clean = render(createElement(PluginPanel, { row }))
   assert.ok(!clean.includes('· queued'), 'nothing pressed: every button offered')
+})
+
+test('a plugin pane draws only the buttons it can carry out, and each one sends the action at its own place in the row', () => {
+  // A request is sent as the action's position in the row's file, so leaving one out of the pane must not move the others.
+  const row = { id: 'r1', plugin: 'ledger-view', what: 'stuck', tone: 'danger', at: 1,
+    detail: { title: 'message', actions: [
+      { act: { do: 'no-label' } },
+      { label: 'Talk', chat: true },
+      { label: 'Nothing', hint: 'names no kind' },
+      { label: 'Retry', act: { do: 'retry' } }] } }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], plugins: [row] }, 'sweep-state': { running: false, requested: false } })
+  const pane = render(createElement(PluginPanel, { row }))
+  assert.equal(buttons(pane, 'Talk').length + buttons(pane, 'Nothing').length, 0, 'a button that would do nothing is not drawn')
+  assert.ok(pane.includes('data-act="3"'), `Retry sends the fourth action, which is its own: ${pane}`)
+  const queued = render(createElement(PluginPanel, { row: { ...row, queued: [3] } }))
+  assert.ok(queued.includes('Retry · queued'), 'and is marked by that same place')
+})
+
+test('a plugin row\'s copy button puts its text on the clipboard and sends nothing to the plugin', async () => {
+  const row = { id: 'r1', plugin: 'ledger-view', what: 'stuck', tone: 'danger', at: 1,
+    detail: { title: 'message', actions: [{ label: 'Copy the steps', copy: 'first this\nthen that' }] } }
+  const copied = []
+  const was = ctx.os.writeClipboard
+  ctx.os.writeClipboard = (text) => copied.push(text)
+  try {
+    const seen = (globalThis.__cockpitElements ||= [])
+    const before = seen.length   // the rules at the end of this file read every element, so none is dropped
+    const pane = render(createElement(PluginPanel, { row }))
+    assert.equal(buttons(pane, 'Copy the steps').length, 1)
+    assert.equal(pane.includes('data-act="0"'), false, 'not a request')
+    seen.slice(before).find((e) => e.tag === 'button' && e.props.children === 'Copy the steps').props.onClick({ stopPropagation() {} })
+    assert.deepEqual(copied, ['first this\nthen that'])
+  } finally { ctx.os.writeClipboard = was }
+})
+
+test('the plugin docs list exactly the buttons the Inbox can draw', () => {
+  const section = readFileSync(path.join(root, '..', 'docs', 'plugins.md'), 'utf8').split('## Its Inbox rows')[1].split('\n## ')[0]
+  const listed = [...section.matchAll(/^\| `(\w+)` \|/gm)].map((m) => m[1])
+  assert.deepEqual(listed.sort(), Object.keys(mod.ROW_ACTIONS).sort())
 })
 
 test('a plugin page can send the reader to one of its rows: the hash opens the Inbox on it', () => {
@@ -1591,7 +1674,7 @@ test('links: every view opens an address through the one checked helper, never t
 })
 
 test('links: a demo record whose link is not a web address renders, and its button opens nothing', () => {
-  setFx({ demo: { ticket: 'TASK-1', env: 'staging', account: 'x@acme.test', links: [{ label: 'the order', url: 'file:///etc/passwd' }, { label: 'the app', url: 'https://app.acme.test/s/1' }], steps: ['look'], apps: [] } })
+  setFx({ demo: { ticket: 'TASK-1', env: 'staging', remote: true, account: 'x@acme.test', links: [{ label: 'the order', url: 'file:///etc/passwd' }, { label: 'the app', url: 'https://app.acme.test/s/1' }], steps: ['look'], apps: [] } })
   const html = render(createElement(DemoSection, { ticket: 'TASK-1' }))
   assert.match(html, /the order/); assert.match(html, /the app/)
   opened.length = 0
@@ -1686,6 +1769,37 @@ test('live: the lanes are listed in the order of the pack\'s seats, and in the p
   // a pack with no advisor seat, and one with no analyst: the names that are no seat still have a place
   assert.deepEqual(laneOrder(['intake', 'reviewer', 'gatekeeper', 'analyst']), ['intake', 'orchestrator', 'reviewer', 'gatekeeper', 'analyst', TOOL_PROFILE, 'default'])
   assert.deepEqual(laneOrder(['reviewer', 'gatekeeper', 'advisor']), ['orchestrator', 'reviewer', 'gatekeeper', TOOL_PROFILE, 'advisor', 'default'])
+})
+
+test('tickets: Find PRs shows only when the pack turns forge.find_ticket_prs on, and only a new PR can be ticked', () => {
+  const { FindPrs, findPrsOn, pickedPrs } = mod
+  const view = (over) => render(createElement(FindPrs, { ticket: 'TASK-101', ...over }))
+  for (const off of [undefined, null, {}, { enabled: false }, { enabled: 'true' }]) assert.equal(findPrsOn(off), false)
+  assert.equal(findPrsOn({ enabled: true }), true)
+  setFx({ 'ticket-prs-on': { ticket: 'TASK-101', enabled: false, prs: [] } })
+  assert.equal(view(), '', 'the key absent: no button, nothing at all')
+  assert.equal(view({ initialOpen: true }), '')
+  setFx()   // a kernel that does not answer the route: nothing either
+  assert.equal(view(), '')
+  const prs = [{ repo: 'api', number: 1, title: 'TASK-101 the reader', url: 'u1', author: 'someone', head_ref: 'work/a', watched: true },
+    { repo: 'web', number: 2, title: '[TASK-101] the page', url: 'u2', author: 'other', head_ref: 'work/b', watched: false }]
+  setFx({ 'ticket-prs-on': { ticket: 'TASK-101', enabled: true, prs: [] }, 'ticket-prs': { ticket: 'TASK-101', enabled: true, prs } })
+  const shut = view()
+  assert.equal(buttons(shut, 'Find PRs').length, 1, 'the key on: the button')
+  assert.ok(!shut.includes('api#1') && !shut.includes('Watch'), 'nothing is listed before it is pressed')
+  const open = view({ initialOpen: true })
+  const boxes = all(parse(open), (n) => n.tag === 'input' && n.attrs.type === 'checkbox')
+  assert.equal(boxes.length, 1, 'only the new PR has a box: a watched one is marked, never ticked again')
+  assert.ok(open.includes('api#1') && open.includes('web#2') && open.includes('watched') && open.includes('someone · work/a'), open)
+  const watch = buttons(open, 'Watch 0')
+  assert.equal(watch.length, 1); assert.ok('disabled' in watch[0].attrs, 'nothing ticked: nothing to confirm')
+  assert.deepEqual(pickedPrs(prs, { 'api#1': true, 'web#2': true }), [{ repo: 'web', number: 2, url: 'u2' }])
+  assert.deepEqual(pickedPrs(prs, { 'web#2': false }), []); assert.deepEqual(pickedPrs(undefined, {}), [])
+  setFx({ 'ticket-prs-on': { enabled: true }, 'ticket-prs': { enabled: true, prs: [prs[0]] } })
+  const allWatched = view({ initialOpen: true })
+  assert.ok(!buttons(allWatched, /^Watch/).length && allWatched.includes('watched'), 'every PR watched: nothing to confirm')
+  setFx({ 'ticket-prs-on': { enabled: true }, 'ticket-prs': { enabled: true, prs: [] } })
+  assert.ok(view({ initialOpen: true }).includes('no open PR names this ticket'))
 })
 
 // ---------- a page that can be used without a mouse ----------

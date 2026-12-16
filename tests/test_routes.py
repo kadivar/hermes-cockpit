@@ -302,9 +302,9 @@ def test_error_branches_and_command_usage(env, monkeypatch):
     assert main(["worktree", "list", "TASK-100"]) == 2
     assert main(["ide", "nope", "TASK-100"]) == 2 and main(["ide", "open", "TASK-100", "--line", "3"]) == 2
     assert main(["doctor"]) == 1
-    from dashboard.cockpit.routes.pages import _staging
+    from dashboard.cockpit.routes.pages import _remote
 
-    assert _staging({"_dir": workspace})["origins"]["app"] == ""
+    assert _remote({"_dir": workspace})["origins"] == {}
     assert client.get("/standup").json()["draft"]
     from cockpitlib.kanban import db_path, place_card
 

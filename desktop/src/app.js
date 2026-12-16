@@ -77,7 +77,7 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
     mode === 'test' ? h('div', { className: 'flex items-center gap-2' }, h('span', { style: sub }, 'where'), tabs(env, setEnv, envs.map((e) => [e.name, e.slot ? `${e.name} (a slot of this machine)` : `${e.name} (test accounts)`]))) : null,
     h('div', { style: sub }, mode === 'intake' ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + ' and describe it; intake proposes the ticket too.'
       : mode === 'test' ? (!slotted
-        ? 'A tester stakes out the test report comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees ' +
+        ? `A tester stakes out the test report comment (init), writes the plan and asks you "go?". After your go it runs on ${env} with the test accounts in its vault (it never sees ` +
           'a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after ' +
           'you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.'
         : 'A tester stakes out the test report comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket\'s worktree branches when there ' +

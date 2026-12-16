@@ -837,8 +837,11 @@ def test_the_demo_card_defaults_to_the_slot_environment_and_finds_a_portal_login
     os.makedirs(os.path.join(qa(), ticket))
     json.dump({"slot": 2, "account": "customer@x.test"}, open(os.path.join(qa(), ticket, "demo.json"), "w"))
     monkeypatch.setattr(
-        "dashboard.cockpit.routes.pages._staging",
-        lambda _p: {"origins": {"app": "https://app.x.test", "portal": "https://dp.x.test"}},
+        "dashboard.cockpit.routes.pages._remote",
+        lambda _p, *_names, **_given: {
+            "name": "staging",
+            "origins": {"app": "https://app.x.test", "portal": "https://dp.x.test"},
+        },
     )
     asked = []
 
@@ -854,12 +857,17 @@ def test_the_demo_card_defaults_to_the_slot_environment_and_finds_a_portal_login
     )  # the slot's own environment; the portal's login
     assert asked == ["https://app.x.test", "https://dp.x.test"]  # the app first, then the others
     json.dump({"account": "customer@x.test"}, open(os.path.join(qa(), ticket, "demo.json"), "w"))
-    assert _client().get(f"/demo?ticket={ticket}").json()["env"] == "staging"  # no slot named: a staging demo
+    assert (
+        _client().get(f"/demo?ticket={ticket}").json()["env"] == "staging"
+    )  # no slot named: the remote environment's demo
     monkeypatch.setattr("cockpitlib.vault.human_secret", lambda origin, account, _pack=None: "")
     monkeypatch.setattr("cockpitlib.vault._items", lambda: [])
     monkeypatch.setattr(
-        "dashboard.cockpit.routes.pages._staging",
-        lambda _p: {"origins": {"app": "https://app.x.test", "portal": "https://dp.x.test"}},
+        "dashboard.cockpit.routes.pages._remote",
+        lambda _p, *_names, **_given: {
+            "name": "staging",
+            "origins": {"app": "https://app.x.test", "portal": "https://dp.x.test"},
+        },
     )
     monkeypatch.setattr(
         "cockpitlib.slots.CommandProvider.login",

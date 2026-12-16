@@ -11,7 +11,7 @@ import pytest
 
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
-from cockpitlib.pack import load
+from cockpitlib.pack import load, policy
 from tests.support.both_packs import PACKS, ROOT, _client
 
 
@@ -25,7 +25,7 @@ def test_a_hermes_login_block_is_answered_once_per_block(env, pack_file):
 
     pack = load(pack_file)
     board = pack["board"]
-    reason = f"CREDENTIALS NEEDED · {pack['privileged']['environment']}"
+    reason = f"CREDENTIALS NEEDED · {policy(pack)['privileged_env']}"
 
     def block(card, why, kind=None):
         writes = BoardWrites(board)
@@ -81,8 +81,8 @@ def test_a_login_block_is_answered_once_per_block(env, pack_file):
 
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    environment = pack["privileged"]["environment"]
-    assert environment != other["privileged"]["environment"]
+    environment = policy(pack)["privileged_env"]
+    assert environment != policy(other)["privileged_env"]
     ticket = "TASK-8880"
     waiting = place_card(pack["board"], f"{ticket}: test", "tester-1", "ready")
     time.sleep(0.01)
@@ -237,9 +237,9 @@ def test_a_tool_result_does_not_contain_the_code(env, pack_file, monkeypatch):
     staging = yaml.safe_load(open(os.path.join(pack["_dir"], "staging.yaml"), encoding="utf-8"))
     origin = staging["origins"]["app"]
     email = f"lane@{pack['name']}.test"
-    secret = f"secret-{pack['privileged']['label']}"
+    secret = f"secret-{policy(pack)['privileged_label']}"
     seed = "JBSWY3DPEHPK3PXP"
-    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    assert policy(pack)["privileged_label"] != policy(other)["privileged_label"]
     assert store_login(origin, email, secret, otp=seed, lane="tester-1") == "vault stored"
     from tests.support.hermes_contract import as_hermes_process
 
@@ -340,7 +340,7 @@ def test_lifted_rule_and_two_factor_stay_out_of_the_tool(env, monkeypatch):
     assert any(item["id"] == card and item["status"] == "blocked" for item in board_cards(pack["board"]))
     asked = answer_card(pack, card, "go with changes: path /orders read 1")
     assert asked["ok"] is False and asked["blocked"] is True
-    assert asked["text"].startswith("PRIVILEGED LOGIN NEEDED · lab ·")
+    assert asked["text"].startswith(f"PRIVILEGED LOGIN NEEDED · {policy(pack)['privileged_env']} ·")
     assert any(item["id"] == card and item["status"] == "blocked" for item in board_cards(pack["board"]))
 
     seal_ephemeral(monkeypatch, str(env["home"]))
@@ -424,7 +424,9 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
         == "vault stored for the human: no lane owns this login"
     )
     assert "nobody@acme.test" not in emails("tester-1", origins["acme"], acme)
-    with pytest.raises(CockpitError, match="https://elsewhere.test is not a staging or slot origin"):
+    with pytest.raises(
+        CockpitError, match="https://elsewhere.test is not an origin of this pack.s environments or slots"
+    ):
         store_login("https://elsewhere.test", "x@acme.test", "x", lane="tester-1", pack=acme)
     assert (
         store_login("http://127.0.0.1:8101", "slot@acme.test", "slot-secret", lane="tester-1", pack=acme)
@@ -626,23 +628,29 @@ def test_approve_lends_the_pack_label_not_another_privileged_login(env, pack_fil
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    assert policy(pack)["privileged_label"] != policy(other)["privileged_label"]
     assert _labelled_login([]) == {}
-    assert _labelled_login(["skip", {"privileged": True, "email": "plain@test"}])["email"] == "plain@test"
+    stored = ["skip", {"privileged": True, "email": "plain@test"}]
+    assert _labelled_login(stored) == {}  # the pack's rule names a label: another privileged login is never lent
+    assert _labelled_login(stored, {"label": "", "origin": ""})["email"] == "plain@test"  # a rule that names nothing
     seal_ephemeral(monkeypatch, str(env["home"]))
     staging = yaml.safe_load(open(os.path.join(os.path.dirname(pack_file), "staging.yaml"), encoding="utf-8"))
     origin = staging["origins"]["app"]
-    store_login(origin, other["privileged"]["label"], "other-secret", otp="OTHERSEED2", privileged=True)
-    store_login(origin, pack["privileged"]["label"], f"secret-{pack['name']}", otp="JBSWY3DPEHPK3PXP", privileged=True)
+    store_login(origin, policy(other)["privileged_label"], "other-secret", otp="OTHERSEED2", privileged=True)
+    store_login(
+        origin, policy(pack)["privileged_label"], f"secret-{pack['name']}", otp="JBSWY3DPEHPK3PXP", privileged=True
+    )
     assert approve("card-label", "tester-1") == "lent"
     from cockpitlib.lane_vault import items
     from cockpitlib.lanes import profile_dir
     from tests.support.hermes_contract import seat_secret
 
-    assert [item["label"] for item in items("tester-1")] == [f"cockpit lent card-label {pack['privileged']['label']}"]
-    lent = seat_secret(profile_dir("tester-1"), f"cockpit lent card-label {pack['privileged']['label']}")
+    assert [item["label"] for item in items("tester-1")] == [
+        f"cockpit lent card-label {policy(pack)['privileged_label']}"
+    ]
+    lent = seat_secret(profile_dir("tester-1"), f"cockpit lent card-label {policy(pack)['privileged_label']}")
     assert lent["otp_secret"] == "JBSWY3DPEHPK3PXP" and lent["password"] == f"secret-{pack['name']}"
-    assert lent["identifier"] != other["privileged"]["label"]
+    assert lent["identifier"] != policy(other)["privileged_label"]
     assert not [item for item, _path in entry_records() if item.get("lent")]
     from cockpitlib.kanban import place_card
     from cockpitlib.lend import _card_lane
@@ -655,7 +663,7 @@ def test_approve_lends_the_pack_label_not_another_privileged_login(env, pack_fil
     assert posted.status_code == 200
     copied = [item for item in items("tester-1") if item["label"].startswith(f"cockpit lent {card_id} ")]
     assert len(copied) == 1
-    assert copied[0]["identifier"] == pack["privileged"]["label"] != other["privileged"]["label"]
+    assert copied[0]["identifier"] == policy(pack)["privileged_label"] != policy(other)["privileged_label"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -684,7 +692,14 @@ def test_a_second_approval_removes_the_previous_lend(env, pack_file, monkeypatch
     assert origin != other_origin
     email = f"admin@{pack['name']}.test"
     assert (
-        store_login(origin, email, f"secret-{pack['privileged']['label']}", otp="JBSWY3DPEHPK3PXP", privileged=True)
+        store_login(
+            origin,
+            email,
+            f"secret-{policy(pack)['privileged_label']}",
+            otp="JBSWY3DPEHPK3PXP",
+            privileged=True,
+            title=policy(pack)["privileged_label"],
+        )
         == "vault stored"
     )
     scope = policy(pack)["privileged_scope"]
@@ -791,7 +806,7 @@ def test_a_lane_writes_the_demo_record_without_a_secret(env, pack_file, monkeypa
     from cockpitlib.slots import read_slot_secret
 
     ticket = f"{pack['tracker']['project']}-1034"
-    secret = f"secret-{pack['privileged']['label']}"
+    secret = f"secret-{policy(pack)['privileged_label']}"
     account = f"qa@{pack['name']}.test"
     link = pack["logins"]["shared"][0]["origin"]
     assert _client().post("/demo", json={"env": pack["name"]}).status_code == 400
@@ -799,7 +814,7 @@ def test_a_lane_writes_the_demo_record_without_a_secret(env, pack_file, monkeypa
         "/demo",
         json={
             "ticket": ticket,
-            "env": pack["privileged"]["environment"],
+            "env": policy(pack)["privileged_env"],
             "account": account,
             "links": [link],
             "steps": [f"open {pack['name']}"],
@@ -816,7 +831,7 @@ def test_a_lane_writes_the_demo_record_without_a_secret(env, pack_file, monkeypa
     assert secret not in text
     assert "password" not in text
     assert other["name"] not in text
-    assert pack["privileged"]["environment"] in text
+    assert policy(pack)["privileged_env"] in text
     assert read_slot_secret(1)["password"] == secret
     page = _client().get("/demo", params={"ticket": ticket}).json()
     assert page["login"]["password"] == secret
@@ -847,8 +862,8 @@ def test_the_lane_types_the_identifier_and_the_vault_fills_the_secret(env, pack_
         yaml.safe_load(open(os.path.join(other["_dir"], "staging.yaml"), encoding="utf-8"))["origins"]["app"]
     ).rstrip("/")
     assert origin != other_origin
-    secret = f"secret-{pack['privileged']['label']}"
-    other_secret = f"secret-{other['privileged']['label']}"
+    secret = f"secret-{policy(pack)['privileged_label']}"
+    other_secret = f"secret-{policy(other)['privileged_label']}"
     email = f"lane@{pack['name']}.test"
     other_email = f"lane@{other['name']}.test"
     assert store_login(origin, email, secret, lane="tester-1")
@@ -911,7 +926,7 @@ def test_deny_leaves_the_row_blocked(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    assert pack["privileged"]["environment"] != other["privileged"]["environment"]
+    assert policy(pack)["privileged_env"] != policy(other)["privileged_env"]
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.lend import deny, inbox_rows, note_block, request_line
     from cockpitlib.paths import watch_dir
@@ -919,8 +934,8 @@ def test_deny_leaves_the_row_blocked(env, pack_file, monkeypatch):
     ticket = "TASK-1014"
     card = place_card(pack["board"], f"{ticket}: test", "tester-1", "blocked")
     line = request_line(pack, "open the row", "the value is not on a lane path")
-    assert pack["privileged"]["environment"] in line
-    assert other["privileged"]["environment"] not in line
+    assert policy(pack)["privileged_env"] in line
+    assert policy(other)["privileged_env"] not in line
     assert note_block(line, card) == "asked"
     assert inbox_rows()
     assert deny(card, pack) == "denied"
@@ -929,7 +944,7 @@ def test_deny_leaves_the_row_blocked(env, pack_file, monkeypatch):
     assert stayed and stayed[0]["status"] == "blocked"
     recorded = json.load(open(os.path.join(watch_dir(), "denies.json"), encoding="utf-8"))
     assert recorded[-1]["undo"] == "a new request"
-    assert recorded[-1]["environment"] == pack["privileged"]["environment"]
+    assert recorded[-1]["environment"] == policy(pack)["privileged_env"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -959,8 +974,17 @@ def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_f
     )
     own = f"lane@{pack['name']}.test"
     admin = f"admin@{pack['name']}.test"
-    assert store_login(origin, own, f"own-{pack['privileged']['label']}", lane="tester-1") == "vault stored"
-    assert store_login(origin, admin, f"secret-{pack['privileged']['label']}", privileged=True) == "vault stored"
+    assert store_login(origin, own, f"own-{policy(pack)['privileged_label']}", lane="tester-1") == "vault stored"
+    assert (
+        store_login(
+            origin,
+            admin,
+            f"secret-{policy(pack)['privileged_label']}",
+            privileged=True,
+            title=policy(pack)["privileged_label"],
+        )
+        == "vault stored"
+    )
     from cockpitlib.lane_vault import items
     from cockpitlib.vault import fill_login
 
@@ -987,7 +1011,7 @@ def test_a_new_block_takes_the_lend_back(env, pack_file):
 
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    assert policy(pack)["privileged_label"] != policy(other)["privileged_label"]
     from cockpitlib.acts import _comment, _open
     from cockpitlib.housekeeping import return_lends
     from cockpitlib.kanban import place_card
@@ -996,7 +1020,7 @@ def test_a_new_block_takes_the_lend_back(env, pack_file):
     card = place_card(pack["board"], "TASK-9962: work", "tester-1", "blocked")
     moment = int(time.time())
     connection = _open(pack["board"])
-    _comment(connection, card, "human", f"waiting {pack['privileged']['label']}")
+    _comment(connection, card, "human", f"waiting {policy(pack)['privileged_label']}")
     connection.commit()
     connection.close()
     from tests.support.boards import raw
@@ -1028,7 +1052,7 @@ def test_a_new_block_takes_the_lend_back(env, pack_file):
     assert left == []
     log = open(os.path.join(folder, "admin-lends.log"), encoding="utf-8").read()
     assert "blocked again" in log
-    assert other["privileged"]["label"] not in log
+    assert policy(other)["privileged_label"] not in log
     connection = raw(pack["board"])
     connection.execute("update task_comments set created_at = ? where task_id = ?", ("soon", card))
     connection.commit()
@@ -1127,19 +1151,19 @@ def test_the_lane_is_allowed_that_step_only(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    assert pack["privileged"]["environment"] != other["privileged"]["environment"]
-    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    assert policy(pack)["privileged_env"] != policy(other)["privileged_env"]
+    assert policy(pack)["privileged_label"] != policy(other)["privileged_label"]
     seal_ephemeral(monkeypatch, str(env["home"]))
     staging = yaml.safe_load(open(os.path.join(os.path.dirname(pack_file), "staging.yaml"), encoding="utf-8"))
     origin = staging["origins"]["app"]
     own = f"lane@{pack['name']}.test"
     admin = f"admin@{pack['name']}.test"
-    secret = f"secret-{pack['privileged']['label']}"
-    assert store_login(origin, own, f"own-{pack['privileged']['label']}", lane="tester-1") == "vault stored"
-    assert store_login(origin, admin, secret, privileged=True) == "vault stored"
+    secret = f"secret-{policy(pack)['privileged_label']}"
+    assert store_login(origin, own, f"own-{policy(pack)['privileged_label']}", lane="tester-1") == "vault stored"
+    assert store_login(origin, admin, secret, privileged=True, title=policy(pack)["privileged_label"]) == "vault stored"
     assert fill_login("tester-1", origin, own, 1)["handle"]
-    step = f"open the {pack['privileged']['environment']} row"
-    other_step = f"open the {other['privileged']['environment']} row"
+    step = f"open the {policy(pack)['privileged_env']} row"
+    other_step = f"open the {policy(other)['privileged_env']} row"
     assert step != other_step
     card = "card-one-step"
     assert note_block(request_line(pack, step, "the value is not on a lane path"), card) == "asked"
@@ -1151,7 +1175,7 @@ def test_the_lane_is_allowed_that_step_only(env, pack_file, monkeypatch):
     assert held() == sorted([own, admin])
     recorded = json.load(open(os.path.join(watch_dir(), "admin-lends.json"), encoding="utf-8"))
     assert recorded[-1]["step"] == step
-    assert other["privileged"]["environment"] not in recorded[-1]["step"]
+    assert policy(other)["privileged_env"] not in recorded[-1]["step"]
     with pytest.raises(CockpitError, match="not allowed"):
         use_step(card, other_step)
     assert held() == sorted([own, admin])
@@ -1240,10 +1264,13 @@ def test_vault_export_keeps_four_copies_for_both_fixtures(env, pack_file, monkey
     origin = staging["origins"]["app"]
     email = f"qa@{pack['name']}.test"
     admin = f"admin@{pack['name']}.test"
-    password = f"secret-{pack['privileged']['label']}"
+    password = f"secret-{policy(pack)['privileged_label']}"
     seed = "JBSWY3DPEHPK3PXP"
     assert "secret" not in store_login(origin, email, password, otp=seed, lane="tester-1")
-    assert store_login(origin, admin, password, otp=seed, privileged=True) == "vault stored"
+    assert (
+        store_login(origin, admin, password, otp=seed, privileged=True, title=policy(pack)["privileged_label"])
+        == "vault stored"
+    )
     from cockpitlib.vault import _entry_paths, _items
 
     pairs = list(zip(_entry_paths(), _items()))
@@ -1313,7 +1340,7 @@ def test_a_seat_login_lives_in_its_hermes_store_and_never_leaves_in_a_tool_call(
 
     seal_ephemeral(monkeypatch, str(env["home"]))
     origin = yaml.safe_load(open(os.path.join(pack["_dir"], "staging.yaml"), encoding="utf-8"))["origins"]["app"]
-    secret = f"pw-{pack['name']}-{pack['privileged']['label']}"
+    secret = f"pw-{pack['name']}-{policy(pack)['privileged_label']}"
     seed = "JBSWY3DPEHPK3PXP"
     store_login(origin, f"qa@{pack['name']}.test", secret, otp=seed, lane="tester-1", pack=pack)
 
@@ -1551,9 +1578,9 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
     from cockpitlib.test_flow import accept_block, lane_reaches, named_path
 
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    environment = pack["privileged"]["environment"]
-    assert environment and environment != other["privileged"]["environment"]
-    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    environment = policy(pack)["privileged_env"]
+    assert environment and environment != policy(other)["privileged_env"]
+    assert policy(pack)["privileged_label"] != policy(other)["privileged_label"]
     with pytest.raises(CockpitError, match="undo"):
         accept_block("missing the switch. who: the human step: open it")
     assert "undo:" in accept_block("missing the switch. who: the human step: open it undo: close it")
@@ -1636,7 +1663,7 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
     open(wrong, "w", encoding="utf-8").write("closed\n")
     held = answer_card(pack, missing, f"go with changes: path: {wrong} read open")
     assert held["ok"] is False and held["text"] == "read back open"
-    assert other["privileged"]["environment"] not in held["text"]
+    assert policy(other)["privileged_env"] not in held["text"]
     assert any(item["id"] == missing and item["status"] == "blocked" for item in board_cards(pack["board"]))
     time.sleep(0.01)
     absent = place_card(pack["board"], "TASK-974: test", "tester-1", "blocked")
@@ -1656,8 +1683,8 @@ def test_a_rejected_login_blocks_once_in_the_pack_environment(env, pack_file, mo
 
     email = f"lane@{pack['name']}.test"
     text = block_text(pack, email, "login rejected")
-    assert text.startswith("CREDENTIALS NEEDED · " + pack["privileged"]["environment"])
-    assert other["privileged"]["environment"] not in text
+    assert text.startswith("CREDENTIALS NEEDED · " + policy(pack)["privileged_env"])
+    assert policy(other)["privileged_env"] not in text
     assert "secret" not in text
     card = place_card(pack["board"], f"{pack['tracker']['project']}-1011: test", "tester-1", "ready")
     time.sleep(0.01)
@@ -1684,5 +1711,5 @@ def test_a_rejected_login_blocks_once_in_the_pack_environment(env, pack_file, mo
     posted = _client().post("/login-rejected", json={"card": again, "email": email})
     assert posted.status_code == 200
     assert posted.json()["blocked"] is True
-    assert pack["privileged"]["environment"] in posted.json()["reason"]
+    assert policy(pack)["privileged_env"] in posted.json()["reason"]
     assert other["name"] not in posted.json()["reason"]

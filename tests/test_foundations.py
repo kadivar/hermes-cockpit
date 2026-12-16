@@ -133,13 +133,19 @@ def test_privileged_lend_and_authenticator_seed(env, monkeypatch):
     assert note_block("nope") == ""
     text = "PRIVILEGED LOGIN NEEDED · staging · open users, then undo · the row needs it"
     assert note_block(text, "card-1") == "asked"
-    assert inbox_rows()[0]["options"] == ["Approve this step", "Deny"]
+    unstored = inbox_rows()[0]  # nothing to lend yet: the row says how to store it, and offers only Deny
+    assert unstored["options"] == ["Deny"] and "vault human-add" in unstored["unavailable"]
     with pytest.raises(CockpitError, match="no privileged"):
         approve("card-1", "tester-1")
     vault_put(pack, "https://app.acme.test", "admin@acme.test", "s3cret", otp="SEED")
+    from cockpitlib.pack import policy
     from cockpitlib.vault import store_login
 
-    assert store_login("https://app.acme.test", "root@acme.test", "s3cret", privileged=True) == "vault stored"
+    label = policy(pack)["privileged_label"]
+    assert store_login("https://app.acme.test", "root@acme.test", "s3cret", privileged=True, title=label) == (
+        "vault stored"
+    )
+    assert inbox_rows()[0]["options"] == ["Approve this step", "Deny"]
     assert login_metadata()[-1]["two_factor"] is True
     assert "SEED" not in json.dumps(login_metadata())
     from cockpitlib import vault as vault_mod

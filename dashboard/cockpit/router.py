@@ -464,7 +464,7 @@ def ci_override_route(body: dict):
     from cockpitlib.outbox import ci_override
 
     try:
-        intent = ci_override(pack, body.get("id") or "", body.get("reason") or "")
+        intent = ci_override(pack, body.get("id") or "", body.get("reason") or "", body.get("event") or "")
     except CockpitError as exc:
         raise HTTPException(400, str(exc)) from exc
     return {"ok": True, "id": intent["id"], "ci_override": intent["ci_override"]}
@@ -822,7 +822,9 @@ def needs_you():
 
 
 from dashboard.cockpit.routes.pages import mount  # noqa: E402 - the routes import this module's names: they are mounted once those exist
+from dashboard.cockpit.routes.ticket_prs import mount as mount_ticket_prs  # noqa: E402 - the same: mounted once those exist
 from dashboard.cockpit.routes.vault import mount as mount_vault  # noqa: E402 - the routes import this module's names: they are mounted once those exist
 
 mount(router)
 mount_vault(router)
+mount_ticket_prs(router)

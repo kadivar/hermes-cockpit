@@ -61,9 +61,11 @@ stores:
     capacity: 1
     have: [app]
 privileged:
-  environment: lab
-  label: acme-admin
   scope: human
+  on_deny: block
+  logins:
+    - {environment: staging, label: acme-admin}
+    - {environment: preview, label: acme-preview-admin, origin: "https://preview.acme.test", on_deny: resume}
 logins:
   scope: lane
   accounts: accounts.yaml
@@ -217,6 +219,7 @@ watchers:
 environments:
   - {name: local, slot: true}
   - {name: staging, slot: false, origins: {app: "https://app.acme.test"}}
+  - {name: preview, slot: false, origins: {app: "https://preview.acme.test"}}
 capacity:
   test_needs_slot: false
   audit_blocks_tests: true

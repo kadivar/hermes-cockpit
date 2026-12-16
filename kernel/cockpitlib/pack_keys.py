@@ -6,6 +6,9 @@ Nothing here checks a pack: pack.load and its validators do that, and this table
 what the readers do with an absent value. A path is dotted; `*` stands for a name the pack chooses and `[]` for each
 item of a list. A default is a literal, a Ref to the constant the reader itself uses (resolved on use, so this module
 imports nothing), or a Key: the other pack key whose value stands in.
+
+A key added here, a default changed or a key removed changes what `cockpit pack effective` prints for existing packs:
+it is declared under `effective_changes` in UPDATE-CHANGES.json, which the `preflight` step of scripts/check enforces.
 """
 
 PACK, REPOS, SKILLS, EGRESS = "pack.yaml", "repos.yaml", "skills.yaml", "egress.yaml"
@@ -386,34 +389,36 @@ _TOP = (
     _k(
         "privileged",
         "map",
-        "The privileged login: which environment it is for and who may hold it.",
+        "The privileged logins a lane may borrow for one step: one login (environment, label), or a lending rule per environment under logins.",
         {"environment": "lab"},
         security=True,
     ),
     _k(
         "privileged.environment",
         "str",
-        "The environment a privileged login is asked for; without it no lane can ask.",
+        "The one privileged login's environment, the word a lane writes in its request; without it no lane can ask.",
         "lab",
         default="",
         when=FALSY,
         site="pack.policy",
         security=True,
+        needs=True,
     ),
     _k(
         "privileged.label",
         "str",
-        "The vault label of the privileged account.",
+        "The one privileged login's title, label or e-mail in the vault.",
         "example-admin",
         default="",
         when=FALSY,
         site="pack.policy",
         security=True,
+        needs=True,
     ),
     _k(
         "privileged.scope",
         "str",
-        "The vault scope a privileged secret is kept in.",
+        "The vault scope every privileged secret is kept in.",
         "human",
         default="human",
         when=FALSY,
@@ -429,6 +434,43 @@ _TOP = (
         default="block",
         when=FALSY,
         site="lend.deny",
+        security=True,
+    ),
+    _k(
+        "privileged.logins",
+        "list",
+        "One lending rule per environment: a request lends the login of its own environment's rule, never another's.",
+        [{"environment": "lab", "label": "lab-admin"}],
+        security=True,
+    ),
+    _k(
+        "privileged.logins[].environment",
+        "str",
+        "The environment the rule lends for: the word a lane writes in its request, its card's environment.",
+        "lab",
+        required=True,
+        security=True,
+    ),
+    _k(
+        "privileged.logins[].label",
+        "str",
+        "The title or e-mail of the vault's privileged login this rule lends.",
+        "lab-admin",
+        security=True,
+    ),
+    _k(
+        "privileged.logins[].origin",
+        "url",
+        "The origin the login is stored for and is lent at; it also chooses among logins of one label.",
+        "https://app.example.test",
+        security=True,
+    ),
+    _k(
+        "privileged.logins[].on_deny",
+        "str",
+        "What a denial of this rule's ask does, over privileged.on_deny.",
+        "resume",
+        enum=("block", "resume"),
         security=True,
     ),
     _k(
@@ -1428,6 +1470,12 @@ _TOP = (
         True,
     ),
     _k("forge.discover_prs", "bool", "The watch also finds the human's PRs it was never told about.", True),
+    _k(
+        "forge.find_ticket_prs",
+        "bool",
+        "A ticket's page offers Find PRs: the open PRs of the forge's organisation that name the ticket, to watch.",
+        True,
+    ),
     _k("forge.bumps_shipped_only", "bool", "The bump scan reads only the repos that ship.", True),
     _k(
         "forge.bump_push_prefix",

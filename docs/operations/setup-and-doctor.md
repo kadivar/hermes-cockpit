@@ -104,7 +104,9 @@ An error is what stops work or opens a boundary: the agent home or the skill rou
 hosts are not answered, a seat is not applied or has drifted from its pack, a seat's secrets file is readable by
 others. A warning is what you should look at and can work without for now: no `staging.yaml` or no origin in it, no
 repo with a gate, a helper's program or the program of `providers.coding.command` that is not installed, a notify key
-no kernel code sends, `ffmpeg` missing for failure videos. A check that guards a boundary is marked **security**: each
+no kernel code sends, `ffmpeg` missing for failure videos, a `privileged` rule whose environment is not one of the
+pack's `environments`, or, once the human's privileged vault holds a login, a rule that no stored privileged login fits
+(its line prints the command that stores it, read from the vault's index and never from a value). A check that guards a boundary is marked **security**: each
 is an error, the list of them is pinned in `tests/contract/doctor-security.json`, and none is ever downgraded
 ([security.md](../security.md#invariants)). Every check, its tier, its lines and its fix:
 [reference/doctor.md](../reference/doctor.md).
@@ -138,7 +140,7 @@ value, source and meaning.
 
 A tool beside cockpit (a pack's own tests, a plugin, a script) should not read cockpit's source to learn what it offers.
 `cockpit describe --json` prints it: `api_version` and `api_min_supported`, `version`, every verb with its `flags`,
-`zero_args`, `self_parsed` and one `example`, the intent types, the kickoff modes, the card kinds, the `marks` a lane is told to write (the privileged-login block, the 2FA block, the
+`zero_args`, `self_parsed` and one `example`, the intent types, the kickoff modes, the card kinds, the `marks` a lane is told to write (the privileged-login block, which names the card's environment, the 2FA block, the
 tester's review request, the block that closes a run without a failure video), the roles and the seat kinds.
 
 Every value comes from the table the kernel runs on. It reads no workspace and no pack, so it answers on a machine that

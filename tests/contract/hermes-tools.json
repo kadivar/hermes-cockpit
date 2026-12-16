@@ -1,6 +1,6 @@
 {
- "hermes": "0.23.0",
- "recorded_from": "tools.registry.get_schema for every model_tools.get_all_tool_names() entry (hermes-agent 2bd378ed1b, v0.23.0)",
+ "hermes": "1.0.2",
+ "recorded_from": "tools.registry.get_schema for every model_tools.get_all_tool_names() entry (hermes-agent 2bd378ed1b, v0.23.0); inputs and names re-read on Hermes 1.0.2 on 2026-12-11 (names this install does not load are kept; its default plugins add the mobile_* tools)",
  "tools": {
   "terminal": [
    "background",
@@ -29,6 +29,7 @@
    "timeout"
   ],
   "process_manage": [
+   "acknowledge",
    "action",
    "data",
    "limit",
@@ -100,7 +101,8 @@
    "action",
    "backend",
    "handle",
-   "label"
+   "label",
+   "target"
   ],
   "cronjob_manage": [
    "action",
@@ -124,7 +126,8 @@
    "script",
    "skills",
    "timezone",
-   "workdir"
+   "workdir",
+   "wrap_response"
   ],
   "delegate_task": [
    "action",
@@ -236,6 +239,22 @@
   "manage_catalog",
   "manage_connections",
   "memory",
+  "mobile_alarm_cancel",
+  "mobile_alarm_create",
+  "mobile_alarms_list",
+  "mobile_calendar_create",
+  "mobile_calendar_events",
+  "mobile_contacts_search",
+  "mobile_devices",
+  "mobile_health_log",
+  "mobile_health_summary",
+  "mobile_location",
+  "mobile_reminder_complete",
+  "mobile_reminder_create",
+  "mobile_reminder_update",
+  "mobile_reminders_list",
+  "mobile_request_result",
+  "mobile_timer_start",
   "patch",
   "process_manage",
   "react_to_message",

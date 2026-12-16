@@ -1031,18 +1031,18 @@ def extra_skills(pack, mode: str, names, carried=()) -> list:
     return extras
 
 
-def ci_override(pack, iid, reason: str) -> dict:
+def ci_override(pack, iid, reason: str, event: str = "") -> dict:
     """The human approves despite CI: this approval at this commit no longer waits for green checks. Offered unless the pack
-    sets outbox.ci_override: false; recorded on the intent with the reason; an amend to another commit leaves it behind."""
+    sets outbox.ci_override: false; recorded on the intent with the reason; an amend to another commit leaves it behind.
+    The approval is the lane's proposed verdict, or the one the human names at publish (event APPROVE): Approve is the
+    human's alone, so a review the lane proposed as a comment may still be approved, and overridden, by the human."""
     human_gate("a CI override")
     if not ci_override_allowed(pack):
         raise CockpitError("this pack does not allow a CI override (outbox.ci_override: false)")
     intent = load(iid)
     payload = intent.get("payload") or {}
-    if (
-        intent["type"] != "pr-review-submit"
-        or str(payload.get("event") or (intent.get("review") or {}).get("proposed_event") or "").upper() != "APPROVE"
-    ):
+    proposed = str(payload.get("event") or (intent.get("review") or {}).get("proposed_event") or "").upper()
+    if intent["type"] != "pr-review-submit" or "APPROVE" not in (proposed, str(event or "").upper()):
         raise CockpitError(f"{iid} is no approval: only an approval waits for CI")
     if intent["status"] not in ("pending", "endorsed", "held", "posted"):
         raise CockpitError(f"{iid} is {intent['status']}; only an open approval is overridden")

@@ -132,11 +132,16 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 
 | Key | Type | Notes | Default | What it does | Example |
 |---|---|---|---|---|---|
-| `privileged` | map | security |  | The privileged login: which environment it is for and who may hold it. | `{"environment": "lab"}` |
-| `privileged.environment` | str | security | `""` (also when empty or 0) | The environment a privileged login is asked for; without it no lane can ask. | `lab` |
-| `privileged.label` | str | security | `""` (also when empty or 0) | The vault label of the privileged account. | `example-admin` |
-| `privileged.scope` | str | security | `"human"` (also when empty or 0) | The vault scope a privileged secret is kept in. | `human` |
+| `privileged` | map | security |  | The privileged logins a lane may borrow for one step: one login (environment, label), or a lending rule per environment under logins. | `{"environment": "lab"}` |
+| `privileged.environment` | str | security | `""` (also when empty or 0) | The one privileged login's environment, the word a lane writes in its request; without it no lane can ask. | `lab` |
+| `privileged.label` | str | security | `""` (also when empty or 0) | The one privileged login's title, label or e-mail in the vault. | `example-admin` |
+| `privileged.scope` | str | security | `"human"` (also when empty or 0) | The vault scope every privileged secret is kept in. | `human` |
 | `privileged.on_deny` | str | one of `block`, `resume`; security | `"block"` (also when empty or 0) | What a denied privileged ask does to its card: it stays blocked, or the lane resumes and records the row. | `block` |
+| `privileged.logins` | list | security |  | One lending rule per environment: a request lends the login of its own environment's rule, never another's. | `[{"environment": "lab", "label": "lab-admin"}]` |
+| `privileged.logins[].environment` | str | required; security |  | The environment the rule lends for: the word a lane writes in its request, its card's environment. | `lab` |
+| `privileged.logins[].label` | str | security |  | The title or e-mail of the vault's privileged login this rule lends. | `lab-admin` |
+| `privileged.logins[].origin` | url | security |  | The origin the login is stored for and is lent at; it also chooses among logins of one label. | `https://app.example.test` |
+| `privileged.logins[].on_deny` | str | one of `block`, `resume`; security |  | What a denial of this rule's ask does, over privileged.on_deny. | `resume` |
 
 ### logins
 
@@ -390,6 +395,7 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `forge.skip_outdated` | bool |  |  | A review thread on outdated code counts as closed. | `true` |
 | `forge.rereview_at_once` | bool |  |  | A re-review card is made at once when every thread is resolved or the review is asked again. | `true` |
 | `forge.discover_prs` | bool |  |  | The watch also finds the human's PRs it was never told about. | `true` |
+| `forge.find_ticket_prs` | bool |  |  | A ticket's page offers Find PRs: the open PRs of the forge's organisation that name the ticket, to watch. | `true` |
 | `forge.bumps_shipped_only` | bool |  |  | The bump scan reads only the repos that ship. | `true` |
 | `forge.bump_push_prefix` | str | security |  | The branch prefix of a bump PR's own branch, which a bump push may write. | `dependabot/` |
 | `forge.rereview_job` | str |  | ``"Refresh the checkout to the PR head (`cockpit worktree add {ticket} {repo} --from {head_ref}`).\n1. For each of YOUR threads: is the patch or the reply sufficient? Say so per thread, with a one-clause reason where it is not.\n2. Review ONLY what changed since your review: `git diff {since}..{head}`. New findings only for new code; never re-judge what you already accepted.\n3. Post the table and the new findings as a comment on this card, then write ONE pr-review-submit intent (`cockpit outbox new {ticket} pr-review-submit --repo {repo} --number {number} --sha {head_sha} --event ... --body-file ... --threads-file ...`, with `--review-id <your pending review id>` to append to a pending review).\n"`` (also when empty or 0) | The "Your job" text of a re-review card, for a pack with its own review skills. | `Review {repo}#{number} again from {since} to {head}.` |

@@ -57,7 +57,7 @@ stores:
     capacity: 2
     have: [site]
 privileged:
-  environment: desk
+  environment: preprod
   label: north-admin
   scope: human
 logins:

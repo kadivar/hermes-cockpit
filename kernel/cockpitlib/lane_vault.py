@@ -145,7 +145,7 @@ def origin_accepted(pack, origin: str) -> bool:
 
 def check_origin(pack, origin: str) -> None:
     if not origin_accepted(pack, origin):
-        raise CockpitError(f"{origin} is not a staging or slot origin of this pack")
+        raise CockpitError(f"{origin} is not an origin of this pack's environments or slots")
 
 
 def readers(pack, origin: str, identifier: str) -> list:

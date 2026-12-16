@@ -34,13 +34,13 @@ CONTRACT, as_hermes_process = _recorded.CONTRACT, _recorded.as_hermes_process
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
-UNCHECKED = "hermes 0.24.0 is not a version this plugin was checked against (0.22, 0.23)"
+UNCHECKED = "hermes 1.1.0 is not a version this plugin was checked against (0.22, 0.23, 1.0)"
 
 
 @pytest.fixture
 def newer(env, monkeypatch):
-    """The stand-in Hermes says it is 0.24.0, one minor past the newest verified."""
-    monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.24.0")
+    """The stand-in Hermes says it is 1.1.0, one minor past the newest verified."""
+    monkeypatch.setenv("COCKPIT_STUB_VERSION", "1.1.0")
     monkeypatch.setattr(hermes_runtime, "_published", {})
     return env
 
@@ -55,7 +55,7 @@ def _no_probe(monkeypatch):
 # ---------- the four outcomes ----------
 
 
-@pytest.mark.parametrize("version", ["0.22.2", "0.23.0", "0.23.9"])
+@pytest.mark.parametrize("version", ["0.22.2", "0.23.0", "0.23.9", "1.0.0", "1.0.2"])
 def test_a_verified_hermes_passes_with_no_note_and_no_probe(env, monkeypatch, version):
     monkeypatch.setenv("COCKPIT_STUB_VERSION", version)
     _no_probe(monkeypatch)
@@ -65,9 +65,9 @@ def test_a_verified_hermes_passes_with_no_note_and_no_probe(env, monkeypatch, ve
 @pytest.mark.parametrize(
     "version, problem",
     [
-        ("0.21.9", "hermes 0.21.9 is not a version this plugin was checked against (0.22, 0.23)"),
-        ("0.3.0", "hermes 0.3.0 is not a version this plugin was checked against (0.22, 0.23)"),
-        ("1.0.0", "hermes 1.0.0 is not a version this plugin was checked against (0.22, 0.23)"),
+        ("0.21.9", "hermes 0.21.9 is not a version this plugin was checked against (0.22, 0.23, 1.0)"),
+        ("0.3.0", "hermes 0.3.0 is not a version this plugin was checked against (0.22, 0.23, 1.0)"),
+        ("2.0.0", "hermes 2.0.0 is not a version this plugin was checked against (0.22, 0.23, 1.0)"),
         ("nope", "hermes version unreadable"),
     ],
 )
@@ -91,7 +91,7 @@ def test_a_newer_minor_whose_hooks_answer_the_recorded_shapes_is_accepted_with_a
     found = doctor.hermes_check()
     assert found["problem"] == "" and doctor.hermes_version_problem() == ""
     assert found["note"].startswith(
-        "hermes 0.24.0 is newer than the versions this plugin was checked against (0.22, 0.23): its hooks answered"
+        "hermes 1.1.0 is newer than the versions this plugin was checked against (0.22, 0.23, 1.0): its hooks answered"
     )
     assert "were not probed" in found["note"] and doctor.notes({}) == [found["note"]]
     assert hook_probe.probe() == ""
@@ -119,7 +119,7 @@ def test_a_newer_minor_whose_hooks_changed_fails_exactly_as_before_and_a_note_sa
     found = doctor.hermes_check()
     assert found["problem"] == UNCHECKED == doctor.hermes_version_problem()
     assert (
-        found["note"].startswith("hermes 0.24.0: the live hook probe did not pass, so the version stays unaccepted: ")
+        found["note"].startswith("hermes 1.1.0: the live hook probe did not pass, so the version stays unaccepted: ")
         and why in found["note"]
     )
 
@@ -315,7 +315,7 @@ def test_the_command_prints_a_note_after_its_verdict_and_the_note_never_changes_
     assert (
         lines[0] == "doctor: OK"
         and len(lines) == 2
-        and lines[1].startswith("note: hermes 0.24.0 is newer than the versions")
+        and lines[1].startswith("note: hermes 1.1.0 is newer than the versions")
     )
     monkeypatch.setenv("COCKPIT_STUB_HOOKS", "drop-kwarg")
     monkeypatch.setattr(
@@ -332,7 +332,7 @@ def test_the_command_prints_a_note_after_its_verdict_and_the_note_never_changes_
     lines = capsys.readouterr().out.splitlines()
     assert (
         lines[0] == UNCHECKED
-        and lines[1].startswith("note: hermes 0.24.0: the live hook probe did not pass")
+        and lines[1].startswith("note: hermes 1.1.0: the live hook probe did not pass")
         and "tool_call_id" in lines[1]
     )
 

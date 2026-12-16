@@ -60,6 +60,7 @@ POSTS = (
     ("/open-ide", {}),
     ("/pr-treat", {"repo": "api", "number": 1}),
     ("/pr-forget", {"repo": "api", "number": 1}),
+    ("/ticket-prs-add", {"prs": [{"repo": "api", "number": 1}]}),
     ("/pr-seen", {"repo": "api", "number": 1}),
     ("/pr-rereview", {"repo": "api", "number": 1}),
     ("/ci-mark", {"repo": "api", "sha": "abc", "verdict": "flaky"}),
@@ -84,12 +85,14 @@ GETS = (
     ("/pr", {"repo": "api", "number": 1}),
     ("/pr-diff", {"repo": "api", "number": 1}),
     ("/ticket", {}),
+    ("/ticket-prs", {}),
     ("/demo", {}),
     ("/session-card", {}),
     ("/job-stream", {}),
 )
 NEEDS_A_KEY = (
     "/upload",
+    "/ticket-prs-add",
     "/ticket-archive",
     "/ticket-halt",
     "/ticket-resume",

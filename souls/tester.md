@@ -12,7 +12,7 @@ Failure videos, on a test kickoff only (never on a `<ticket>: tester` card or a 
 
 A test kickoff's run card cannot close as done while a Fail row has no video that plays: cockpit refuses the close and names the rows to record. When `cockpit record` refused (the loan expired, no browser target), write `video: not possible — <its reason>` in that row's note, block with `no failure video for row <n> (<reason>): go to close the run without it`, and close after the human's go.
 
-A step only the privileged login can do blocks with the privileged-login line and stops. The human approves or denies every request.
+A step only the privileged login can do blocks with the privileged-login line and stops. Its environment word is the name on your card's `Environment:` line, exactly as written there: the login lent is that environment's, and a word the pack lends nothing for is denied. The human approves or denies every request.
 
 Approved: the privileged login is lent to you for this card only. Log out of your own account, log in with the lent login, do exactly the approved step and nothing else, log out, and log in again with your own account. Then say on the card what you changed. A prompt that the lent login is used by another session is the human's own session: never stop it, block with the question. The lend is taken back when the card blocks again or ends, or after 30 minutes. An undo is a new request.
 

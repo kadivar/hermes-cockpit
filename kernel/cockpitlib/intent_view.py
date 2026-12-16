@@ -225,14 +225,10 @@ def enrich(row: dict, pack=None) -> dict:
     from .render import adf, markdown
 
     out = dict(row)
-    payload = out.get("payload") or {}
     from .outbox import ci_override_allowed
 
-    out["ci_override_allowed"] = (
-        ci_override_allowed(pack)
-        and out.get("type") == "pr-review-submit"
-        and str(payload.get("event") or (out.get("review") or {}).get("proposed_event") or "").upper() == "APPROVE"
-    )
+    # a review the pack lets the human approve despite CI: the lane's proposed approval, or one the human picks at publish
+    out["ci_override_allowed"] = ci_override_allowed(pack) and out.get("type") == "pr-review-submit"
     files = out.get("files") or {}
     out["file_contents"] = {
         key: read_text(path, BODY_LIMIT if key == "body_file" else FILE_LIMIT) for key, path in files.items()

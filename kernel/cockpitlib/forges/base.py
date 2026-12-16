@@ -23,6 +23,7 @@ Shapes (each a plain dict or list; a forge may carry more keys, the kernel reads
 - listed pull request (`list_prs`): {number, title, body, headRefName, headRefOid, baseRefName, url, createdAt, mergedAt,
   author: {login}, files: [{path}]}
 - review request (`review_requests`): {repo, number, title}
+- found pull request (`search_prs`): {repo, number, title, url, author, head_ref}
 - issue (`issue`, `create_issue`, `update_issue`): {number, title, body, state ("open"|"closed"), labels: [name, sorted],
   author, assignees: [login], url}
 - issue comment (`issue_comments`, `add_issue_comment`, `edit_issue_comment`): {id, author, body, url, created, updated},
@@ -42,7 +43,7 @@ CHECKS = "checks"                        # what is not green on a commit
 RUNS = "runs"                            # CI runs of a commit, their jobs and logs
 RERUN = "rerun"                          # start a run's failed jobs again
 CONDITIONAL_READS = "conditional-reads"  # "unchanged since" answers that cost nothing
-SEARCH = "search"                        # the PRs that ask the human for a review
+SEARCH = "search"                        # the PRs that ask the human for a review, the PRs that name a text
 LISTING = "listing"                      # a repo's PRs by state, for the bump and base scans
 DIFF = "diff"                            # a PR's diff and the diff between two commits
 ISSUES = "issues"                        # a repo's issues: read, made, edited, commented on; a tracker may be made of them
@@ -311,6 +312,11 @@ class Forge:
     def review_requests(self) -> list:
         """The open pull requests of the organisation that ask the human for a review."""
         self._no(SEARCH)
+
+    def search_prs(self, text: str) -> list:
+        """The open pull requests of the organisation whose title or head branch carries the text (found pull requests).
+        A forge's search may find more (the caller keeps those that truly name it) or, by its own rules, fewer."""
+        return self._no(SEARCH)  # refuses: a forge without search has none
 
     # ---- issues: an issue and a pull request of one repo never share a number
     def issue(self, repo: str, number) -> dict:

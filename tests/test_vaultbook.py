@@ -219,7 +219,7 @@ def test_a_lane_login_is_placed_on_its_seat_moved_off_it_and_removed_with_it(boo
     assert [i["identifier"] for i in items("tester-1")] == ["qa2@acme.test"] and [
         r["email"] for r in login_metadata()
     ] == ["qa2@acme.test"]
-    with pytest.raises(CockpitError, match="not a staging or slot origin"):
+    with pytest.raises(CockpitError, match="not an origin of this pack.s environments or slots"):
         book.save(
             "lane",
             {

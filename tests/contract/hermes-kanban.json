@@ -1,6 +1,6 @@
 {
-  "hermes": "0.23.0",
-  "recorded_from": "hermes-agent d923a5eb48 and a real board on 2026-10-22; re-checked on 2bd378ed1b (0.23.0) and the live board on 2026-11-06: tables and moves unchanged",
+  "hermes": "1.0.2",
+  "recorded_from": "hermes-agent d923a5eb48 and a real board on 2026-10-22; re-checked on 2bd378ed1b (0.23.0) and the live board on 2026-11-06: tables and moves unchanged; 1.0.2 on 2026-12-11: the functions below exist and the three tables keep their columns (behaviour not re-run)",
   "runtime_command": {
     "flag": "hermes --print-runtime-command --module <module>",
     "source": "hermes_cli/_launchers.py:1163-1165",

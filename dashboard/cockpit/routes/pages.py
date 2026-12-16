@@ -97,15 +97,29 @@ def _login_origins(origins, pack=None) -> list:
     return [url for url in [origins.get("app"), *[value for name, value in origins.items() if name != "app"]] if url]
 
 
-def _staging(pack):
-    path = os.path.join(pack["_dir"], "staging.yaml")
-    if not os.path.isfile(path):
-        return {"origins": {"app": ""}}
-    from cockpitlib import pack_local
+def _remote(pack, name: str = "", ticket: str = "", card: str = "") -> dict:
+    """The environment without a slot a page works in, {name, origins}: the one named, else the one the card or the
+    ticket's newest card runs in, else the pack's first (environments.remote)."""
+    from cockpitlib.environments import of_card, of_ticket, remote
 
-    data = pack_local.read(path) or {}
-    data.setdefault("origins", {})
-    return data
+    return remote(pack, name or of_card(pack, card) or of_ticket(pack, ticket))
+
+
+def _known_origins(pack, remote: dict) -> set:
+    """Every origin a login may be stored for: each environment's, staging.yaml's, and the page's own environment's."""
+    from cockpitlib.lane_vault import accepted_origins
+
+    return {*accepted_origins(pack), *(str(value) for value in remote["origins"].values() if value)}
+
+
+def _demo_where(pack, record: dict, remote: dict) -> dict:
+    """{env, remote}: the environment a demo names (its record's, else the slot environment's for a slot demo, else the
+    remote one), and whether that environment runs without a slot, so the page shows the test account's login."""
+    from cockpitlib.environments import environments
+
+    slot_env = next((item["name"] for item in pack.get("environments") or [] if item.get("slot")), "")
+    env = record.get("env") or (slot_env if record.get("slot") and slot_env else remote["name"])
+    return {"env": env, "remote": any(item["name"] == env and not item["slot"] for item in environments(pack))}
 
 
 def _page_links(raw) -> list:
@@ -549,7 +563,7 @@ def mount(router):
         from cockpitlib.trackers import kind_of
 
         pack = _guard()
-        staging = _staging(pack)
+        staging = _remote(pack)
         return {
             "repos": _repos(pack),
             "org": forge_org(pack),
@@ -1404,7 +1418,7 @@ def mount(router):
     @router.post("/staging-credentials")
     def staging_credentials(body: dict):
         pack = _guard()
-        staging = _staging(pack)
+        staging = _remote(pack, card=str(body.get("id") or ""))
         email_in = str(body.get("email") or "").strip().lower()
         from cockpitlib.ops import vault_put
 
@@ -1416,7 +1430,7 @@ def mount(router):
                 for row in (manifest(pack).get("accounts") or [])
                 if str(row.get("identifier") or "").lower() == email_in and row.get("origin")
             ]
-            known = {str(value) for value in (staging.get("origins") or {}).values() if value} | set(listed)
+            known = _known_origins(pack, staging) | set(listed)
             asked = str(body.get("origin") or "")
             # the origin the lane asked for when the pack knows it; else the account's origin in the pack's accounts (a
             # customer logs in elsewhere than an editor); else the app's. An origin the pack does not know is never stored.
@@ -1823,7 +1837,8 @@ def mount(router):
             record.pop(key, None)
         recorded_login = record.get("login") if isinstance(record.get("login"), dict) else {}
         account = record.get("account") or recorded_login.get("username") or recorded_login.get("email") or ""
-        origins = _staging(pack)["origins"]
+        remote = _remote(pack, str(record.get("env") or ""), ticket)
+        origins = remote["origins"]
         recorded = record.get("up")
         if isinstance(recorded, dict):
             up = {str(name): bool(recorded.get(name)) for name in origins}
@@ -1858,11 +1873,10 @@ def mount(router):
             login = {"username": account, "email": account, "password": secret}
         if os.environ.get("COCKPIT_LANE") and isinstance(login, dict):
             login = {key: value for key, value in login.items() if key != "password"}
-        slot_env = next((item["name"] for item in pack.get("environments") or [] if item.get("slot")), "")
         from cockpitlib.slots import slot_apps
 
         own = slot_apps(pack, int(record["slot"]), ticket) if record.get("slot") else []
-        if own:  # a slot demo: the slot's own addresses, not the staging origins
+        if own:  # a slot demo: the slot's own addresses, not the remote environment's origins
             from cockpitlib.acts import origins_up
 
             origins = {row["name"]: row["url"] for row in own}
@@ -1881,7 +1895,7 @@ def mount(router):
         else:
             apps = _page_apps(origins, up)
         return {
-            "env": record.get("env") or (slot_env if record.get("slot") and slot_env else "staging"),
+            **_demo_where(pack, record, remote),
             "ticket": ticket,
             "account": account,
             "slot": slot,
@@ -1946,7 +1960,7 @@ def mount(router):
         from cockpitlib.vault_key import human_present
 
         secret = ""
-        for candidate in _login_origins(_staging(pack).get("origins") or {}, pack) if user else []:
+        for candidate in _login_origins(_remote(pack, ticket=ticket)["origins"], pack) if user else []:
             with human_present():  # the human pressed New password
                 secret = human_secret(candidate, user)
             if secret:

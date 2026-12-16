@@ -246,7 +246,7 @@ def _soul_edited(pack, env, monkeypatch, tmp_path):
 
 
 def _newer_hermes_changed_its_hooks(pack, env, monkeypatch, tmp_path):
-    monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.24.0")
+    monkeypatch.setenv("COCKPIT_STUB_VERSION", "1.1.0")
     monkeypatch.setenv("COCKPIT_STUB_HOOKS", "no-block")
     monkeypatch.setattr(hermes_runtime, "_published", {})
 
@@ -667,14 +667,14 @@ def test_an_old_hermes_is_an_error_and_an_accepted_newer_one_is_a_note(env, pack
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.21.9")
     old = [item for item in doctor.findings(pack) if item["id"].startswith("hermes.")]
     assert [(item["id"], item["severity"], item["security"]) for item in old] == [("hermes.version", "error", False)]
-    assert old[0]["fix"] == "install Hermes 0.22 or 0.23 and put `hermes` on PATH"
-    monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.24.0")
+    assert old[0]["fix"] == "install Hermes 0.22, 0.23 or 1.0 and put `hermes` on PATH"
+    monkeypatch.setenv("COCKPIT_STUB_VERSION", "1.1.0")
     monkeypatch.setattr(hermes_runtime, "_published", {})
     newer = [item for item in doctor.findings(pack) if item["id"].startswith("hermes.")]
     assert [(item["id"], item["severity"]) for item in newer] == [("hermes.note", "info")] and newer[0][
         "message"
     ] == doctor.notes(pack)[0]
-    assert doctor.report(pack)["hermes"] == "0.24.0" and doctor.run(pack) == []
+    assert doctor.report(pack)["hermes"] == "1.1.0" and doctor.run(pack) == []
 
 
 def test_a_tracker_name_hermes_gives_its_processes_is_set(env, monkeypatch, tmp_path):

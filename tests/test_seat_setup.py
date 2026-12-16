@@ -12,7 +12,7 @@ import pytest
 
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
-from cockpitlib.pack import load
+from cockpitlib.pack import load, policy
 from tests.support.both_packs import PACKS, ROOT, _client, _other, _plugged
 
 
@@ -729,7 +729,7 @@ def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file
     for each in (load(path) for path in PACKS):
         names.update(str(each[key]) for key in ("name", "board", "workspace_branch"))
         names.update((str(each["forge"]["org"]), str(each["tracker"]["project"])))
-        names.update(str(each["privileged"][key]) for key in ("environment", "label"))
+        names.update(str(rule[key]) for rule in policy(each)["privileged_rules"] for key in ("environment", "label"))
         names.update(str(host) for host in each["refused"]["hosts"])
         names.update(str(store["name"]) for store in each["stores"])
     names.discard("master")
@@ -778,8 +778,13 @@ def test_a_seat_carries_the_packs_settings_under_the_ones_cockpit_owns(env, pack
     path = os.path.join(profile_dir("gatekeeper"), "config.yaml")
     stamped = seat("gatekeeper")
     stamped["_config_version"] = 99
+    stamped["_default_plugins_installed"] = ["example-plugin"]
     open(path, "w", encoding="utf-8").write(yaml.safe_dump(stamped))
     assert seat_drift(pack) == []
+    from cockpitlib.setup import _with_stamped
+
+    rerendered = yaml.safe_load(_with_stamped(yaml.safe_dump(seat("gatekeeper")), path))
+    assert rerendered["_default_plugins_installed"] == ["example-plugin"] and rerendered["_config_version"] == 99
     stamped["agent"]["max_turns"] = 1
     open(path, "w", encoding="utf-8").write(yaml.safe_dump(stamped))
     assert seat_drift(pack) == ["seat drift gatekeeper (cockpit setup --rerender --seat gatekeeper)"]

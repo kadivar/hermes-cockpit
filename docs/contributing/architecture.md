@@ -37,7 +37,7 @@ Each module's first docstring line says what it is. Grouped:
 | **The pack** | `pack`, `pack_keys`, `pack_local`, `pack_effective`, `pack_pin`, `settings`, `environments`, `prompts`, `registry` | Loading and checking a pack; the key registry; the one reader of a pack's YAML files, which fills `{home}` and `{local.<name>}`; the values in force; the lines that pin a default; what the Settings page overlays; card kinds and kickoff modes. |
 | **The outbox and the gate** | `intents`, `outbox`, `gate`, `sequence`, `publish`, `git_push`, `patch_apply`, `infra_note`, `local_refs`, `refusals`, `intent_view`, `diffs` | Intent types and statuses; creating, verifying, endorsing and holding; the gatekeeper's sweep; publishing with read-back; what a push would send. |
 | **The fence** | `egress`, `fence`, `scrub`, `quoted`, `browser_card`, `plan_gate` | The command and tool check; the editor guard; secret masking; marking outside text as data; which browser a card may drive. |
-| **Code host and tracker** | `forge`, `forges/`, `gh_cli`, `tracker`, `trackers/`, `connector`, `pr_watch`, `ci_watch`, `repo_checks`, `tracker_watch`, `owners` | The code host behind one protocol (`forges/`: GitHub through its command line, and a forge kept in files); the tracker behind one protocol (`trackers/`: Jira over REST or the connector, the pack's command, tickets kept in files, and the issues of the pack's code host); the pull-request, CI and tracker watches, and the repos the pack declares to run no PR checks. |
+| **Code host and tracker** | `forge`, `forges/`, `gh_cli`, `tracker`, `trackers/`, `connector`, `pr_watch`, `ticket_prs`, `ci_watch`, `repo_checks`, `tracker_watch`, `owners` | The code host behind one protocol (`forges/`: GitHub through its command line, and a forge kept in files); the tracker behind one protocol (`trackers/`: Jira over REST or the connector, the pack's command, tickets kept in files, and the issues of the pack's code host); the pull-request, CI and tracker watches, a ticket's PRs found and watched on the human's pick, and the repos the pack declares to run no PR checks. |
 | **The board and cards** | `kanban`, `kickoff`, `decompose`, `capacity`, `lanes`, `halt`, `resume`, `answers`, `asks`, `lend`, `advise` | Reading and writing the board; starting a card; the breakdown after go; seats and capacity; questions, approvals, loans, the advisor. |
 | **Seats and setup** | `scaffold`, `sandbox`, `demo`, `setup`, `doctor`, `hook_probe`, `hermes_runtime`, `migrate`, `pack_migration` | Writing a first pack (`cockpit init`); a workspace that is nobody's, for the tests and for `cockpit demo gate`; creating seats, the board and crons; the health check and its registry of checks; the live probe of a newer Hermes; running helpers inside Hermes; migrations. |
 | **Slots and worktrees** | `slots`, `worktree`, `cleanup`, `repo_gates`, `helpers` | Slot ownership and the pack's runtime commands; a ticket's checkouts; the stale-worktree pass; repo gates; helpers. |
@@ -46,7 +46,7 @@ Each module's first docstring line says what it is. Grouped:
 | **Housekeeping and watchers** | `housekeeping`, `scheduled`, `ops`, `health`, `record_write`, `state_commit`, `notify`, `standup_note`, `window`, `advisories/` | The minute pass; what the crons run; watcher health; committing records; notifications; the standup note; the advisory watch. |
 | **What the pages read** | `acts`, `board_view`, `lane_feed`, `lane_transcripts`, `activity`, `inbox`, `own_rows`, `map_build`, `render`, `chat`, `live_cli`, `skill_log` | What the page buttons change; the board, Live, activity and Inbox as the pages read them; markdown to safe HTML; the chat terminal. |
 | **Usage and budget** | `usage`, `quota`, `pace`, `plan`, `plan_windows` | Token totals; provider quotas the budget gate respects; plan pace; the plan file; a subscription's own usage windows, asked of the coding tool's endpoint when Hermes's reader cannot answer. |
-| **Itself** | `cli`, `plugin_api`, `describe`, `self_update`, `rehome`, `after_update`, `errors`, `paths`, `store`, `time_util` | The command line; the functions a plugin may call; the kernel as data; the self-update and the move to another repository; errors, paths, atomic records. |
+| **Itself** | `cli`, `plugin_api`, `describe`, `self_update`, `update_dry_run`, `rehome`, `after_update`, `errors`, `paths`, `store`, `time_util` | The command line; the functions a plugin may call; the kernel as data; the self-update, its pre-flight run before a merge (`scripts/preflight`), and the move to another repository; errors, paths, atomic records. |
 
 House rules that explain the shape of the code:
 
@@ -71,7 +71,10 @@ House rules that explain the shape of the code:
 4. A default applied where the key is read (`.get("key") or DEFAULT`) goes on the reviewed list
    `tests/contract/pack-defaults.json`.
 5. **An absent key is exactly today's behaviour.** Test that, on both fixture packs.
-6. Run `scripts/gen`, and the tests `tests/test_the_key_registry_matches_the_validators.py`,
+6. A key added, a default changed or a key removed is declared under `effective_changes` in `UPDATE-CHANGES.json`: the
+   `preflight` step of `scripts/check` fails until it is, as `cockpit update apply` would refuse the release. Run
+   `scripts/preflight --base <the commit your installation runs> --pack <your pack.yaml>` to see your own pack's answer.
+7. Run `scripts/gen`, and the tests `tests/test_the_key_registry_matches_the_validators.py`,
    `tests/test_no_default_hides_from_the_registry.py`, `tests/test_generated_docs_are_current.py` and
    `tests/test_both_fixture_packs_fit_the_editor_schemas.py`.
 

@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 from cockpitlib.errors import CockpitError, PackError
-from cockpitlib.pack import load
+from cockpitlib.pack import load, policy
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
@@ -483,10 +483,9 @@ def test_a_denied_privileged_login_does_not_come_back_until_the_lane_asks_again(
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    pack = {**pack, "privileged": {**(pack.get("privileged") or {}), "environment": "staging"}}
     ticket = f"{pack['tracker']['project']}-906"
     card = place_card(pack["board"], f"{ticket}: test", "tester-1", "ready")
-    asked = "PRIVILEGED LOGIN NEEDED · staging · open the admin page · the row needs it"
+    asked = f"PRIVILEGED LOGIN NEEDED · {policy(pack)['privileged_env']} · open the admin page · the row needs it"
     assert lend.ask(asked)
     writes = BoardWrites(pack["board"])
     writes.block(card, asked)

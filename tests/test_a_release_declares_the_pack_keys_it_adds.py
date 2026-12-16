@@ -54,6 +54,12 @@ MOVED = (
 )
 
 
+# The keys this release adds: the dump prints each for every pack, a row the installed kernel never printed. The
+# `preflight` step of scripts/check compares with the base alone, so once a key is in the base it no longer sees its
+# declaration go; this list keeps it declared for the installations that predate the key, as REMOVED and MOVED do.
+ADDED = ("forge.find_ticket_prs",)
+
+
 def _covered(key: str, declared) -> bool:
     """As the pre-flight reads a declaration: a key covers what is under it, and `[]` covers every index of a list."""
     return self_update._is_declared(key, declared)
@@ -67,6 +73,14 @@ def test_a_list_item_is_declared_for_every_index_with_brackets():
     assert not self_update._is_declared("repos.yaml:repos[3].base", declared)
     assert not self_update._is_declared("repos.yaml:repos[3].pr_checks_reason", ["repos.yaml:repos[].pr_checks"])
     assert not self_update._is_declared("repos.yaml:repos[3].pr_checks", ["repos.yaml:repos[0].pr_checks"])
+
+
+def test_a_declared_list_covers_every_key_of_its_items():
+    declared = ["privileged.logins"]
+    assert self_update._is_declared("privileged.logins[0].environment", declared)
+    assert self_update._is_declared("privileged.logins[1].origin", declared)
+    assert not self_update._is_declared("privileged.loginsx[0].label", declared)
+    assert not self_update._is_declared("privileged.label", declared)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -95,7 +109,7 @@ def test_a_declared_key_is_a_registry_key_or_one_a_pack_may_no_longer_write(pack
 
 def test_every_removed_key_and_every_changed_default_is_declared():
     declared = self_update._declared(ROOT)
-    assert [name for name in (*REMOVED, *MOVED) if not _covered(name, declared)] == []
+    assert [name for name in (*REMOVED, *MOVED, *ADDED) if not _covered(name, declared)] == []
     for name in MOVED:
         entry = pack_keys.find(name)
         assert entry is not None and "default" in entry, name

@@ -15,6 +15,7 @@ import subprocess
 import time
 
 from .chat import end_chat
+from .environments import named_in
 from .errors import CockpitError, Conflict
 from .gh_cli import ForgeError
 from .halt import clear, write
@@ -214,6 +215,8 @@ def _release_waiting_reviewer(connection, ticket: str) -> None:
 
 
 WAITING_FOR_TESTER = "waiting for the tester"
+# a test card the tester_slot_up step blocked while the slot it claimed warms (housekeeping.release_slot_waiters)
+WAITING_FOR_SLOT = "waiting for the slot"
 
 
 def release_reviewers(pack) -> str:
@@ -344,7 +347,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         ).startswith("tester"):
             # a plain go accepts a run: only a finished one ("go without screenshots" waives only the missing screenshots)
             from .kanban import block_reason, ticket_of
-            from .test_flow import run_not_ready
+            from .test_flow import not_ready_go, run_not_ready
 
             still = run_not_ready(
                 pack,
@@ -355,9 +358,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             if waived:
                 still = [item for item in still if not item.endswith("·screenshot")]
             if still:
-                raise Conflict(
-                    "not ready for your go: rows " + ", ".join(still) + " are not finished. Send it back instead."
-                )
+                raise Conflict(not_ready_go(still))
         if text.lower().startswith("complete"):
             assignee_done = row["assignee"] if "assignee" in row.keys() else ""
             title_done = row["title"] if "title" in row.keys() else ""
@@ -375,7 +376,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             target = named_path(text)
             if not lane_reaches(pack, target):
                 why = f"no path to {target or 'the value'}"
-                line = request_line(pack, "read the value", why)
+                line = request_line(pack, "read the value", why, named_in(dict(row).get("body")))
                 _comment(connection, card_id, "human", f"Human: {text}")
                 _status(connection, card_id, "blocked", line)
                 note_block(line, card_id)
@@ -731,8 +732,15 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     return {"card": card, "intent": intent["id"], "blocked": True}
 
 
-def _public_origin(pack) -> str:
-    """The pack's public app origin. A missing staging file has none."""
+def _public_origin(pack, ticket: str = "") -> str:
+    """The app origin of the environment without a slot that the ticket's card runs in; else the pack's public app
+    origin in staging.yaml. A missing staging file has none."""
+    from .environments import environments, of_ticket
+
+    named = of_ticket(pack, ticket) if ticket else ""
+    for item in environments(pack) if named else []:
+        if item["name"] == named and not item["slot"] and item["origins"].get("app"):
+            return str(item["origins"]["app"]).rstrip("/")
     folder = (pack or {}).get("_dir") or ""
     path = os.path.join(folder, "staging.yaml")
     if not os.path.isfile(path):
@@ -783,7 +791,7 @@ def attach_evidence(pack, ticket: str) -> list:
     from .intents import all_intents, save
     from .local_refs import find_local_refs
 
-    origin = _public_origin(pack)
+    origin = _public_origin(pack, ticket)
     links = []
     from .test_flow import evidence_dir
 
@@ -838,7 +846,7 @@ def keep_created(ticket: str, name: str, body, pack=None) -> dict:
     folder = os.path.join(ticket_folder(qa(), ticket, pack), "created")
     os.makedirs(folder, exist_ok=True)
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in label)
-    origin = _public_origin(pack)
+    origin = _public_origin(pack, ticket)
     link = f"{origin}/data/{safe}" if origin else ""
     path = os.path.join(folder, safe + ".json")
     write_text(path, json.dumps({"name": label, "body": body, "link": link}))
@@ -923,10 +931,16 @@ def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
     return {"logged_out": True, "path": path, "rows": ordered}
 
 
+# A write whose ticket cannot be found is refused: no ticket key would read the qa folder's own level for the plan.
+NO_TICKET = "no ticket for this call: the guard cannot tell which card this run belongs to"
+
+
 def run_listed(ticket: str, request: str, pack=None) -> str:
-    """A scripted write runs only when the accepted plan lists that one line."""
+    """A scripted write runs only when the accepted plan lists that one line, of a ticket that is named."""
     from .test_flow import scripted_line
 
+    if not ticket:
+        raise CockpitError(NO_TICKET)
     if not _plan_accepted(ticket):
         raise CockpitError("the plan is not accepted")
     path = qa_of(ticket, "test-kickoff.md")

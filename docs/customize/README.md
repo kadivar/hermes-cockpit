@@ -53,6 +53,7 @@ script for five of these contracts (`bin/notify`, `bin/tracker`, `bin/verify`, `
 | [Kickoff preflight and lanes](kickoff-preflight-and-lanes.md) | a mode started on another seat, or with other checks | `registry.py` |
 | [Plugin card kinds and kickoff modes](plugin-card-kinds.md) | a plugin's own cards and modes | `registry.py`, `api.py` |
 | [Egress rules](egress-rules.md) | your production hosts and paths refused to every lane | `egress.py` |
+| [Find a ticket's PRs](find-ticket-prs.md) | the open PRs that name a ticket, someone else's included, watched on your pick | `ticket_prs.py` |
 | [Repos without PR checks](repos-without-pr-checks.md) | a repo with no CI on pull requests counted as satisfied, with the reason shown | `repo_checks.py` |
 | [Personal values](personal-values.md) | one pack shared unchanged, with each person's home folder, login and addresses in a file of their own | `pack_local.py` |
 

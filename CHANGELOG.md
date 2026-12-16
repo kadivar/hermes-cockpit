@@ -7,6 +7,24 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- **A plugin's Inbox row can offer a copy button.** An action with `copy` puts that text on the clipboard, such as a
+  command or a prompt for a coding assistant. See `docs/plugins.md`.
+- **A test kickoff that brings the ticket's slot up.** The preflight step `tester_slot_up` (`kickoff.preflight.test:
+  [tester_slot_up]`) keeps a ticket's own slot, checked as `tester_slot` does; for a ticket that holds none it claims a
+  free slot, warms it, and places the card on that slot's tester seat, blocked as `waiting for the slot`. The new
+  housekeeping step `release-slot-waiters` starts the card once the slot answers ready, and says a failed bring-up on
+  the card once. A card of the ticket still open on a worker or tester seat refuses the kickoff. A test on an
+  environment without a slot runs neither step. A pack that does not name the step behaves as before. See
+  `docs/customize/kickoff-preflight-and-lanes.md`.
+- **A privileged login per environment.** `privileged` may list one lending rule per environment under `logins`
+  (`environment`, and optionally `label`, `origin`, `on_deny`), beside the block's `scope` and `on_deny`. A request
+  lends the login of its own environment's rule, at that rule's origin; a request for an environment no rule lists, or
+  whose login is not stored, is an Inbox row with Deny only that says how to store it. The block lines a lane writes,
+  the demo card, the board's pill and the help text name the card's environment (its `Environment:` line), and
+  `cockpit vault human-add` takes `--title` so two logins of one person stay apart. A rule's label matches the stored
+  login's title or e-mail. The single-login form loads and lends as before, except that a label that matches no stored
+  login no longer lends another privileged login in its place. Doctor warns about a rule whose environment the pack
+  does not list, and about a rule no stored privileged login fits.
 - **Repos without PR checks.** A repo's entry in `repos.yaml` may say `pr_checks: none`, with a required
   `pr_checks_reason`. The CI watch, an approval that waits for green CI, and the submit of an APPROVE then count CI as
   satisfied for that repo. Each shows the reason: on the CI record, on the Outbox row, and in the approval's receipt
@@ -120,6 +138,10 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Changed
 
+- **Hermes 1.0 is a checked version.** `cockpit doctor` no longer refuses Hermes 1.0 as another major version. The recorded
+  config, tool and board shapes were re-read from Hermes 1.0.2 and its hook probe passes; what changed (new tools, three
+  new tool inputs, a few config keys) is in the commit. Behaviour of the board functions was not run again.
+
 - **The release's Python SBOM is written by `scripts/sbom`**, from `requirements.lock` alone, instead of a third-party
   action that installed its generator at release time without pinning it. The document is CycloneDX 1.5 JSON, like
   the desktop's, and the same lock writes the same file. `scripts/check` gains a `workflows` step that reads the
@@ -200,6 +222,15 @@ means is refused or announced by its pre-flight (`docs/operations/update.md`).
   `cockpit doctor` yourself, and restart the Desktop.
 
 ### Fixed
+
+- **`cockpit doctor` no longer calls a seat drifted for a setting Hermes keeps itself.** Any top-level key of a seat's
+  `config.yaml` that starts with an underscore (`_config_version`, `_default_plugins_installed`) is Hermes's own
+  bookkeeping: it is neither compared nor wiped by `cockpit setup --rerender`. A seat that differs in a setting cockpit
+  renders is still reported.
+
+- **A plugin's Inbox row shows only the buttons that work.** An action with no way to act was drawn as a button that
+  did nothing, and an action with no label shifted the ones after it, so a press sent another button's request. The
+  kinds of button are now listed in `docs/plugins.md`.
 
 - **An update that adds a key to every item of a list can declare it once.** The pre-flight matched a declared key only exactly or as a prefix, so a key added to each repo needed one line per index of one pack's list. A declaration may now name a list item with `[]` (`repos.yaml:repos[].pr_checks` covers every repo); this release declares the two repo keys it adds that way.
 

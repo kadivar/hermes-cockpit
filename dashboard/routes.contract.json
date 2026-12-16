@@ -51,6 +51,8 @@
     {"method": "GET", "path": "/qa-file"},
     {"method": "GET", "path": "/tickets"},
     {"method": "GET", "path": "/ticket"},
+    {"method": "GET", "path": "/ticket-prs"},
+    {"method": "POST", "path": "/ticket-prs-add"},
     {"method": "POST", "path": "/ticket-archive"},
     {"method": "POST", "path": "/ticket-halt"},
     {"method": "POST", "path": "/ticket-resume"},

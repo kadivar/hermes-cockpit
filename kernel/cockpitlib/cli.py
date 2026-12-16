@@ -75,7 +75,7 @@ FLAGS = {
     "publish": {"--dry-run", "--approve", "--id", "--all"},
     "advisories": {"--note"},
     "export": {"--keep"},
-    "vault": {"--key", "--fix", "--lane", "--force", "--to-keyring-key"},
+    "vault": {"--key", "--fix", "--lane", "--force", "--to-keyring-key", "--title"},
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
     "update": {"--no-restart", "--to", "--branch", "--dry-run", "--undo"},
@@ -1390,9 +1390,7 @@ def cmd_slot(argv) -> int:
         print(verb)
         return 0
     if verb == "ready":
-        result = provider.ready(slot) if hasattr(provider, "ready") else {"state": "ok", "tail": "ready"}
-        print(result["state"] if result["state"] != "failed" else f"failed: {result['tail']}")
-        return {"ok": 0, "failed": 1, "working": 2, "dependency down": 3}.get(result["state"], 1)
+        return _slot_ready(provider, slot)
     if not hasattr(provider, "run"):
         raise CockpitError("this pack's slots run no commands (slots.provider: command)")
     if verb == "exec":
@@ -1401,9 +1399,31 @@ def cmd_slot(argv) -> int:
         result = provider.run(words[1], slot, args=passed)
     else:
         result = provider.toggle(words[1], words[2], slot)
+    return _slot_said(result)
+
+
+SLOT_EXIT = {"ok": 0, "failed": 1, "working": 2, "dependency down": 3}
+
+
+def _slot_ready(provider, slot: int) -> int:
+    """`slot ready`: the pack's answer, printed. An ok clears a stored failed bring-up, so the next kickoff does not
+    repeat it."""
+    result = provider.ready(slot) if hasattr(provider, "ready") else {"state": "ok", "tail": "ready"}
+    if result["state"] == "ok":
+        from .slots import clear_failed
+
+        clear_failed(slot)
+    print(result["state"] if result["state"] != "failed" else f"failed: {result['tail']}")
+    return SLOT_EXIT.get(result["state"], 1)
+
+
+def _slot_said(result) -> int:
+    """A slot command's stdout; one that failed and wrote only to stderr shows that tail instead of an empty line."""
     out = result["out"]
     print(json.dumps(out) if isinstance(out, (dict, list)) else out)
-    return {"ok": 0, "failed": 1, "working": 2, "dependency down": 3}.get(result["state"], 1)
+    if result["state"] != "ok" and out in ("", None) and result.get("tail"):
+        print(result["tail"], file=sys.stderr)
+    return SLOT_EXIT.get(result["state"], 1)
 
 
 def _header(reason: str, usage: str) -> None:
@@ -1682,6 +1702,41 @@ def cmd_vault_verbs(argv) -> int:
     return 0
 
 
+HUMAN_ADD = "cockpit vault human-add <origin> <email> [--title <title>]  (password, then an optional seed, on stdin)"
+
+
+def _vault_human_add(argv) -> int:
+    """cockpit vault human-add <origin> <email> [--title <title>]: a privileged login, kept for the human only. The
+    title is the name a pack's lending rule gives it (privileged.logins[].label), so two logins of one person at two
+    environments stay apart."""
+    title = ""
+    if argv[3:4] == ["--title"]:
+        title, argv = (argv[4] if len(argv) > 4 else "").strip(), argv[:3] + argv[5:]
+        if not title:
+            _header("missing argument", HUMAN_ADD)
+            return 2
+    if _fits(argv, 3, 3, HUMAN_ADD):
+        return 2
+    from .vault import store_login
+
+    given = sys.stdin.read().splitlines()
+    if not given or not given[0]:
+        _header("missing argument", "printf '%s\n' \"$PASSWORD\" | cockpit vault human-add <origin> <email>")
+        return 2
+    print(
+        store_login(
+            argv[1],
+            argv[2],
+            given[0],
+            otp=(given[1] if len(given) > 1 and given[1] else None),
+            privileged=True,
+            pack=_pack(),
+            title=title,
+        )
+    )
+    return 0
+
+
 def cmd_vault(argv) -> int:
     from .ops import vault_put
     from .vault import init_vault, login_metadata
@@ -1760,25 +1815,7 @@ def cmd_vault(argv) -> int:
         print("\n".join(lines) if lines else "accounts: as declared")
         return 1 if argv[1] == "verify" and lines else 0
     if argv[0] == "human-add":
-        if _fits(argv, 3, 3, "cockpit vault human-add <origin> <email>  (password, then an optional seed, on stdin)"):
-            return 2
-        from .vault import store_login
-
-        given = sys.stdin.read().splitlines()
-        if not given or not given[0]:
-            _header("missing argument", "printf '%s\n' \"$PASSWORD\" | cockpit vault human-add <origin> <email>")
-            return 2
-        print(
-            store_login(
-                argv[1],
-                argv[2],
-                given[0],
-                otp=(given[1] if len(given) > 1 and given[1] else None),
-                privileged=True,
-                pack=_pack(),
-            )
-        )
-        return 0
+        return _vault_human_add(argv)
     if argv[0] in ("status", "unlock", "lock"):
         if _fits(argv, 1, 1, f"cockpit vault {argv[0]}"):
             return 2

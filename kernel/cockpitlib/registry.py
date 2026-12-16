@@ -89,7 +89,7 @@ KICKOFF_MODES = {
         "text": "The analyst answers with evidence; the answer and the files it wrote reach the Inbox.",
     },
 }
-PREFLIGHT = ("bumps", "tester_slot", "intake_go", "decision", "reviewer_ready", "manual_plan", "slot")
+PREFLIGHT = ("bumps", "tester_slot", "tester_slot_up", "intake_go", "decision", "reviewer_ready", "manual_plan", "slot")
 BUCKETS = ("dev", "test", "review", "question")
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper")
 # A kickoff starts work on one of these; the gatekeeper's single seat only sweeps the outbox.

@@ -9,6 +9,7 @@ import { ReworkForm, ReopenForm, Row, Detail, typeCell, prCell, ciCell, typeColo
 import { Viewer, fmtSize } from './qa.js'
 import { TicketTools, ticketOf, intentCard } from './demo.js'
 import { copyBtn } from '../lib/secret.js'
+import { ROW_ACTIONS, drawable } from '../lib/row-actions.js'
 import { NextLine } from './settings.js'
 import { endorserOf } from '../lib/sdk.js'
 import { DecidePanel } from './decide.js'
@@ -97,6 +98,9 @@ function PackAskForm({ c, refresh }) {
 const notReady = (c) => (c.not_ready || []).length > 0
 const onlyShots = (c) => notReady(c) && c.not_ready.every((r) => String(r).endsWith('·screenshot'))   // a green run whose rows only miss their screenshots: the human may waive them
 const rowsOf = (c) => c.not_ready.map((r) => String(r).replace(/·.*$/, ''))
+const noInit = (c) => notReady(c) && c.not_ready.includes('(no init comment)')   // a Test kickoff's plan offered before its run's init comment
+const NO_INIT_SAID = "The tester has not written this run's init comment (the test report in progress) yet."
+const INIT_FIRST = "write this run's init comment first (a tracker-comment intent from this card, the test report's skeleton with its in-progress banner), then offer the plan again"
 const SEND_BACK_GRACE_S = 120
 const ROW_TONE = { info: 'var(--ui-accent)', ok: 'var(--ui-success, #2a9d5c)', warn: 'var(--ui-warning, #c98a00)', danger: 'var(--ui-danger, #d33)' }   // a plugin's Inbox row (cockpitlib.inbox TONES)
 function BlockedCard({ c, refresh }) {
@@ -123,11 +127,12 @@ function BlockedCard({ c, refresh }) {
       c.report_html ? h('div', { 'data-report': '1', className: 'text-xs' },
         h(Section, { title: `${c.assignee} reports`, open: true, color: 'var(--ui-accent)' }, h(RichMd, { html: c.report_html, className: 'leading-relaxed' }))) : null,
       notReady(c) ? h('div', { className: 'rounded-md border px-3 py-2 text-xs', style: { borderColor: 'var(--ui-danger, #d33)' } },
-        h('div', { className: 'cockpit-head mb-1', style: { color: 'var(--ui-danger, #d33)' } }, 'not ready for your review'),
-        h('div', { className: 'mb-2' }, c.not_ready.includes('(no results table)') ? 'No results table was found for this run (a table with a Result column).' : onlyShots(c) ? `Rows ${rowsOf(c).join(', ')} passed but link no screenshot of the verified state (text evidence only).` : `Rows ${rowsOf(c).join(', ')} are still blocked, not run or waiting for your result, so the run is not finished.`),
+        h('div', { className: 'cockpit-head mb-1', style: { color: 'var(--ui-danger, #d33)' } }, noInit(c) ? 'not ready for your go' : 'not ready for your review'),
+        h('div', { className: 'mb-2' }, noInit(c) ? NO_INIT_SAID
+          : c.not_ready.includes('(no results table)') ? 'No results table was found for this run (a table with a Result column).' : onlyShots(c) ? `Rows ${rowsOf(c).join(', ')} passed but link no screenshot of the verified state (text evidence only).` : `Rows ${rowsOf(c).join(', ')} are still blocked, not run or waiting for your result, so the run is not finished.`),
         h('div', { className: 'flex flex-wrap items-center gap-2' },
-          primary(onlyShots(c) ? 'Send back: take the screenshots' : 'Send back: finish those rows',
-            () => send(onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(', ')} first (a screenshot from your browser_exec session, copied to the run's evidence folder), then ask for the review again` : `finish rows ${rowsOf(c).join(', ')} first: a run with blocked or not-run rows is not finished, so it is not ready for review`),
+          primary(noInit(c) ? 'Send back: write the init first' : onlyShots(c) ? 'Send back: take the screenshots' : 'Send back: finish those rows',
+            () => send(noInit(c) ? INIT_FIRST : onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(', ')} first (a screenshot from your browser_exec session, copied to the run's evidence folder), then ask for the review again` : `finish rows ${rowsOf(c).join(', ')} first: a run with blocked or not-run rows is not finished, so it is not ready for review`),
             { bg: 'var(--ui-danger, #d33)' }),
           onlyShots(c) ? primary('go without screenshots', () => send('go without screenshots: the text evidence is accepted for this run'), { title: 'accept this run as it is: the text evidence stands for these rows, the results post may follow', bg: 'var(--ui-success, #2a9d5c)' }) : null)) : null,
       h('div', { className: 'rounded-md border px-3 py-2', style: { borderColor: stroke } }, h('div', { className: 'cockpit-head mb-1' }, 'the card'), cq.data ? h(CardView, { c: cq.data }) : h('div', { className: 'text-xs', style: sub }, 'loading the card'))),
@@ -350,10 +355,13 @@ function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
   }
   return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
     detailHead(card ? `${card.ticket || row.card} · ${card.assignee}` : row.card || 'privileged login', { text: 'needs a decision', color: 'var(--ui-warning, #c98a00)' }, row.summary || ''),
+    row.environment ? h('div', { style: sub }, `Environment: ${row.environment}`) : null,
     h('div', { className: 'whitespace-pre-wrap' }, row.reason || ''),
     card ? h('div', { style: sub }, `The card ${card.id} is blocked on this request. Approve lends the login for the step named and resumes the card; Deny leaves the card blocked with your refusal.`) : null,
+    // no login to lend for this environment: the kernel says why and how to store one; Approve stays off until then
+    row.unavailable ? h('div', { className: 'whitespace-pre-wrap', style: { color: 'var(--ui-warning, #c98a00)' } }, row.unavailable) : null,
     h('div', { className: 'flex flex-wrap items-center gap-2' },
-      h('button', { type: 'button', disabled: busy, onClick: () => act('/privileged-approve'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, 'Approve this step'),
+      h('button', { type: 'button', disabled: busy || Boolean(row.unavailable), title: row.unavailable || '', onClick: () => act('/privileged-approve'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, 'Approve this step'),
       h('button', { type: 'button', disabled: busy, onClick: () => act('/privileged-deny'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-danger, #d33)', color: '#fff' } }, 'Deny'),
       openCard ? btn('Answer the card instead', openCard, { title: 'the card\'s own pane: a free answer, stop, or archive' }) : null))
 }
@@ -548,7 +556,7 @@ function Inbox({ rows, refresh, openAll }) {
     orphan: Boolean(p.orphan) })
   for (const p of privileged) {
     const c = cards.find((x) => x.id === p.card) || null
-    items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: (c && c.ticket) || p.card || 'login', what: `${c ? c.assignee + ' asks: ' : ''}${(p.reason || 'privileged login').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'approve or deny',
+    items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: (c && c.ticket) || p.card || 'login', what: `${c ? c.assignee + ' asks: ' : ''}${(p.reason || 'privileged login').replace(/\s+/g, ' ').slice(0, 140)}`, action: p.unavailable ? `no login for ${p.environment || 'this environment'}` : 'approve or deny',
       ts: c && c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', privileged: p, lendCard: c })
   }
   // A plugin row carrying a `detail` opens a pane here instead of navigating away. A row without one
@@ -635,7 +643,7 @@ function MergePanel({ m }) {
 // a failing watcher: why, in one sentence, with the counts; the raw output (a stack trace, usually) folded under it, with a copy button
 // ---------- a plugin's own message, read here instead of followed away ----------
 // Generic on purpose: cockpit knows nothing about the plugin that wrote the row. The `detail` is a
-// Brief, and an action is a link to follow or a request handed back to the plugin that wrote it —
+// Brief, and an action is one of the buttons of lib/row-actions.js —
 // so any plugin can say what happened and offer what answers it without cockpit learning its
 // vocabulary. The payload of an act is read off the row file, never taken from this page. Chat and
 // Open IDE are cockpit's own doors on the row's ticket, the same ones every other pane gets.
@@ -652,7 +660,7 @@ function PluginPanel({ row, initialDone = {}, onDone = null }) {   // initialDon
   // (`row.queued`) and one the plugin has taken (`detail.pressed`) stay pressed however often the pane is drawn
   // again — closed and reopened, the Inbox polled — or a second press would run the same thing twice.
   const pressed = [...new Set([...(done[row.id] || []), ...(row.queued || []), ...(d.pressed || [])])]
-  const actions = (d.actions || []).filter((a) => a && a.label)
+  const actions = drawable(d.actions)
   const act = async (a, i) => {
     const key = `${row.id}:${i}`
     if (busy === key) return
@@ -681,12 +689,12 @@ function PluginPanel({ row, initialDone = {}, onDone = null }) {   // initialDon
       style: { background: 'rgba(127,127,127,.12)', color: /^refused/.test(d.said) ? 'var(--ui-danger, #d33)' : 'var(--ui-text-secondary)' } },
       d.said_html ? h(RichMd, { html: d.said_html }) : d.said) : null,
     actions.length ? h('div', { className: 'flex flex-wrap items-center gap-2' },
-      ...actions.map((a, i) => h('span', { key: i, title: a.hint || '', 'data-act': a.act ? String(i) : undefined,
+      ...actions.map(({ action: a, place: i, kind }, shown) => h('span', { key: i, title: a.hint || '', 'data-act': kind === 'act' ? String(i) : undefined,
         'data-act-queued': pressed.includes(i) ? String(i) : undefined },
         pressed.includes(i) ? h('span', { style: sub }, `${a.label} · queued`)
           : busy === `${row.id}:${i}` ? h('span', { style: sub }, `${a.label} · sending`)
-            : btn(a.label, () => { if (a.act) act(a, i); else if (a.href) host.navigate(a.href) },
-              { accent: i === 0, danger: Boolean(a.danger) })))) : null,
+            : btn(a.label, () => ROW_ACTIONS[kind](a, { send: () => act(a, i) }),
+              { accent: shown === 0, danger: Boolean(a.danger) })))) : null,
     d.footer ? h('div', { style: sub }, d.footer) : null,
     !row.detail && !row.orphan ? h('div', { 'data-row-plain': '1', style: sub }, `${row.plugin || 'The plugin'} gave this row no page and no detail: it takes the row away when the matter is settled.`) : null,
     row.orphan ? h('div', { 'data-row-orphan': '1', className: 'flex flex-wrap items-center gap-2' },

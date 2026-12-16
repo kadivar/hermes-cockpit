@@ -578,12 +578,11 @@ def store_login(
     lane: str = "",
     lent: str = "",
     pack=None,
+    title: str = "",
 ) -> str:
     """Keep one login in cockpit's encrypted vault (the backup and the human's copy), and place it in the Hermes store
-    of its owning lane and of the seats a shared login names. A login no seat owns stays the human's.
-
-    Encryption uses the public key. A missing otp keeps the seed already stored.
-    """
+    of its owning lane and of the seats a shared login names. A login no seat owns stays the human's. Encryption uses
+    the public key; a missing otp keeps the seed already stored, and a missing title the title it has."""
     from .fence import refuse_outside
 
     refuse_outside()
@@ -624,8 +623,9 @@ def store_login(
 
         rebuild(learned=[value for value in (record.secret, str(record.otp).split("|", 1)[0]) if value], wrote=True)
     else:
+        given = {"title": title} if title else {}
         record = Record.from_entry(
-            {**(previous or {}), "origin": origin, "email": email, "org": org, "lane": lane}, scope, now()
+            {**(previous or {}), **given, "origin": origin, "email": email, "org": org, "lane": lane}, scope, now()
         )
         record.privileged, record.otp, record.updated = bool(privileged), seed, now()
         if password:
@@ -734,10 +734,12 @@ def fill_login(lane: str, origin: str, email: str, slot: int, pack=None, card: s
     return result
 
 
-def block_text(pack, email: str = "", why: str = "") -> str:
-    """The login block. The environment word comes from the pack."""
-    environment = str(((pack or {}).get("privileged") or {}).get("environment") or "").strip() or "login"
-    parts = ["CREDENTIALS NEEDED", environment]
+def block_text(pack, email: str = "", why: str = "", environment: str = "") -> str:
+    """The login block. The environment word is the card's when it names one, else the pack's first lending rule's."""
+    from .pack import policy
+
+    word = str(environment or "").strip() or policy(pack or {})["privileged_env"].strip() or "login"
+    parts = ["CREDENTIALS NEEDED", word]
     if str(email or "").strip():
         parts.append(str(email).strip())
     if str(why or "").strip():
@@ -748,8 +750,9 @@ def block_text(pack, email: str = "", why: str = "") -> str:
 def reject_login(pack, card: str, email: str = "") -> dict:
     """The site refused the login. Block the card once. The secret is not returned."""
     from .acts import fail_login
+    from .environments import of_card
 
-    reason = block_text(pack, email, "login rejected")
+    reason = block_text(pack, email, "login rejected", of_card(pack, card))
     result = fail_login(pack, card, reason)
     return {"ok": bool(result.get("ok")), "blocked": bool(result.get("blocked")), "reason": reason, "card": card}
 

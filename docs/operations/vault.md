@@ -74,6 +74,12 @@ The Desktop's **Vault** tab, before Settings, is the human's credential manager 
 - **Vaults.** A vault is a folder under `~/.hermes/vault/scopes/`. The pack's `logins.scope` (the lane logins, copied to
   the seats that own or read them) and `privileged.scope` (human only) are built in. Any other vault is the human's own:
   create, rename and delete it freely. Its logins never reach a seat, and the lookups the lanes use never read it.
+- **Privileged logins.** Every privileged login is kept in `privileged.scope`. A pack that lends one per environment
+  names each by its rule's `label` (the record's title or e-mail) and, when one person has an account on several
+  environments under one e-mail, by its `origin` too. Store each with its own title:
+  `printf '%s\n' "$PASSWORD" | cockpit vault human-add <origin> <email> --title '<label>'` (the password, then an
+  optional 2FA key, on standard input). A request lends only the login its environment's rule names. With none stored,
+  its Inbox row says so, prints that line, and offers only Deny; `cockpit doctor` warns about it too.
 - **Records.** A record is a login (URL, username, password, an optional 2FA key), an API key, or a secure note. Each has
   a title, tags and notes.
   - A changed secret keeps the last 10 it replaced.
@@ -112,8 +118,8 @@ refresh, the housekeeping seat audit and lend returns, account renewal, and uplo
   Housekeeping reports the step as locked, not failed.
 - A key without a passphrase, or one gpg-agent already caches, reads as before (`--pinentry-mode error` only stops a
   prompt that cannot be answered).
-- Acts a human starts may let gpg-agent ask: saving a staging login, Approve on a privileged lend, New password on the
-  demo card, and any `cockpit` command typed at a terminal (not one run by a lane or a cron).
+- Acts a human starts may let gpg-agent ask: saving a test account's login, Approve on a privileged lend, New password
+  on the demo card, and any `cockpit` command typed at a terminal (not one run by a lane or a cron).
 
 ## The declared accounts
 

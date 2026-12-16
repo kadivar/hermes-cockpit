@@ -5,13 +5,13 @@ import { ChatButton } from './chat.js'
 import { copyBtn, CredRows } from '../lib/secret.js'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, selectBox, post, ago, Section, openIde, openWeb } from '../lib/sdk.js'
 
-// a staging Test run's demo (qa/<T>/demo.json with env: staging): the record the tester prepared, the steps that are yours,
-// and the test account's login from the vault, shown to you only
-function StagingDemo({ d }) {
+// the demo of a Test run on an environment without a slot (qa/<T>/demo.json with env: <its name>): the record the tester
+// prepared, the steps that are yours, and the test account's login from the vault, shown to you only
+function RemoteDemo({ d }) {
   const open = (url) => openWeb(url)
   const steps = d.steps || []
   const apps = d.apps || []
-  return h(Section, { title: 'Demo · staging', open: steps.length > 0, extra: (d.links || []).slice(0, 2).map((l) => h('button', { key: l.url, type: 'button', onClick: () => open(l.url), title: l.url, className: 'rounded px-1.5 py-0.5 text-[0.6875rem]', style: { border: `1px solid ${stroke}`, color: 'var(--ui-accent)' } }, 'open ' + (l.label || 'link'))) },
+  return h(Section, { title: `Demo · ${d.env}`, open: steps.length > 0, extra: (d.links || []).slice(0, 2).map((l) => h('button', { key: l.url, type: 'button', onClick: () => open(l.url), title: l.url, className: 'rounded px-1.5 py-0.5 text-[0.6875rem]', style: { border: `1px solid ${stroke}`, color: 'var(--ui-accent)' } }, 'open ' + (l.label || 'link'))) },
     h('div', { className: 'cockpit-staging flex flex-col gap-3 text-xs' },
       apps.length ? h('div', { className: 'flex flex-wrap gap-3' }, ...apps.map((a) => h('span', { key: a.name, className: 'flex items-center gap-1' }, h('span', { style: { color: a.up ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-text-quaternary)' } }, a.up ? '●' : '○'), a.name))) : null,
       (d.links || []).length ? h('div', { className: 'grid items-center gap-x-3 gap-y-1', style: { gridTemplateColumns: '12rem 1fr auto' } },
@@ -20,9 +20,9 @@ function StagingDemo({ d }) {
       steps.length ? h('div', { className: 'flex flex-col gap-1 rounded border px-2.5 py-2', style: { borderColor: 'var(--ui-warning, #c98a00)' } }, h('div', { className: 'cockpit-head', style: { color: 'var(--ui-warning, #c98a00)' } }, 'your steps'),
         h('ol', { className: 'list-decimal pl-5 flex flex-col gap-0.5' }, ...steps.map((s, i) => h('li', { key: i }, s)))) : null,
       h('div', { className: 'flex flex-col gap-1 rounded border px-2.5 py-2', style: { borderColor: stroke } },
-        h('div', { className: 'cockpit-head' }, 'login on staging (the test account)'),
+        h('div', { className: 'cockpit-head' }, `login on ${d.env} (the test account)`),
         d.login ? h(CredRows, { username: d.login.username, password: d.login.password }) : h('div', { style: { color: 'var(--ui-warning, #c98a00)' } }, d.login_error || 'no login'),
-        h('div', { style: sub }, 'One browser session is shared across these origins. A staging test account only.')),
+        h('div', { style: sub }, `One browser session is shared across these origins. A ${d.env} test account only.`)),
       d.notes ? h('div', { style: sub }, d.notes) : null))
 }
 
@@ -66,7 +66,7 @@ export function DemoSection({ ticket }) {
   const q = useQuery({ queryKey: ['cockpit', 'demo', ticket], queryFn: () => CTX.rest('/demo?ticket=' + encodeURIComponent(ticket)), refetchInterval: 20000, retry: 0, enabled: Boolean(ticket) })
   const [busy, setBusy] = useState('')
   const d = q.data
-  if (ticket && d && d.env === 'staging') return h(StagingDemo, { d })
+  if (ticket && d && d.remote) return h(RemoteDemo, { d })   // an environment without a slot: the test account's login
   if (!ticket || !d || !d.slot) return null
   const refresh = () => qc.invalidateQueries({ queryKey: ['cockpit', 'demo', ticket] })
   const open = (url) => openWeb(url)

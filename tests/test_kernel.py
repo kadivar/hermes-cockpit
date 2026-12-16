@@ -25,7 +25,7 @@ from cockpitlib.kanban import card_flow, mentions, open_cards, open_same, ticket
 from cockpitlib.local_refs import find_local_refs
 from cockpitlib.migrate import discover, draft, rollback, secrets_scan
 from cockpitlib.outbox import create, endorse, hold, verify
-from cockpitlib.pack import load
+from cockpitlib.pack import load, policy
 from cockpitlib.patch_apply import actions, leave_open
 from cockpitlib.plan import append, init, sections
 from cockpitlib.publish import execute, forge_for, submit_review
@@ -917,11 +917,11 @@ def test_doctor_names_a_hermes_this_plugin_was_not_checked_against(env, monkeypa
     assert hermes_version_problem() == ""
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.23.0")
     assert hermes_version_problem() == ""
-    monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.24.0")
+    monkeypatch.setenv("COCKPIT_STUB_VERSION", "1.1.0")
     monkeypatch.setenv(
         "COCKPIT_STUB_HOOKS", "no-block"
     )  # a newer Hermes whose hooks no longer answer the recorded shapes
-    assert hermes_version_problem() == "hermes 0.24.0 is not a version this plugin was checked against (0.22, 0.23)"
+    assert hermes_version_problem() == "hermes 1.1.0 is not a version this plugin was checked against (0.22, 0.23, 1.0)"
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "nope")
     assert hermes_version_problem() == "hermes version unreadable"
     from cockpitlib import doctor
@@ -1002,6 +1002,9 @@ def test_a_seat_file_cockpit_cannot_read_is_still_given_the_plugin(env, tmp_path
     assert "    - cockpit" in open(path, encoding="utf-8").read()
     assert _settings_of("a: [unclosed") == "a: [unclosed"
     assert _settings_of("- one\n- two\n") == ["one", "two"]
+    # Hermes's own bookkeeping, whatever it is called next, is not drift; a setting cockpit renders still is
+    assert _settings_of("a: 1\n_config_version: 5\n_default_plugins_installed: [x]\nvault: {}\n") == {"a": 1}
+    assert _settings_of("a: 1\nextra: 2\n") == {"a": 1, "extra": 2}
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
@@ -1364,7 +1367,12 @@ def test_seat_vault_edges(env, monkeypatch, capsys, tmp_path):
     assert not any(item.get("lent") for item, _path in vault.entry_records())
     with pytest.raises(CockpitError, match="no lane holds this card"):
         vault.store_login(
-            "https://app.acme.test", "boss@acme.test", "pw-boss-1", privileged=True, pack=pack
+            "https://app.acme.test",
+            "boss@acme.test",
+            "pw-boss-1",
+            privileged=True,
+            pack=pack,
+            title=policy(pack)["privileged_label"],
         ) and lend.approve("nobody-card", "", pack=pack)
     # The scrub index notices a store that went away, and a lock that hid a change.
     os.remove(os.path.join(profile_dir("tester-1"), "vault", "vault.json.enc"))
