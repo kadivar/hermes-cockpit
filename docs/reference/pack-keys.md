@@ -553,6 +553,7 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `worktree_gc` | map |  |  | The daily pass over stale worktrees; the Settings page overlays it. | `{"days": 14, "enabled": true}` |
 | `worktree_gc.enabled` | bool |  | `false` | The pass runs. | `true` |
 | `worktree_gc.days` | int | 1 to 365 | `14` (also when empty or 0) | How many days a worktree must be untouched before the pass removes it. | `30` |
+| `worktree_gc.merged_prs_count_as_pushed` | bool |  | `false` | A checkout's commits that are on no remote count as pushed when the ticket's pull requests of that repo are all merged or closed, one is merged, and none of those commits is newer than its last head (a rebase or a squash merge leaves the merged commits on no remote). | `true` |
 
 ## repos.yaml
 

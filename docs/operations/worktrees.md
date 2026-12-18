@@ -37,6 +37,12 @@ when every gate passes, and each gate names itself as the reason the folder stay
 
 Branches stay.
 
+A pull request merged by rebase or squash leaves its commits on no remote, so a checkout of a merged pull request stays
+for good. With `worktree_gc.merged_prs_count_as_pushed: true` in the pack, such a checkout's commits count as pushed when
+the ticket's pull requests of that repo (the pull-request watch's records) are all merged or closed, one is merged, its
+last head is in the checkout, and none of those commits is newer than that head. A commit made after it is new work and
+keeps the checkout; so does a checkout with no record of a pull request. Without the key, nothing changes.
+
 The Settings page has the same pass as a switch, **Remove stale worktrees** (`worktree_gc: {enabled, days}`, off by
 default; a pack may set the start state): on, housekeeping runs it once a day and the page shows the last pass. Preview
 and Run now on that page, and the command, run it by hand whatever the switch says.

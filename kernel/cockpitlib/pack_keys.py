@@ -1932,6 +1932,17 @@ _TOP = (
         when=FALSY,
         site="settings._worktree_gc_base",
     ),
+    _k(
+        "worktree_gc.merged_prs_count_as_pushed",
+        "bool",
+        "A checkout's commits that are on no remote count as pushed when the ticket's pull requests of that repo are all "
+        "merged or closed, one is merged, and none of those commits is newer than its last head (a rebase or a squash "
+        "merge leaves the merged commits on no remote).",
+        True,
+        default=False,
+        when=ABSENT,
+        site="cleanup.merged_prs_count",
+    ),
 )
 
 _REPOS = _in(

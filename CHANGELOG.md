@@ -7,6 +7,11 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- **The stale-worktree pass can count a merged pull request's commits as pushed.** With
+  `worktree_gc.merged_prs_count_as_pushed: true`, a checkout whose commits are on no remote only because its pull
+  request was merged by rebase or squash goes like any other stale checkout: the ticket's pull requests of that repo are
+  all merged or closed, one is merged, and no commit of the checkout is newer than its last head. A pack without the key
+  behaves as before. See `docs/operations/worktrees.md`.
 - **A plugin's Inbox row can offer a copy button.** An action with `copy` puts that text on the clipboard, such as a
   command or a prompt for a coding assistant. See `docs/plugins.md`.
 - **A test kickoff that brings the ticket's slot up.** The preflight step `tester_slot_up` (`kickoff.preflight.test:
