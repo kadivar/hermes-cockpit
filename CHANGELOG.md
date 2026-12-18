@@ -143,6 +143,10 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Changed
 
+- **A watcher row's Run now lets a long job finish.** Run now killed its job after a minute, so a job that runs longer
+  (the weekly export) never wrote its record and its red row could not be cleared from the button. A job that ends within
+  20 seconds answers with its output as before; a longer one goes on in the background until it ends, a second Run now
+  meanwhile says it is already running, and the answer says the row updates when it ends.
 - **Hermes 1.0 is a checked version.** `cockpit doctor` no longer refuses Hermes 1.0 as another major version. The recorded
   config, tool and board shapes were re-read from Hermes 1.0.2 and its hook probe passes; what changed (new tools, three
   new tool inputs, a few config keys) is in the commit. Behaviour of the board functions was not run again.
