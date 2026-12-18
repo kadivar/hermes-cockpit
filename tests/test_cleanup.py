@@ -210,8 +210,8 @@ def test_the_setting_is_saved_checked_and_overlaid(env, tmp_path):
     for bad, message in (
         (" {enabled: 1}", "true or false"),
         (" {days: 0}", "1 to 365"),
-        (" {days: 2, extra: 1}", "enabled and days only"),
-        (" 5", "enabled and days only"),
+        (" {days: 2, extra: 1}", "enabled, days and merged_prs_count_as_pushed only"),
+        (" 5", "enabled, days and merged_prs_count_as_pushed only"),
     ):
         with pytest.raises(PackError, match=message):
             load(_copy_pack(tmp_path, "\nworktree_gc:" + bad + "\n"))

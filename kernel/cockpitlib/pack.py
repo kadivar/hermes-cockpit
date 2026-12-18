@@ -2670,15 +2670,17 @@ def check_known_providers(data, home: str) -> None:
 
 
 def _worktree_gc(data) -> None:
-    """worktree_gc: {enabled: true|false, days: 1..365} — the daily pass over stale worktrees (cockpitlib.cleanup);
-    the Settings page overlays it, so the pack only sets the start state."""
+    """worktree_gc: {enabled: true|false, days: 1..365, merged_prs_count_as_pushed: true|false} — the daily pass over
+    stale worktrees (cockpitlib.cleanup); the Settings page overlays enabled and days, so the pack only sets their start
+    state."""
     given = data.get("worktree_gc")
     if given is None:
         return
-    if not isinstance(given, dict) or set(given) - {"enabled", "days"}:
-        raise PackError("worktree_gc holds enabled and days only")
-    if "enabled" in given and not isinstance(given["enabled"], bool):
-        raise PackError("worktree_gc.enabled is true or false")
+    if not isinstance(given, dict) or set(given) - {"enabled", "days", "merged_prs_count_as_pushed"}:
+        raise PackError("worktree_gc holds enabled, days and merged_prs_count_as_pushed only")
+    for flag in ("enabled", "merged_prs_count_as_pushed"):
+        if flag in given and not isinstance(given[flag], bool):
+            raise PackError(f"worktree_gc.{flag} is true or false")
     days = given.get("days")
     if days is not None and (not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 365):
         raise PackError("worktree_gc.days is a whole number of days from 1 to 365")

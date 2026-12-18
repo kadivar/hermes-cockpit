@@ -1890,6 +1890,10 @@
         "enabled": {
           "description": "The pass runs.",
           "type": "boolean"
+        },
+        "merged_prs_count_as_pushed": {
+          "description": "A checkout's commits that are on no remote count as pushed when the ticket's pull requests of that repo are all merged or closed, one is merged, and none of those commits is newer than its last head (a rebase or a squash merge leaves the merged commits on no remote).",
+          "type": "boolean"
         }
       }
     }

@@ -31,6 +31,7 @@
   "tracker.local",
   "tracker.reads",
   "tracker.repo",
-  "tracker.status_labels"
+  "tracker.status_labels",
+  "worktree_gc.merged_prs_count_as_pushed"
  ]
 }

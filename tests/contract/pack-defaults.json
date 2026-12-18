@@ -57,6 +57,10 @@
    "key": "seats.slots"
   },
   {
+   "file": "cleanup.py",
+   "key": "worktree_gc.merged_prs_count_as_pushed"
+  },
+  {
    "file": "decompose.py",
    "key": "seats.slots"
   },

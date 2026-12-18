@@ -60,7 +60,7 @@
   "unknown-key": "unknown key shiny_new_thing",
   "watchers": "watchers takes limits, base and ci",
   "working-days": "working_days",
-  "worktree-gc": "worktree_gc holds enabled and days only"
+  "worktree-gc": "worktree_gc holds enabled, days and merged_prs_count_as_pushed only"
  },
  "bravo": {
   "advisor": "advisor takes checkpoints, command, in_tool, max_calls, prompt, report_line (and report_on)",
@@ -123,6 +123,6 @@
   "unknown-key": "unknown key shiny_new_thing",
   "watchers": "watchers takes limits, base and ci",
   "working-days": "working_days",
-  "worktree-gc": "worktree_gc holds enabled and days only"
+  "worktree-gc": "worktree_gc holds enabled, days and merged_prs_count_as_pushed only"
  }
 }

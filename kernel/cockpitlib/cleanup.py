@@ -4,7 +4,12 @@
 removes them; the Settings page turns a daily pass on (worktree_gc, off by default). A folder goes only when every gate
 passes, and each gate names itself as the reason to keep: nothing under it was touched for the period (node_modules,
 vendor and .git aside), no commit that recent, no slot holds the ticket, no open card names it, no process runs inside
-it, every checkout is clean and its commits are on a remote. Branches stay, as the rest of the kernel keeps them."""
+it, every checkout is clean and its commits are on a remote. Branches stay, as the rest of the kernel keeps them.
+
+A rebase or a squash merge leaves a merged pull request's commits on no remote. With worktree_gc.merged_prs_count_as_pushed
+a checkout's commits count as pushed when the ticket's pull requests of that repo are all merged or closed, one is merged,
+and none of those commits is newer than that pull request's last head: a commit made after it is new work and keeps the
+checkout."""
 
 import json
 import os
@@ -13,7 +18,7 @@ import time
 
 from .errors import CockpitError
 from .kanban import OPEN, board_cards
-from .paths import watch_dir, worktree_of, wt
+from .paths import qa_of, watch_dir, worktree_of, wt
 from .store import dump_json
 from .worktree import list_worktrees, repo_source
 
@@ -106,6 +111,57 @@ def _cwds() -> list:
     return [line[1:] for line in done.stdout.splitlines() if line.startswith("n")]
 
 
+def _pull_requests(ticket: str, repo: str) -> list:
+    """The ticket's pull-request records of one repo, as the pull-request watch keeps them."""
+    try:
+        folder = qa_of(ticket, "pr")
+    except CockpitError:
+        return []
+    rows = []
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        try:
+            row = json.load(open(os.path.join(folder, name), encoding="utf-8")) if name.endswith(".json") else {}
+        except (OSError, ValueError):
+            continue
+        if isinstance(row, dict) and row.get("repo") == repo and row.get("number"):
+            rows.append(row)
+    return rows
+
+
+def _merged_head_time(path: str, rows: list) -> int:
+    """The commit time of the newest merged pull request's last head, when every one is merged or closed; else 0."""
+    if not rows or any(not row.get("merged") and row.get("state") != "closed" for row in rows):
+        return 0
+    newest = 0
+    for row in rows:
+        if row.get("merged") and row.get("head_sha"):
+            code, stamp = _git(path, "show", "-s", "--format=%ct", str(row["head_sha"]))
+            if code == 0 and stamp.isdigit():
+                newest = max(newest, int(stamp))
+    return newest
+
+
+def _merged_covers(ticket: str, path: str) -> bool:
+    """Every commit of the checkout that is on no remote is no newer than its merged pull request's last head."""
+    head = _merged_head_time(path, _pull_requests(ticket, os.path.basename(path)))
+    if not head:
+        return False
+    code, stamps = _git(path, "log", "--format=%ct", "HEAD", "--not", "--remotes")
+    return code == 0 and all(int(stamp) <= head for stamp in stamps.split())
+
+
+def _unpushed(ticket: str, path: str, merged_prs: bool) -> bool:
+    code, ahead = _git(path, "rev-list", "--count", "HEAD", "--not", "--remotes")
+    if code != 0:
+        return True
+    return ahead != "0" and not (merged_prs and _merged_covers(ticket, path))
+
+
+def merged_prs_count(pack) -> bool:
+    """worktree_gc.merged_prs_count_as_pushed, off when absent."""
+    return bool((pack.get("worktree_gc") or {}).get("merged_prs_count_as_pushed", False))
+
+
 def keep_reason(pack, ticket: str, days: int, held: set, carded: dict, cwds: list, now: float) -> str:
     folder = worktree_of(ticket)
     cutoff = now - days * 86400
@@ -136,8 +192,7 @@ def keep_reason(pack, ticket: str, days: int, held: set, carded: dict, cwds: lis
         code, changed = _git(path, "status", "--porcelain")
         if code != 0 or changed:
             return f"{repo} has uncommitted changes"
-        code, ahead = _git(path, "rev-list", "--count", "HEAD", "--not", "--remotes")
-        if code != 0 or ahead != "0":
+        if _unpushed(ticket, path, merged_prs_count(pack)):
             return f"{repo} has commits not on a remote"
     return ""
 
