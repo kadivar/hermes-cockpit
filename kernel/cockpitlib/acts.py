@@ -2846,7 +2846,20 @@ def sweep_state() -> dict:
     return {"running": running, "requested": requested, "since": since}
 
 
+RUN_WAIT = 20  # seconds a Run now waits for its script: under the half minute a page waits for an answer
+
+
+def _reap(process) -> None:
+    import threading
+
+    threading.Thread(target=process.wait, daemon=True).start()
+
+
 def run_watcher(name) -> dict:
+    """A watcher row's Run now. A script that ends within RUN_WAIT answers with its output; a longer one (the weekly
+    export runs for many minutes) goes on in the background until it ends, holding the lock, and writes its own record."""
+    import tempfile
+
     known = watchers()
     script = known.get(name or "")
     if not script:
@@ -2859,15 +2872,36 @@ def run_watcher(name) -> dict:
     import fcntl
 
     os.makedirs(watch_dir(), exist_ok=True)
-    # One run of a script at a time from here: a second Run now while the first is going would run it twice.
-    with open(os.path.join(watch_dir(), f".run-{script}.lock"), "w", encoding="utf-8") as lock:
+    # One run of a script at a time from here: a second Run now while the first is going would run it twice. The script
+    # inherits the lock's descriptor, so the lock is held until the script ends, also when the answer went before.
+    with (
+        open(os.path.join(watch_dir(), f".run-{script}.lock"), "w", encoding="utf-8") as lock,
+        tempfile.TemporaryFile() as out,
+        tempfile.TemporaryFile() as err,
+    ):
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return {"ok": True, "out": f"{name} is already running", "name": name, "script": script, "already": True}
-        result = subprocess.run(["sh", path], capture_output=True, text=True, env=env, timeout=60, check=False)
-    out = (result.stdout or result.stderr or "").strip()
-    return {"ok": result.returncode == 0, "out": out, "name": name, "script": script}
+        process = subprocess.Popen(
+            ["sh", path],
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=err,
+            env=env,
+            pass_fds=(lock.fileno(),),
+            start_new_session=True,
+        )
+        try:
+            code = process.wait(timeout=RUN_WAIT)
+        except subprocess.TimeoutExpired:
+            _reap(process)
+            said = f"{name} runs in the background; its row updates when it ends"
+            return {"ok": True, "out": said, "summary": said, "name": name, "script": script, "running": True}
+        out.seek(0)
+        err.seek(0)
+        text = (out.read() or err.read()).decode("utf-8", "replace").strip()
+    return {"ok": code == 0, "out": text, "name": name, "script": script}
 
 
 def resolve_slot(pack, slot):
