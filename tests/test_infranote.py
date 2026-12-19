@@ -77,6 +77,29 @@ def test_the_human_applies_the_patch_as_their_commit_and_its_push_is_filed(note)
     )
 
 
+def test_what_waited_for_the_note_waits_for_the_push_that_carries_it(note, monkeypatch):
+    from cockpitlib import intents
+
+    waiting = {"id": "BATCH-1/011-pr-comment", "status": "pending", "payload": {"waits_for": "BATCH-1/009-infra-note"}}
+    elsewhere = {"id": "BATCH-1/012-pr-comment", "status": "pending", "payload": {"waits_for": "BATCH-1/003-pr-edit"}}
+    closed = {"id": "BATCH-1/013-pr-comment", "status": "published", "payload": {"waits_for": "BATCH-1/009-infra-note"}}
+    push = {"id": "BATCH-1/010-push-branch", "status": "pending", "payload": {"waits_for": "BATCH-1/009-infra-note"}}
+    saved = []
+    monkeypatch.setattr(intents, "all_intents", lambda _ticket=None: [waiting, elsewhere, closed, push])
+    monkeypatch.setattr(infra_note, "save", lambda row: saved.append(row["id"]))
+
+    infra_note.apply({}, "BATCH-1/009-infra-note")
+
+    assert waiting["payload"]["waits_for"] == "BATCH-1/010-push-branch"
+    assert waiting["history"][-1]["event"].startswith(
+        "waits for BATCH-1/010-push-branch: the note BATCH-1/009-infra-note"
+    )
+    assert elsewhere["payload"]["waits_for"] == "BATCH-1/003-pr-edit", "what waits for something else is left alone"
+    assert closed["payload"]["waits_for"] == "BATCH-1/009-infra-note", "an intent that is no longer open is left alone"
+    assert push["payload"]["waits_for"] == "BATCH-1/009-infra-note", "the push itself is never re-pointed at itself"
+    assert saved.count("BATCH-1/011-pr-comment") == 1 and "BATCH-1/012-pr-comment" not in saved
+
+
 def test_a_lane_never_applies_it_and_a_note_without_a_patch_is_not_applied(note, monkeypatch):
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     with pytest.raises(CockpitError, match="stay with the human"):
