@@ -242,6 +242,10 @@ means is refused or announced by its pre-flight (`docs/operations/update.md`).
   and the outbox keeps a dropped intent for ever, so dropping an intent for an unreachable PR did not turn the watch
   green. A PR that a dropped intent alone names is no longer read.
 
+- **The Outbox and Inbox list answers in time on a large board.** The list read the whole board again for every row
+  whose commit had CI cards, so on a board of a few thousand cards it took longer than the Desktop waits; the Desktop
+  asked again and the abandoned reads kept the gateway busy. The board is now read once per list.
+
 - **`cockpit doctor` no longer calls a seat drifted for a setting Hermes keeps itself.** Any top-level key of a seat's
   `config.yaml` that starts with an underscore (`_config_version`, `_default_plugins_installed`) is Hermes's own
   bookkeeping: it is neither compared nor wiped by `cockpit setup --rerender`. A seat that differs in a setting cockpit

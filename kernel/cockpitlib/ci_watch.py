@@ -443,8 +443,9 @@ def watch(pack, now=None) -> dict:
     return done
 
 
-def state_for(ticket: str, repo: str, sha: str, pack=None) -> dict:
-    """What the Inbox shows for a commit: the record, whether a card is analysing it, and whether it was handled."""
+def state_for(ticket: str, repo: str, sha: str, pack=None, board: dict | None = None) -> dict:
+    """What the Inbox shows for a commit: the record, whether a card is analysing it, and whether it was handled.
+    `board` is each card's status by id, when the caller has read the board already; without it the board is read."""
     if not (ticket and repo and sha):
         return {}
     path = record_path(ticket, repo, sha)
@@ -460,7 +461,9 @@ def state_for(ticket: str, repo: str, sha: str, pack=None) -> dict:
     if pack is not None and record.get("cards"):
         from .kanban import board_cards
 
-        known = {card["id"]: card["status"] for card in board_cards(pack["board"], pack)}
+        known = (
+            board if board is not None else {card["id"]: card["status"] for card in board_cards(pack["board"], pack)}
+        )
         statuses = {card: known.get(card, "") for card in record["cards"].values()}
     finished = ("done", "archived")
     # no card ("" : a halted ticket, nothing could be made) is not handled: its row stays for the human
