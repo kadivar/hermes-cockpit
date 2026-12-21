@@ -45,27 +45,37 @@ def question_kinds(pack) -> dict:
     }
 
 
-def _done_cards(pack, kinds) -> list:
-    """The done cards cockpit made for a question mode, newest first, with when they ran and what they ended with."""
-    from .kanban import _index, block_reason, completion_summary, db_path, ticket_of
+def _done_rows(pack, kinds, skip) -> tuple:
+    """The board's done rows of the question cards no row hides yet, with the index entries and the table's columns."""
+    from .kanban import _index, board_rows, db_path
 
     path = db_path(pack["board"])
     if not os.path.isfile(path) or not kinds:
-        return []
+        return path, {}, set(), []
     entries = _index().get(pack["board"]) or {}
-    wanted = {card for card, entry in entries.items() if isinstance(entry, dict) and entry.get("kind") in kinds}
-    if not wanted:
+    wanted = {
+        card
+        for card, entry in entries.items()
+        if isinstance(entry, dict) and entry.get("kind") in kinds and card not in skip
+    }
+    columns, rows = board_rows(path) if wanted else (set(), [])  # the board as the other views read it
+    if not {"id", "title", "status"} <= columns:
+        return path, entries, columns, []
+    return path, entries, columns, [row for row in rows if row["status"] == "done" and row["id"] in wanted]
+
+
+def _done_cards(pack, kinds, skip=frozenset()) -> list:
+    """The done cards cockpit made for a question mode, newest first, with when they ran and what they ended with.
+    A card in `skip` (used or dismissed: no row shows it) is left out before its summary is read."""
+    from .kanban import block_reason, completion_summary, ticket_of
+
+    path, entries, columns, done = _done_rows(pack, kinds, skip)
+    if not done:
         return []
     connection = read_db(path)
-    connection.row_factory = sqlite3.Row
     found = []
     try:
-        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
-        if not {"id", "title", "status"} <= columns:
-            return []
-        for row in connection.execute("select * from tasks where status = 'done'").fetchall():
-            if row["id"] not in wanted:
-                continue
+        for row in done:
             entry = entries[row["id"]]
             title = row["title"] or ""
             found.append(
@@ -236,8 +246,17 @@ def rows(pack, include_used: bool = False) -> list:
 
     kinds = question_kinds(pack)
     state = _state()
+    shown_none = (
+        frozenset()
+        if include_used
+        else frozenset(
+            card
+            for card, mark in state.items()
+            if isinstance(mark, dict) and (mark.get("dismissed") or mark.get("used_by"))
+        )
+    )
     found = []
-    for card in _done_cards(pack, set(kinds)):
+    for card in _done_cards(pack, set(kinds), shown_none):
         mark = state.get(card["card"]) if isinstance(state.get(card["card"]), dict) else {}
         if not include_used and (mark.get("dismissed") or mark.get("used_by")):
             continue

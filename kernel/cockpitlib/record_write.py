@@ -93,11 +93,33 @@ class Checks:
         _dump(_checks_path(self.kind), self.data)
 
 
+_SEEN: dict = {}  # a checks file's path -> its stat and what it held then, for with_checked
+
+
+def _seen(kind: str) -> dict:
+    """The checks file as with_checked reads it, parsed again only when it was written again: a page shows hundreds of
+    records and each looked in the whole file. A write replaces the file whole, so a new write is a new file. Read
+    only: a pass that marks reads (Checks) parses its own copy."""
+    path = _checks_path(kind)
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return {}
+    shape = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    kept = _SEEN.get(path)
+    if kept is None or kept[0] != shape:
+        kept = _SEEN[path] = (
+            shape,
+            _load(kind),
+        )  # replaced after the stat: the next call sees a new shape, reads again
+    return kept[1]
+
+
 def with_checked(kind: str, path: str, record: dict) -> dict:
     """The record as the page shows it: `last_check` is its newest read, from the checks file when that is newer."""
     if not record:
         return record
-    seen = _load(kind).get(_key(path))
+    seen = _seen(kind).get(_key(path))
     at = seen.get("at") if isinstance(seen, dict) else ""
     if at and stamp(at) > stamp(record.get("last_check")):
         return {**record, "last_check": at}
