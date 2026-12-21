@@ -132,10 +132,6 @@
    "complexity": 32,
    "lines": 54
   },
-  "kernel/cockpitlib/answers.py::_done_cards": {
-   "complexity": 16,
-   "lines": 46
-  },
   "kernel/cockpitlib/answers.py::references": {
    "complexity": 17,
    "lines": 50

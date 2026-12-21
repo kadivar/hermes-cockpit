@@ -3,6 +3,7 @@
 """Markdown and tracker documents (ADF) to safe HTML for the page. Text is escaped first; only the markup made here
 reaches the page, and a link keeps only an http(s) or mailto target."""
 
+import functools
 import html
 import re
 
@@ -64,7 +65,12 @@ def _inline(text: str) -> str:
 def forge_markdown(text: str) -> str:
     """A forge comment as rendered markdown: hidden HTML comments dropped, a <details>/<summary> fold read as its summary in bold,
     <br> as a line break, other tags left out (their text kept). The rest goes through markdown(), which escapes everything."""
-    body = re.sub(r"<!--.*?-->", "", str(text or ""), flags=re.S)
+    return _forge_rendered(str(text or ""))
+
+
+@functools.lru_cache(maxsize=4096)  # the same comments are rendered for every list a page asks for: text in, text out
+def _forge_rendered(text: str) -> str:
+    body = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     body = re.sub(
         r"<summary>\s*(.*?)\s*</summary>",
         lambda found: "\n**" + re.sub(r"<[^>]+>", "", found.group(1)).strip() + "**\n",

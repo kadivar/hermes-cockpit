@@ -242,6 +242,12 @@ means is refused or announced by its pre-flight (`docs/operations/update.md`).
   and the outbox keeps a dropped intent for ever, so dropping an intent for an unreachable PR did not turn the watch
   green. A PR that a dropped intent alone names is no longer read.
 
+- **The Desktop's pages answer in time when it opens on a large board.** The Inbox, the Outbox and the Board each read
+  the whole board, rendered every PR comment again and parsed the CI checks file once per record, and the Desktop
+  asks them together: on a board of a few thousand cards none answered within its 30 seconds, so the Inbox stayed
+  empty. The board is now read again only when it changed, a rendered comment and the checks file are kept until
+  they change, and the Inbox reads the summary of an answer only when it shows that answer.
+
 - **The Outbox and Inbox list answers in time on a large board.** The list read the whole board again for every row
   whose commit had CI cards, so on a board of a few thousand cards it took longer than the Desktop waits; the Desktop
   asked again and the abandoned reads kept the gateway busy. The board is now read once per list.
