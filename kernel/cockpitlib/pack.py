@@ -1529,7 +1529,7 @@ def _ide(data) -> None:
 
 def _desktop(data) -> None:
     """desktop.overrides: names from DESKTOP_OVERRIDES, the Desktop fixes this machine needs. desktop.mermaid_url: the ES module
-    the diagram frame loads mermaid from (none: a diagram shows its source). desktop.live_jobs: how many of the newest jobs Live's
+    the diagram frame loads mermaid from (none: the Desktop's own renderer draws it). desktop.live_jobs: how many of the newest jobs Live's
     "all" stream merges (none: every ticket)."""
     raw = data.get("desktop") or {}
     if not isinstance(raw, dict) or [key for key in raw if key not in DESKTOP_KEYS]:

@@ -3,6 +3,7 @@
 
 // shared SDK surface: the plugin context (CTX), host/haptic re-exports, the h() helper, REST helpers, and the page's small widgets + CSS.
 import { host, haptic, useQuery, useQueryClient, ROUTES_AREA, SIDEBAR_NAV_AREA, SandboxedFrame } from '@hermes/plugin-sdk'
+import * as HostSDK from '@hermes/plugin-sdk'
 import { useState, useEffect } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 import { pressable } from './a11y.js'
@@ -210,7 +211,9 @@ function Section({ title, open: initial = false, color, extra, children }) {
 
 function setCTX(ctx) { CTX = ctx }
 
-export { host, haptic, useQuery, useQueryClient, ROUTES_AREA, SIDEBAR_NAV_AREA, SandboxedFrame, jsx }
+// a namespace read, not a named import: a host without the export still loads the page
+const hostMarkdown = () => HostSDK.MessageTextContent
+export { hostMarkdown, host, haptic, useQuery, useQueryClient, ROUTES_AREA, SIDEBAR_NAV_AREA, SandboxedFrame, jsx }
 export { CTX, setCTX, KEY, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, selectBox, seg, CSS, ago, toMs, fmtDur, post, openIde, openFile, openWeb, isWeb, prButtons, prList, useList, thead, trow, closeBtn, Pane, SplitList, detailHead, tabs, BriefGrid, Section }
 
 // who checks and who endorsed: the lane, never a model name (the record keeps the model for the history)

@@ -516,7 +516,7 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 |---|---|---|---|---|---|
 | `desktop` | map |  |  | What the Desktop pages do on this machine. | `{"overrides": []}` |
 | `desktop.overrides` | list |  | `[]` (also when empty or 0) | The Desktop fixes this machine needs, by name. | `["opaque-window"]` |
-| `desktop.mermaid_url` | url |  |  | The https URL the diagram frame loads the mermaid module from; without it a diagram shows its source. | `https://cdn.example.test/mermaid.esm.min.mjs` |
+| `desktop.mermaid_url` | url |  |  | The https URL the diagram frame loads the mermaid module from; without it the Desktop's own renderer draws the diagram. | `https://cdn.example.test/mermaid.esm.min.mjs` |
 | `desktop.live_jobs` | int | 1 to … |  | How many of the newest jobs Live's "all" stream merges. | `20` |
 | `desktop.done_recent_hours` | int | 1 to 720 | `24` (also when empty or 0) | How long the Board's Done keeps a ticket in view, in hours. | `48` |
 | `desktop.hints` | map |  |  | Help texts of the pages that name a team's way of working, each replaceable by the pack's own words. | `{"review": "The reviewer reviews each pull request and writes one review intent for you to publish."}` |

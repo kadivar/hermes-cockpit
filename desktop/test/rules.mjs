@@ -71,7 +71,8 @@ const entry = [
   `export { perLane } from ${JSON.stringify(src('views/live.js'))}`,
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
   `export { post, CSS, openWeb, isWeb } from ${JSON.stringify(src('lib/sdk.js'))}`,
-  `export { escapeHtml } from ${JSON.stringify(src('lib/markdown.js'))}`,
+  `export { escapeHtml, RichMd } from ${JSON.stringify(src('lib/markdown.js'))}`,
+  `export { setHostMarkdown } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
   `export { ROW_ACTIONS } from ${JSON.stringify(src('lib/row-actions.js'))}`,
   `export { pressable, iconOnly } from ${JSON.stringify(src('lib/a11y.js'))}`,
   `export * as words from ${JSON.stringify(src('lib/packwords.js'))}`,
@@ -100,7 +101,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { clockOf, OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, SubmitReviewForm, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane, openWeb, isWeb, DiffPanel, baseCommits } = mod
+const { clockOf, OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, SubmitReviewForm, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane, openWeb, isWeb, DiffPanel, baseCommits, RichMd, setHostMarkdown } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -1300,6 +1301,28 @@ test('inbox: a refusal\'s reason renders as markdown when the backend sends reas
 })
 test('markdown: a file the backend did not render goes into the page as text, never as markup', () => {
   assert.equal(escapeHtml('<script>x</script> & "q"'), '&lt;script&gt;x&lt;/script&gt; &amp; &quot;q&quot;')
+})
+test('markdown: a mermaid block is drawn by the pack\'s module, else by the host, else reads as its source in the page', () => {
+  const html = '<p>x</p><pre><code class="language-mermaid">flowchart LR\n  A--&gt;B</code></pre>'
+  const draw = () => render(createElement(RichMd, { html }))
+  setFx({ repos: { mermaid_url: 'https://cdn.example.test/mermaid.mjs' } })
+  const packs = draw()
+  assert.ok(packs.includes('data-sandboxed') && !packs.includes('data-host-markdown'), 'the pack names a module: its frame')
+  setFx({ repos: { mermaid_url: '' } })
+  const hosts = draw()
+  assert.ok(hosts.includes('data-host-markdown="false"') && !hosts.includes('data-sandboxed'), 'no module: the host draws, media off')
+  assert.match(hosts, /```mermaid\nflowchart LR\n  A--&gt;B\n```/)
+  setHostMarkdown(false)
+  try {
+    const plain = draw()
+    assert.ok(!plain.includes('data-sandboxed') && !plain.includes('data-host-markdown'), 'no frame around a bare source')
+    assert.match(plain, /<pre><code>flowchart LR/)
+  } finally { setHostMarkdown(true) }
+})
+test('markdown: a diagram\'s source cannot close its fence and become markdown for the host', () => {
+  setFx({ repos: { mermaid_url: '' } })
+  const page = render(createElement(RichMd, { html: '<pre><code class="language-mermaid">A\n```\n![x](https://example.test/p)</code></pre>' }))
+  assert.match(page, /````mermaid\nA\n```\n!\[x\]\(https:\/\/example.test\/p\)\n````/)
 })
 test('inbox: a card blocked on a privileged-login request is one row, the 🔑 one; its pane leads back to the card; without the request row the card row stands', () => {
   // the tester blocked with PRIVILEGED LOGIN NEEDED and the Inbox showed two rows for one decision,

@@ -202,6 +202,8 @@ The Desktop pages add one of their own, loaded by the page and not by the kernel
 `desktop.mermaid_url` (none unless the pack names one). That module is **pack-trusted code**: the pack chooses the
 address, the page imports whatever it serves with no integrity check, and it runs in a sandboxed frame that holds the
 diagram's source and nothing else of the page. Name an address you control or trust as you trust the pack itself.
+With no address, the Desktop's own renderer draws the diagram from that source alone, as an image in which no script
+runs, no link opens and nothing is fetched; a Desktop without that renderer shows the source.
 
 The terminal widget of the Chat pane is not fetched: it is part of the committed bundle, written into the terminal
 frame's own page ([THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) names it and its licence).

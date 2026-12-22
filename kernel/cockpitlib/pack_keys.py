@@ -1774,7 +1774,7 @@ _TOP = (
     _k(
         "desktop.mermaid_url",
         "url",
-        "The https URL the diagram frame loads the mermaid module from; without it a diagram shows its source.",
+        "The https URL the diagram frame loads the mermaid module from; without it the Desktop's own renderer draws the diagram.",
         "https://cdn.example.test/mermaid.esm.min.mjs",
     ),
     _k("desktop.live_jobs", "int", 'How many of the newest jobs Live\'s "all" stream merges.', 20, min=1),

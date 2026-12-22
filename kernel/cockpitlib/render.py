@@ -87,6 +87,13 @@ def _forge_rendered(text: str) -> str:
     return markdown(re.sub(r"\n{3,}", "\n\n", body).strip())
 
 
+def _code_block(language: str, code: str) -> str:
+    """A code block; its language is what the page reads to draw a mermaid block as a diagram."""
+    language = re.sub(r"[^A-Za-z0-9_+-]", "", language)
+    opening = f'<pre><code class="language-{language}">' if language else "<pre><code>"
+    return opening + html.escape(code) + "</code></pre>"
+
+
 def markdown(text: str) -> str:
     """Headings, paragraphs, bullet and numbered lists, fenced code, quotes, simple tables and rules."""
     lines = str(text or "")[:LIMIT].splitlines()
@@ -107,19 +114,13 @@ def markdown(text: str) -> str:
         stripped = line.strip()
         if stripped.startswith("```"):
             flush()
-            language = re.sub(
-                r"[^A-Za-z0-9_+-]", "", stripped[3:].strip().split(" ")[0]
-            )  # the page draws a mermaid block as a diagram
+            language = stripped[3:].strip().split(" ")[0]
             code = []
             index += 1
             while index < len(lines) and not lines[index].strip().startswith("```"):
                 code.append(lines[index])
                 index += 1
-            out.append(
-                (f'<pre><code class="language-{language}">' if language else "<pre><code>")
-                + html.escape("\n".join(code))
-                + "</code></pre>"
-            )
+            out.append(_code_block(language, "\n".join(code)))
             index += 1
             continue
         heading = re.match(r"^(#{1,6})\s+(.*)$", stripped)
@@ -199,6 +200,11 @@ ADF_BLOCKS = {
 }
 
 
+def _adf_code(node: dict) -> str:
+    text = "".join(str(child.get("text") or "") for child in node.get("content") or [] if isinstance(child, dict))
+    return _code_block(str((node.get("attrs") or {}).get("language") or ""), text)
+
+
 def adf(node) -> str:
     """A tracker document (Atlassian Document Format) as HTML. An unknown node keeps its children."""
     if isinstance(node, list):
@@ -217,15 +223,7 @@ def adf(node) -> str:
         level = min(max(int((node.get("attrs") or {}).get("level") or 1), 1), 6)
         return f"<h{level}>{inner}</h{level}>"
     if kind == "codeBlock":
-        return (
-            "<pre><code>"
-            + "".join(
-                html.escape(str(child.get("text") or ""))
-                for child in node.get("content") or []
-                if isinstance(child, dict)
-            )
-            + "</code></pre>"
-        )
+        return _adf_code(node)
     if kind in ("mention", "emoji"):
         return html.escape(str((node.get("attrs") or {}).get("text") or ""), quote=False)
     if kind in ("inlineCard", "blockCard"):
