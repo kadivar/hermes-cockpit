@@ -10,6 +10,11 @@ a browser plugin that keeps them. Under `lanes.browser_session` a lane's `browse
 `session: "<lane>-<ticket>"`. Sign-in is `new_tab` to the login page, the email typed with `fill_input`,
 `browser_vault fill` with the handle, then the signed-in identity confirmed in the page.
 
+Hermes asks a person before a `browser_exec` script. A tester's card runs with nobody there, so setup writes
+`approvals.single_query_mode: approve` into the tester seats, and cockpit keeps refusing there what else that setting
+would allow ([security.md](../security.md)). On any other seat an unattended `browser_exec` is refused by a Hermes that
+asks. An installation from before this needs `cockpit setup --rerender` once.
+
 ## The external browser
 
 The external browser (a browser on its DevTools port: the human's own, `human_browser_port`, or the agents' own, driven

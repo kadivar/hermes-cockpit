@@ -243,6 +243,13 @@ means is refused or announced by its pre-flight (`docs/operations/update.md`).
 
 ### Fixed
 
+- **A tester's unattended run can use the browser again.** Newer versions of Hermes ask for approval before every
+  `browser_exec`, and the seats' `approvals.single_query_mode: deny` refused it, so no browser test ran. Tester seats
+  now carry `approve`; every other seat stays on `deny`. What else `approve` would allow a tester stays refused by
+  cockpit, judged by Hermes's own rules: flagged terminal commands, writes to a remote repository, `execute_code` and
+  desktop actions. A multi-file patch is now held to a tester's write roots too. Run `cockpit setup --rerender` once
+  after the update; until then doctor reports seat drift for the testers. One case is not covered: see
+  `docs/security.md`.
 - **An intent that names a PR in a repo the pack does not have is refused when it is written.** A `pr-comment`,
   `pr-edit`, `pr-review-submit` or `pr-patch-apply` for a repo that is neither one of the pack's nor already recorded
   for that ticket (a short label instead of the repo's name, a typo) was accepted, failed at every publish with "not

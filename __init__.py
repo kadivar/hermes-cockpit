@@ -33,6 +33,11 @@ def register(ctx):
         reason = check_tool(tool_name or "", args, payload=_kwargs)  # the keywords may name the running card
         if reason:
             return {"action": "block", "message": explained(reason)}
+        from cockpitlib.approval_gate import refusal
+
+        reason = refusal(tool_name or "", args)
+        if reason:
+            return {"action": "block", "message": reason}
         return None
 
     def _scrubbed(text):
@@ -62,3 +67,6 @@ def register(ctx):
     ctx.register_hook("transform_tool_result", on_result)
     ctx.register_hook("transform_terminal_output", on_terminal)
     ctx.register_hook("pre_tool_call", on_tool)
+    from cockpitlib.approval_gate import mark
+
+    mark()
