@@ -5,6 +5,11 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ## [Unreleased]
 
+### Fixed
+
+- **The link to another plugin's page stays in the tab row.** On a Desktop that pads plugin pages, the link dropped
+  below the tabs. It is now in the row and as tall as the tabs.
+
 ### Added
 
 - **The stale-worktree pass can count a merged pull request's commits as pushed.** With

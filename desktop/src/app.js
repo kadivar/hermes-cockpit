@@ -37,8 +37,9 @@ function PluginPages() {
   const q = useQuery({ queryKey: ['cockpit', 'plugin-pages'], queryFn: () => CTX.rest('/plugin-pages'), refetchInterval: POLL_MS * 30, retry: 0 })
   const pages = (q.data && q.data.pages) || []
   if (!pages.length) return null
-  return h('span', { className: 'flex items-center gap-1' },
-    ...pages.map((page) => h('span', { key: page.plugin, 'data-plugin-page': page.plugin },
+  // stretched, so each link is as tall as the tab group; never data-plugin-page, which the host pads as a whole page
+  return h('span', { className: 'flex items-stretch self-stretch gap-1' },
+    ...pages.map((page) => h('span', { key: page.plugin, className: 'flex', 'data-cockpit-link': page.plugin },
       btn(`${page.label} ↗`, () => host.navigate(page.path), { title: `${page.label} (${page.path})` }))))
 }
 

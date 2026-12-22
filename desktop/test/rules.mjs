@@ -1514,15 +1514,17 @@ test('toolbar: a page beside cockpit is a link at the right of the tabs; alone, 
     'sweep-state': { running: false, requested: false } }
   setFx({ ...base, 'plugin-pages': { pages: [] } })
   const alone = render(createElement(OutboxPage, { initialView: 'board' }))
-  assert.equal(alone.includes('data-plugin-page'), false, 'no plugin, no link')
+  assert.equal(alone.includes('data-cockpit-link'), false, 'no plugin, no link')
   // and the Board stopped explaining itself at the top of the page
   assert.equal(alone.includes('the kanban as the Cockpit reads it'), false, 'the board hint is gone')
 
   setFx({ ...base, 'plugin-pages': { pages: [{ plugin: 'supervisor', label: 'Supervisor', path: '/supervisor' }] } })
   const t = parse(render(createElement(OutboxPage, { initialView: 'board' })))
-  const link = all(t, (n) => n.attrs['data-plugin-page'])[0]
+  const link = all(t, (n) => n.attrs['data-cockpit-link'])[0]
   assert.ok(link, 'the page beside cockpit is offered')
-  assert.equal(link.attrs['data-plugin-page'], 'supervisor')
+  assert.equal(link.attrs['data-cockpit-link'], 'supervisor')
+  // the host marks a whole plugin page with data-plugin-page and pads it: a link wearing it drops below the tabs
+  assert.equal(all(t, (n) => n.attrs['data-plugin-page'] !== undefined).length, 0, 'the link is not styled as a page')
   assert.ok(text(link).includes('Supervisor'), text(link))
 })
 test('kick off: a mode a plugin registered is a tab with its own text; cockpit\'s modes keep theirs', () => {
