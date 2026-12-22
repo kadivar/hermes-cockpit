@@ -176,6 +176,18 @@ def test_a_refused_commit_leaves_the_workspace_as_it_was(at_home):
     assert _git(at_home["repo"], "status", "--porcelain") == "?? record.md"
 
 
+def test_the_commit_takes_the_packs_git_settings(at_home, monkeypatch):
+    # a service cannot reach the person's signing key; the pack says its own commits are unsigned
+    monkeypatch.delenv("GIT_CONFIG_COUNT", raising=False)
+    for name, value in (("commit.gpgsign", "true"), ("gpg.format", "ssh"), ("gpg.ssh.program", "false")):
+        _git(at_home["repo"], "config", name, value)
+    _git(at_home["repo"], "config", "user.signingkey", "key::ssh-ed25519 AAAA")
+    with pytest.raises(CockpitError, match="refused"):
+        infra_note.apply({}, "BATCH-1/009-infra-note")
+    pack = {"agent_credentials": {"git_config": [["commit.gpgsign", "false"]]}}
+    assert infra_note.apply(pack, "BATCH-1/009-infra-note")["files"] == [".ci/run.yml"]
+
+
 def test_a_send_back_that_needs_code_goes_to_a_worker_with_its_own_instruction():
     from cockpitlib import gate
 

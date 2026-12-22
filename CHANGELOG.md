@@ -15,6 +15,9 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 - **Apply patch works on a note for the workspace itself.** It refused with `no worktree`, since the workspace has no
   ticket checkout. The patch is now committed on the workspace: only its files, on the branch already checked out, and
   nothing is pushed.
+- **Apply patch commits with the pack's git settings.** It tried to sign with the person's own key from the service that
+  runs cockpit, and the commit was refused where that key is not available to it. `agent_credentials.git_config` now
+  applies to this commit as it does to cockpit's other ones.
 
 ### Added
 
