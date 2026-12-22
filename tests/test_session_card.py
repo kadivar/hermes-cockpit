@@ -184,6 +184,15 @@ def test_markdown_keeps_a_fences_language_and_wraps_a_table_to_scroll():
     assert "<pre><code>plain</code></pre>" in out
 
 
+def test_a_tracker_documents_code_block_keeps_its_language():
+    from cockpitlib.render import adf
+
+    block = {"type": "codeBlock", "attrs": {"language": "mermaid"}, "content": [{"type": "text", "text": "a-->b"}]}
+    assert adf(block) == '<pre><code class="language-mermaid">a--&gt;b</code></pre>'
+    assert adf(block | {"attrs": {"language": '"><img'}}) == '<pre><code class="language-img">a--&gt;b</code></pre>'
+    assert adf(block | {"attrs": {}}) == "<pre><code>a--&gt;b</code></pre>"
+
+
 def _lane_db(path, rows):
     import sqlite3
 

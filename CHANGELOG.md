@@ -9,6 +9,9 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 - **The link to another plugin's page stays in the tab row.** On a Desktop that pads plugin pages, the link dropped
   below the tabs. It is now in the row and as tall as the tabs.
+- **Diagrams are drawn without a pack setting.** A mermaid block showed as hard-to-read source unless the pack named
+  `desktop.mermaid_url`. The Desktop's own renderer now draws it, a code block in a tracker document keeps its language,
+  and a pack that names a module keeps using it, with its load errors shown.
 
 ### Added
 

@@ -394,7 +394,7 @@
           "minimum": 1
         },
         "mermaid_url": {
-          "description": "The https URL the diagram frame loads the mermaid module from; without it a diagram shows its source.",
+          "description": "The https URL the diagram frame loads the mermaid module from; without it the Desktop's own renderer draws the diagram.",
           "type": "string"
         },
         "overrides": {

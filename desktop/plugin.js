@@ -1,5 +1,6 @@
 // src/lib/sdk.js
 import { host, haptic, useQuery, useQueryClient, ROUTES_AREA, SIDEBAR_NAV_AREA, SandboxedFrame } from "@hermes/plugin-sdk";
+import * as HostSDK from "@hermes/plugin-sdk";
 import { useState, useEffect } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
 
@@ -330,6 +331,7 @@ function Section({ title, open: initial = false, color, extra, children }) {
 function setCTX(ctx) {
   CTX = ctx;
 }
+var hostMarkdown = () => HostSDK.MessageTextContent;
 var gateOf = () => "gatekeeper";
 var endorserOf = (r) => r && r.endorsed && r.endorsed.by || "gatekeeper";
 
@@ -384,22 +386,21 @@ import { useState as useState13, useEffect as useEffect8 } from "react";
 import { useState as useState2, useEffect as useEffect2, useMemo } from "react";
 var useMermaidUrl = () => {
   const q2 = useQuery({ queryKey: ["cockpit", "repos"], queryFn: () => CTX.rest("/repos"), refetchInterval: POLL_MS * 6, retry: 0 });
-  return q2.data && q2.data.mermaid_url || "";
+  return q2.data ? q2.data.mermaid_url || "" : q2.error ? "" : null;
 };
-var mermaidPage = (url, id, source, pad, size, dark) => `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:${pad}px;background:transparent;color:#ddd;font:${size}px -apple-system,system-ui,sans-serif}.mermaid{display:flex;justify-content:center}svg{max-width:100%;height:auto}pre{white-space:pre-wrap}</style></head><body>` + (url ? `<pre class="mermaid">${source.replace(/</g, "&lt;")}</pre>
+var mermaidPage = (url, id, source, pad, size) => `<!doctype html><html><head><meta charset="utf-8"><style>:root{color-scheme:dark}html,body{margin:0;padding:${pad}px;background:transparent;color:#ddd;font:${size}px -apple-system,system-ui,sans-serif}.mermaid{display:flex;justify-content:center}svg{max-width:100%;height:auto}pre{white-space:pre-wrap}</style></head><body><pre class="mermaid">${source.replace(/</g, "&lt;")}</pre>
 <script type="module">
-import mermaid from ${JSON.stringify(url)};
 const post = (m) => parent.postMessage(Object.assign({ cockpitMermaid: ${JSON.stringify(id)} }, m), '*');
-try { mermaid.initialize({ startOnLoad: false, theme: ${dark ? "'dark'" : "'default'"}, securityLevel: 'strict', flowchart: { useMaxWidth: true, htmlLabels: true }, sequence: { useMaxWidth: true } });
+try { const { default: mermaid } = await import(${JSON.stringify(url)}); mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'strict', flowchart: { useMaxWidth: true, htmlLabels: true }, sequence: { useMaxWidth: true } });
   await mermaid.run({ querySelector: '.mermaid' }); post({ height: document.body.scrollHeight });
   new ResizeObserver(() => post({ height: document.body.scrollHeight })).observe(document.body);
 } catch (e) { post({ error: String(e && e.message || e), height: document.body.scrollHeight }) }
-<\/script>` : `<pre>${source.replace(/</g, "&lt;")}</pre>`) + "</body></html>";
+<\/script></body></html>`;
 var unescapeHtml = (t) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 var escapeHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 var MERMAID_RE = /<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g;
 var mermaidSeq = 0;
-function MermaidModal({ source, onClose }) {
+function MermaidModal({ source, url, onClose }) {
   useEffect2(() => {
     window.__cockpitModalOpen = true;
     return () => {
@@ -408,7 +409,6 @@ function MermaidModal({ source, onClose }) {
   }, []);
   const [id] = useState2(() => "mmf" + ++mermaidSeq);
   const [height, setHeight] = useState2(400);
-  const url = useMermaidUrl();
   useEffect2(() => {
     const onMsg = (e) => {
       const d = e.data || {};
@@ -418,7 +418,7 @@ function MermaidModal({ source, onClose }) {
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
   }, [id]);
-  const page = mermaidPage(url, id, source, 12, 14, true);
+  const page = mermaidPage(url, id, source, 12, 14);
   const src = "data:text/html;charset=utf-8," + encodeURIComponent(page);
   return h(
     "div",
@@ -427,15 +427,14 @@ function MermaidModal({ source, onClose }) {
       "div",
       { role: "presentation", onClick: (e) => e.stopPropagation(), className: "rounded-lg border flex flex-col", style: { borderColor: stroke, background: "var(--ui-bg-elevated, #1e1e1e)", width: "96vw", height: "96vh", overflow: "hidden" } },
       h("div", { className: "flex items-center gap-2 px-3 py-1.5 text-xs", style: { borderBottom: `1px solid ${stroke}` } }, h("span", { className: "font-medium" }, "Diagram"), h("span", { style: sub }, "Esc or click outside to close"), h("span", { className: "ml-auto" }, btn("\u2715 close", onClose))),
-      h("div", { style: { flex: 1, overflow: "auto" } }, h(SandboxedFrame, { src, title: "diagram full " + id, style: { width: "100%", height: height + "px", border: 0, display: "block" } }))
+      h("div", { style: { flex: 1, overflow: "auto" } }, h(SandboxedFrame, { src, title: "diagram full " + id, style: { width: "100%", height: height + "px", border: 0, display: "block", colorScheme: "dark" } }))
     )
   );
 }
-function MermaidFrame({ source }) {
+function MermaidFrame({ source, url }) {
   const [id] = useState2(() => "mm" + ++mermaidSeq);
   const [height, setHeight] = useState2(220);
   const [err, setErr] = useState2(null);
-  const url = useMermaidUrl();
   useEffect2(() => {
     const onMsg = (e) => {
       const d = e.data || {};
@@ -446,8 +445,7 @@ function MermaidFrame({ source }) {
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
   }, [id]);
-  const dark = (getComputedStyle(document.documentElement).colorScheme || "").includes("dark") || true;
-  const page = mermaidPage(url, id, source, 6, 12, dark);
+  const page = mermaidPage(url, id, source, 6, 12);
   const src = "data:text/html;charset=utf-8," + encodeURIComponent(page);
   const [full, setFull] = useState2(false);
   useEffect2(() => {
@@ -462,10 +460,23 @@ function MermaidFrame({ source }) {
     "div",
     { className: "my-1 rounded border relative", style: { borderColor: stroke, background: "rgba(127,127,127,.06)" } },
     h("button", { type: "button", onClick: () => setFull(true), title: "full screen (Esc closes)", className: "absolute right-1 top-1 rounded px-1.5 text-xs", style: { background: "rgba(127,127,127,.25)", zIndex: 2 } }, "\u2922"),
-    full ? h(MermaidModal, { source, onClose: () => setFull(false) }) : null,
-    h(SandboxedFrame, { src, title: "diagram " + id, style: { width: "100%", height: height + "px", border: 0, display: "block" } }),
+    full ? h(MermaidModal, { source, url, onClose: () => setFull(false) }) : null,
+    h(SandboxedFrame, { src, title: "diagram " + id, style: { width: "100%", height: height + "px", border: 0, display: "block", colorScheme: "dark" } }),
     err ? h("details", { className: "px-2 pb-1 text-[0.6875rem]", style: { color: "var(--ui-danger, #d33)" } }, h("summary", { className: "cursor-pointer" }, "diagram did not render: " + err.slice(0, 120)), h("pre", { className: "whitespace-pre-wrap", style: mono }, source)) : null
   );
+}
+var fenced = (source) => {
+  const fence = "`".repeat(Math.max(3, ...(source.match(/`+/g) || []).map((run) => run.length + 1)));
+  return `${fence}mermaid
+${source}
+${fence}`;
+};
+function Diagram({ source }) {
+  const url = useMermaidUrl();
+  const Host = hostMarkdown();
+  if (url) return h(MermaidFrame, { source, url });
+  if (url === "" && Host) return h("div", { className: "my-1 rounded border", style: { borderColor: stroke } }, h(Host, { text: fenced(source), media: false }));
+  return h("pre", null, h("code", null, source));
 }
 function RichMd({ html, className, style }) {
   const parts = useMemo(() => {
@@ -481,7 +492,7 @@ function RichMd({ html, className, style }) {
     if (last < (html || "").length) out.push({ html: html.slice(last) });
     return out;
   }, [html]);
-  return h("div", { className: "cockpit-md " + (className || ""), style }, ...parts.map((p, i) => p.mermaid != null ? h(MermaidFrame, { key: i, source: p.mermaid }) : h("div", { key: i, dangerouslySetInnerHTML: { __html: p.html } })));
+  return h("div", { className: "cockpit-md " + (className || ""), style }, ...parts.map((p, i) => p.mermaid != null ? h(Diagram, { key: i, source: p.mermaid }) : h("div", { key: i, dangerouslySetInnerHTML: { __html: p.html } })));
 }
 
 // src/lib/diff.js
