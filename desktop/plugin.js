@@ -6513,10 +6513,10 @@ function PluginPages() {
   if (!pages.length) return null;
   return h(
     "span",
-    { className: "flex items-center gap-1" },
+    { className: "flex items-stretch self-stretch gap-1" },
     ...pages.map((page) => h(
       "span",
-      { key: page.plugin, "data-plugin-page": page.plugin },
+      { key: page.plugin, className: "flex", "data-cockpit-link": page.plugin },
       btn(`${page.label} \u2197`, () => host.navigate(page.path), { title: `${page.label} (${page.path})` })
     ))
   );
