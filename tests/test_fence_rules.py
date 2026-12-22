@@ -304,6 +304,9 @@ def test_only_read_only_seats_delegate_and_at_most_three_at_once(env, pack_file,
     assert "needs a goal" in json.loads(capsys.readouterr().out)["message"]
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool_name": "delegate_task", "tool_input": three})))
     assert hook.main() == 0
+    from tests.support.hermes_contract import as_hermes_process
+
+    as_hermes_process(monkeypatch)  # the hook below is called where Hermes calls it
     pre = _plugin_hooks("cockpit_plugin_delegates")["pre_tool_call"]
     four = {"tasks": three["tasks"] + [{"goal": "src/d.py:4"}]}
     assert "three delegates" in block_message(call(pre, "pre_tool_call", tool_name="delegate_task", args=four))

@@ -44,6 +44,15 @@ stored secret still wait for the human ([operations/unattended-publishing.md](op
 Each seat's Hermes config also carries an approvals deny list (`git push*`, `cockpit publish*`) that survives Hermes's
 unattended mode, as a second layer under the hook. Lanes may still *read* through the human's existing logins.
 
+**A tester's unattended run may use the browser, and nothing else more.** Hermes asks a person before a `browser_exec`
+script, and its one setting for runs nobody watches (`approvals.single_query_mode`) answers for the browser and for
+everything else together. Every seat is on `deny` except the testers', which are on `approve`. For those seats the
+plugin asks Hermes's own detector inside Hermes and refuses what `deny` would have refused: a terminal command Hermes
+flags, a write to a remote repository, `execute_code`, and a desktop action. A patch is held to the seat's write roots
+for every file it names. When the detector cannot be asked, or the plugin is not loaded in that Hermes, the call is
+refused. Not covered: when *another* plugin asks Hermes for a person's approval of a tool call, Hermes answers yes on a
+tester's unattended run.
+
 The fence also keeps a worker inside its ticket's worktrees and its `write_roots`. These checks **narrow** a lane's reach.
 They read command lines and tool inputs; they do not watch system calls. Known gaps, by construction:
 

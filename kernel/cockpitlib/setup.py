@@ -264,6 +264,8 @@ def _seat_settings(pack, lane: str, kind: str) -> dict:
     provider = role_provider(pack, kind)
     if not isinstance(provider, dict) or not provider.get("model") or not provider.get("hermes_provider"):
         raise ValueError(f"missing model for {lane}")
+    from .approval_gate import single_query_mode
+
     model = {"default": provider["model"], "provider": provider["hermes_provider"]}
     if provider.get("context_length"):
         model["context_length"] = int(provider["context_length"])
@@ -278,7 +280,7 @@ def _seat_settings(pack, lane: str, kind: str) -> dict:
             "deny": ["git push*", "cockpit publish*"],
             "unattended_mode": "deny",
             "cron_mode": "deny",
-            "single_query_mode": "deny",
+            "single_query_mode": single_query_mode(kind),
         },
         "plugins": {"enabled": enabled_plugins(pack, kind)},
     }
