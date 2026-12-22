@@ -2326,7 +2326,7 @@ function Detail({ id }) {
         },
         className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40",
         style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" },
-        title: "commit this patch on the ticket's checkout as yours and file its push"
+        title: "commit this patch as yours"
       }, "Apply patch") : null,
       canAct && r.status !== "posted" && !confirmable && r.type !== "infra-note" ? h(
         "button",
@@ -2397,13 +2397,13 @@ function Detail({ id }) {
       "div",
       { className: "flex flex-col gap-2 rounded border p-2 text-xs", style: { borderColor: "var(--ui-success, #2a9d5c)" } },
       h("div", { className: "font-medium" }, `Apply ${r.payload.patch_file} in ${r.payload.repo} on ${r.payload.branch}?`),
-      h("div", { style: sub }, `It is committed there as your commit, and its push is filed for the gatekeeper and your Publish. ${r.created_by || "The lane"} wrote the patch and could not write these files itself. Read the patch first: this is the approval of that one diff.`),
+      h("div", { style: sub }, `It is committed as your commit. On a ticket's checkout its push is filed for the gatekeeper and your Publish; on the workspace itself it is not pushed. ${r.created_by || "The lane"} wrote the patch and could not write these files itself. Read the patch first: this is the approval of that one diff.`),
       h(
         "div",
         { className: "flex items-center gap-1.5" },
         h("button", { type: "button", disabled: busy, onClick: () => {
           haptic("tap");
-          act("/apply-note", { id: r.id, confirm: r.id }, "Applied " + r.id + " \u2014 its push comes to the Inbox");
+          act("/apply-note", { id: r.id, confirm: r.id }, "Applied " + r.id);
         }, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" } }, busy ? "working" : "Apply now"),
         btn("Open the patch", () => openIde({ id: r.id, file: r.payload.patch_file }), { title: r.payload.patch_file }),
         btn("Cancel", () => setAsk(null))

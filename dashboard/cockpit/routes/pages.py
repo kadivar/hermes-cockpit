@@ -629,17 +629,13 @@ def mount(router):
         pack = _guard()
         if body.get("confirm") != body.get("id"):
             raise HTTPException(400, "confirm must echo the id")
-        from cockpitlib.infra_note import apply
+        from cockpitlib.infra_note import apply, said
 
         try:
             done = apply(pack, body.get("id") or "")
         except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
-        return {
-            "ok": True,
-            **done,
-            "out": f"{done['commit'][:9]} committed ({len(done['files'])} file(s)); its push is {done['push']}",
-        }
+        return {"ok": True, **done, "out": said(done)}
 
     @router.post("/return")
     def return_intent(body: dict):
