@@ -2387,13 +2387,65 @@ def plugin_dir(data, name: str) -> str:
 COCKPIT_PLUGIN_KEYS = ("card_kinds", "kickoff_modes", "page")
 
 
+# one retry at a time swaps modules in and out of sys.modules
+_RELOAD = threading.Lock()
+
+
+def _run_validator(name: str, validator: str, block: dict, pack_dir: str):
+    import importlib.util
+    import sys
+
+    spec = importlib.util.spec_from_file_location(f"cockpit_pack_{name.replace('-', '_')}", validator)
+    module = importlib.util.module_from_spec(spec)
+    # a load reads the validator; its bytecode is not written beside the pack
+    writing = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+        return module.validate(dict(block), pack_dir)
+    finally:
+        sys.dont_write_bytecode = writing
+
+
+def _held_modules(folder: str) -> list:
+    """The names of the modules this process imported from a plugin's folder (its installed packages aside)."""
+    import sys
+
+    inside = os.path.realpath(folder) + os.sep
+    found = []
+    for name, module in list(sys.modules.items()):
+        where = getattr(module, "__file__", None)
+        if where and os.path.realpath(where).startswith(inside) and "site-packages" not in where:
+            found.append(name)
+    return found
+
+
+def _validated(name: str, validator: str, folder: str, block: dict, pack_dir: str):
+    """The plugin's validator on its block. The validator is read from disk each time, but what it imports stays as
+    this process first imported it: a session that outlives an update of the plugin would check the new pack with the
+    old code. So a refusal is asked again with the plugin's modules read from disk, and the ones the rest of the process
+    holds are put back afterwards."""
+    import sys
+
+    try:
+        return _run_validator(name, validator, block, pack_dir)
+    except Exception:
+        with _RELOAD:
+            held = {key: sys.modules.pop(key) for key in _held_modules(folder) if key in sys.modules}
+            if not held:
+                raise
+            try:
+                return _run_validator(name, validator, block, pack_dir)
+            finally:
+                for key in _held_modules(folder):
+                    sys.modules.pop(key, None)
+                sys.modules.update(held)
+
+
 def _plugin_blocks(data) -> None:
     """plugins: {name: block}, the settings a pack gives another plugin. That plugin checks its own block: its
     cockpit_pack.py validate(block, pack_dir) returns the block it will use or raises with the reason. A block for a
     plugin that is not installed loads unchecked, and doctor says so."""
-    import importlib.util
-    import sys
-
     raw = data.get("plugins")
     data["_plugins_unchecked"] = []
     if raw is None:
@@ -2413,20 +2465,12 @@ def _plugin_blocks(data) -> None:
             data["_plugins_unchecked"].append(name)
             raw[name] = {**block, **own}
             continue
-        spec = importlib.util.spec_from_file_location(f"cockpit_pack_{name.replace('-', '_')}", validator)
-        module = importlib.util.module_from_spec(spec)
-        # a load reads the validator; its bytecode is not written beside the pack
-        writing = sys.dont_write_bytecode
-        sys.dont_write_bytecode = True
         try:
-            spec.loader.exec_module(module)
-            checked = module.validate(block, data["_dir"])
+            checked = _validated(name, validator, folder, block, data["_dir"])
         except PackError:
             raise
         except Exception as exc:  # the other plugin's own error, in its words
             raise PackError(f"plugins.{name}: {exc}") from exc
-        finally:
-            sys.dont_write_bytecode = writing
         raw[name] = {**(checked if isinstance(checked, dict) else {}), **own}
 
 
