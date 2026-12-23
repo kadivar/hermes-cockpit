@@ -16,6 +16,8 @@ Before 1.0, a pack key may change; each change is listed here with what to write
   each of them, so the page slowed down with every ticket that was done.
 - **The Outbox list reads each pull request's record once.** It read and prepared the same record twice on every
   refresh, once for the ticket's pull requests and once for the intent's own.
+- **The Tickets page runs git only on a checkout that changed.** It ran git on every checkout of every ticket on each
+  refresh. A commit, a branch switch, a push or a fetch still shows at once; an edited file shows within a minute.
 - **The link to another plugin's page stays in the tab row.** On a Desktop that pads plugin pages, the link dropped
   below the tabs. It is now in the row and as tall as the tabs.
 - **Diagrams are drawn without a pack setting.** A mermaid block showed as hard-to-read source unless the pack named
