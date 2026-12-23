@@ -169,12 +169,29 @@ def decompose_queued(pack) -> str:
     return str(made)
 
 
+def _held(slot: int) -> bool:
+    from .errors import NeedMigrate
+    from .slots import read_owner
+
+    try:
+        return read_owner(slot) != "free"
+    except NeedMigrate:  # no workspace is bound: there is no slot record, so nobody holds it
+        return False
+
+
 def _stack_of(pack, ticket: str, asked: str) -> str:
-    """The stack a card is told: the one the ticket holds when it holds one (the kickoff binds it), else what the row asked."""
+    """The stack a card is told: the one the ticket holds when it holds one (the kickoff binds it), else what the row asked,
+    as long as that slot exists and nobody holds it. A card never names another ticket's slot."""
     from .slots import slot_of
 
-    own = slot_of(ticket, int(((pack or {}).get("seats") or {}).get("slots") or 0))
-    return str(own) if own else asked
+    count = int(((pack or {}).get("seats") or {}).get("slots") or 0)
+    own = slot_of(ticket, count)
+    if own:
+        return str(own)
+    if asked == "auto" or not count:  # a pack that counts no slots: there is nothing to judge the request by
+        return asked
+    free = asked in {str(number) for number in range(1, count + 1)} and not _held(int(asked))
+    return asked if free else "auto"
 
 
 def decompose(pack, ticket: str, breakdown, parent_card=None) -> dict:

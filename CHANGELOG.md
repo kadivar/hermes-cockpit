@@ -7,6 +7,9 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Fixed
 
+- **A breakdown card never names another ticket's slot.** A slot number asked for in a breakdown went onto the cards
+  as it was, held or not, so a lane could work against another ticket's stack. A held or unknown number is now `auto`,
+  and lanes are told that `cockpit slot status` says which slot is the ticket's.
 - **A pending review shows its drafted summary.** It was made with an empty one, so you saw the findings without it on
   the code host, and a later new summary was refused. For a review already pending with no summary, set the summary when
   you submit it.
