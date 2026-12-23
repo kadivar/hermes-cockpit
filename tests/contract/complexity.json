@@ -652,10 +652,6 @@
    "complexity": 23,
    "lines": 54
   },
-  "kernel/cockpitlib/publish.py::_pr_review_submit": {
-   "complexity": 32,
-   "lines": 77
-  },
   "kernel/cockpitlib/publish.py::_refuse": {
    "complexity": 19,
    "lines": 51

@@ -346,6 +346,15 @@ def _review_threads(payload) -> list:
     return found
 
 
+def _same_text(shown, sent) -> bool:
+    """Whether the forge shows the text that was sent: line endings and outer space are its own business."""
+
+    def plain(text) -> str:
+        return str(text or "").replace("\r\n", "\n").strip()
+
+    return plain(shown) == plain(sent)
+
+
 def _pr_review_submit(pack, intent, forge, dry_run):
     """Stage 1: a pending review only the human sees, with the threads; or more threads on the human's pending review."""
     forge = _seam(forge)
@@ -362,67 +371,134 @@ def _pr_review_submit(pack, intent, forge, dry_run):
         for row in forge.reviews(repo, number)
         if row.get("state") == "PENDING" and (row.get("user") or {}).get("login") == me
     ]
-    threads = _review_threads(payload)
-    url = forge.url(repo, number)
     if payload.get("review_id"):
-        review = int(payload["review_id"])
-        if review not in [row["id"] for row in pending]:
-            raise CockpitError(f"review {review} is not a pending review of yours on {repo}#{number}")
-        mine = next(row for row in pending if row["id"] == review)
-        before = len(forge.review_comments(repo, number, review))
-        added = 0
-        for index, row in enumerate(threads):
-            if _done(intent, f"append:{index}"):
-                continue
-            forge.add_review_thread(repo, number, mine, row)
-            _keep(intent, f"append:{index}", row["path"], dry_run)
-            added += 1
-        patches = _json_file(payload["patch_comments"]) if payload.get("patch_comments") else []
-        for row in patches:
-            if not _done(intent, f"patch:{row['id']}"):
-                forge.edit_review_comment(repo, row["id"], row["body"])
-                _keep(intent, f"patch:{row['id']}", "patched", dry_run)
-        summary = _text({"body_file": payload["review_body_update"]}) if payload.get("review_body_update") else None
-        if summary is not None and not _done(intent, "summary"):
-            forge.update_review(repo, number, review, summary)
-            _keep(intent, "summary", "updated", dry_run)
-        if dry_run:
-            return url, f"would add {added} thread(s) to pending review {review}"
-        got = forge.review_comments(repo, number, review)
-        if len(got) < before + added:
-            raise CockpitError(f"read-back: review {review} shows {len(got)} comments, not {before + added}")
-        by_id = {row["id"]: row.get("body") for row in got}
-        if [row["id"] for row in patches if str(by_id.get(int(row["id"])) or "").strip() != row["body"].strip()]:
-            raise CockpitError("read-back: a patched comment does not show its new text")
-        state = forge.review(repo, number, review)
-        if state.get("state") != "PENDING":
-            raise CockpitError(f"read-back: review {review} is {state.get('state')}; it stays pending")
-        if summary is not None and str(state.get("body") or "").strip() != summary.strip():
-            raise CockpitError("read-back: the review summary did not change")
-        return forge.review_url(
-            repo, number, review
-        ), f"pending review {review}: +{added} thread(s), {len(patches)} patched"
+        return _add_to_review(intent, forge, pending, dry_run)
+    return _new_review(intent, forge, pending, head or payload["sha"], dry_run)
+
+
+def _add_to_review(intent, forge, pending: list, dry_run):
+    """More threads, patched comments and a new summary on the pending review the intent names."""
+    payload = intent["payload"]
+    repo, number = payload["repo"], payload["number"]
+    threads = _review_threads(payload)
+    review = int(payload["review_id"])
+    if review not in [row["id"] for row in pending]:
+        raise CockpitError(f"review {review} is not a pending review of yours on {repo}#{number}")
+    mine = next(row for row in pending if row["id"] == review)
+    summary = _text({"body_file": payload["review_body_update"]}) if payload.get("review_body_update") else None
+    if summary is not None and not _done(intent, "summary") and not str(mine.get("body") or "").strip():
+        # before anything is written: the code host answers 422 to a new summary on a pending review that has none
+        raise CockpitError(
+            f"pending review {review} has no summary and the forge adds none to it: amend the intent with "
+            '--review-body-update "", and set the summary when you submit it'
+        )
+    before = len(forge.review_comments(repo, number, review))
+    added = 0
+    for index, row in enumerate(threads):
+        if _done(intent, f"append:{index}"):
+            continue
+        forge.add_review_thread(repo, number, mine, row)
+        _keep(intent, f"append:{index}", row["path"], dry_run)
+        added += 1
+    patches = _json_file(payload["patch_comments"]) if payload.get("patch_comments") else []
+    for row in patches:
+        if not _done(intent, f"patch:{row['id']}"):
+            forge.edit_review_comment(repo, row["id"], row["body"])
+            _keep(intent, f"patch:{row['id']}", "patched", dry_run)
+    if summary is not None and not _done(intent, "summary"):
+        forge.update_review(repo, number, review, summary)
+        _keep(intent, "summary", "updated", dry_run)
+    if dry_run:
+        return forge.url(repo, number), f"would add {added} thread(s) to pending review {review}"
+    _read_back_added(forge, payload, review, before + added, patches, summary)
+    return forge.review_url(
+        repo, number, review
+    ), f"pending review {review}: +{added} thread(s), {len(patches)} patched"
+
+
+def _read_back_added(forge, payload: dict, review: int, count: int, patches: list, summary) -> None:
+    repo, number = payload["repo"], payload["number"]
+    got = forge.review_comments(repo, number, review)
+    if len(got) < count:
+        raise CockpitError(f"read-back: review {review} shows {len(got)} comments, not {count}")
+    by_id = {row["id"]: row.get("body") for row in got}
+    if [row["id"] for row in patches if str(by_id.get(int(row["id"])) or "").strip() != row["body"].strip()]:
+        raise CockpitError("read-back: a patched comment does not show its new text")
+    state = forge.review(repo, number, review)
+    if state.get("state") != "PENDING":
+        raise CockpitError(f"read-back: review {review} is {state.get('state')}; it stays pending")
+    if summary is not None and not _same_text(state.get("body"), summary):
+        raise CockpitError("read-back: the review summary did not change")
+
+
+def _sent_as(payload: dict, threads: list, summary: str) -> str:
+    """What a pending review is made of: the commit, the threads, the summary and the verdict proposed with it."""
+    import json
+
+    return _digest(json.dumps([payload["sha"], threads, summary, payload.get("event") or ""], sort_keys=True))
+
+
+def _made_before(intent, forge, pending: list, sent: str):
+    """The pending review an earlier try of this intent made and could not read back, or None. It goes on only while the
+    intent still says what that try sent: an amended commit, finding, summary or verdict is never taken as sent."""
+    payload = intent["payload"]
+    repo, number = payload["repo"], payload["number"]
+    saved = intent.get("review") or {}
+    if saved.get("id") in [row["id"] for row in pending]:
+        if saved.get("sent") == sent:
+            return saved["id"]
+        raise CockpitError(
+            f"pending review {saved['id']} on {repo}#{number} was made before this intent changed: discard it on the "
+            "forge and publish again"
+        )
     if pending:
         raise CockpitError(
             f"you already have pending review {pending[0]['id']} on {repo}#{number}: amend the intent with "
             f"--review-id {pending[0]['id']} to add to it, or finish or discard it on the forge"
         )
-    made = forge.create_review(repo, number, head or payload["sha"], threads)
-    if dry_run:
-        return url, f"would post a pending review with {len(threads)} thread(s)"
-    review = made["id"]
+    if any(row.get("id") == saved.get("id") and row.get("state") != "PENDING" for row in forge.reviews(repo, number)):
+        raise CockpitError(
+            f"review {saved['id']} of {intent['id']} was already submitted on the forge: drop the intent"
+        )
+    return None
+
+
+def _new_review(intent, forge, pending: list, commit: str, dry_run):
+    """The pending review with its summary and threads; or, after a read-back that failed, the one it made then."""
+    payload = intent["payload"]
+    repo, number = payload["repo"], payload["number"]
+    threads = _review_threads(payload)
+    summary = _text(payload)
+    sent = _sent_as(payload, threads, summary)
+    review = _made_before(intent, forge, pending, sent)
+    if review is None:
+        made = forge.create_review(repo, number, commit, threads, summary)
+        if dry_run:
+            return forge.url(repo, number), f"would post a pending review with {len(threads)} thread(s)"
+        review = made["id"]
+        intent["review"] = {
+            "id": review,
+            "url": forge.review_url(repo, number, review),
+            "posted_at": iso(),
+            "proposed_event": payload.get("event") or "COMMENT",
+            "sent": sent,
+        }
+        save(intent)  # before the read-back: a retry goes on with this review
+    elif dry_run:
+        return intent["review"]["url"], f"would check pending review {review}"
+    _read_back_new(forge, payload, review, threads, summary)
+    return intent["review"][
+        "url"
+    ], f"pending review {review} with {len(threads)} thread(s): check it on the forge, then submit"
+
+
+def _read_back_new(forge, payload: dict, review: int, threads: list, summary: str) -> None:
+    repo, number = payload["repo"], payload["number"]
     got = forge.review_comments(repo, number, review)
     if len(got) != len(threads) or sorted(row.get("path") for row in got) != sorted(row["path"] for row in threads):
         raise CockpitError(f"read-back: sent {len(threads)} thread(s), the forge shows {len(got)} on review {review}")
-    intent["review"] = {
-        "id": review,
-        "url": forge.review_url(repo, number, review),
-        "posted_at": iso(),
-        "proposed_event": payload.get("event") or "COMMENT",
-    }
-    return intent["review"][
-        "url"
-    ], f"pending review {review} with {len(got)} thread(s): check it on the forge, then submit"
+    if summary and not _same_text(forge.review(repo, number, review).get("body"), summary):
+        raise CockpitError(f"read-back: the review summary does not show on review {review}")
 
 
 def _comment_source(intent) -> str:

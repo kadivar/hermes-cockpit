@@ -154,7 +154,7 @@ def check_a_review_is_written_pending_amended_and_submitted(world):
         {"path": "src/a.txt", "line": 1, "side": "RIGHT", "body": "First finding."},
         {"path": "src/b.txt", "line": 2, "side": "RIGHT", "body": "Second finding."},
     ]
-    made = forge.create_review(world.repo, number, sha, threads)
+    made = forge.create_review(world.repo, number, sha, threads, "Two things.")
     review = made["id"]
     assert forge.review(world.repo, number, review)["state"] == "PENDING"
     pending = [

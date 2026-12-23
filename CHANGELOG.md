@@ -7,6 +7,9 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Fixed
 
+- **A pending review shows its drafted summary.** It was made with an empty one, so you saw the findings without it on
+  the code host, and a later new summary was refused. For a review already pending with no summary, set the summary when
+  you submit it.
 - **A running session keeps its tools after a plugin update.** It checked the new pack with the other plugin's code as
   it had first imported it, refused every tool that changes anything and left its card blocked. A refused plugin block is
   now checked again with the plugin read from disk, and a refusal says what failed to load.

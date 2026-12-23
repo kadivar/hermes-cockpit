@@ -226,6 +226,8 @@ def rest(state, method, path, body):
                 review["body"] = body.get("body") or review["body"]
                 return review
             if method == "PUT":
+                if not review["body"]:  # as the code host does: no summary is added to a pending review without one
+                    fail("HTTP 422: Could not edit a review with a missing body")
                 review["body"] = body.get("body") or ""
                 return review
             if method == "DELETE":

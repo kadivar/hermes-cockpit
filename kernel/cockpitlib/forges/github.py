@@ -498,11 +498,11 @@ class GitHubForge(Forge):
     def review_comments(self, repo: str, number, review) -> list:
         return self.get(f"repos/{self.repo(repo)}/pulls/{_seg(number)}/reviews/{_seg(review)}/comments") or []
 
-    def create_review(self, repo: str, number, commit: str, threads: list) -> dict:
+    def create_review(self, repo: str, number, commit: str, threads: list, body: str = "") -> dict:
         return self.write(
             "POST",
             f"repos/{self.repo(repo)}/pulls/{_seg(number)}/reviews",
-            {"commit_id": commit, "body": "", "comments": threads},
+            {"commit_id": commit, "body": body, "comments": threads},
         )
 
     def add_review_thread(self, repo: str, number, review: dict, thread: dict) -> None:
