@@ -182,7 +182,21 @@ def _pr_number(item, pr: dict):
     return pr.get("number")
 
 
-def _with_new_comments(item, inbox=None, seen=None):
+def _watched_pr(ticket: str, repo: str, number: str, shaped=None):
+    """The PR as the watch knows it now, in a list row's fields, or None when it has no record. `shaped` holds the records
+    `prs_of` already read, by path: one of those is not read and shaped a second time."""
+    from cockpitlib.outbox import _pr_state
+    from cockpitlib.paths import qa_of
+    from cockpitlib.pr_watch import normal
+
+    record = shaped.get(qa_of(ticket, "pr", f"{repo}-{number}.json")) if shaped and ticket else None
+    if record is None:
+        current = _pr_state(ticket, repo, number)
+        record = normal(current) if current else None
+    return {name: value for name, value in record.items() if name in _PR_FIELDS} if record else None
+
+
+def _with_new_comments(item, inbox=None, seen=None, shaped=None):
     """The list row carries the PR as the watch knows it now (state, merged, approvals: the Inbox's merge and comment
     rows read these), and the new comments the inbox rows hold for it. The PR state an intent carried when it was
     written is the fallback, without its old comment count: a comment is new only while the watch says so. A list
@@ -193,8 +207,7 @@ def _with_new_comments(item, inbox=None, seen=None):
     number = _pr_number(item, stored)
     if not repo or not number:
         return stored or None
-    from cockpitlib.outbox import _pr_state
-    from cockpitlib.pr_watch import inbox_rows, normal
+    from cockpitlib.pr_watch import inbox_rows
 
     ticket = str(item.get("ticket") or "")
     # a ticket's intents name the same PR again and again: a list keeps what it read of one in `seen`, since reading
@@ -203,8 +216,7 @@ def _with_new_comments(item, inbox=None, seen=None):
     if seen is not None and key in seen:
         known = seen[key]
     else:
-        current = _pr_state(ticket, repo, number)
-        known = {name: value for name, value in normal(current).items() if name in _PR_FIELDS} if current else None
+        known = _watched_pr(ticket, repo, number, shaped)
         if seen is not None:
             seen[key] = known
     pr = dict(known) if known is not None else stored
@@ -424,10 +436,11 @@ def _rows(pack, only: str = "") -> list:
 
     by_ticket = {}  # a ticket's PRs are read and rendered once, not once per intent of the ticket
     pr_records = {}  # and so is the record of the PR an intent names (_with_new_comments)
+    shaped: dict = {}  # the records those PRs were read from: the intent's PR is one of them
 
     def prs(ticket: str) -> list:
         if ticket not in by_ticket:
-            by_ticket[ticket] = prs_of(ticket)
+            by_ticket[ticket] = prs_of(ticket, shaped)
         return by_ticket[ticket]
 
     for item in items:
@@ -438,12 +451,13 @@ def _rows(pack, only: str = "") -> list:
             # what the chain around the one row reads of another intent (_with_chain)
             rows.append({"id": item.get("id"), "type": item.get("type"), "status": status, "payload": payload})
             continue
+        ticket_prs = prs(item.get("ticket") or "")  # before "pr", which is one of these records
         rows.append(
             {
                 **_recorded(item, status, payload, numbered),
                 "ci": _ci_of(item, pack, on_board),
-                "pr": _with_new_comments(item, inbox, pr_records),
-                "prs": prs(item.get("ticket") or ""),
+                "pr": _with_new_comments(item, inbox, pr_records, shaped),
+                "prs": ticket_prs,
                 "halted": halted_ticket(item.get("ticket") or ""),
                 **_decided(item),
                 "files": _files(payload),

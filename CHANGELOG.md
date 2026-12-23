@@ -14,6 +14,8 @@ Before 1.0, a pack key may change; each change is listed here with what to write
   time every intent's PRs and CI were read. It now reads those of its own ticket only.
 - **The Board page reads the board once for every finished ticket's last activity.** It read the whole board again for
   each of them, so the page slowed down with every ticket that was done.
+- **The Outbox list reads each pull request's record once.** It read and prepared the same record twice on every
+  refresh, once for the ticket's pull requests and once for the intent's own.
 - **The link to another plugin's page stays in the tab row.** On a Desktop that pads plugin pages, the link dropped
   below the tabs. It is now in the row and as tall as the tabs.
 - **Diagrams are drawn without a pack setting.** A mermaid block showed as hard-to-read source unless the pack named
