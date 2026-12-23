@@ -5,8 +5,27 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ## [Unreleased]
 
+### Fixed
+
+- **The link to another plugin's page stays in the tab row.** On a Desktop that pads plugin pages, the link dropped
+  below the tabs. It is now in the row and as tall as the tabs.
+- **Diagrams are drawn without a pack setting.** A mermaid block showed as hard-to-read source unless the pack named
+  `desktop.mermaid_url`. The Desktop's own renderer now draws it, a code block in a tracker document keeps its language,
+  and a pack that names a module keeps using it, with its load errors shown.
+- **Apply patch works on a note for the workspace itself.** It refused with `no worktree`, since the workspace has no
+  ticket checkout. The patch is now committed on the workspace: only its files, on the branch already checked out, and
+  nothing is pushed.
+- **Apply patch commits with the pack's git settings.** It tried to sign with the person's own key from the service that
+  runs cockpit, and the commit was refused where that key is not available to it. `agent_credentials.git_config` now
+  applies to this commit as it does to cockpit's other ones.
+
 ### Added
 
+- **The stale-worktree pass can count a merged pull request's commits as pushed.** With
+  `worktree_gc.merged_prs_count_as_pushed: true`, a checkout whose commits are on no remote only because its pull
+  request was merged by rebase or squash goes like any other stale checkout: the ticket's pull requests of that repo are
+  all merged or closed, one is merged, and no commit of the checkout is newer than its last head. A pack without the key
+  behaves as before. See `docs/operations/worktrees.md`.
 - **A plugin's Inbox row can offer a copy button.** An action with `copy` puts that text on the clipboard, such as a
   command or a prompt for a coding assistant. See `docs/plugins.md`.
 - **A test kickoff that brings the ticket's slot up.** The preflight step `tester_slot_up` (`kickoff.preflight.test:
@@ -138,6 +157,10 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Changed
 
+- **A watcher row's Run now lets a long job finish.** Run now killed its job after a minute, so a job that runs longer
+  (the weekly export) never wrote its record and its red row could not be cleared from the button. A job that ends within
+  20 seconds answers with its output as before; a longer one goes on in the background until it ends, a second Run now
+  meanwhile says it is already running, and the answer says the row updates when it ends.
 - **Hermes 1.0 is a checked version.** `cockpit doctor` no longer refuses Hermes 1.0 as another major version. The recorded
   config, tool and board shapes were re-read from Hermes 1.0.2 and its hook probe passes; what changed (new tools, three
   new tool inputs, a few config keys) is in the commit. Behaviour of the board functions was not run again.
@@ -222,6 +245,33 @@ means is refused or announced by its pre-flight (`docs/operations/update.md`).
   `cockpit doctor` yourself, and restart the Desktop.
 
 ### Fixed
+
+- **A tester's unattended run can use the browser again.** Newer versions of Hermes ask for approval before every
+  `browser_exec`, and the seats' `approvals.single_query_mode: deny` refused it, so no browser test ran. Tester seats
+  now carry `approve`; every other seat stays on `deny`. What else `approve` would allow a tester stays refused by
+  cockpit, judged by Hermes's own rules: flagged terminal commands, writes to a remote repository, `execute_code` and
+  desktop actions. A multi-file patch is now held to a tester's write roots too. Run `cockpit setup --rerender` once
+  after the update; until then doctor reports seat drift for the testers. One case is not covered: see
+  `docs/security.md`.
+- **An intent that names a PR in a repo the pack does not have is refused when it is written.** A `pr-comment`,
+  `pr-edit`, `pr-review-submit` or `pr-patch-apply` for a repo that is neither one of the pack's nor already recorded
+  for that ticket (a short label instead of the repo's name, a typo) was accepted, failed at every publish with "not
+  found", and kept the pull request watch red for ever. The refusal lists the pack's repos and names the one the given
+  name starts, when there is one. A pack that lists no repos takes any name, as before.
+
+- **A dropped intent no longer keeps its PR in the pull request watch.** The watch followed every PR any intent named,
+  and the outbox keeps a dropped intent for ever, so dropping an intent for an unreachable PR did not turn the watch
+  green. A PR that a dropped intent alone names is no longer read.
+
+- **The Desktop's pages answer in time when it opens on a large board.** The Inbox, the Outbox and the Board each read
+  the whole board, rendered every PR comment again and parsed the CI checks file once per record, and the Desktop
+  asks them together: on a board of a few thousand cards none answered within its 30 seconds, so the Inbox stayed
+  empty. The board is now read again only when it changed, a rendered comment and the checks file are kept until
+  they change, and the Inbox reads the summary of an answer only when it shows that answer.
+
+- **The Outbox and Inbox list answers in time on a large board.** The list read the whole board again for every row
+  whose commit had CI cards, so on a board of a few thousand cards it took longer than the Desktop waits; the Desktop
+  asked again and the abandoned reads kept the gateway busy. The board is now read once per list.
 
 - **`cockpit doctor` no longer calls a seat drifted for a setting Hermes keeps itself.** Any top-level key of a seat's
   `config.yaml` that starts with an underscore (`_config_version`, `_default_plugins_installed`) is Hermes's own

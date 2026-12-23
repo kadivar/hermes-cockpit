@@ -373,13 +373,19 @@ def refuse_claimed(ticket: str, name: str) -> None:
         )
 
 
-def read_db(path, timeout=None):
+def read_db(path, timeout=None, shared=False):
     """A connection to one of Hermes's databases (a board's kanban.db, a seat's state.db) that can only read: opened
     read-only, waiting out a writer for `timeout` seconds (sqlite's own five when none is given), and told not to
-    write where sqlite knows how. Cockpit never writes these files; a board write goes through Hermes's own functions."""
+    write where sqlite knows how. Cockpit never writes these files; a board write goes through Hermes's own functions.
+    A `shared` connection may be used from any thread; its holder serializes the use (cockpitlib.kanban._board_rows)."""
     import sqlite3
 
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True, **({} if timeout is None else {"timeout": timeout}))
+    connection = sqlite3.connect(
+        f"file:{path}?mode=ro",
+        uri=True,
+        **({} if timeout is None else {"timeout": timeout}),
+        **({"check_same_thread": False} if shared else {}),
+    )
     try:
         connection.execute("PRAGMA query_only = ON")
     except Exception:  # noqa: BLE001, S110 - a belt over mode=ro: a build or a stand-in without it reads all the same

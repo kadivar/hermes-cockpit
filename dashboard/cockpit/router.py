@@ -347,9 +347,17 @@ def _stale_head(item, awaiting=None) -> dict:
     return {"reviewed": sha[:9], "now": head[:9]}
 
 
+def _ci_of(item, pack, on_board: dict):
+    """A row's CI, from the board statuses the list read once (see _rows)."""
+    from cockpitlib.ci_watch import state_for
+
+    payload = item.get("payload") or {}
+    shown = state_for(item.get("ticket") or "", payload.get("repo") or "", payload.get("sha") or "", pack, on_board)
+    return shown or item.get("ci")
+
+
 def _rows(pack) -> list:
     """Every intent with the fields the Outbox and Inbox read (tests/contract/outbox-list-fields.json)."""
-    from cockpitlib.ci_watch import state_for
     from cockpitlib.gate import numbers
     from cockpitlib.intents import all_intents
     from cockpitlib.pr_watch import inbox_rows, prs_of
@@ -367,6 +375,7 @@ def _rows(pack) -> list:
     from cockpitlib.kanban import board_cards
 
     cards = {card["id"]: card for card in board_cards(str(pack["board"]))}
+    on_board = {card: found["status"] for card, found in cards.items()}  # what each row's CI cards are doing
     stopped = {}  # ticket -> the human halted it: its standing rows (a review in progress) leave the Inbox with it
 
     def halted_ticket(ticket: str) -> bool:
@@ -403,8 +412,7 @@ def _rows(pack) -> list:
                 "created_by": item.get("created_by"),
                 "digest_no": numbered.get(item.get("id")) or 0,
                 "endorsed": item.get("endorsement"),
-                "ci": state_for(item.get("ticket") or "", payload.get("repo") or "", payload.get("sha") or "", pack)
-                or item.get("ci"),
+                "ci": _ci_of(item, pack, on_board),
                 "pr": _with_new_comments(item, inbox, pr_records),
                 "prs": prs(item.get("ticket") or ""),
                 "halted": halted_ticket(item.get("ticket") or ""),

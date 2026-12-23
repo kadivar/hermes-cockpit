@@ -32,6 +32,10 @@ export function useQuery({ queryKey, queryFn, enabled = true }) {
 export const useQueryClient = () => ({ invalidateQueries: () => {} })
 export const ROUTES_AREA = 'routes'
 export const SIDEBAR_NAV_AREA = 'sidebar.nav'
+// the host's own markdown renderer; a test takes it away to stand for a Desktop that has none
+export let MessageTextContent
+export const setHostMarkdown = (on) => { MessageTextContent = on ? ({ text, media }) => createElement('div', { 'data-host-markdown': String(media) }, text) : undefined }
+setHostMarkdown(true)
 export const SandboxedFrame = forwardRef(function SandboxedFrame(props, ref) {
   return createElement('iframe', { ...props, ref, 'data-sandboxed': 'true' })
 })

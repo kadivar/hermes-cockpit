@@ -158,6 +158,27 @@ def _load_or_refuse(iid: str) -> dict:
         raise CockpitError(f"no intent {iid}") from exc
 
 
+PR_NAMING = ("pr-comment", "pr-edit", "pr-review-submit", "pr-patch-apply")
+
+
+def _reachable_repo(pack, ticket: str, kind: str, payload: dict) -> None:
+    """An intent that names a PR names a repo the forge can reach: one of the pack's, or one whose PR the watch already
+    recorded for this ticket (a PR the human reviews can be in a repo the pack does not list). Another name is a label
+    or a typo: the forge answers "not found" at every publish, and the PR watch follows the PR for ever. A pack that
+    lists no repos takes any name, as before."""
+    repo = str(payload.get("repo") or "")
+    names = [str(item["name"]) for item in ((pack or {}).get("repos") or {}).get("repos") or [] if item.get("name")]
+    if kind not in PR_NAMING or not repo or not names or repo in names:
+        return
+    if _pr_state(ticket, repo, payload.get("number")):
+        return
+    near = [name for name in names if name.startswith(f"{repo}.")]
+    raise CockpitError(
+        f"{repo} is not a repo of this pack ({', '.join(names)}) and no PR of {ticket} is recorded under that name"
+        + (f": did you mean {near[0]}?" if near else ": name the repo as the pack does")
+    )
+
+
 def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> None:
     """What the forge or the tracker would refuse, or would do wrongly, refused now with the reason."""
     from .forges import make, missing, needs
@@ -428,6 +449,7 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
     payload = dict(payload or {})
     seq = reserve_seq(ticket, kind)  # the number is this intent's from here: the probes below may take long
     try:
+        _reachable_repo(pack, ticket, kind, payload)
         waits = _prepare(pack, ticket, kind, payload, seq, created_by=created_by)
     except CockpitError as exc:
         release_seq(ticket, seq, kind)
@@ -684,6 +706,7 @@ def amend(iid, summary="", payload=None, created_by="lane", pack=None, top_level
         merged.pop("sha", None)
     seq = os.path.basename(intent["id"].split("/", 1)[1])[:3]
     try:
+        _reachable_repo(pack, intent["ticket"], intent["type"], merged)
         waits = (
             _prepare(pack, intent["ticket"], intent["type"], merged, seq, self_id=iid, created_by=created_by)
             if pack

@@ -516,7 +516,7 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 |---|---|---|---|---|---|
 | `desktop` | map |  |  | What the Desktop pages do on this machine. | `{"overrides": []}` |
 | `desktop.overrides` | list |  | `[]` (also when empty or 0) | The Desktop fixes this machine needs, by name. | `["opaque-window"]` |
-| `desktop.mermaid_url` | url |  |  | The https URL the diagram frame loads the mermaid module from; without it a diagram shows its source. | `https://cdn.example.test/mermaid.esm.min.mjs` |
+| `desktop.mermaid_url` | url |  |  | The https URL the diagram frame loads the mermaid module from; without it the Desktop's own renderer draws the diagram. | `https://cdn.example.test/mermaid.esm.min.mjs` |
 | `desktop.live_jobs` | int | 1 to … |  | How many of the newest jobs Live's "all" stream merges. | `20` |
 | `desktop.done_recent_hours` | int | 1 to 720 | `24` (also when empty or 0) | How long the Board's Done keeps a ticket in view, in hours. | `48` |
 | `desktop.hints` | map |  |  | Help texts of the pages that name a team's way of working, each replaceable by the pack's own words. | `{"review": "The reviewer reviews each pull request and writes one review intent for you to publish."}` |
@@ -553,6 +553,7 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `worktree_gc` | map |  |  | The daily pass over stale worktrees; the Settings page overlays it. | `{"days": 14, "enabled": true}` |
 | `worktree_gc.enabled` | bool |  | `false` | The pass runs. | `true` |
 | `worktree_gc.days` | int | 1 to 365 | `14` (also when empty or 0) | How many days a worktree must be untouched before the pass removes it. | `30` |
+| `worktree_gc.merged_prs_count_as_pushed` | bool |  | `false` | A checkout's commits that are on no remote count as pushed when the ticket's pull requests of that repo are all merged or closed, one is merged, and none of those commits is newer than its last head (a rebase or a squash merge leaves the merged commits on no remote). | `true` |
 
 ## repos.yaml
 

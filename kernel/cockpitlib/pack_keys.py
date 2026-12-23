@@ -1774,7 +1774,7 @@ _TOP = (
     _k(
         "desktop.mermaid_url",
         "url",
-        "The https URL the diagram frame loads the mermaid module from; without it a diagram shows its source.",
+        "The https URL the diagram frame loads the mermaid module from; without it the Desktop's own renderer draws the diagram.",
         "https://cdn.example.test/mermaid.esm.min.mjs",
     ),
     _k("desktop.live_jobs", "int", 'How many of the newest jobs Live\'s "all" stream merges.', 20, min=1),
@@ -1931,6 +1931,17 @@ _TOP = (
         default=Ref("cleanup:DEFAULT_DAYS"),
         when=FALSY,
         site="settings._worktree_gc_base",
+    ),
+    _k(
+        "worktree_gc.merged_prs_count_as_pushed",
+        "bool",
+        "A checkout's commits that are on no remote count as pushed when the ticket's pull requests of that repo are all "
+        "merged or closed, one is merged, and none of those commits is newer than its last head (a rebase or a squash "
+        "merge leaves the merged commits on no remote).",
+        True,
+        default=False,
+        when=ABSENT,
+        site="cleanup.merged_prs_count",
     ),
 )
 

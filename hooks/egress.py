@@ -39,6 +39,12 @@ def main() -> int:
         message = explained(reason)
         print(json.dumps({"action": "block", "message": message, "reason": message}))
         return 2
+    from cockpitlib.approval_gate import unloaded
+
+    reason = unloaded(name)
+    if reason:
+        print(json.dumps({"action": "block", "message": reason, "reason": reason}))
+        return 2
     return 0
 
 

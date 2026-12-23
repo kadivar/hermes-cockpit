@@ -44,6 +44,15 @@ stored secret still wait for the human ([operations/unattended-publishing.md](op
 Each seat's Hermes config also carries an approvals deny list (`git push*`, `cockpit publish*`) that survives Hermes's
 unattended mode, as a second layer under the hook. Lanes may still *read* through the human's existing logins.
 
+**A tester's unattended run may use the browser, and nothing else more.** Hermes asks a person before a `browser_exec`
+script, and its one setting for runs nobody watches (`approvals.single_query_mode`) answers for the browser and for
+everything else together. Every seat is on `deny` except the testers', which are on `approve`. For those seats the
+plugin asks Hermes's own detector inside Hermes and refuses what `deny` would have refused: a terminal command Hermes
+flags, a write to a remote repository, `execute_code`, and a desktop action. A patch is held to the seat's write roots
+for every file it names. When the detector cannot be asked, or the plugin is not loaded in that Hermes, the call is
+refused. Not covered: when *another* plugin asks Hermes for a person's approval of a tool call, Hermes answers yes on a
+tester's unattended run.
+
 The fence also keeps a worker inside its ticket's worktrees and its `write_roots`. These checks **narrow** a lane's reach.
 They read command lines and tool inputs; they do not watch system calls. Known gaps, by construction:
 
@@ -202,6 +211,8 @@ The Desktop pages add one of their own, loaded by the page and not by the kernel
 `desktop.mermaid_url` (none unless the pack names one). That module is **pack-trusted code**: the pack chooses the
 address, the page imports whatever it serves with no integrity check, and it runs in a sandboxed frame that holds the
 diagram's source and nothing else of the page. Name an address you control or trust as you trust the pack itself.
+With no address, the Desktop's own renderer draws the diagram from that source alone, as an image in which no script
+runs, no link opens and nothing is fetched; a Desktop without that renderer shows the source.
 
 The terminal widget of the Chat pane is not fetched: it is part of the committed bundle, written into the terminal
 frame's own page ([THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) names it and its licence).

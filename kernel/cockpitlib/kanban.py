@@ -9,6 +9,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 
 from .paths import hermes_home
 from .store import dump_json, locked_file, read_db
@@ -242,23 +243,49 @@ def open_holder(slug: str, intent: str) -> str:
     return found[0]["id"] if found else ""
 
 
+_READS: dict = {}  # a board's path -> its connection and its last read of the tasks table (board_rows)
+_READS_LOCK = threading.Lock()
+
+
+def board_rows(path: str) -> tuple:
+    """The tasks table's columns and rows, read again only when the board has changed since the last read: the Inbox,
+    the Outbox and the Board each read the whole board, a page asks them together, and a board of thousands of cards
+    read once per request took longer than the Desktop waits. A change is what sqlite's data_version says another
+    connection committed, or the file itself changing (a checkpoint, a new board at the path). One read at a time:
+    requests that arrive during it get its result. The rows are read-only (sqlite3.Row); nothing here is ever written."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return set(), []
+    shape = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    with _READS_LOCK:
+        kept = _READS.get(path)
+        try:
+            if kept is None or kept["shape"] != shape:
+                if kept is not None:
+                    kept["connection"].close()
+                kept = _READS[path] = {"shape": shape, "connection": read_db(path, shared=True), "version": None}
+            connection = kept["connection"]
+            version = connection.execute("pragma data_version").fetchone()[0]
+            if version != kept["version"]:  # read before the version is kept: a commit in between reads again next time
+                connection.row_factory = sqlite3.Row
+                columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+                rows = connection.execute("select * from tasks").fetchall() if columns else []
+                kept.update(version=version, columns=columns, rows=rows)
+            return kept["columns"], kept["rows"]
+        except sqlite3.Error:
+            dropped = _READS.pop(path, None)
+            if dropped is not None:
+                dropped["connection"].close()
+            return set(), []
+
+
 def board_cards(slug: str, pack=None) -> list:
     """Every card on the board that names a ticket. A card with no ticket key is skipped. Given the pack, a plugin
     kind from its plugin block reads with that kind's flow."""
-    path = db_path(slug)
-    if not os.path.isfile(path):
+    columns, rows = board_rows(db_path(slug))
+    if "title" not in columns or "id" not in columns:
         return []
-    connection = read_db(path)
-    connection.row_factory = sqlite3.Row
-    try:
-        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
-        if "title" not in columns or "id" not in columns:
-            return []
-        rows = connection.execute("select * from tasks").fetchall()
-    except sqlite3.Error:
-        return []
-    finally:
-        connection.close()
     found = []
     kinds = _index().get(slug) or {}
     from .registry import card_kinds
