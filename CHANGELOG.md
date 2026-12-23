@@ -10,6 +10,8 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 - **A running session keeps its tools after a plugin update.** It checked the new pack with the other plugin's code as
   it had first imported it, refused every tool that changes anything and left its card blocked. A refused plugin block is
   now checked again with the plugin read from disk, and a refusal says what failed to load.
+- **An open intent pane reads one row, not the whole Outbox.** The pane asks for its intent every few seconds, and each
+  time every intent's PRs and CI were read. It now reads those of its own ticket only.
 - **The link to another plugin's page stays in the tab row.** On a Desktop that pads plugin pages, the link dropped
   below the tabs. It is now in the row and as tall as the tabs.
 - **Diagrams are drawn without a pack setting.** A mermaid block showed as hard-to-read source unless the pack named

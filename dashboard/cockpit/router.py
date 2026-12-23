@@ -356,8 +356,45 @@ def _ci_of(item, pack, on_board: dict):
     return shown or item.get("ci")
 
 
-def _rows(pack) -> list:
-    """Every intent with the fields the Outbox and Inbox read (tests/contract/outbox-list-fields.json)."""
+def _recorded(item, status: str, payload: dict, numbered: dict) -> dict:
+    """The fields of a row that come from the intent's own record."""
+    return {
+        "id": item.get("id"),
+        "ticket": item.get("ticket"),
+        "type": item.get("type"),
+        "status": status,
+        "summary": item.get("agent_summary") or "",
+        "risk": (item.get("endorsement") or {}).get("risk") or item.get("risk_hint") or "",
+        "target": payload.get("repo") or payload.get("issue") or "",
+        "payload": payload,
+        "path": item.get("id"),
+        "created_at": item.get("created_at"),
+        "created_by": item.get("created_by"),
+        "digest_no": numbered.get(item.get("id")) or 0,
+        "endorsed": item.get("endorsement"),
+    }
+
+
+def _decided(item) -> dict:
+    """What the gatekeeper and the human did with the intent, and what it carries of that."""
+    return {
+        "card_id": item.get("card_id") or "",
+        "hold": item.get("hold"),
+        "hold_html": _rendered(item.get("hold"), ("ask", "reason", "rework")),
+        "endorsed_html": _rendered(item.get("endorsement"), ("notes",)),
+        "receipt": item.get("receipt"),
+        "review": item.get("review"),
+        "returned": item.get("returned"),
+        "returned_html": _rendered(item.get("returned"), ("instruction",)),
+        "human": item.get("human"),
+        "history": item.get("history") or [],
+        "evidence": item.get("evidence") or [],
+    }
+
+
+def _rows(pack, only: str = "") -> list:
+    """Every intent with the fields the Outbox and Inbox read (tests/contract/outbox-list-fields.json). With `only`, that
+    intent's row alone: the others are read for what its row says about them, and nothing is read for theirs."""
     from cockpitlib.gate import numbers
     from cockpitlib.intents import all_intents
     from cockpitlib.pr_watch import inbox_rows, prs_of
@@ -397,36 +434,18 @@ def _rows(pack) -> list:
         status = item.get("status") or "pending"
         counts[status] = counts.get(status, 0) + 1
         payload = item.get("payload") or {}
+        if only and item.get("id") != only:
+            # what the chain around the one row reads of another intent (_with_chain)
+            rows.append({"id": item.get("id"), "type": item.get("type"), "status": status, "payload": payload})
+            continue
         rows.append(
             {
-                "id": item.get("id"),
-                "ticket": item.get("ticket"),
-                "type": item.get("type"),
-                "status": status,
-                "summary": item.get("agent_summary") or "",
-                "risk": (item.get("endorsement") or {}).get("risk") or item.get("risk_hint") or "",
-                "target": payload.get("repo") or payload.get("issue") or "",
-                "payload": payload,
-                "path": item.get("id"),
-                "created_at": item.get("created_at"),
-                "created_by": item.get("created_by"),
-                "digest_no": numbered.get(item.get("id")) or 0,
-                "endorsed": item.get("endorsement"),
+                **_recorded(item, status, payload, numbered),
                 "ci": _ci_of(item, pack, on_board),
                 "pr": _with_new_comments(item, inbox, pr_records),
                 "prs": prs(item.get("ticket") or ""),
                 "halted": halted_ticket(item.get("ticket") or ""),
-                "card_id": item.get("card_id") or "",
-                "hold": item.get("hold"),
-                "hold_html": _rendered(item.get("hold"), ("ask", "reason", "rework")),
-                "endorsed_html": _rendered(item.get("endorsement"), ("notes",)),
-                "receipt": item.get("receipt"),
-                "review": item.get("review"),
-                "returned": item.get("returned"),
-                "returned_html": _rendered(item.get("returned"), ("instruction",)),
-                "human": item.get("human"),
-                "history": item.get("history") or [],
-                "evidence": item.get("evidence") or [],
+                **_decided(item),
                 "files": _files(payload),
                 "skills": _skills(pack, item, cards),
                 "stale_head": _stale_head(item, awaiting),
@@ -435,6 +454,8 @@ def _rows(pack) -> list:
             }
         )
     rows = _with_chain(rows)
+    if only:
+        rows = [row for row in rows if row.get("id") == only]
     for row in rows:
         row["_count"] = counts
     return rows
@@ -457,7 +478,7 @@ def intent(id: str):
     pack = _guard()
     from cockpitlib.intent_view import enrich
 
-    row = next((item for item in _rows(pack) if item.get("id") == id), None)
+    row = next(iter(_rows(pack, only=id)), None) if id else None
     if row is None:
         raise HTTPException(404, f"{id} not in the outbox")
     row.pop("_count", None)
