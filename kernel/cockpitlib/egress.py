@@ -1635,8 +1635,12 @@ def pack_down(name: str) -> str:
         from .paths import pack_path
 
         load(pack_path())
-    except Exception:  # noqa: BLE001 - a pack that cannot be read refuses the tool
-        return "pack unreadable: cockpit refuses this tool until `cockpit pack check` passes"
+    except Exception as exc:  # noqa: BLE001 - a pack that cannot be read refuses the tool
+        return (
+            "pack unreadable: cockpit refuses this tool until `cockpit pack check` passes. It failed with: "
+            f"{' '.join(str(exc).split())[:240]}. If the check passes in your own shell, this session runs older code "
+            "than the disk: restart it"
+        )
     return ""
 
 
