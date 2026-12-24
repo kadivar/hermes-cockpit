@@ -1728,6 +1728,12 @@ def _egress(egress) -> None:
             )
 
 
+def _ask_names(accepted) -> list:
+    if not isinstance(accepted, list) or not all(isinstance(item, str) and item for item in accepted):
+        raise PackError("agent.tester_asks_accepted is a list of plugin names and hook commands")
+    return list(accepted)
+
+
 def _agent(data) -> None:
     raw = data.get("agent") or {}
     if not isinstance(raw, dict):
@@ -1748,6 +1754,7 @@ def _agent(data) -> None:
         "add_dirs": list(add_dirs),
         "args": list(args),
         "cursor_hooks": bool(raw.get("cursor_hooks")),
+        "tester_asks_accepted": _ask_names(raw.get("tester_asks_accepted") or []),
     }
 
 

@@ -28,6 +28,8 @@ An error fails doctor and `cockpit setup`.
 | `seat.not-applied` |  | `<lane> not applied` | `cockpit setup` |
 | `seat.plugin` | **security** | `<name> plugins/ lacks <plugin['name']>`<br>`<name> plugins.enabled lacks <plugin['name']>` | `cockpit setup` |
 | `seat.skill` |  | `<name> skills/ lacks <skill['name']>` | `cockpit setup --rerender --seat <subject>` |
+| `seat.tester-held` | **security** | `<lane> stays on deny: <name> may ask a person` | `accept it by name (agent.tester_asks_accepted in <pack>/pack.yaml) or take it off the seat (extra_plugins or seat_config), then cockpit setup --rerender` |
+| `seat.tester-gained` | **security** | `<lane> is on approve and <name> may ask a person` | `take it off the seat or accept it by name (agent.tester_asks_accepted in <pack>/pack.yaml), then cockpit setup --rerender --seat <subject>` |
 | `seat.env-lane` | **security** | `<lane> env lacks COCKPIT_LANE` | `cockpit setup --rerender --seat <subject>` |
 | `seat.env-browser-home` | **security** | `<lane> env lacks BH_HOME (lanes.browser_session): cockpit setup --rerender --seat <lane>` | `cockpit setup --rerender --seat <subject>` |
 | `egress.production-hosts-empty` | **security** | `egress production_hosts is empty` | `list one pattern per production hostname under production_hosts in <pack>/egress.yaml, or declare no_production_hosts: true when the project has no production` |

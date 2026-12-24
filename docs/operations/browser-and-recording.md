@@ -15,6 +15,17 @@ Hermes asks a person before a `browser_exec` script. A tester's card runs with n
 would allow ([security.md](../security.md)). On any other seat an unattended `browser_exec` is refused by a Hermes that
 asks. An installation from before this needs `cockpit setup --rerender` once.
 
+`approve` answers every question Hermes would ask a person, another plugin's too. A tester seat therefore stays on `deny`,
+without the browser, while one of its other plugins or hook commands may ask one. Accept it by name when a yes on its
+behalf is right, or take it off the tester seats:
+
+```yaml
+agent:
+  tester_asks_accepted: [refund-check]
+```
+
+A plugin under `extra_plugins` whose `plugin.yaml` lists its hooks under `provides_hooks` without `pre_tool_call` needs nothing.
+
 ## The external browser
 
 The external browser (a browser on its DevTools port: the human's own, `human_browser_port`, or the agents' own, driven

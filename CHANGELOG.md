@@ -5,6 +5,13 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ## [Unreleased]
 
+### Security
+
+- **A tester seat stays on `deny` while another plugin or hook may ask for a person.** A tester's unattended run answers
+  yes to Hermes's questions so that it can use the browser, and that included another plugin's. Such a plugin or hook
+  command now holds the seat on `deny` until the pack names it in `agent.tester_asks_accepted`; `cockpit doctor` says
+  which. A plugin that lists no hooks in its `plugin.yaml` counts too. Run `cockpit setup --rerender` after updating.
+
 ### Fixed
 
 - **A breakdown card never names another ticket's slot.** A slot number asked for in a breakdown went onto the cards

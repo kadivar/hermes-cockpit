@@ -251,6 +251,20 @@ def _newer_hermes_changed_its_hooks(pack, env, monkeypatch, tmp_path):
     monkeypatch.setattr(hermes_runtime, "_published", {})
 
 
+def _tester_plugin_may_ask(pack, env, monkeypatch, tmp_path):
+    own = pack["seat_config"].setdefault("tester", {}).setdefault("hermes", {})
+    own["hooks"] = {"pre_tool_call": [{"command": str(tmp_path / "ask.sh")}]}
+
+
+def _tester_config_gained_a_hook(pack, env, monkeypatch, tmp_path):
+    path = os.path.join(profile_dir("tester-1"), "config.yaml")
+    with open(path, encoding="utf-8") as handle:
+        settings = yaml.safe_load(handle)
+    settings["hooks"]["pre_tool_call"].append({"command": str(tmp_path / "ask.sh")})
+    with open(path, "w", encoding="utf-8") as handle:
+        yaml.safe_dump(settings, handle)
+
+
 # Two of these stand in for the kernel's own deny function (a push that passes cannot be made without replacing it), and
 # the stale index stands in for scrub's file; every other case is the real state on disk or in the pack.
 CASES = {
@@ -263,6 +277,8 @@ CASES = {
     "seat.plugin": _seat_without_plugin,
     "seat.env-lane": _seat_without_lane,
     "seat.env-browser-home": _seat_shares_the_browser_home,
+    "seat.tester-held": _tester_plugin_may_ask,
+    "seat.tester-gained": _tester_config_gained_a_hook,
     "egress.production-hosts-empty": _no_hosts,
     "egress.production-host-blocked": _host_passes,
     "egress.pattern-invalid": _pattern_unreadable,
