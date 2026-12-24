@@ -5,6 +5,11 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ## [Unreleased]
 
+### Internal
+
+- Lane, ticket key and pack name are value types (`cockpitlib.ids`), and a seat's kind is read from its lane name in one
+  place. Nothing written or shown changes.
+
 ### Security
 
 - **A tester seat stays on `deny` while another plugin or hook may ask for a person.** A tester's unattended run answers

@@ -7,6 +7,8 @@
 
 import os
 
+from .ids import TicketKey, segment
+
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
@@ -138,17 +140,6 @@ def chat_dir() -> str:
     return os.path.join(records(), "chat")
 
 
-def segment(name, what: str = "name") -> str:
-    """A name that is one path segment. An empty name, a dot name, or one with a separator or a NUL is refused: joined
-    to a folder it would name another place."""
-    from .errors import CockpitError
-
-    text = name if isinstance(name, str) else ""
-    if not text or text in (".", "..") or any(mark in text for mark in ("/", "\\", "\x00")):
-        raise CockpitError(f"bad {what} {name!r}")
-    return text
-
-
 def inside(root: str, *names, what: str = "name") -> str:
     """The path of those names under the root, each one segment. A path that a link takes out of the root is refused."""
     from .errors import CockpitError
@@ -198,17 +189,17 @@ def _of(root: str, key, parts, what: str) -> str:
     return path
 
 
-def qa_of(ticket, *parts) -> str:
+def qa_of(ticket: TicketKey | str, *parts) -> str:
     """The ticket's records folder, or a path under it. Every path built from a ticket key goes through here."""
     return _of(qa(), ticket, parts, "ticket")
 
 
-def outbox_of(ticket, *parts) -> str:
+def outbox_of(ticket: TicketKey | str, *parts) -> str:
     """The ticket's outbox folder, or a path under it (also the outbox's own files, by name)."""
     return _of(outbox(), ticket, parts, "ticket")
 
 
-def worktree_of(ticket, repo: str = "") -> str:
+def worktree_of(ticket: TicketKey | str, repo: str = "") -> str:
     """The ticket's checkouts folder, or its checkout of one repository (which may be named group/name)."""
     return _of(wt(), ticket, [repo] if repo else [], "ticket")
 

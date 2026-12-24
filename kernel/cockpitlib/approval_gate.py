@@ -17,6 +17,8 @@ import importlib
 import os
 import re
 
+from .ids import Lane
+
 # The seats whose unattended runs Hermes approves: the browser is their work. Every other seat is on `deny`.
 BROWSER_SEATS = ("tester",)
 # Which process loaded the plugin, for the command hook, which is that process's child.
@@ -65,7 +67,7 @@ def _may_hook(folder) -> bool:
 
 
 def guards(tool: str) -> bool:
-    kind = (os.environ.get("COCKPIT_LANE") or "").split("-")[0]
+    kind = Lane.parse(os.environ.get("COCKPIT_LANE") or "").role
     return kind in BROWSER_SEATS and tool in GUARDED
 
 
