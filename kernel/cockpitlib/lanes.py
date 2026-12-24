@@ -5,6 +5,7 @@
 import os
 import re
 
+from .ids import Lane, TicketKey
 from .paths import hermes_home
 
 
@@ -62,7 +63,7 @@ def advisor_seat(pack) -> bool:
     return bool(advisor.get("checkpoints")) and not advisor.get("command") and not advisor.get("in_tool")
 
 
-def free_lane(kind: str, pack, open_cards: dict, ticket: str = "") -> str:
+def free_lane(kind: str, pack, open_cards: dict, ticket: TicketKey | str = "") -> str:
     """The seat for the next card of a kind: the least loaded. With the pack's `lanes.by_slot: true`, a worker or tester card
     of a ticket that holds a slot goes to that slot's seat (worker-N, tester-N), which has the worktree and the slot data;
     once the slot is released, to the seat that last worked the ticket (its worktree and memory are there)."""
@@ -107,5 +108,5 @@ def role_provider(pack, role: str) -> dict:
     return pack["providers"][pack["roles"][role]]
 
 
-def profile_dir(lane: str) -> str:
+def profile_dir(lane: Lane | str) -> str:
     return os.path.join(hermes_home(), "profiles", lane)

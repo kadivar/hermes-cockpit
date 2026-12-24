@@ -77,6 +77,8 @@ Never published by cockpit (the human acts and acknowledges): `infra-note`, `tic
 | `numbers` | `--numbers` | a list (comma-separated on the command line) |
 | `run` | `--run` | a text |
 
+`pr-review-submit`: the `threads_file` is a list of rows. A row opens a thread (`path`, `line`, `body`, and optionally `side`, `start_line`, `start_side`) or, with `in_reply_to` (a review comment's id) in place of `path` and `line`, replies in that comment's thread (`in_reply_to`, `body`). Both stay in the pending review until it is submitted.
+
 ## Statuses
 
 Open: `pending`, `endorsed`, `held`, `returned`, `posted`. Published: `published`, `published-manually`.

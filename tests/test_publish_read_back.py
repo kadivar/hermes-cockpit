@@ -724,7 +724,7 @@ def test_more_threads_join_the_humans_own_pending_review_and_it_stays_pending(en
             "pr-review-submit",
             "c",
             "r",
-            {"repo": repo, "number": 6, "sha": head, "threads_file": str(first)},
+            {"repo": repo, "number": 6, "sha": head, "threads_file": str(first), "body": "First round."},
         )["id"],
         "low",
         "",
@@ -1164,7 +1164,7 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
     # A review the forge holds differently from what was sent.
     review_payload = {"repo": repo, "number": 1, "sha": "a" * 40, "review_id": 7}
     answers = {
-        r"/reviews$": [{"id": 7, "state": "PENDING", "user": {"login": "human"}, "node_id": "N7"}],
+        r"/reviews$": [{"id": 7, "state": "PENDING", "user": {"login": "human"}, "node_id": "N7", "body": "old"}],
         r"/reviews/7/comments": [],
         r"/reviews/7$": {"state": "COMMENTED"},
     }

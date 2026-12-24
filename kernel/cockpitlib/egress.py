@@ -12,6 +12,7 @@ import threading
 import time
 
 from .agent_credentials import denies
+from .ids import Lane
 from .paths import worktree_of
 from .store import dump_json, read_db
 
@@ -1180,7 +1181,7 @@ def _inside(target: str, roots) -> bool:
 def _readonly_write(command: str, pack, targets=None, shell: bool = True) -> str:
     """A seat other than a worker writes only under its kind's roots, the pack's scratch, and its write_roots."""
     lane = os.environ.get("COCKPIT_LANE") or ""
-    kind = lane.split("-")[0]
+    kind = Lane.parse(lane).role
     if kind not in WRITE_ROOTS:
         return ""
     from . import paths
@@ -1205,7 +1206,7 @@ def _readonly_write(command: str, pack, targets=None, shell: bool = True) -> str
 
 def _git_deny(command: str, pack) -> str:
     """egress.git_deny.<kind>: the git moves refused to that seat kind, judged on the command's argv (shell lines only)."""
-    kind = (os.environ.get("COCKPIT_LANE") or "").split("-")[0]
+    kind = Lane.parse(os.environ.get("COCKPIT_LANE") or "").role
     entries = ((((pack or {}).get("egress") or {}).get("git_deny") or {}).get(kind) or []) if kind else []
     hit = git_moves(command, entries) if entries else ""
     if hit == UNREADABLE:
@@ -1217,7 +1218,7 @@ def _git_deny(command: str, pack) -> str:
 
 def _role_deny(texts, pack) -> str:
     """egress.role_deny.<kind>: patterns refused for that seat kind only."""
-    kind = (os.environ.get("COCKPIT_LANE") or "").split("-")[0]
+    kind = Lane.parse(os.environ.get("COCKPIT_LANE") or "").role
     patterns = ((((pack or {}).get("egress") or {}).get("role_deny") or {}).get(kind) or []) if kind else []
     for text in texts:
         for pattern in patterns:
@@ -1719,7 +1720,7 @@ def _check_tool(name: str, tool_input) -> str:
 
 def _advisor_report(name: str, tool_input, pack) -> str:
     """A worker's board complete must carry the advisor's line when the pack's advisor runs inside the coding tool."""
-    if name != "kanban_complete" or (os.environ.get("COCKPIT_LANE") or "").split("-")[0] != "worker":
+    if name != "kanban_complete" or Lane.parse(os.environ.get("COCKPIT_LANE") or "").role != "worker":
         return ""
     advisor = (pack or {}).get("advisor") or {}
     if not advisor.get("in_tool"):
@@ -1750,7 +1751,7 @@ def _failure_videos(name: str, pack) -> str:
 def _worker_write(command: str, pack, targets=None, shell: bool = True) -> str:
     """A worker edit lands in a ticket checkout. Anywhere else is refused."""
     lane = os.environ.get("COCKPIT_LANE") or ""
-    if lane.split("-")[0] != "worker":
+    if Lane.parse(lane).role != "worker":
         return ""
     targets = _write_targets(command, shell) if targets is None else targets
     if not targets:
@@ -1931,7 +1932,7 @@ def check_delegate(request, kind: str = "") -> str:
     """
     if isinstance(request, dict) and str(request.get("action") or "spawn") != "spawn":
         return ""
-    seat = (kind or os.environ.get("COCKPIT_LANE") or "").split("-")[0]
+    seat = Lane.parse(kind or os.environ.get("COCKPIT_LANE") or "").role
     if seat and seat not in DELEGATE_SEATS:
         return "this seat does not delegate"
     tasks = delegate_tasks(request)
@@ -1969,7 +1970,7 @@ def fence_explain(pack, card: str, path: str, lane: str = "worker-1") -> dict:
             if entry
             else f"card {card}: not a card cockpit made on this board ({board}); lane {lane}"
         )
-        if lane.split("-", maxsplit=1)[0] != "worker":
+        if Lane.parse(lane).role != "worker":
             lines.append(
                 "the worker write fence applies to worker lanes only: other lanes are fenced by their own rules"
             )

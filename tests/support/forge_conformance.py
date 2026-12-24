@@ -146,6 +146,28 @@ def check_a_review_thread_is_replied_to_thumbed_and_resolved(world):
     assert {row["id"] for row in inline} == {f"inline:{first}", f"inline:{made['id']}"}
 
 
+def check_a_reply_joins_a_pending_review_under_its_thread(world):
+    forge = world.forge
+    number, sha = _open(world)
+    first = world.their_thread(number, "Why this default?")
+    made = forge.create_review(world.repo, number, sha, [], "One still stands.")
+    mine = next(row for row in forge.reviews(world.repo, number) if row["id"] == made["id"])
+
+    forge.add_review_reply(world.repo, number, mine, first, "Still open: the default is unchanged.")
+
+    [got] = forge.review_comments(world.repo, number, made["id"])
+    assert (got["in_reply_to_id"], got["body"]) == (first, "Still open: the default is unchanged.")
+    thread = next(t for t in forge.threads(world.repo, number) if t["comments"]["nodes"][0]["databaseId"] == first)
+    assert [row["databaseId"] for row in thread["comments"]["nodes"]] == [first, got["id"]]
+    seen = [row["id"] for row in forge.comments(world.repo, number) if row["kind"] == "inline"]
+    assert seen == [f"inline:{first}"]  # nobody else is shown the reply before the review is submitted
+
+    forge.discard_review(world.repo, number, made["id"])
+
+    [thread] = forge.threads(world.repo, number)
+    assert [row["databaseId"] for row in thread["comments"]["nodes"]] == [first]
+
+
 def check_a_review_is_written_pending_amended_and_submitted(world):
     forge = world.forge
     number, sha = _open(world)
@@ -154,7 +176,7 @@ def check_a_review_is_written_pending_amended_and_submitted(world):
         {"path": "src/a.txt", "line": 1, "side": "RIGHT", "body": "First finding."},
         {"path": "src/b.txt", "line": 2, "side": "RIGHT", "body": "Second finding."},
     ]
-    made = forge.create_review(world.repo, number, sha, threads)
+    made = forge.create_review(world.repo, number, sha, threads, "Two things.")
     review = made["id"]
     assert forge.review(world.repo, number, review)["state"] == "PENDING"
     pending = [

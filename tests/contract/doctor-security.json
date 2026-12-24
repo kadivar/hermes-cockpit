@@ -19,6 +19,8 @@
   "seat.env-browser-home",
   "seat.env-lane",
   "seat.plugin",
+  "seat.tester-gained",
+  "seat.tester-held",
   "vault.key-unsealed",
   "vault.locked"
  ]

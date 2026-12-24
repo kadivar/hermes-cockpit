@@ -139,6 +139,59 @@ def _board_rows(pack, ticket: str) -> list:
     return rows
 
 
+def _latest_of(connection, cards: dict) -> list:
+    """(ticket, time) of the latest events and comments of these cards ({card: ticket})."""
+    tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    found = []
+    # by the value's type too: an earlier pipeline's text time would else win over every number beside it
+    if "task_events" in tables:
+        for card, kind, created in connection.execute(
+            "select task_id, kind, max(created_at) from task_events group by task_id, kind, typeof(created_at)"
+        ):
+            if card in cards and counts(str(kind)):
+                found.append((cards[card], _stamp(created)))
+    if "task_comments" in tables:
+        for card, created in connection.execute(
+            "select task_id, max(created_at) from task_comments group by task_id, typeof(created_at)"
+        ):
+            if card in cards:
+                found.append((cards[card], _stamp(created)))
+    return found
+
+
+def _last_events(pack, tickets: set) -> list:
+    """(ticket, time) of the latest events and comments on the tickets' cards, the board read once for all of them."""
+    from .kanban import board_rows, db_path, ticket_of
+
+    path = db_path((pack or {}).get("board") or "")
+    columns, rows = board_rows(path)
+    if "title" not in columns or "id" not in columns:
+        return []
+    cards = {row["id"]: ticket_of(row["title"] or "") for row in rows}
+    cards = {card: ticket for card, ticket in cards.items() if ticket in tickets}
+    if not cards:
+        return []
+    connection = read_db(path)
+    try:
+        return _latest_of(connection, cards)
+    except sqlite3.Error:
+        return []
+    finally:
+        connection.close()
+
+
+def last_activity(pack, tickets) -> dict:
+    """{ticket: the time its activity ends with}, for the tickets that have any: what `ticket_activity` ends with, for
+    many tickets without reading the board again for each."""
+    wanted = set(tickets)
+    times = [(ticket, row["ts"]) for ticket in wanted for row in _intent_rows(ticket)]
+    latest: dict = {}
+    for ticket, ts in times + _last_events(pack, wanted):
+        if ts and ts > latest.get(ticket, ""):
+            latest[ticket] = ts
+    return latest
+
+
 def ticket_activity(pack, ticket: str, since: str = "", limit: int = 500) -> list:
     """Every recorded step of the ticket, oldest first; `since` keeps only what came after that time."""
     rows = [row for row in _intent_rows(ticket) + _board_rows(pack, ticket) if row["ts"] and row["ts"] > (since or "")]

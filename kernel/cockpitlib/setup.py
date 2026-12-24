@@ -259,6 +259,30 @@ def _seat_overlay(pack, kind: str) -> dict:
     return _merged(common, own)
 
 
+def seat_hook() -> str:
+    """The pre_tool_call command cockpit puts on every seat."""
+    return os.path.join(plugin_root(), "hooks", "egress.py")
+
+
+def unaccepted_asks(pack, settings: dict, folders: dict) -> list:
+    """What on a seat may ask a person and the pack has not accepted by name (agent.tester_asks_accepted)."""
+    from .approval_gate import may_ask
+
+    accepted = (pack.get("agent") or {}).get("tester_asks_accepted") or []
+    return [name for name in may_ask(settings, folders, seat_hook()) if name not in accepted]
+
+
+def seat_holds(pack, kind: str, lane: str) -> list:
+    """What keeps a browser seat on deny, from the pack's own settings for it. A plugin copied into the seat's home, which
+    setup leaves in place and Hermes loads there, is read as well as the pack's folder."""
+    settings = _merged(_seat_overlay(pack, kind), {"plugins": {"enabled": enabled_plugins(pack, kind)}})
+    folders = {plugin["name"]: plugin["path"] for plugin in extra_plugins_for(pack, kind)}
+    copies = {name: _plugin_link(profile_dir(lane), name) for name in folders}
+    copies = {name: path for name, path in copies.items() if os.path.isdir(path) and not os.path.islink(path)}
+    held = unaccepted_asks(pack, settings, folders) + unaccepted_asks(pack, settings, {**folders, **copies})
+    return list(dict.fromkeys(held))
+
+
 def _seat_settings(pack, lane: str, kind: str) -> dict:
     """The profile a seat gets: the pack's overlay, then the keys cockpit owns. A missing model is an error."""
     provider = role_provider(pack, kind)
@@ -272,15 +296,13 @@ def _seat_settings(pack, lane: str, kind: str) -> dict:
     owned = {
         "model": model,
         "kanban": {"auto_decompose": False, "review_dispatch": False},
-        "hooks": {
-            "pre_tool_call": [{"command": os.path.join(plugin_root(), "hooks", "egress.py"), "fail_closed": True}]
-        },
+        "hooks": {"pre_tool_call": [{"command": seat_hook(), "fail_closed": True}]},
         "hooks_auto_accept": False,
         "approvals": {
             "deny": ["git push*", "cockpit publish*"],
             "unattended_mode": "deny",
             "cron_mode": "deny",
-            "single_query_mode": single_query_mode(kind),
+            "single_query_mode": single_query_mode(kind, seat_holds(pack, kind, lane)),
         },
         "plugins": {"enabled": enabled_plugins(pack, kind)},
     }
