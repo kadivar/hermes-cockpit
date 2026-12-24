@@ -179,6 +179,17 @@ def _reachable_repo(pack, ticket: str, kind: str, payload: dict) -> None:
     )
 
 
+def _pending_review_rules(payload: dict) -> None:
+    """What a review intent may ask together, and that each row of its threads file is a thread or a reply."""
+    if payload.get("review_id") and payload.get("event"):
+        raise CockpitError("--review-id appends to your pending review and never submits it: drop --event")
+    if (payload.get("patch_comments") or payload.get("review_body_update")) and not payload.get("review_id"):
+        raise CockpitError("--patch-comments and --review-body-update need --review-id <pending review id>")
+    from .publish import review_rows
+
+    review_rows(payload)  # a row that is neither is the writer's to fix, now
+
+
 def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> None:
     """What the forge or the tracker would refuse, or would do wrongly, refused now with the reason."""
     from .forges import make, missing, needs
@@ -246,10 +257,7 @@ def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> No
                 f"{payload['repo']}#{payload['number']} is your own open PR: its thread replies go in its pr-patch-apply, with the push"
             )
     if kind == "pr-review-submit":
-        if payload.get("review_id") and payload.get("event"):
-            raise CockpitError("--review-id appends to your pending review and never submits it: drop --event")
-        if (payload.get("patch_comments") or payload.get("review_body_update")) and not payload.get("review_id"):
-            raise CockpitError("--patch-comments and --review-body-update need --review-id <pending review id>")
+        _pending_review_rules(payload)
     if kind == "pr-edit" and payload.get("title") and payload.get("title_append"):
         raise CockpitError("--title replaces and --title-append appends: pick one")
     if kind == "tracker-comment":

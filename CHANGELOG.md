@@ -5,6 +5,12 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ## [Unreleased]
 
+### Added
+
+- A review's `threads_file` row may carry `in_reply_to` instead of `path` and `line`: it replies in that comment's
+  thread, inside the pending review, and the Inbox shows where each reply goes. A row without a body, or with both
+  forms, is now refused when the intent is made.
+
 ### Internal
 
 - Lane, ticket key and pack name are value types (`cockpitlib.ids`), and a seat's kind is read from its lane name in one
@@ -19,6 +25,7 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Fixed
 
+- A pull request with 30 or more reviews, or a pending review with 30 or more comments, is read in full.
 - **A breakdown card never names another ticket's slot.** A slot number asked for in a breakdown went onto the cards
   as it was, held or not, so a lane could work against another ticket's stack. A held or unknown number is now `auto`,
   and lanes are told that `cockpit slot status` says which slot is the ticket's.

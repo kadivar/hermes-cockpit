@@ -88,6 +88,12 @@ def thread_of(pull, comment_id):
     return next((thread for thread in pull.get("threads", []) if comment_id in thread["comments"]), None)
 
 
+def page_of(rows, query):
+    """One page of a listing, as the code host serves it: 30 rows unless the caller asks for more."""
+    size, page = int(query.get("per_page", 30)), int(query.get("page", 1))
+    return rows[(page - 1) * size : page * size]
+
+
 def rest(state, method, path, body):
     me = state.get("me") or "human"
     match = re.fullmatch(r"repos/([^/]+)/([^/?]+)(/.*)?", path.split("?", 1)[0])
@@ -180,9 +186,16 @@ def rest(state, method, path, body):
         if tail == "/files":
             return pull["files"]
         if tail == "/comments" and method == "GET":
-            return [comment_view(row) for row in pull["review_comments"].values()]
+            held = {
+                cid
+                for review in pull["reviews"].values()
+                if review["state"] == "PENDING"
+                for cid in review.get("comments") or []
+            }
+            # as the code host does: the comments of a review still being written are not in the pull request's list
+            return [comment_view(row) for row in pull["review_comments"].values() if row["id"] not in held]
         if tail == "/reviews" and method == "GET":
-            return list(pull["reviews"].values())
+            return page_of(list(pull["reviews"].values()), query)
         if tail == "/reviews" and method == "POST":
             review = new_id(state)
             pull["reviews"][str(review)] = {
@@ -216,7 +229,7 @@ def rest(state, method, path, body):
                 fail("HTTP 404: no review")
             sub = review_match.group(2) or ""
             if sub == "/comments":
-                return [comment_view(pull["review_comments"][str(cid)]) for cid in review["comments"]]
+                return page_of([comment_view(pull["review_comments"][str(cid)]) for cid in review["comments"]], query)
             if sub == "/events":
                 review["state"] = {
                     "REQUEST_CHANGES": "CHANGES_REQUESTED",
@@ -231,6 +244,12 @@ def rest(state, method, path, body):
                 review["body"] = body.get("body") or ""
                 return review
             if method == "DELETE":
+                gone = set(review.get("comments") or [])  # a discarded review takes its threads and replies with it
+                for cid in gone:
+                    pull["review_comments"].pop(str(cid), None)
+                pull["threads"] = [row for row in pull["threads"] if row["comments"][0] not in gone]
+                for row in pull["threads"]:
+                    row["comments"] = [cid for cid in row["comments"] if cid not in gone]
                 del pull["reviews"][review_match.group(1)]
                 return review
             return review
@@ -442,7 +461,33 @@ def graphql(state, body):
                     thread["isResolved"] = True
                     return {"data": {"resolveReviewThread": {"thread": {"isResolved": True}}}}
         return {"errors": [{"message": "no thread"}]}
-    if "addPullRequestReviewThread" in query:
+    if "addPullRequestReviewThreadReply" in query:  # before the thread mutation, whose name this one starts with
+        for pull in pulls:
+            for review in pull["reviews"].values():
+                thread = next((row for row in pull["threads"] if row["id"] == variables["thread"]), None)
+                if review["node_id"] == variables["review"] and thread:
+                    cid = new_id(state)
+                    first = pull["review_comments"][str(thread["comments"][0])]
+                    pull["review_comments"][str(cid)] = {
+                        "id": cid,
+                        "body": variables["body"],
+                        "path": first.get("path") or "",
+                        "line": first.get("line"),
+                        "user": {"login": me},
+                        "reactions": [],
+                        "html_url": f"#discussion_r{cid}",
+                        "pull_request_review_id": review["id"],
+                        "in_reply_to_id": thread["comments"][0],
+                    }
+                    review.setdefault("comments", []).append(cid)
+                    thread["comments"].append(cid)
+                    return {
+                        "data": {
+                            "addPullRequestReviewThreadReply": {"comment": {"databaseId": cid, "state": "PENDING"}}
+                        }
+                    }
+        return {"errors": [{"message": "no pending review or thread"}]}
+    if "addPullRequestReviewThread(" in query:
         for pull in pulls:
             for review in pull["reviews"].values():
                 if review["node_id"] == variables["review"]:

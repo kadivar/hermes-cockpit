@@ -26,7 +26,7 @@ Attachments (`--attach`, repeatable) stay where they are and must live under the
 | `pr-edit` | `--repo --number` and any of `--base --title / --title-append --body-file --labels --add-labels --remove-labels --assignee me --ready` · `{key}` in a title takes the key of `--issue-from <the tracker-create intent>` at publish |
 | `pr-patch-apply` | `--repo --number --branch --threads-file <manifest>`: the push, then one row per judged thread |
 | `pr-comment` | `--repo --number --body-file` · a thread reply: `--in-reply-to <comment id> [--thread <node id> --resolve] [--react]` |
-| `pr-review-submit` | `--repo --number --sha <reviewed head> --threads-file --body-file --event` · add to your pending review: `--review-id` |
+| `pr-review-submit` | `--repo --number --sha <reviewed head> --threads-file --body-file --event` · add to your pending review: `--review-id` · a finding that still stands: a row with `in_reply_to`, not `path`/`line` |
 | `tracker-comment` | `--body-file` (`.json` is a ready document) · `--issue --attach --probe-title --comment-id --comment-from` |
 | `tracker-create` | `--summary` · `--body-file --labels --component --sprint active --assignee me --transition` |
 | `tracker-transition` | `--to` · `--issue` or `--issue-from <the tracker-create intent>` · `--assignee me` |

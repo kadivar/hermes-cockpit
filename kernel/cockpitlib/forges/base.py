@@ -259,6 +259,10 @@ class Forge:
         """One more thread on a pending review (the review as `reviews` gave it)."""
         self._no(PENDING_REVIEWS)
 
+    def add_review_reply(self, repo: str, number, review: dict, comment_id, body: str) -> None:
+        """A reply, inside a pending review, to the thread that inline comment is in. Nobody else sees it before submit."""
+        self._no(PENDING_REVIEWS)
+
     def update_review(self, repo: str, number, review, body: str) -> None:
         """A pending review that has a summary gets a new one."""
         self._no(PENDING_REVIEWS)
