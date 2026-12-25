@@ -441,7 +441,7 @@ def _qa_summary(ticket, pack=None):
     return {"dir": folder, "runs": len(_runs_of(folder, pack))}
 
 
-def _ticket_row(ticket, intents, cards, pack=None):
+def _ticket_row(ticket, intents, cards, pack=None, checkouts=None):
     from cockpitlib.worktree import worktree_status
 
     counts = {}
@@ -477,7 +477,7 @@ def _ticket_row(ticket, intents, cards, pack=None):
         ],
         "cards_total": len(cards),
         "cards_open": len(open_cards),
-        "worktrees": worktree_status(ticket),
+        "worktrees": worktree_status(ticket) if checkouts is None else checkouts,
         "phase": phase,
         "flow": flows[0] if flows else "",
         "flows": flows,
@@ -507,15 +507,13 @@ def _ticket_index(pack, only: str = ""):
     from cockpitlib.tracker import titles
 
     named = titles(pack, keys)
-    # each row asks git about the ticket's checkouts: the tickets are read side by side, and come back in their order
-    from concurrent.futures import ThreadPoolExecutor
+    from cockpitlib.worktree import worktree_statuses
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        built = list(
-            pool.map(
-                lambda key: _ticket_row(key, grouped_intents.get(key) or [], grouped_cards.get(key) or [], pack), keys
-            )
-        )
+    checkouts = worktree_statuses(keys, pack)  # all at once: git runs side by side, only where something changed
+    built = [
+        _ticket_row(key, grouped_intents.get(key) or [], grouped_cards.get(key) or [], pack, checkouts[key])
+        for key in keys
+    ]
     rows = {
         key: {
             **row,

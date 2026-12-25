@@ -6,6 +6,7 @@ import os
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from .agent_credentials import git_env
 from .errors import CockpitError
@@ -354,12 +355,25 @@ def _refs_of(path: str):
     return None if ahead is None else (branch, int(ahead) if ahead.isdigit() else 0)
 
 
-def _checkout_state(path: str) -> dict:
-    """{branch, unpushed, dirty} of a checkout, from the last read while nothing git records has changed."""
+def _look(path: str) -> tuple:
+    """(signature, now, the last read): what says whether git must be asked, itself asking none."""
     signature, now = _signature(path), _now()  # before git reads: a change made meanwhile is seen next time
     with _KEPT_LOCK:
-        kept = _KEPT.get(path)
-    if kept is None or signature is None or kept["signature"] != signature or now - kept["read"] >= _ROW_SECONDS:
+        return signature, now, _KEPT.get(path)
+
+
+def _unchanged(signature, now: float, kept) -> bool:
+    return (
+        kept is not None
+        and signature is not None
+        and kept["signature"] == signature
+        and now - kept["read"] < _ROW_SECONDS
+    )
+
+
+def _checkout_state(path: str, signature, now: float, kept) -> dict:
+    """{branch, unpushed, dirty} of a checkout, from the last read while nothing git records has changed."""
+    if not _unchanged(signature, now, kept):
         refs, dirty = _refs_of(path), _dirty(path)
         read = counted = now
     elif now - kept["counted"] >= _DIRTY_SECONDS:
@@ -377,11 +391,35 @@ def _checkout_state(path: str) -> dict:
     return {"branch": branch, "unpushed": unpushed, "dirty": dirty or 0}
 
 
-def worktree_status(ticket: str, pack=None) -> list:
-    """Each checkout of a ticket: {repo, dir, branch, unpushed, dirty}. `unpushed` counts the commits no remote branch has
-    (a detached checkout, a pull request read at its author's head, has nothing of ours to push); `dirty` the changed
+def _checkout_states(paths: list) -> dict:
+    """{path: its state}. Every checkout is looked at on this thread: that is a walk over file times, which threads only
+    slow down. Only those git must be asked about are read side by side."""
+    looked = {path: _look(path) for path in paths}
+    stale = [
+        path
+        for path, (signature, now, kept) in looked.items()
+        if not _unchanged(signature, now, kept) or now - kept["counted"] >= _DIRTY_SECONDS
+    ]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        states = dict(zip(stale, pool.map(lambda path: _checkout_state(path, *looked[path]), stale)))
+    return {path: states.get(path) or _checkout_state(path, *looked[path]) for path in looked}
+
+
+def worktree_statuses(tickets: list, pack=None) -> dict:
+    """{ticket: its checkouts}, each {repo, dir, branch, unpushed, dirty}. `unpushed` counts the commits no remote branch
+    has (a detached checkout, a pull request read at its author's head, has nothing of ours to push); `dirty` the changed
     files, which may be up to a minute old."""
-    return [{"repo": repo, "dir": path, **_checkout_state(path)} for repo, path in _ticket_repos(ticket, pack).items()]
+    found = {ticket: _ticket_repos(ticket, pack) for ticket in tickets}
+    states = _checkout_states([path for repos in found.values() for path in repos.values()])
+    return {
+        ticket: [{"repo": repo, "dir": path, **states[path]} for repo, path in repos.items()]
+        for ticket, repos in found.items()
+    }
+
+
+def worktree_status(ticket: str, pack=None) -> list:
+    """One ticket's checkouts (worktree_statuses)."""
+    return worktree_statuses([ticket], pack)[ticket]
 
 
 def card_checkout(ticket: str, workspace: str = "", repos=(), body: str = "") -> dict:
