@@ -169,7 +169,7 @@ def test_the_tickets_list_is_newest_activity_first(bare, monkeypatch):
         ],
     )
     monkeypatch.setattr("cockpitlib.tracker.titles", lambda _p, keys: {key: "" for key in keys})
-    monkeypatch.setattr(routes, "_ticket_row", lambda key, _i, _c, _pack=None: {"ticket": key})
+    monkeypatch.setattr(routes, "_ticket_row", lambda key, *_a: {"ticket": key})
     order = list(routes._ticket_index(load(PACKS[0])))
     assert order == ["TASK-3", "TASK-2", "TASK-1"]
     assert routes._when("x") == 0.0 and routes._when(None) == 0.0 and routes._when("12") == 12.0
