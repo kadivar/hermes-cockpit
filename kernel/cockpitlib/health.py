@@ -89,8 +89,11 @@ def stale_records(pack, folder: str, now=None) -> list:
 
 
 def watcher_rows(pack, folder: str, now=None) -> list:
-    """Every watcher that needs the human: the failing ones, then the stale and never-ran ones."""
-    rows = failing_records(folder)
+    """Every watcher that needs the human: the failing ones, then the stale and never-ran ones. A standup job that failed
+    before the pack turned the note off never runs again, so its last failure is no row."""
+    from .setup import standup_enabled
+
+    rows = [row for row in failing_records(folder) if row["name"] != "standup" or standup_enabled(pack)]
     named = {row["name"] for row in rows}
     return fold(pack, rows + [row for row in stale_records(pack, folder, now) if row["name"] not in named])
 

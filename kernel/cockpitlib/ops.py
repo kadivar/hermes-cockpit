@@ -209,14 +209,15 @@ def standup_draft(pack, after_send: str = "refuse"):
     import time as _time
 
     from .errors import CockpitError
-    from .setup import standup_enabled
+    from .setup import standup_off
     from .standup_note import draft
     from .window import pack_standup, window_start
 
-    if not standup_enabled(pack):
+    off = standup_off(pack)
+    if off:
         if after_send == "skip":
-            return "the standup note is off (standup_enabled: false)"
-        raise CockpitError("the standup note is off for this pack (standup_enabled: false)")
+            return f"the standup note is off ({off})"
+        raise CockpitError(f"the standup note is off for this pack ({off})")
     hour, days, minute = pack_standup(pack)
     start = window_start(hour=hour, working=days, minute=minute)
     day = start.date().isoformat()

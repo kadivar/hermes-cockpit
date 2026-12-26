@@ -606,7 +606,7 @@ def test_cron_registration_is_idempotent(env, monkeypatch):
 
     monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: "/usr/bin/hermes")
     monkeypatch.setattr("cockpitlib.setup.subprocess.run", run)
-    _register_crons()
+    _register_crons(pack)
     created = [argv[argv.index("--name") + 1] for argv in calls]
     assert "pr-watch" not in created
     assert created == [name for name, _schedule, _script in CRON_JOBS if name != "pr-watch"]
