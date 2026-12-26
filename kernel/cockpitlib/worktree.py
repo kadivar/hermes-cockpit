@@ -8,7 +8,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import host_git
+from . import host_git, store
 from .agent_credentials import git_env
 from .errors import CockpitError
 from .paths import in_context, root, worktree_of, wt
@@ -164,7 +164,7 @@ def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "",
     if os.path.isdir(target):
         if branch_from:
             _refresh(target, branch_from)
-        return target
+        return _prepared(target, source, setup or {}, ticket)
     if not os.path.isdir(os.path.join(source, ".git")) and not os.path.isfile(os.path.join(source, ".git")):
         raise CockpitError(f"no repo at {source}")
     setup = setup or {}
@@ -205,7 +205,27 @@ def _place(origin: str, copied: str, target: str) -> None:
         shutil.copy2(origin, copied)
 
 
+def _unprepared(target: str) -> str:
+    """The mark beside a checkout whose setup has not come to its end."""
+    return os.path.join(os.path.dirname(target), f".{os.path.basename(target)}.unprepared")
+
+
+def _prepared(target: str, source: str, setup: dict, ticket: str) -> str:
+    """The checkout that is there, set up again first when the last add failed halfway."""
+    if os.path.exists(_unprepared(target)):
+        _prepare(target, source, setup, ticket)
+    return target
+
+
 def _prepare(target: str, source: str, setup: dict, ticket: str) -> None:
+    """The repo's setup in a checkout. The mark stays when a step fails, and the next add does it again."""
+    mark = _unprepared(target)
+    store.write_text(mark, "")
+    _set_up(target, source, setup, ticket)
+    os.remove(mark)
+
+
+def _set_up(target: str, source: str, setup: dict, ticket: str) -> None:
     for item in setup.get("copy") or []:
         origin = os.path.join(source, item)
         if os.path.exists(origin):
@@ -217,14 +237,17 @@ def _prepare(target: str, source: str, setup: dict, ticket: str) -> None:
     for item in setup.get("worktree_files") or []:
         _place(item["source"], os.path.join(target, item["target"]), target)
     for argv in setup.get("after_add") or []:
-        done = subprocess.run(
-            host_git.held(target, argv, cwd=target),
-            cwd=target,
-            check=False,
-            capture_output=True,
-            text=True,
-            env={**os.environ, "COCKPIT_TICKET": ticket, "COCKPIT_WORKTREE": target},
-        )
+        try:
+            done = subprocess.run(
+                host_git.held(target, argv, cwd=target),
+                cwd=target,
+                check=False,
+                capture_output=True,
+                text=True,
+                env={**os.environ, "COCKPIT_TICKET": ticket, "COCKPIT_WORKTREE": target},
+            )
+        except OSError as exc:  # no such program, or one that may not run
+            raise CockpitError(f"after_add {' '.join(argv)}: {exc.strerror or exc}") from exc
         if done.returncode != 0:
             raise CockpitError(f"after_add {' '.join(argv)}: {(done.stderr or done.stdout).strip()[-200:]}")
 

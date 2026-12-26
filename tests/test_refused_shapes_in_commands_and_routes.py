@@ -75,7 +75,8 @@ def test_a_command_that_needs_a_migration_exits_with_its_own_code(bare, monkeypa
     code = cli.main(["doctor"])
     assert code == NeedMigrate.exit_code == 2
     assert (
-        'cockpit: no workspace is bound: run "cockpit init" (replacing an older pipeline: skill cockpit-migrate)'
+        'cockpit: no workspace is bound: run "cockpit init", or for a pack that is written already '
+        '"cockpit pack add NAME --workspace DIR --write" (replacing an older pipeline: skill cockpit-migrate)'
         in capsys.readouterr().err
     )
 

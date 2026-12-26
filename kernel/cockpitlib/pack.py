@@ -6,6 +6,7 @@ import copy
 import os
 import re
 import stat
+import subprocess
 import threading
 
 import yaml
@@ -634,8 +635,10 @@ def _ticket_pattern(data) -> None:
         compiled = re.compile(pattern)
     except re.error as exc:
         raise PackError(f"ticket_pattern: {exc}") from exc
-    if not compiled.match("TASK-100"):
-        raise PackError("ticket_pattern rejects TASK-100")
+    tracker = data.get("tracker") if isinstance(data.get("tracker"), dict) else {}
+    samples = ["TASK-100", *([f"{tracker['project']}-100"] if tracker.get("project") else [])]
+    if not any(compiled.match(sample) for sample in samples):
+        raise PackError(f"ticket_pattern rejects {samples[-1]}")
     for sample in LOOSE_SAMPLES:
         if compiled.match(sample) and not TICKET_RE.match(sample):
             raise PackError(f"ticket_pattern is looser than the kernel ({sample})")
@@ -1844,6 +1847,17 @@ def watched(repo) -> bool:
     return repo.get("watched", True) is not False
 
 
+def _after_add(data, repo, label) -> None:
+    """A repo's after_add: commands, {pack} filled in."""
+    after = [] if repo.get("after_add") is None else repo["after_add"]
+    if not isinstance(after, list):
+        raise PackError(f"{label}: after_add lists commands")
+    for argv in after:
+        _argv(argv, f"{label} after_add")
+    if after:
+        repo["after_add"] = [[word.replace("{pack}", data["_dir"]) for word in argv] for argv in after]
+
+
 def _repo_setup(data, repo) -> None:
     """A repo's worktree setup: copy (paths from the repo), hooks_path, worktree_files ({source beside the pack,
     target in the checkout}), after_add (commands run in the new checkout), branch_suffix_when_held, and shipped."""
@@ -1879,11 +1893,7 @@ def _repo_setup(data, repo) -> None:
             raise PackError(f"{label}: worktree_files lists {{source, target}}")
         item["source"] = _pack_file(data, item["source"], f"{label} worktree_files")
     _patterns_list([] if repo.get("failures") is None else repo["failures"], f"{label} failures")
-    after = [] if repo.get("after_add") is None else repo["after_add"]
-    if not isinstance(after, list):
-        raise PackError(f"{label}: after_add lists commands")
-    for argv in after:
-        _argv(argv, f"{label} after_add")
+    _after_add(data, repo, label)
     checks = [] if repo.get("verify") is None else repo["verify"]
     if not isinstance(checks, list):
         raise PackError(
@@ -2695,6 +2705,41 @@ def find_skill(data, name: str):
         if _isfile(path):
             return path
     return None
+
+
+def _listed_words(value):
+    """Every text that stands in a list somewhere in a pack's data: the words of its commands are among them."""
+    if isinstance(value, dict):
+        for each in value.values():
+            yield from _listed_words(each)
+    elif isinstance(value, list):
+        yield from (each for each in value if isinstance(each, str))
+        for each in value:
+            yield from _listed_words(each)
+
+
+def loose_ends(data, root: str) -> list:
+    """What a pack that loads still gets wrong at its first use: a script of its own that is not there, and a base
+    branch the local clone does not know. With no root the clones are not looked at."""
+    folder = data["_dir"]
+    named = {word.replace("{pack}", folder, 1) for word in _listed_words(data)}
+    scripts = sorted(word for word in named if word.startswith(folder + "/") and "{" not in word and "*" not in word)
+    found = [f"{path} is named in the pack and is not there" for path in scripts if not os.path.exists(path)]
+    for repo in data["repos"]["repos"] if root else []:
+        path, base = os.path.join(root, repo.get("path") or ""), str(repo.get("base") or "")
+        if base and os.path.exists(os.path.join(path, ".git")) and not _knows_branch(path, base):
+            found.append(
+                f"repo {repo.get('name')}: its clone has no branch {base} (repos.yaml base), here or on origin"
+            )
+    return found
+
+
+def _knows_branch(folder: str, branch: str) -> bool:
+    refs = [f"refs/remotes/origin/{branch}", f"refs/heads/{branch}"]
+    done = subprocess.run(
+        ["git", "-C", folder, "for-each-ref", "--count=1", *refs], capture_output=True, text=True, check=False
+    )
+    return done.returncode != 0 or bool(done.stdout.strip())
 
 
 def check_repos(data, root: str) -> None:

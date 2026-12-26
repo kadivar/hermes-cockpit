@@ -12,6 +12,19 @@ Then run setup by its path, from any directory:
 ~/.hermes/plugins/cockpit/bin/cockpit setup
 ```
 
+A pack that is written already (by `cockpit init --no-bind`, or by hand) is bound with
+`cockpit pack add NAME --workspace DIR [--pack FILE] --write`, the first one too.
+
+The keys of a binding, at the top of the file or under a pack's name:
+
+| Key | What it names | Without it |
+|---|---|---|
+| `workspace` | the workspace folder | required |
+| `pack` | the pack file | `<workspace>/cockpit-pack/pack.yaml` |
+| `root` | where a repo's relative `path` starts, and the two folders below | the workspace's parent |
+| `wt` | where the tickets' checkouts go | `<root>/wt` |
+| `volumes` | where the slots keep their data | `<root>/volumes` |
+
 `COCKPIT_WORKSPACE` and `COCKPIT_PACK` in the environment override the binding for one command. With several packs
 bound, an override also needs `COCKPIT_PACK_NAME`, the pack it is for.
 

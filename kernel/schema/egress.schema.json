@@ -35,7 +35,7 @@
       }
     },
     "infra_paths": {
-      "description": "Path patterns of infrastructure a lane may not write.",
+      "description": "Patterns of infrastructure paths no command of a lane may contain, to read or to write; the file tools are not covered.",
       "type": "array"
     },
     "local_domains": {
@@ -63,7 +63,7 @@
       }
     },
     "sacred": {
-      "description": "Path patterns no lane may write.",
+      "description": "Patterns of container and resource names no docker, kubectl or helm command of a lane may name; not a rule about files.",
       "type": "array"
     },
     "terminal_deny": {

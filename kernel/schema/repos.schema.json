@@ -10,7 +10,7 @@
       "items": {
         "properties": {
           "after_add": {
-            "description": "Commands run in a new worktree, each an argv.",
+            "description": "Commands run in a new worktree, each an argv ({pack} filled in).",
             "type": "array"
           },
           "base": {

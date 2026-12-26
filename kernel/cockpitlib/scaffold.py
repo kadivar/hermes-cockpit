@@ -24,6 +24,7 @@ GIT_TIMEOUT = 20
 # its own command in providers.coding.command, so this list only saves a first edit. Program names and the instruction
 # files such tools read, matched against the machine and the workspace: never printed.
 ROUTER_FILES = ("AGENTS.md", "CLAUDE.md")
+OWN_CHECKS = ("scripts/check", "bin/check", "scripts/test", "bin/test")  # a repo's own check, the first one it has
 CODING_TOOLS = ("cursor-agent", "claude", "codex", "gemini", "opencode", "aider")
 STARTER = "starter"
 STARTER_PARTS = ("skills", "souls", "bin")
@@ -47,6 +48,11 @@ INTENT_SKILLS = {
     "tracker-comment": ("tracker-notes",),
 }
 PLACEHOLDER_MODEL = "set-a-model"
+# what the starter's implement skill asks the advisor, and what stops the work until it is answered
+STARTER_CHECKPOINTS = {
+    "C0": {"answers": ["APPROVED", "DEVIATES"], "block_on": ["DEVIATES"]},
+    "C2": {"answers": ["APPROVED", "CHANGES"], "block_on": ["CHANGES"]},
+}
 # Written beside the pack's own files: the example of a personal-values file, and the line that keeps the real one out
 # of version control (pack_local).
 PERSONAL_FILES = {
@@ -87,17 +93,23 @@ def _git(folder: str, *argv) -> str:
 
 
 def repo_base(folder: str) -> str:
-    """A repo's base branch: what its origin calls HEAD, else the branch it is on, else main."""
+    """A repo's base branch: what its origin calls HEAD, else the main or master its origin has, else the branch it is
+    on, else main. The branch it is on is last: it is often the work of the day."""
     head = _git(folder, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
     if "/" in head:
         return head.split("/", 1)[1]
+    for usual in ("main", "master"):
+        if _git(folder, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{usual}"):
+            return usual
     return _git(folder, "symbolic-ref", "--short", "HEAD") or "main"
 
 
 def repo_remote(folder: str) -> dict:
-    """{host, org} of a repo's origin, each empty when it has none or it is a folder on this machine."""
+    """{host, org, forge_name} of a repo's origin, each empty when it has none or it is a folder on this machine."""
     match = REMOTE.match(_git(folder, "remote", "get-url", "origin"))
-    return {"host": match.group("host").lower(), "org": match.group("org")} if match else {"host": "", "org": ""}
+    if not match:
+        return {"host": "", "org": "", "forge_name": ""}
+    return {"host": match.group("host").lower(), "org": match.group("org"), "forge_name": match.group("name")}
 
 
 def _has(folder: str, name: str, pattern: str = "") -> bool:
@@ -112,8 +124,20 @@ def _has(folder: str, name: str, pattern: str = "") -> bool:
         return False
 
 
+def _own_check(folder: str) -> str:
+    """The one command a repo has for its own checks, or "": it says more than what its files hint at."""
+    for name in OWN_CHECKS:
+        path = os.path.join(folder, name)
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return name
+    return "make check" if _has(folder, "Makefile", r"(?m)^check\s*:") else ""
+
+
 def suggested_gates(folder: str) -> list:
     """The test commands a repo's own project files point at. A suggestion: the kernel does not invent a gate."""
+    own = _own_check(folder)
+    if own:
+        return [own]
     found = []
     try:
         scripts = (json.load(open(os.path.join(folder, "package.json"), encoding="utf-8")) or {}).get("scripts") or {}
@@ -179,7 +203,18 @@ def find_repos(workspace: str, skip=()) -> list:
                     **repo_remote(folder),
                 }
             )
-    return found
+    return _named_as_the_forge_does(found)
+
+
+def _named_as_the_forge_does(repos: list) -> list:
+    """Each repo under its name on the forge, which is what the forge is asked for; its folder stays its path. A name
+    two of them have, or that another one's folder has, is left as the folder's."""
+    names = [repo["name"] for repo in repos]
+    wanted = [repo.pop("forge_name", "") for repo in repos]
+    for repo, name in zip(repos, wanted):
+        if name and name != repo["name"] and name not in names and wanted.count(name) == 1:
+            repo["name"] = name
+    return repos
 
 
 def hermes_model(home: str) -> dict:
@@ -207,12 +242,22 @@ def hermes_model(home: str) -> dict:
     return {"provider": names[0] if names else "", "model": ""}
 
 
-def coding_command() -> list:
-    """The first known coding tool on PATH as a command, or empty."""
-    for program in CODING_TOOLS:
-        if shutil.which(program):
-            return [program]
-    return []
+def coding_tools() -> list:
+    """The known coding tools on PATH, in the order init prefers them."""
+    return [program for program in CODING_TOOLS if shutil.which(program)]
+
+
+def _tool_notes(tools: list) -> list:
+    """What a person should know of the coding tool init wrote: that there are others, or that there is none."""
+    if not tools:
+        return [
+            "no known coding tool is on PATH: providers.coding.command is written as `true`; name yours in pack.yaml"
+        ]
+    if len(tools) == 1:
+        return []
+    return [
+        f"coding tools on PATH: {', '.join(tools)}; {tools[0]} is written, name another in providers.coding.command"
+    ]
 
 
 def starter_dir() -> str:
@@ -306,6 +351,22 @@ def _tracker(found: dict) -> dict:
     }
 
 
+def _advisor(skills: list) -> dict:
+    """The checkpoints of the starter's implement skill, for a pack that has it."""
+    return {"advisor": {"checkpoints": STARTER_CHECKPOINTS}} if "implement" in skills else {}
+
+
+def _tool_comment(found: dict) -> dict:
+    """The comment above the coding tool's command: the other ones found, or that there is none."""
+    if not found["coding"]:
+        said = "No known coding tool was found on PATH: `true` does nothing. Name yours here."
+    elif found.get("other_tools"):
+        said = f"Also on PATH: {', '.join(found['other_tools'])}."
+    else:
+        return {}
+    return {"providers.coding.command": [said]}
+
+
 def files_for(found: dict) -> dict:
     """{file name: text} of the pack for what was detected and answered."""
     from . import pack_keys
@@ -320,25 +381,25 @@ def files_for(found: dict) -> dict:
         "tracker": _tracker(found),
         "skills_dir": found["skills_dir"],
         "seats": {"slots": found["slots"], "intake": 1, "reviewer": 1, "analyst": 1},
-        "slot_provider": "none",
+        "slots": {"provider": "none"},
         "providers": {"main": provider, "coding": {"command": found["coding"] or ["true"], "display_name": "Chat"}},
         "roles": {
             role: "main" for role in ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
         },
+        **_advisor(skills),
         "agent": found["agent"],
     }
     notes = {
         "providers": ["One provider serves every role here; add a second entry and point a role at it to split them."],
-        "slot_provider": ["none: the worker and tester seats work in a ticket's worktree, with no stack of their own."],
+        "slots.provider": [
+            "none: the worker and tester seats work in a ticket's worktree, with no stack of their own."
+        ],
     }
     if not found["model"]:
         notes["providers.main.model"] = [
             f"The Hermes config names no model.default: replace {PLACEHOLDER_MODEL} before the first card."
         ]
-    if not found["coding"]:
-        notes["providers.coding.command"] = [
-            "No known coding tool was found on PATH: `true` does nothing. Name yours here."
-        ]
+    notes.update(_tool_comment(found))
     if found.get("host") and found["host"] != FORGE_HOST:
         notes["forge.org"] = [f"Detected on {found['host']}: the kernel's forge commands speak to {FORGE_HOST} today."]
     if found.get("soul"):
@@ -462,7 +523,7 @@ def detect(
     if where["moved_from"]:
         notes.append(
             f"{where['moved_from']} is a git repository, so it is a repo of the workspace and not the workspace: "
-            f"the workspace is its sibling {workspace}"
+            f"the workspace is its sibling {workspace} (--here makes this folder the workspace)"
         )
     if not repos:
         notes.append(f"no git repository is a child of {workspace} or of its parent: list yours in repos.yaml")
@@ -480,11 +541,8 @@ def detect(
         notes.append(
             f"{home}/config.yaml names no model.default: providers.main.model is written as {PLACEHOLDER_MODEL}; set it in pack.yaml"
         )
-    coding = coding_command()
-    if not coding:
-        notes.append(
-            "no known coding tool is on PATH: providers.coding.command is written as `true`; name yours in pack.yaml"
-        )
+    tools = coding_tools()
+    notes += _tool_notes(tools)
     if starter and not have:
         notes.append(f"the starter pack is not in {starter_dir()}: the pack is written without starter skills")
     chosen = tracker or (
@@ -506,7 +564,8 @@ def detect(
         "org": org or "example",
         "provider": model["provider"],
         "model": model["model"],
-        "coding": coding,
+        "coding": tools[:1],
+        "other_tools": tools[1:],
         "slots": slots,
         "production_hosts": list(production_hosts),
         "no_production": no_production,

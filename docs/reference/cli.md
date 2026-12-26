@@ -70,7 +70,7 @@ cockpit init --no-production
 cockpit init ~/work/shop --production-host 'app\.example\.test' --write
 ```
 
-Options: `--accept-gates`, `--json`, `--name`, `--no-bind`, `--no-production`, `--no-starter`, `--pack`, `--production-host`, `--project`, `--rebind`, `--slots`, `--staging-origin`, `--tracker`, `--tracker-url`, `--write`, `--yes`.
+Options: `--accept-gates`, `--here`, `--json`, `--name`, `--no-bind`, `--no-production`, `--no-starter`, `--pack`, `--production-host`, `--project`, `--rebind`, `--slots`, `--staging-origin`, `--tracker`, `--tracker-url`, `--write`, `--yes`.
 
 ## pack
 
@@ -186,6 +186,8 @@ cockpit down
 It takes no argument.
 
 ## status
+
+The word cockpit up or cockpit down last wrote. It does not say whether Hermes's gateway runs, which starts the cards and the scheduled jobs: `hermes gateway status` does.
 
 Example:
 

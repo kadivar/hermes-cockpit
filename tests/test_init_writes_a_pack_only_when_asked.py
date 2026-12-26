@@ -395,7 +395,8 @@ def test_a_remote_gives_its_host_and_org_and_a_folder_on_this_machine_gives_neit
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     if url:
         subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", url], check=True)
-    assert scaffold.repo_remote(str(repo)) == {"host": host, "org": org}
+    name = "api" if host else ""
+    assert scaffold.repo_remote(str(repo)) == {"host": host, "org": org, "forge_name": name}
 
 
 def test_a_repos_base_is_what_its_origin_calls_head_then_its_own_branch_then_main(tmp_path, monkeypatch):
@@ -448,14 +449,14 @@ def test_a_folder_that_is_a_repo_gets_a_sibling_workspace_and_a_router_file_is_f
 
 
 def test_the_first_known_coding_tool_on_path_starts_the_humans_sessions(machine, tmp_path, monkeypatch):
-    assert scaffold.coding_command() == []
+    assert scaffold.coding_tools() == []
     tools = tmp_path / "tools"
     tools.mkdir()
     (tools / "second-tool").write_text("#!/bin/sh\n", encoding="utf-8")
     (tools / "second-tool").chmod(0o755)
     monkeypatch.setenv("PATH", str(tools) + os.pathsep + os.environ["PATH"])
     monkeypatch.setattr(scaffold, "CODING_TOOLS", ("first-tool", "second-tool"))
-    assert scaffold.coding_command() == ["second-tool"]
+    assert scaffold.coding_tools() == ["second-tool"]
     found = scaffold.detect(str(machine["workspace"]), no_production=True)
     assert "command: [second-tool]" in scaffold.files_for(found)["pack.yaml"] and not any(
         "coding tool" in note for note in found["notes"]

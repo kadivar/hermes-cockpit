@@ -23,8 +23,10 @@ Read `git log --reverse <base>..HEAD` and `git diff --stat <base>...HEAD`. Write
 
 - **Title:** the ticket key, a colon, and what the change does, in the present tense: `TASK-100: reject an empty
   export name`. Under seventy characters. No "fix", "update" or "changes" on their own.
+  **A public repository, or one whose own rules say so, gets no ticket key and no internal name:** not in the title, the
+  body, a commit or the branch (`--publish-as <name>` on the push gives the branch another name on the code host).
 - **Body,** in a file, in this order:
-  1. **What and why.** Two or three sentences. Link the ticket.
+  1. **What and why.** Two or three sentences. Link the ticket, unless the repository is public.
   2. **How.** One bullet per commit or per area, each saying what changed.
   3. **Tested.** The gate's result, and each manual check with what you saw.
   4. **Not verified.** What you could not check, plainly.

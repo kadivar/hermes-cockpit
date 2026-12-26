@@ -29,7 +29,8 @@ Implemented in `kernel/cockpitlib/repo_gates.py`.
 
 - **Command:** each gate runs as `bash -o pipefail -c "<line>"`. No placeholder is filled in.
 - **Working directory:** the ticket's checkout of the repo, `wt/<ticket>/<repo>`, when there is one; otherwise the
-  workspace. The ticket is `COCKPIT_TICKET` when it is set, else the ticket of the card the caller runs on. Write a
+  workspace. The ticket is `COCKPIT_TICKET` when it is set, else the ticket of the card the caller runs on, else the one
+  whose checkout you stand in (`cockpit gate` there runs that repo's gates). Write a
   gate for the repo's own folder: that is where a lane runs it.
 - **Which repos:** with no repo named, the repos the ticket has a checkout of; when it has none, every repo.
 - **Environment:** the caller's, plus `COCKPIT_TICKET` when a ticket is known.

@@ -321,7 +321,7 @@ _TOP = (
     _k(
         "agent.args",
         "list",
-        "Arguments the coding tool is started with.",
+        "Arguments a seat's coding tool is started with, handed on as a variable its wrapper reads; a tool with no such wrapper takes them in the seat's soul or in providers.coding.command.",
         ["--verbose"],
         default=[],
         when=FALSY,
@@ -2030,7 +2030,12 @@ _REPOS = _in(
     ),
     _k("repos[].worktree_files[].source", "path", "The file beside the pack.", "files/api.env"),
     _k("repos[].worktree_files[].target", "path", "Where it goes in the checkout.", ".env.worktree"),
-    _k("repos[].after_add", "list", "Commands run in a new worktree, each an argv.", [["sh", "-c", "true"]]),
+    _k(
+        "repos[].after_add",
+        "list",
+        "Commands run in a new worktree, each an argv ({pack} filled in).",
+        [["sh", "-c", "true"]],
+    ),
     _k(
         "repos[].branch_suffix_when_held",
         "str",
@@ -2138,8 +2143,20 @@ _EGRESS = _in(
         False,
         security=True,
     ),
-    _k("sacred", "list", "Path patterns no lane may write.", [r"/release/"], security=True),
-    _k("infra_paths", "list", "Path patterns of infrastructure a lane may not write.", [r"/deploy/"], security=True),
+    _k(
+        "sacred",
+        "list",
+        "Patterns of container and resource names no docker, kubectl or helm command of a lane may name; not a rule about files.",
+        [r"/release/"],
+        security=True,
+    ),
+    _k(
+        "infra_paths",
+        "list",
+        "Patterns of infrastructure paths no command of a lane may contain, to read or to write; the file tools are not covered.",
+        [r"/deploy/"],
+        security=True,
+    ),
     _k(
         "destructive_http",
         "list",

@@ -102,7 +102,7 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `agent` | map |  |  | Where the coding tool starts and the arguments it gets. | `{"home": "homes/example"}` |
 | `agent.home` | path |  | `""` (also when empty or 0) | The folder the coding tool starts in, absolute or inside the workspace. | `homes/example` |
 | `agent.add_dirs` | list |  | `[]` (also when empty or 0) | More folders the coding tool may read, each absolute or under agent.home. | `["notes"]` |
-| `agent.args` | list |  | `[]` (also when empty or 0) | Arguments the coding tool is started with. | `["--verbose"]` |
+| `agent.args` | list |  | `[]` (also when empty or 0) | Arguments a seat's coding tool is started with, handed on as a variable its wrapper reads; a tool with no such wrapper takes them in the seat's soul or in providers.coding.command. | `["--verbose"]` |
 | `agent.cursor_hooks` | bool | security | `false` | The editor's own hooks are installed too, and doctor says when they are missing. | `true` |
 | `agent.tester_asks_accepted` | list | security | `[]` (also when empty or 0) | Plugins and hook commands on a tester seat that may ask a person, accepted by name: on an unattended run Hermes answers yes for that person. While one is not accepted, the seat stays on deny and cannot use the browser. | `["refund-check"]` |
 
@@ -589,7 +589,7 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `repos[].worktree_files` | list |  |  | Files put into a new worktree, each {source beside the pack, target in the checkout}. |  |
 | `repos[].worktree_files[].source` | path |  |  | The file beside the pack. | `files/api.env` |
 | `repos[].worktree_files[].target` | path |  |  | Where it goes in the checkout. | `.env.worktree` |
-| `repos[].after_add` | list |  |  | Commands run in a new worktree, each an argv. | `[["sh", "-c", "true"]]` |
+| `repos[].after_add` | list |  |  | Commands run in a new worktree, each an argv ({pack} filled in). | `[["sh", "-c", "true"]]` |
 | `repos[].branch_suffix_when_held` | str |  |  | The suffix a ticket's branch gets when another worktree already holds the branch. | `-lane` |
 | `repos[].shipped` | bool |  | `true` | The repo ships to customers, so its advisories are read. | `false` |
 | `repos[].watched` | bool |  | `true` | The base scan and the bump scan read the repo. | `false` |
@@ -642,8 +642,8 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `terminal_deny` | list | security |  | Command patterns no lane may run. | `["\\bvaultctl\\s+purge\\b"]` |
 | `production_hosts` | list | security |  | Host patterns the tool hook blocks; doctor fails when the list is empty. | `["app\\.example\\.test"]` |
 | `no_production_hosts` | bool | security |  | True when the project has no production at all, so doctor accepts an empty production_hosts. | `false` |
-| `sacred` | list | security |  | Path patterns no lane may write. | `["/release/"]` |
-| `infra_paths` | list | security |  | Path patterns of infrastructure a lane may not write. | `["/deploy/"]` |
+| `sacred` | list | security |  | Patterns of container and resource names no docker, kubectl or helm command of a lane may name; not a rule about files. | `["/release/"]` |
+| `infra_paths` | list | security |  | Patterns of infrastructure paths no command of a lane may contain, to read or to write; the file tools are not covered. | `["/deploy/"]` |
 | `destructive_http` | list | security |  | Origin patterns where a destructive HTTP method is refused. | `["staging\\.example\\.test"]` |
 | `mcp_allow` | list | security |  | The MCP tools that may write, as mcp__<server>__<tool>. | `["mcp__ledger__create_note"]` |
 | `local_domains` | list | security |  | Host patterns that are this machine's own. | `["\\.example\\.internal\\b"]` |

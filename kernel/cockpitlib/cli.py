@@ -101,6 +101,7 @@ FLAGS = {
         "--accept-gates",
         "--no-starter",
         "--no-bind",
+        "--here",
         "--rebind",
         "--staging-origin",
         "--tracker-url",
@@ -171,6 +172,24 @@ def _unknown_flag(name, argv) -> str:
     return ""
 
 
+def _asks_help(argv: list) -> bool:
+    """Whether the line asks what the command does: --help or -h as its first or second word, never a value further on."""
+    return any(word in ("-h", "--help") for word in argv[1:3])
+
+
+def _print_command_help(name: str, handler) -> int:
+    """What docs/reference/cli.md says of one command: its text, its example and its options."""
+    print(f"cockpit {name}")
+    said = " ".join((handler.__doc__ or "").split())
+    if said:
+        print(f"\n{said}")
+    if EXAMPLES.get(name):
+        print(f"\nExample: {EXAMPLES[name]}")
+    if FLAGS.get(name):
+        print(f"\nOptions: {', '.join(sorted(FLAGS[name]))}")
+    return 0
+
+
 def _print_help() -> None:
     print(
         "cockpit <init|demo|pack|describe|setup|update|apply|doctor|outbox|publish|plan|migrate|slot|live|board|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace|record>"
@@ -200,6 +219,8 @@ def main(argv=None) -> int:
         if handler is None:
             _header("unknown command " + argv[0], "cockpit doctor")
             return 2
+        if _asks_help(argv):
+            return _print_command_help(argv[0], handler)
         named, argv = _named_pack(argv)
         flag = _unknown_flag(argv[0], argv[1:]) if argv[0] not in SELF_PARSED else ""
         if flag:
@@ -340,8 +361,22 @@ def _check_pack(every: bool) -> int:
         from .paths import root
 
         check_repos(data, root())
+    from .pack import loose_ends
+
+    for line in loose_ends(data, _repos_root()):
+        print(f"cockpit: warning: {line}", file=sys.stderr)
     print(f"pack ok {data['name']}")
     return 0
+
+
+def _repos_root() -> str:
+    """Where a repo's relative path starts; "" while no workspace is bound."""
+    from .paths import root
+
+    try:
+        return root()
+    except CockpitError:
+        return ""
 
 
 INIT_VALUES = (
@@ -382,6 +417,24 @@ def _init_binding(binding) -> str:
     if binding.get("add"):
         return f"{binding['path']} (adds the pack {binding['add']} beside what is bound)"
     return binding["path"] + (" (replaces another workspace's; a copy is kept)" if binding["replaces"] else "")
+
+
+def _after_init(planned: dict) -> str:
+    """The step after a written pack: setup, or for one that is not bound the command that binds it."""
+    import shlex
+
+    if planned["binding"]:
+        return "cockpit setup, then cockpit doctor"
+    found = planned["found"]
+    pack_file = os.path.join(found["pack"], "pack.yaml")
+    bind = ["cockpit", "pack", "add", found["name"], "--workspace", found["workspace"], "--pack", pack_file, "--write"]
+    return f"bind it with {shlex.join(bind)}, then cockpit setup"
+
+
+def _init_repo_line(repo: dict) -> str:
+    """What init says of a repo it found."""
+    gates = f", gates suggested: {'; '.join(repo['suggested'])}" if repo["suggested"] else ""
+    return f"repo        {repo['name']} at {repo['path']}, base {repo['base']}{gates}"
 
 
 def cmd_init(argv) -> int:
@@ -435,6 +488,7 @@ def cmd_init(argv) -> int:
         staging_origin=one.get("--staging-origin", ""),
         tracker_url=one.get("--tracker-url", ""),
         project=one.get("--project", ""),
+        as_is="--here" in switches,
     )
     found["name"] = one.get("--name", found["name"])
     planned = scaffold.plan(found, bind="--no-bind" not in switches, rebind="--rebind" in switches)
@@ -481,8 +535,7 @@ def cmd_init(argv) -> int:
             + ("none: no_production_hosts" if found["no_production"] else ", ".join(hosts) if hosts else "NOT ANSWERED")
         )
         for repo in found["repos"]:
-            repo_gates = f", gates suggested: {'; '.join(repo['suggested'])}" if repo["suggested"] else ""
-            print(f"repo        {repo['name']} at {repo['path']}, base {repo['base']}{repo_gates}")
+            print(_init_repo_line(repo))
         print("binding     " + _init_binding(planned["binding"]))
         for note in found["notes"]:
             print(f"note: {note}")
@@ -502,7 +555,7 @@ def cmd_init(argv) -> int:
     if "--json" not in switches:
         if done["backup"]:
             print(f"the binding that was there is kept as {done['backup']}")
-        print("next: cockpit setup, then cockpit doctor")
+        print("next: " + _after_init(planned))
     return 0
 
 
@@ -748,6 +801,8 @@ def cmd_down(_argv) -> int:
 
 
 def cmd_status(_argv) -> int:
+    """The word cockpit up or cockpit down last wrote. It does not say whether Hermes's gateway runs, which starts the
+    cards and the scheduled jobs: `hermes gateway status` does."""
     print(gateway_status())
     return 0
 
@@ -2279,6 +2334,11 @@ def cmd_gate(argv) -> int:
         return 2
     repo = options.get("--repo") or (words[0] if words else "")
     from . import repo_gates
+
+    ticket, here = repo_gates.standing_in(os.getcwd()) if "--wait" not in options else ("", "")
+    if ticket:
+        os.environ["COCKPIT_TICKET"] = ticket
+        repo = repo or here
 
     if "--wait" in options:
         code, lines = repo_gates.wait(options["--wait"])
