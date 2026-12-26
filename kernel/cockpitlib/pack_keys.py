@@ -328,6 +328,17 @@ _TOP = (
         security=True,
     ),
     _k(
+        "agent.tester_asks_accepted",
+        "list",
+        "Plugins and hook commands on a tester seat that may ask a person, accepted by name: on an unattended run Hermes "
+        "answers yes for that person. While one is not accepted, the seat stays on deny and cannot use the browser.",
+        ["refund-check"],
+        default=[],
+        when=FALSY,
+        site="pack._agent",
+        security=True,
+    ),
+    _k(
         "refused",
         "map",
         "What a lane is refused beside the kernel's own denies.",

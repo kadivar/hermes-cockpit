@@ -20,13 +20,21 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
+      # A pull request waits for the oldest Python the package supports and the newest one here. A push to rc or master
+      # runs every cell, so what only macOS or a version between breaks shows there, before anyone updates to it.
+      # The coverage gate is counted once, on 3.14: from that version on, counting branches costs next to nothing.
       matrix:
-        os: [ubuntu-latest]
-        python: ["3.11", "3.12", "3.13"]
-        include:
-          # the coverage gate is counted once, on the cell every other tool of the run is pinned to
-          - {os: ubuntu-latest, python: "3.12", coverage: true}
-          - {os: macos-latest, python: "3.12"}
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '[
+          {"os": "ubuntu-latest", "python": "3.11"},
+          {"os": "ubuntu-latest", "python": "3.14", "coverage": true}
+          ]' || '[
+          {"os": "ubuntu-latest", "python": "3.11"},
+          {"os": "ubuntu-latest", "python": "3.12"},
+          {"os": "ubuntu-latest", "python": "3.13"},
+          {"os": "ubuntu-latest", "python": "3.14", "coverage": true},
+          {"os": "macos-latest", "python": "3.12"}
+          ]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -523,6 +523,18 @@ CHECKS = {
     "seat.not-applied": _c(E, SETUP),
     "seat.plugin": _c(E, SETUP, security=True),
     "seat.skill": _c(E, RERENDER),
+    "seat.tester-held": _c(
+        E,
+        "accept it by name (agent.tester_asks_accepted in {pack}/pack.yaml) or take it off the seat "
+        "(extra_plugins or seat_config), then cockpit setup --rerender",
+        security=True,
+    ),
+    "seat.tester-gained": _c(
+        E,
+        "take it off the seat or accept it by name (agent.tester_asks_accepted in {pack}/pack.yaml), then "
+        "cockpit setup --rerender --seat {subject}",
+        security=True,
+    ),
     "seat.env-lane": _c(E, RERENDER, security=True),
     "seat.env-browser-home": _c(E, RERENDER, security=True),
     "seat.memory-full": _c(
@@ -964,11 +976,8 @@ def _collect(pack, online: bool) -> tuple:
                 add("seat.env-lane", f"{lane} env lacks COCKPIT_LANE", lane)
             for line in _harness_problems(pack, lane, folder, env):
                 add("seat.env-browser-home", line, lane)
-            memory = os.path.join(folder, "memories", "MEMORY.md")
-            if os.path.isfile(memory):
-                raw = open(memory, encoding="utf-8").read()
-                if "§" not in raw and len(raw) > 600:
-                    add("seat.memory-full", f"{lane} MEMORY.md not writable", lane)
+            for check_id, line in _seat_state_problems(pack, kind, lane, folder):
+                add(check_id, line, lane)
     if calls_tools(hermes_home()):
         for line in _plugin_problems("root", hermes_home()):
             add("seat.plugin", line, "root")
@@ -1101,6 +1110,46 @@ def _collect(pack, online: bool) -> tuple:
     if hermes["note"]:
         add("hermes.note", hermes["note"])
     return found, hermes
+
+
+def _seat_state_problems(pack, kind: str, lane: str, folder: str) -> list:
+    """(check, line) for a set-up seat: a memory file nothing can be written to, and for a browser seat what holds it on
+    deny, or what it gained since setup while left on approve."""
+    from .approval_gate import BROWSER_SEATS
+
+    found = []
+    memory = os.path.join(folder, "memories", "MEMORY.md")
+    if os.path.isfile(memory):
+        raw = open(memory, encoding="utf-8").read()
+        if "§" not in raw and len(raw) > 600:
+            found.append(("seat.memory-full", f"{lane} MEMORY.md not writable"))
+    if kind not in BROWSER_SEATS:
+        return found
+    from .setup import seat_holds
+
+    found += [
+        ("seat.tester-held", f"{lane} stays on deny: {name} may ask a person") for name in seat_holds(pack, kind, lane)
+    ]
+    return found + [
+        ("seat.tester-gained", f"{lane} is on approve and {name} may ask a person")
+        for name in _gained_asks(pack, folder)
+    ]
+
+
+def _gained_asks(pack, folder: str) -> list:
+    """What an installed seat on approve now carries that may ask a person and is not accepted."""
+    import yaml
+
+    from .setup import unaccepted_asks
+
+    try:
+        settings = yaml.safe_load(_file_text(os.path.join(folder, "config.yaml"))) or {}
+        if (settings.get("approvals") or {}).get("single_query_mode") != "approve":
+            return []
+        enabled = (settings.get("plugins") or {}).get("enabled") or []
+        return unaccepted_asks(pack, settings, {name: os.path.join(folder, "plugins", name) for name in enabled})
+    except (yaml.YAMLError, AttributeError, TypeError):
+        return ["a config.yaml that cannot be read"]
 
 
 def findings(pack, online: bool = False) -> list:

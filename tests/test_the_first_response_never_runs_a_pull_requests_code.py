@@ -141,11 +141,18 @@ def test_every_action_of_a_workflow_is_pinned_by_commit(name):
 def test_ci_is_the_one_command_on_every_cell_and_uploads_its_result():
     ci = _workflow("ci.yml")
     assert ci["permissions"] == {"contents": "read"}
-    matrix = ci["jobs"]["test"]["strategy"]["matrix"]
-    assert (
-        matrix["python"] == ["3.11", "3.12", "3.13"]
-        and {"os": "ubuntu-latest", "python": "3.12", "coverage": True} in matrix["include"]
+    cells = ci["jobs"]["test"]["strategy"]["matrix"]["include"]
+    chosen = re.fullmatch(
+        r"\$\{\{ fromJSON\(github\.event_name == 'pull_request' && '([^']*)' \|\| '([^']*)'\) \}\}", cells
     )
+    on_a_pull_request, on_a_push = (json.loads(text) for text in chosen.groups())
+    counted = {"os": "ubuntu-latest", "python": "3.14", "coverage": True}
+    oldest = {"os": "ubuntu-latest", "python": "3.11"}
+    assert on_a_pull_request == [oldest, counted]
+    assert all(cell in on_a_push for cell in on_a_pull_request)
+    assert [cell["python"] for cell in on_a_push if cell["os"] == "ubuntu-latest"] == ["3.11", "3.12", "3.13", "3.14"]
+    assert {"os": "macos-latest", "python": "3.12"} in on_a_push
+    assert [cell for cell in on_a_push if cell.get("coverage")] == [counted]
     steps = _steps("ci.yml", "test")
     runs = [step["run"] for step in steps if "run" in step]
     assert runs[-1] == "scripts/check --json" and [run for run in runs[:-1] if "ffmpeg" not in run] == [

@@ -250,16 +250,21 @@ class Forge:
         """The inline comments of one review."""
         self._no(PENDING_REVIEWS)
 
-    def create_review(self, repo: str, number, commit: str, threads: list) -> dict:
-        """A pending review of that commit with these threads ({path, line, side, body, start_line?, start_side?}). The review."""
+    def create_review(self, repo: str, number, commit: str, threads: list, body: str = "") -> dict:
+        """A pending review of that commit with this summary and these threads ({path, line, side, body, start_line?,
+        start_side?}). The review."""
         self._no(PENDING_REVIEWS)
 
     def add_review_thread(self, repo: str, number, review: dict, thread: dict) -> None:
         """One more thread on a pending review (the review as `reviews` gave it)."""
         self._no(PENDING_REVIEWS)
 
+    def add_review_reply(self, repo: str, number, review: dict, comment_id, body: str) -> None:
+        """A reply, inside a pending review, to the thread that inline comment is in. Nobody else sees it before submit."""
+        self._no(PENDING_REVIEWS)
+
     def update_review(self, repo: str, number, review, body: str) -> None:
-        """A pending review gets a new summary."""
+        """A pending review that has a summary gets a new one."""
         self._no(PENDING_REVIEWS)
 
     def submit_review(self, repo: str, number, review, event: str, body: str) -> None:

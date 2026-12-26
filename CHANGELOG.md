@@ -5,8 +5,44 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ## [Unreleased]
 
+### Added
+
+- A review's `threads_file` row may carry `in_reply_to` instead of `path` and `line`: it replies in that comment's
+  thread, inside the pending review, and the Inbox shows where each reply goes. A row without a body, or with both
+  forms, is now refused when the intent is made.
+
+### Internal
+
+- Lane, ticket key and pack name are value types (`cockpitlib.ids`), and a seat's kind is read from its lane name in one
+  place. Nothing written or shown changes.
+
+### Security
+
+- **A tester seat stays on `deny` while another plugin or hook may ask for a person.** A tester's unattended run answers
+  yes to Hermes's questions so that it can use the browser, and that included another plugin's. Such a plugin or hook
+  command now holds the seat on `deny` until the pack names it in `agent.tester_asks_accepted`; `cockpit doctor` says
+  which. A plugin that lists no hooks in its `plugin.yaml` counts too. Run `cockpit setup --rerender` after updating.
+
 ### Fixed
 
+- A pull request with 30 or more reviews, or a pending review with 30 or more comments, is read in full.
+- **A breakdown card never names another ticket's slot.** A slot number asked for in a breakdown went onto the cards
+  as it was, held or not, so a lane could work against another ticket's stack. A held or unknown number is now `auto`,
+  and lanes are told that `cockpit slot status` says which slot is the ticket's.
+- **A pending review shows its drafted summary.** It was made with an empty one, so you saw the findings without it on
+  the code host, and a later new summary was refused. For a review already pending with no summary, set the summary when
+  you submit it.
+- **A running session keeps its tools after a plugin update.** It checked the new pack with the other plugin's code as
+  it had first imported it, refused every tool that changes anything and left its card blocked. A refused plugin block is
+  now checked again with the plugin read from disk, and a refusal says what failed to load.
+- **An open intent pane reads one row, not the whole Outbox.** The pane asks for its intent every few seconds, and each
+  time every intent's PRs and CI were read. It now reads those of its own ticket only.
+- **The Board page reads the board once for every finished ticket's last activity.** It read the whole board again for
+  each of them, so the page slowed down with every ticket that was done.
+- **The Outbox list reads each pull request's record once.** It read and prepared the same record twice on every
+  refresh, once for the ticket's pull requests and once for the intent's own.
+- **The Tickets page runs git only on a checkout that changed.** It ran git on every checkout of every ticket on each
+  refresh. A commit, a branch switch, a push or a fetch still shows at once; an edited file shows within a minute.
 - **The link to another plugin's page stays in the tab row.** On a Desktop that pads plugin pages, the link dropped
   below the tabs. It is now in the row and as tall as the tabs.
 - **Diagrams are drawn without a pack setting.** A mermaid block showed as hard-to-read source unless the pack named

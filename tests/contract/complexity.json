@@ -1,9 +1,5 @@
 {
  "functions": {
-  "dashboard/cockpit/router.py::_rows": {
-   "complexity": 17,
-   "lines": 82
-  },
   "dashboard/cockpit/router.py::_with_chain": {
    "complexity": 19,
    "lines": 27
@@ -655,10 +651,6 @@
   "kernel/cockpitlib/publish.py::_pr_edit": {
    "complexity": 23,
    "lines": 54
-  },
-  "kernel/cockpitlib/publish.py::_pr_review_submit": {
-   "complexity": 32,
-   "lines": 77
   },
   "kernel/cockpitlib/publish.py::_refuse": {
    "complexity": 19,

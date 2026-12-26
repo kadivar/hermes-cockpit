@@ -29,6 +29,10 @@ ADD_THREAD = (
     "mutation($review:ID!,$path:String!,$body:String!,$line:Int!,$side:DiffSide){addPullRequestReviewThread(input:"
     "{pullRequestReviewId:$review,path:$path,body:$body,line:$line,side:$side}){thread{id comments(first:1){nodes{databaseId}}}}}"
 )
+ADD_REPLY = (
+    "mutation($review:ID!,$thread:ID!,$body:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewId:$review,"
+    "pullRequestReviewThreadId:$thread,body:$body}){comment{databaseId state}}}"
+)
 # a ticket's PRs: GitHub's search reads a title's words, and a head branch only by its start (`head:`), so both are asked
 SEARCH_PRS = (
     "query($t:String!,$h:String!){t:search(query:$t,type:ISSUE,first:50){nodes{...p}}"
@@ -489,20 +493,34 @@ class GitHubForge(Forge):
         self.graphql(RESOLVE, {"id": thread_id}, write=True)
 
     # ---- reviews
+    def _listed(self, path: str) -> list:
+        """Every row of a listing. The code host serves 30 when not asked, so a full first answer is read again, in pages
+        of the most it serves."""
+        rows = self.get(path) or []
+        if len(rows) < 30:
+            return rows
+        rows, page = [], 1
+        while True:
+            got = self.get(f"{path}?per_page=100&page={page}") or []
+            rows += got
+            if len(got) < 100:
+                return rows
+            page += 1
+
     def reviews(self, repo: str, number) -> list:
-        return self.get(f"repos/{self.repo(repo)}/pulls/{_seg(number)}/reviews") or []
+        return self._listed(f"repos/{self.repo(repo)}/pulls/{_seg(number)}/reviews")
 
     def review(self, repo: str, number, review) -> dict:
         return self.get(f"repos/{self.repo(repo)}/pulls/{_seg(number)}/reviews/{_seg(review)}") or {}
 
     def review_comments(self, repo: str, number, review) -> list:
-        return self.get(f"repos/{self.repo(repo)}/pulls/{_seg(number)}/reviews/{_seg(review)}/comments") or []
+        return self._listed(f"repos/{self.repo(repo)}/pulls/{_seg(number)}/reviews/{_seg(review)}/comments")
 
-    def create_review(self, repo: str, number, commit: str, threads: list) -> dict:
+    def create_review(self, repo: str, number, commit: str, threads: list, body: str = "") -> dict:
         return self.write(
             "POST",
             f"repos/{self.repo(repo)}/pulls/{_seg(number)}/reviews",
-            {"commit_id": commit, "body": "", "comments": threads},
+            {"commit_id": commit, "body": body, "comments": threads},
         )
 
     def add_review_thread(self, repo: str, number, review: dict, thread: dict) -> None:
@@ -517,6 +535,24 @@ class GitHubForge(Forge):
             },
             write=True,
         )
+
+    def add_review_reply(self, repo: str, number, review: dict, comment_id, body: str) -> None:
+        thread = next(
+            (
+                row["id"]
+                for row in self.threads(repo, number)
+                if int(comment_id) in [c["databaseId"] for c in row["comments"]["nodes"]]
+            ),
+            None,
+        )
+        if thread is None:
+            raise CockpitError(f"review comment {comment_id} is in no thread of {repo}#{number}")
+        made = self.graphql(ADD_REPLY, {"review": review.get("node_id"), "thread": thread, "body": body}, write=True)
+        state = (((made.get("addPullRequestReviewThreadReply") or {}).get("comment")) or {}).get("state")
+        if not made.get("dry_run") and state != "PENDING":
+            raise CockpitError(
+                f"the reply under comment {comment_id} is {state}, not pending: look at the pull request"
+            )
 
     def update_review(self, repo: str, number, review, body: str) -> None:
         self.write("PUT", f"repos/{self.repo(repo)}/pulls/{_seg(number)}/reviews/{_seg(review)}", {"body": body})

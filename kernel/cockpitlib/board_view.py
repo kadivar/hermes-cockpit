@@ -325,13 +325,7 @@ def board(pack, include_done_days=None) -> dict:
     cards = waiting_cards(pack, cards) + cards
     by_status = {status: [card for card in cards if card["status"] == status] for status in COLUMNS}
     done_tickets = sorted({card["ticket"] for card in cards if card["status"] in CLOSED and card["ticket"]})
-    activity = {}
-    from .activity import ticket_activity
-
-    for ticket in done_tickets:
-        rows = ticket_activity(pack, ticket)
-        if rows:
-            activity[ticket] = rows[-1]["ts"]
+    from .activity import last_activity
     from .tracker import titles
 
     return {
@@ -340,7 +334,7 @@ def board(pack, include_done_days=None) -> dict:
         "by_status": by_status,
         "counts": {status: len(items) for status, items in by_status.items()},
         "lanes": sorted({card["lane"] for card in cards if card["lane"]}),
-        "ticket_activity": activity,
+        "ticket_activity": last_activity(pack, done_tickets),
         "ticket_titles": titles(pack, done_tickets) if done_tickets else {},
         "live": live,
         "done_days": days,

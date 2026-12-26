@@ -4,6 +4,9 @@
 
 import os
 import subprocess
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 from .agent_credentials import git_env
 from .errors import CockpitError
@@ -269,37 +272,154 @@ def ticket_checkouts(ticket: str, pack=None) -> list:
     return list_worktrees(ticket)
 
 
-def _git_out(folder: str, *args) -> str:
-    """git's output in a checkout; empty when git fails or is slow (one stuck checkout never fails the Tickets page)."""
+def _git_read(folder: str, *args):
+    """git's output in a checkout, or None when git fails or is slow (one stuck checkout never fails the Tickets page).
+    It takes no optional lock: a `status` that rewrote the index would be a write to a checkout a lane works in."""
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
     try:
-        done = subprocess.run(["git", "-C", folder, *args], check=False, capture_output=True, text=True, timeout=20)
+        done = subprocess.run(
+            ["git", "-C", folder, *args], check=False, capture_output=True, text=True, timeout=20, env=env
+        )
     except (subprocess.TimeoutExpired, OSError):
-        return ""
-    return done.stdout.strip() if done.returncode == 0 else ""
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def _git_out(folder: str, *args) -> str:
+    """git's output in a checkout; empty when it gave none."""
+    return _git_read(folder, *args) or ""
+
+
+def _git_dirs(checkout: str) -> tuple:
+    """(the checkout's git folder, the one its refs are in): a linked worktree names both in files."""
+    found = os.path.join(checkout, ".git")
+    if os.path.isfile(found):
+        with open(found, encoding="utf-8") as handle:
+            found = os.path.join(checkout, handle.read().partition("gitdir:")[2].strip())
+    try:
+        with open(os.path.join(found, "commondir"), encoding="utf-8") as handle:
+            return found, os.path.normpath(os.path.join(found, handle.read().strip()))
+    except FileNotFoundError:
+        return found, found
+
+
+def _mark(path: str):
+    try:
+        found = os.stat(path)
+    except FileNotFoundError:
+        return None
+    return found.st_ino, found.st_mtime_ns, found.st_size
+
+
+def _branch_file(own: str, shared: str) -> list:
+    """The file of the branch HEAD names, in a list; empty on a detached HEAD."""
+    with open(os.path.join(own, "HEAD"), encoding="utf-8") as handle:
+        kind, _, ref = handle.read().partition(" ")
+    return [os.path.join(shared, ref.strip())] if kind == "ref:" else []
+
+
+def _signature(checkout: str):
+    """What a commit, a branch switch, a push or a fetch leaves changed on disk, read without git; None when it cannot be
+    read. A commit writes the reflog, not HEAD; a remote branch is renamed into its folder, however deep, which changes
+    that folder's time. Another checkout's branch is not looked at: its commits change nothing here."""
+    try:
+        own, shared = _git_dirs(checkout)
+        paths = [os.path.join(own, name) for name in ("HEAD", "index", os.path.join("logs", "HEAD"))]
+        paths += _branch_file(own, shared)
+        paths += [os.path.join(shared, name) for name in ("packed-refs", os.path.join("reftable", "tables.list"))]
+        paths += [folder for folder, _, _ in os.walk(os.path.join(shared, "refs", "remotes"))]
+        return own, tuple((path, _mark(path)) for path in paths)
+    except (OSError, ValueError):
+        return None
+
+
+_KEPT: dict = {}  # a checkout -> its last read, oldest first
+_KEPT_LOCK = threading.Lock()
+_KEPT_MOST = 2048
+_DIRTY_SECONDS = 60  # an edit to a file is recorded nowhere git's own files show
+_ROW_SECONDS = 600  # and whatever the signature does not see shows after this long
+_now = time.monotonic
+
+
+def _dirty(path: str):
+    changed = _git_read(path, "status", "--porcelain", "--untracked-files=all")
+    return None if changed is None else len([line for line in changed.splitlines() if line.strip()])
+
+
+def _refs_of(path: str):
+    """(branch, unpushed), or None when git gave no answer to keep."""
+    branch = _git_read(path, "rev-parse", "--abbrev-ref", "HEAD")
+    if branch is None:
+        return None
+    ahead = "0" if branch in ("", "HEAD") else _git_read(path, "rev-list", "--count", "HEAD", "--not", "--remotes")
+    return None if ahead is None else (branch, int(ahead) if ahead.isdigit() else 0)
+
+
+def _look(path: str) -> tuple:
+    """(signature, now, the last read): what says whether git must be asked, itself asking none."""
+    signature, now = _signature(path), _now()  # before git reads: a change made meanwhile is seen next time
+    with _KEPT_LOCK:
+        return signature, now, _KEPT.get(path)
+
+
+def _unchanged(signature, now: float, kept) -> bool:
+    return (
+        kept is not None
+        and signature is not None
+        and kept["signature"] == signature
+        and now - kept["read"] < _ROW_SECONDS
+    )
+
+
+def _checkout_state(path: str, signature, now: float, kept) -> dict:
+    """{branch, unpushed, dirty} of a checkout, from the last read while nothing git records has changed."""
+    if not _unchanged(signature, now, kept):
+        refs, dirty = _refs_of(path), _dirty(path)
+        read = counted = now
+    elif now - kept["counted"] >= _DIRTY_SECONDS:
+        refs, dirty = kept["refs"], _dirty(path)
+        read, counted = kept["read"], now
+    else:
+        refs, dirty, read, counted = kept["refs"], kept["dirty"], kept["read"], kept["counted"]
+    with _KEPT_LOCK:
+        _KEPT.pop(path, None)
+        if signature is not None and refs is not None and dirty is not None:
+            _KEPT[path] = {"signature": signature, "refs": refs, "dirty": dirty, "read": read, "counted": counted}
+            while len(_KEPT) > _KEPT_MOST:
+                _KEPT.pop(next(iter(_KEPT)))
+    branch, unpushed = refs or ("", 0)
+    return {"branch": branch, "unpushed": unpushed, "dirty": dirty or 0}
+
+
+def _checkout_states(paths: list) -> dict:
+    """{path: its state}. Every checkout is looked at on this thread: that is a walk over file times, which threads only
+    slow down. Only those git must be asked about are read side by side."""
+    looked = {path: _look(path) for path in paths}
+    stale = [
+        path
+        for path, (signature, now, kept) in looked.items()
+        if not _unchanged(signature, now, kept) or now - kept["counted"] >= _DIRTY_SECONDS
+    ]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        states = dict(zip(stale, pool.map(lambda path: _checkout_state(path, *looked[path]), stale)))
+    return {path: states.get(path) or _checkout_state(path, *looked[path]) for path in looked}
+
+
+def worktree_statuses(tickets: list, pack=None) -> dict:
+    """{ticket: its checkouts}, each {repo, dir, branch, unpushed, dirty}. `unpushed` counts the commits no remote branch
+    has (a detached checkout, a pull request read at its author's head, has nothing of ours to push); `dirty` the changed
+    files, which may be up to a minute old."""
+    found = {ticket: _ticket_repos(ticket, pack) for ticket in tickets}
+    states = _checkout_states([path for repos in found.values() for path in repos.values()])
+    return {
+        ticket: [{"repo": repo, "dir": path, **states[path]} for repo, path in repos.items()]
+        for ticket, repos in found.items()
+    }
 
 
 def worktree_status(ticket: str, pack=None) -> list:
-    """Each checkout of a ticket: {repo, dir, branch, unpushed, dirty}. `unpushed` counts the commits no remote branch has
-    (a detached checkout, a pull request read at its author's head, has nothing of ours to push); `dirty` the changed files."""
-    found = []
-    for repo, path in _ticket_repos(ticket, pack).items():
-        branch = _git_out(path, "rev-parse", "--abbrev-ref", "HEAD")
-        ahead = "0" if branch in ("", "HEAD") else _git_out(path, "rev-list", "--count", "HEAD", "--not", "--remotes")
-        changed = [
-            line
-            for line in _git_out(path, "status", "--porcelain", "--untracked-files=all").splitlines()
-            if line.strip()
-        ]
-        found.append(
-            {
-                "repo": repo,
-                "dir": path,
-                "branch": branch,
-                "unpushed": int(ahead) if ahead.isdigit() else 0,
-                "dirty": len(changed),
-            }
-        )
-    return found
+    """One ticket's checkouts (worktree_statuses)."""
+    return worktree_statuses([ticket], pack)[ticket]
 
 
 def card_checkout(ticket: str, workspace: str = "", repos=(), body: str = "") -> dict:

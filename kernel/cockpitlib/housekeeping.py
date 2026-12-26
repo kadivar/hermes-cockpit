@@ -10,6 +10,7 @@ import time
 
 from .errors import CockpitError
 from .gate import auto_publish, base_gone, closeout_returned, recard, resweep_held, sweep, ticket_ready
+from .ids import Lane
 from .kanban import BoardWrites, block_reason, db_path, ticket_of
 from .lend import take_back
 from .ops import _health, _health_hold
@@ -1000,7 +1001,7 @@ def warm_waiting(pack) -> str:
     pool = list(free)
     warmed = 0
     for title, assignee, body in rows:
-        kind = (assignee or "").split("-")[0]
+        kind = Lane.parse(assignee or "").role
         if kind not in ("worker", "tester"):
             continue
         ticket = ticket_of(title or "")  # the Jira key: a per-repo card is "<ticket> <repo>: …"
@@ -1037,7 +1038,7 @@ def slot_assign(pack) -> str:
     commented = 0
     writes = BoardWrites(pack["board"])
     for card in board_cards(pack["board"]):
-        kind = str(card.get("assignee") or "").split("-")[0]
+        kind = Lane.parse(str(card.get("assignee") or "")).role
         if card.get("status") != "ready" or kind not in ("worker", "tester"):
             continue
         if _no_slot(card.get("title"), card.get("body")):

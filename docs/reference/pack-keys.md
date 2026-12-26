@@ -99,6 +99,7 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `agent.add_dirs` | list |  | `[]` (also when empty or 0) | More folders the coding tool may read, each absolute or under agent.home. | `["notes"]` |
 | `agent.args` | list |  | `[]` (also when empty or 0) | Arguments the coding tool is started with. | `["--verbose"]` |
 | `agent.cursor_hooks` | bool | security | `false` | The editor's own hooks are installed too, and doctor says when they are missing. | `true` |
+| `agent.tester_asks_accepted` | list | security | `[]` (also when empty or 0) | Plugins and hook commands on a tester seat that may ask a person, accepted by name: on an unattended run Hermes answers yes for that person. While one is not accepted, the seat stays on deny and cannot use the browser. | `["refund-check"]` |
 
 ### refused
 

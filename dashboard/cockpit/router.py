@@ -182,7 +182,21 @@ def _pr_number(item, pr: dict):
     return pr.get("number")
 
 
-def _with_new_comments(item, inbox=None, seen=None):
+def _watched_pr(ticket: str, repo: str, number: str, shaped=None):
+    """The PR as the watch knows it now, in a list row's fields, or None when it has no record. `shaped` holds the records
+    `prs_of` already read, by path: one of those is not read and shaped a second time."""
+    from cockpitlib.outbox import _pr_state
+    from cockpitlib.paths import qa_of
+    from cockpitlib.pr_watch import normal
+
+    record = shaped.get(qa_of(ticket, "pr", f"{repo}-{number}.json")) if shaped and ticket else None
+    if record is None:
+        current = _pr_state(ticket, repo, number)
+        record = normal(current) if current else None
+    return {name: value for name, value in record.items() if name in _PR_FIELDS} if record else None
+
+
+def _with_new_comments(item, inbox=None, seen=None, shaped=None):
     """The list row carries the PR as the watch knows it now (state, merged, approvals: the Inbox's merge and comment
     rows read these), and the new comments the inbox rows hold for it. The PR state an intent carried when it was
     written is the fallback, without its old comment count: a comment is new only while the watch says so. A list
@@ -193,8 +207,7 @@ def _with_new_comments(item, inbox=None, seen=None):
     number = _pr_number(item, stored)
     if not repo or not number:
         return stored or None
-    from cockpitlib.outbox import _pr_state
-    from cockpitlib.pr_watch import inbox_rows, normal
+    from cockpitlib.pr_watch import inbox_rows
 
     ticket = str(item.get("ticket") or "")
     # a ticket's intents name the same PR again and again: a list keeps what it read of one in `seen`, since reading
@@ -203,8 +216,7 @@ def _with_new_comments(item, inbox=None, seen=None):
     if seen is not None and key in seen:
         known = seen[key]
     else:
-        current = _pr_state(ticket, repo, number)
-        known = {name: value for name, value in normal(current).items() if name in _PR_FIELDS} if current else None
+        known = _watched_pr(ticket, repo, number, shaped)
         if seen is not None:
             seen[key] = known
     pr = dict(known) if known is not None else stored
@@ -356,8 +368,45 @@ def _ci_of(item, pack, on_board: dict):
     return shown or item.get("ci")
 
 
-def _rows(pack) -> list:
-    """Every intent with the fields the Outbox and Inbox read (tests/contract/outbox-list-fields.json)."""
+def _recorded(item, status: str, payload: dict, numbered: dict) -> dict:
+    """The fields of a row that come from the intent's own record."""
+    return {
+        "id": item.get("id"),
+        "ticket": item.get("ticket"),
+        "type": item.get("type"),
+        "status": status,
+        "summary": item.get("agent_summary") or "",
+        "risk": (item.get("endorsement") or {}).get("risk") or item.get("risk_hint") or "",
+        "target": payload.get("repo") or payload.get("issue") or "",
+        "payload": payload,
+        "path": item.get("id"),
+        "created_at": item.get("created_at"),
+        "created_by": item.get("created_by"),
+        "digest_no": numbered.get(item.get("id")) or 0,
+        "endorsed": item.get("endorsement"),
+    }
+
+
+def _decided(item) -> dict:
+    """What the gatekeeper and the human did with the intent, and what it carries of that."""
+    return {
+        "card_id": item.get("card_id") or "",
+        "hold": item.get("hold"),
+        "hold_html": _rendered(item.get("hold"), ("ask", "reason", "rework")),
+        "endorsed_html": _rendered(item.get("endorsement"), ("notes",)),
+        "receipt": item.get("receipt"),
+        "review": item.get("review"),
+        "returned": item.get("returned"),
+        "returned_html": _rendered(item.get("returned"), ("instruction",)),
+        "human": item.get("human"),
+        "history": item.get("history") or [],
+        "evidence": item.get("evidence") or [],
+    }
+
+
+def _rows(pack, only: str = "") -> list:
+    """Every intent with the fields the Outbox and Inbox read (tests/contract/outbox-list-fields.json). With `only`, that
+    intent's row alone: the others are read for what its row says about them, and nothing is read for theirs."""
     from cockpitlib.gate import numbers
     from cockpitlib.intents import all_intents
     from cockpitlib.pr_watch import inbox_rows, prs_of
@@ -387,46 +436,30 @@ def _rows(pack) -> list:
 
     by_ticket = {}  # a ticket's PRs are read and rendered once, not once per intent of the ticket
     pr_records = {}  # and so is the record of the PR an intent names (_with_new_comments)
+    shaped: dict = {}  # the records those PRs were read from: the intent's PR is one of them
 
     def prs(ticket: str) -> list:
         if ticket not in by_ticket:
-            by_ticket[ticket] = prs_of(ticket)
+            by_ticket[ticket] = prs_of(ticket, shaped)
         return by_ticket[ticket]
 
     for item in items:
         status = item.get("status") or "pending"
         counts[status] = counts.get(status, 0) + 1
         payload = item.get("payload") or {}
+        if only and item.get("id") != only:
+            # what the chain around the one row reads of another intent (_with_chain)
+            rows.append({"id": item.get("id"), "type": item.get("type"), "status": status, "payload": payload})
+            continue
+        ticket_prs = prs(item.get("ticket") or "")  # before "pr", which is one of these records
         rows.append(
             {
-                "id": item.get("id"),
-                "ticket": item.get("ticket"),
-                "type": item.get("type"),
-                "status": status,
-                "summary": item.get("agent_summary") or "",
-                "risk": (item.get("endorsement") or {}).get("risk") or item.get("risk_hint") or "",
-                "target": payload.get("repo") or payload.get("issue") or "",
-                "payload": payload,
-                "path": item.get("id"),
-                "created_at": item.get("created_at"),
-                "created_by": item.get("created_by"),
-                "digest_no": numbered.get(item.get("id")) or 0,
-                "endorsed": item.get("endorsement"),
+                **_recorded(item, status, payload, numbered),
                 "ci": _ci_of(item, pack, on_board),
-                "pr": _with_new_comments(item, inbox, pr_records),
-                "prs": prs(item.get("ticket") or ""),
+                "pr": _with_new_comments(item, inbox, pr_records, shaped),
+                "prs": ticket_prs,
                 "halted": halted_ticket(item.get("ticket") or ""),
-                "card_id": item.get("card_id") or "",
-                "hold": item.get("hold"),
-                "hold_html": _rendered(item.get("hold"), ("ask", "reason", "rework")),
-                "endorsed_html": _rendered(item.get("endorsement"), ("notes",)),
-                "receipt": item.get("receipt"),
-                "review": item.get("review"),
-                "returned": item.get("returned"),
-                "returned_html": _rendered(item.get("returned"), ("instruction",)),
-                "human": item.get("human"),
-                "history": item.get("history") or [],
-                "evidence": item.get("evidence") or [],
+                **_decided(item),
                 "files": _files(payload),
                 "skills": _skills(pack, item, cards),
                 "stale_head": _stale_head(item, awaiting),
@@ -435,6 +468,8 @@ def _rows(pack) -> list:
             }
         )
     rows = _with_chain(rows)
+    if only:
+        rows = [row for row in rows if row.get("id") == only]
     for row in rows:
         row["_count"] = counts
     return rows
@@ -457,7 +492,7 @@ def intent(id: str):
     pack = _guard()
     from cockpitlib.intent_view import enrich
 
-    row = next((item for item in _rows(pack) if item.get("id") == id), None)
+    row = next(iter(_rows(pack, only=id)), None) if id else None
     if row is None:
         raise HTTPException(404, f"{id} not in the outbox")
     row.pop("_count", None)

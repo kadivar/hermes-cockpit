@@ -27,8 +27,8 @@ test = [
 # the tools scripts/check runs over the code when they are installed, and CI always: run, never shipped. Pinned here so
 # a newer release of a tool cannot change the verdict; scripts/lock --dev writes requirements-dev.lock from these
 dev = [
-  "ruff==0.17.7",
-  "mypy==2.4.1",
+  "ruff==0.17.8",
+  "mypy==2.5.0",
   "zizmor==1.33.1",
 ]
 

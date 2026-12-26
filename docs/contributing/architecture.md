@@ -46,7 +46,7 @@ Each module's first docstring line says what it is. Grouped:
 | **Housekeeping and watchers** | `housekeeping`, `scheduled`, `ops`, `health`, `record_write`, `state_commit`, `notify`, `standup_note`, `window`, `advisories/` | The minute pass; what the crons run; watcher health; committing records; notifications; the standup note; the advisory watch. |
 | **What the pages read** | `acts`, `board_view`, `lane_feed`, `lane_transcripts`, `activity`, `inbox`, `own_rows`, `map_build`, `render`, `chat`, `live_cli`, `skill_log` | What the page buttons change; the board, Live, activity and Inbox as the pages read them; markdown to safe HTML; the chat terminal. |
 | **Usage and budget** | `usage`, `quota`, `pace`, `plan`, `plan_windows` | Token totals; provider quotas the budget gate respects; plan pace; the plan file; a subscription's own usage windows, asked of the coding tool's endpoint when Hermes's reader cannot answer. |
-| **Itself** | `cli`, `plugin_api`, `describe`, `self_update`, `update_dry_run`, `rehome`, `after_update`, `errors`, `paths`, `store`, `time_util` | The command line; the functions a plugin may call; the kernel as data; the self-update, its pre-flight run before a merge (`scripts/preflight`), and the move to another repository; errors, paths, atomic records. |
+| **Itself** | `cli`, `plugin_api`, `describe`, `self_update`, `update_dry_run`, `rehome`, `after_update`, `errors`, `ids`, `paths`, `store`, `time_util` | The value types for names; the command line; the functions a plugin may call; the kernel as data; the self-update, its pre-flight run before a merge (`scripts/preflight`), and the move to another repository; errors, paths, atomic records. |
 
 House rules that explain the shape of the code:
 

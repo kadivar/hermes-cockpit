@@ -380,6 +380,12 @@ def intents_md() -> str:
             [[f"`{field}`", f"`{_flag(field)}`", shapes[shape]] for field, shape in intents.FIELDS.items()],
         )
     )
+    out.append(
+        "`pr-review-submit`: the `threads_file` is a list of rows. A row opens a thread (`path`, `line`, `body`, and "
+        "optionally `side`, `start_line`, `start_side`) or, with `in_reply_to` (a review comment's id) in place of `path` "
+        "and `line`, replies in that comment's thread (`in_reply_to`, `body`). Both stay in the pending review until it "
+        "is submitted.\n"
+    )
     out.append("## Statuses\n")
     out.append(
         "Open: "

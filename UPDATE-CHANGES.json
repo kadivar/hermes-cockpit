@@ -1,5 +1,6 @@
 {
  "effective_changes": [
+  "agent.tester_asks_accepted",
   "agent_credentials",
   "desktop.diff_held_suffix",
   "desktop.hints",

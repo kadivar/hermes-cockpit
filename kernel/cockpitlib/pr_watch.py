@@ -1084,14 +1084,17 @@ def card_prs(pack, card: str, ticket: str) -> list:
     return sorted(found, key=lambda row: (row["closed"], str(row.get("repo") or ""), str(row.get("number") or "")))
 
 
-def prs_of(ticket: str) -> list:
-    """Every PR the watch knows for the ticket, for the Tickets page and the Inbox."""
+def prs_of(ticket: str, shaped: dict | None = None) -> list:
+    """Every PR the watch knows for the ticket, for the Tickets page and the Inbox. A caller that reads the records again
+    passes `shaped`: it is filled with each record as `normal` shaped it, by the record's path."""
     folder = qa_of(ticket, "pr")
     found = []
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         record = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
         if record.get("number") and record.get("repo"):
             record = normal(record)
+            if shaped is not None:
+                shaped[os.path.join(folder, name)] = record
             found.append(
                 {
                     key: record.get(key)

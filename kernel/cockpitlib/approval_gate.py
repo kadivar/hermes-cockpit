@@ -17,6 +17,8 @@ import importlib
 import os
 import re
 
+from .ids import Lane
+
 # The seats whose unattended runs Hermes approves: the browser is their work. Every other seat is on `deny`.
 BROWSER_SEATS = ("tester",)
 # Which process loaded the plugin, for the command hook, which is that process's child.
@@ -31,13 +33,41 @@ GUARDED = ("terminal", "execute_code", "computer_use", "patch", "apply_patch")
 NOBODY = "and nobody is watching this run to approve it. Find another way, or block the card with the question"
 
 
-def single_query_mode(kind: str) -> str:
-    """What the seat's Hermes answers for a person who is not there."""
-    return "approve" if kind in BROWSER_SEATS else "deny"
+def single_query_mode(kind: str, held=()) -> str:
+    """What the seat's Hermes answers for a person who is not there. `held`: what else on the seat may ask for one."""
+    return "approve" if kind in BROWSER_SEATS and not held else "deny"
+
+
+def may_ask(settings: dict, folders: dict, hook: str) -> list:
+    """What in a seat's Hermes settings may answer a tool call with "ask a person": enabled plugins and pre_tool_call
+    commands, by name, cockpit's own left out. `folders`: where each plugin's manifest is. `hook`: cockpit's command."""
+    enabled = (settings.get("plugins") or {}).get("enabled") or []
+    found = [name for name in enabled if name != "cockpit" and _may_hook(folders.get(name))]
+    for item in (settings.get("hooks") or {}).get("pre_tool_call") or []:
+        command = str(item.get("command") if isinstance(item, dict) else item)
+        if os.path.realpath(command) != os.path.realpath(hook):
+            found.append(command)
+    return found
+
+
+def _may_hook(folder) -> bool:
+    """A plugin may step in unless its manifest lists the hooks it has and pre_tool_call is not one. Hermes does not make
+    a plugin declare them, so a manifest that is missing, unreadable or silent counts as may."""
+    import yaml
+
+    if not folder:
+        return True
+    try:
+        with open(os.path.join(folder, "plugin.yaml"), encoding="utf-8") as handle:
+            meta = yaml.safe_load(handle)
+    except (OSError, ValueError, yaml.YAMLError):
+        return True
+    hooks = meta.get("provides_hooks", meta.get("hooks")) if isinstance(meta, dict) else None
+    return not isinstance(hooks, list) or "pre_tool_call" in hooks
 
 
 def guards(tool: str) -> bool:
-    kind = (os.environ.get("COCKPIT_LANE") or "").split("-")[0]
+    kind = Lane.parse(os.environ.get("COCKPIT_LANE") or "").role
     return kind in BROWSER_SEATS and tool in GUARDED
 
 

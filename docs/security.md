@@ -50,8 +50,17 @@ everything else together. Every seat is on `deny` except the testers', which are
 plugin asks Hermes's own detector inside Hermes and refuses what `deny` would have refused: a terminal command Hermes
 flags, a write to a remote repository, `execute_code`, and a desktop action. A patch is held to the seat's write roots
 for every file it names. When the detector cannot be asked, or the plugin is not loaded in that Hermes, the call is
-refused. Not covered: when *another* plugin asks Hermes for a person's approval of a tool call, Hermes answers yes on a
-tester's unattended run.
+refused.
+
+Another plugin or a shell hook can also ask Hermes for a person's approval of a tool call, and on an `approve` seat Hermes
+answers yes. So a tester seat stays on `deny` while it carries one the pack has not accepted by name
+(`agent.tester_asks_accepted`): a `hooks.pre_tool_call` command other than cockpit's, or an enabled plugin whose
+`plugin.yaml` does not show that it has no `pre_tool_call` hook. `cockpit doctor` names each. What a manifest declares is
+the plugin author's word: Hermes does not hold a plugin to it. A plugin the pack only names under
+`seat_config` `plugins.enabled` has no folder cockpit knows, so it holds the seat until accepted.
+
+Not covered: a memory provider, a project plugin or managed Hermes settings from outside the seat's home, and a plugin that
+asks from a tool or middleware of its own.
 
 The fence also keeps a worker inside its ticket's worktrees and its `write_roots`. These checks **narrow** a lane's reach.
 They read command lines and tool inputs; they do not watch system calls. Known gaps, by construction:

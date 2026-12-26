@@ -10,6 +10,7 @@ import re
 
 from .agent_credentials import auto_rules
 from .errors import CockpitError
+from .ids import Lane
 from .intents import OPEN_STATUSES, ORDER, PUSHES, advance, all_intents, load, save
 from .kanban import one_at_a_time
 from .paths import outbox_of, qa_of
@@ -788,7 +789,7 @@ def closeout_returned(pack) -> str:
             continue
         if any(card in owned for card, entry in cards.items() if entry["ticket"] == ticket):
             continue
-        role = str(returned.get("lane") or "worker").split("-")[0]
+        role = Lane.parse(str(returned.get("lane") or "worker")).role
         kind = kind_of.get(role, "rework")
         payload = intent.get("payload") or {}
         try:

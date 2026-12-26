@@ -7,6 +7,8 @@ import json
 import os
 import re
 
+from .errors import CockpitError
+
 BODY_LIMIT = 2_000_000
 FILE_LIMIT = 40_000
 OUTGOING = ("pr-comment", "pr-review-submit", "tracker-comment", "tracker-create", "pr-edit", "pr-patch-apply")
@@ -78,6 +80,23 @@ def push_shape(row: dict, pack=None) -> tuple:
     return commits, files, stat
 
 
+def reply_items(row: dict, pack=None) -> list:
+    """Where each reply of a review goes, for the human who approves it: "reply to <link> · its first line"."""
+    payload = row.get("payload") or {}
+    if row.get("type") != "pr-review-submit" or not payload.get("threads_file"):
+        return []
+    from .publish import forge_for, review_rows
+
+    try:
+        replies = [item for item in review_rows(payload) if "in_reply_to" in item]
+        url = forge_for(pack).url(payload.get("repo"), payload.get("number")) if replies else ""
+    except (OSError, ValueError, CockpitError) as exc:
+        return [f"the threads file cannot be read: {exc}"]
+    return [
+        f"reply to {url}#discussion_r{r['in_reply_to']} · {r['body'].strip().splitlines()[0][:120]}" for r in replies
+    ]
+
+
 def brief_fields(row: dict, pack=None) -> list:
     """What leaves, why, what was checked, what it touches: platform words, nothing invented."""
     from .patch_apply import pushes
@@ -134,7 +153,7 @@ def brief_fields(row: dict, pack=None) -> list:
     else:
         what = target
     fields = [
-        {"label": "What leaves", "text": what, "items": []},
+        {"label": "What leaves", "text": what, "items": reply_items(row, pack)},
         {"label": "Why", "text": row.get("summary") or "", "items": []},
     ]
     checked = []

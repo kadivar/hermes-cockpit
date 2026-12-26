@@ -115,6 +115,13 @@
             "string",
             "null"
           ]
+        },
+        "tester_asks_accepted": {
+          "description": "Plugins and hook commands on a tester seat that may ask a person, accepted by name: on an unattended run Hermes answers yes for that person. While one is not accepted, the seat stays on deny and cannot use the browser.",
+          "type": [
+            "array",
+            "null"
+          ]
         }
       }
     },

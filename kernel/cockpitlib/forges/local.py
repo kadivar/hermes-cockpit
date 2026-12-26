@@ -541,7 +541,7 @@ class LocalForge(Forge):
     def review_comments(self, repo: str, number, review) -> list:
         pull = self._pull(self._load(repo), repo, number)
         return [
-            {key: row.get(key) for key in ("id", "body", "path", "line")}
+            {key: row[key] for key in ("id", "body", "path", "line", "in_reply_to_id") if key in row}
             for row in (pull["review_comments"][str(made)] for made in self._review(pull, repo, review)["comments"])
         ]
 
@@ -562,8 +562,9 @@ class LocalForge(Forge):
             {"id": f"PRRT_{row['id']}", "isResolved": False, "isOutdated": False, "comments": [row["id"]]}
         )
 
-    def create_review(self, repo: str, number, commit: str, threads: list, author: str = "") -> dict:
-        if not self._sent("create_review", repo, {"number": number, "commit_id": commit, "comments": threads}):
+    def create_review(self, repo: str, number, commit: str, threads: list, body: str = "", author: str = "") -> dict:
+        sent = {"number": number, "commit_id": commit, "body": body, "comments": threads}
+        if not self._sent("create_review", repo, sent):
             return {"dry_run": True}
         who = author or self.me()
         with self._change(repo) as data:
@@ -575,7 +576,7 @@ class LocalForge(Forge):
                 "id": made,
                 "node_id": f"PRR_{made}",
                 "state": "PENDING",
-                "body": "",
+                "body": body or "",
                 "user": {"login": who},
                 "commit_id": commit,
                 "submitted_at": "",
@@ -599,10 +600,40 @@ class LocalForge(Forge):
                 found = self._pending(pull, repo, review)
                 self._thread(data, pull, repo, found, thread, found["user"]["login"])
 
+    def add_review_reply(self, repo: str, number, review: dict, comment_id, body: str) -> None:
+        sent = {"number": number, "review": review.get("id"), "comment": comment_id, "body": body}
+        if not self._sent("add_review_reply", repo, sent):
+            return
+        with self._change(repo) as data:
+            pull = self._pull(data, repo, number)
+            found = self._pending(pull, repo, review)
+            thread = next((item for item in pull["threads"] if int(comment_id) in item["comments"]), None)
+            if thread is None:
+                raise CockpitError(
+                    f"local forge: review comment {comment_id} is in no thread of {self.repo(repo)}#{number}"
+                )
+            first = pull["review_comments"][str(thread["comments"][0])]
+            row = self._inline(
+                data,
+                pull,
+                repo,
+                body,
+                found["user"]["login"],
+                path=first.get("path") or "",
+                line=first.get("line"),
+                review=found["id"],
+                in_reply_to=thread["comments"][0],
+            )
+            thread["comments"].append(row["id"])
+            found["comments"].append(row["id"])
+
     def update_review(self, repo: str, number, review, body: str) -> None:
         if self._sent("update_review", repo, {"number": number, "review": review, "body": body}):
             with self._change(repo) as data:
-                self._pending(self._pull(data, repo, number), repo, review)["body"] = body or ""
+                found = self._pending(self._pull(data, repo, number), repo, review)
+                if not found["body"]:  # as the code host does: no summary is added to a pending review without one
+                    raise CockpitError("local forge: HTTP 422: Could not edit a review with a missing body")
+                found["body"] = body or ""
 
     def submit_review(self, repo: str, number, review, event: str, body: str) -> None:
         if event not in STATES:
@@ -620,7 +651,9 @@ class LocalForge(Forge):
                 for made in found["comments"]:
                     pull["review_comments"].pop(str(made), None)
                 pull["threads"] = [
-                    thread for thread in pull["threads"] if thread["comments"][0] not in found["comments"]
+                    {**thread, "comments": [made for made in thread["comments"] if made not in found["comments"]]}
+                    for thread in pull["threads"]
+                    if thread["comments"][0] not in found["comments"]
                 ]
                 del pull["reviews"][str(found["id"])]
 
