@@ -8,9 +8,10 @@ import os
 import sys
 
 from .doctor import report as doctor_report
+from .doctor import report_every_pack
 from .errors import CockpitError, NeedMigrate
 from .pack import check_repos, load
-from .paths import pack_path, qa_of, use_pack, workspace
+from .paths import asked, each_pack, pack_path, qa_of, several, use_pack, workspace
 from .setup import gateway_down, gateway_status, gateway_up
 from .setup import setup as do_setup
 
@@ -91,6 +92,7 @@ FLAGS = {
         "--yes",
         "--json",
         "--pack",
+        "--name",
         "--slots",
         "--production-host",
         "--no-production",
@@ -220,8 +222,8 @@ def _pack():
 def cmd_pack(argv) -> int:
     """cockpit pack check [--all] | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json] |
     list [--json] | add NAME --workspace DIR [--pack FILE] [--root DIR] [--write] | default NAME [--write] |
-    remove NAME [--write] | rename OLD NEW. list to rename manage the packs the installation binds (pack_cli). The rest
-    read the bound pack, checked (with --all: every problem it has, not only the first); every setting with the value in force (and where it came from); one key with its meaning; the lines
+    remove NAME [--write] | rename OLD NEW. list to rename manage the packs the installation binds (pack_cli;
+    operations/multiple-packs.md). The rest read the bound pack, checked (with --all: every problem it has, not only the first); every setting with the value in force (and where it came from); one key with its meaning; the lines
     that write out each value the pack takes from a default that will change (with --all, from any default)."""
     if not argv:
         _header("missing argument", "cockpit pack check")
@@ -316,7 +318,16 @@ def _check_pack(every: bool) -> int:
     return 0
 
 
-INIT_VALUES = ("--pack", "--slots", "--production-host", "--tracker", "--staging-origin", "--tracker-url", "--project")
+INIT_VALUES = (
+    "--pack",
+    "--name",
+    "--slots",
+    "--production-host",
+    "--tracker",
+    "--staging-origin",
+    "--tracker-url",
+    "--project",
+)
 INIT_ANSWER = "cockpit init --production-host 'app\\.example\\.test' --write (one per production hostname), or cockpit init --no-production --write"
 
 
@@ -336,10 +347,22 @@ def _init_words(argv):
     return words, values, switches
 
 
+def _init_binding(binding) -> str:
+    """What init says about the binding."""
+    if not binding:
+        return "not written (--no-bind)"
+    if binding["kept"]:
+        return f"{binding['path']} (already this workspace)"
+    if binding.get("add"):
+        return f"{binding['path']} (adds the pack {binding['add']} beside what is bound)"
+    return binding["path"] + (" (replaces another workspace's; a copy is kept)" if binding["replaces"] else "")
+
+
 def cmd_init(argv) -> int:
-    """cockpit init [DIR]: a first pack for a workspace. It prints what it detected and the files it would write, and
-    writes nothing without --write. It never replaces a file, and it never guesses what production is: that takes
-    --production-host REGEX (repeatable) or --no-production. The binding file is written last, once the pack loads."""
+    """cockpit init [DIR]: a pack for a workspace: the first one, or with another workspace bound one more beside it. It
+    prints what it detected and the files it would write, and writes nothing without --write. It never replaces a file,
+    and it never guesses what production is: that takes --production-host REGEX (repeatable) or --no-production. The
+    binding file is written last, once the pack loads."""
     import re
     import shlex
 
@@ -387,6 +410,7 @@ def cmd_init(argv) -> int:
         tracker_url=one.get("--tracker-url", ""),
         project=one.get("--project", ""),
     )
+    found["name"] = one.get("--name", found["name"])
     planned = scaffold.plan(found, bind="--no-bind" not in switches, rebind="--rebind" in switches)
     answered = bool(hosts) or "--no-production" in switches
     done = None
@@ -433,18 +457,7 @@ def cmd_init(argv) -> int:
         for repo in found["repos"]:
             repo_gates = f", gates suggested: {'; '.join(repo['suggested'])}" if repo["suggested"] else ""
             print(f"repo        {repo['name']} at {repo['path']}, base {repo['base']}{repo_gates}")
-        binding = planned["binding"]
-        print(
-            "binding     "
-            + (
-                "not written (--no-bind)"
-                if not binding
-                else f"{binding['path']} (already this workspace)"
-                if binding["kept"]
-                else binding["path"]
-                + (" (replaces another workspace's; a copy is kept)" if binding["replaces"] else "")
-            )
-        )
+        print("binding     " + _init_binding(planned["binding"]))
         for note in found["notes"]:
             print(f"note: {note}")
         print("wrote:" if done else "would write:")
@@ -590,7 +603,34 @@ def cmd_setup(argv) -> int:
     if seat and not rerender:
         _header("--seat needs --rerender", "cockpit setup --rerender --seat worker-1")
         return 2
-    data = _pack()
+    if not _every_pack_meant():
+        return _set_up(_pack(), rerender, seat)
+    if seat:
+        _header(
+            "--seat needs --pack when several packs are bound", "cockpit setup --pack NAME --rerender --seat worker-1"
+        )
+        return 2
+    return _set_up_every_pack(rerender)
+
+
+def _every_pack_meant() -> bool:
+    """A command about the installation, with several packs bound and none named: it is for each of them."""
+    return several() and not asked(None)
+
+
+def _set_up_every_pack(rerender: bool) -> int:
+    worst = 0
+    for name in each_pack():
+        print(f"== {name}")
+        try:
+            worst = max(worst, _set_up(_pack(), rerender, ""))
+        except CockpitError as exc:  # one pack's trouble leaves the others set up
+            print(f"cockpit: {name}: {exc}", file=sys.stderr)
+            worst = max(worst, exc.exit_code)
+    return worst
+
+
+def _set_up(data: dict, rerender: bool, seat: str) -> int:
     do_setup(data, rerender=rerender, seat=seat)
     gateway_up()
     from .vault import init_vault
@@ -634,8 +674,9 @@ def cmd_doctor(argv) -> int:
     if [word for word in argv if not word.startswith("--")]:
         _header("stray argument", EXAMPLES["doctor"])
         return 2
-    data = _pack()
-    told = doctor_report(data, online="--online" in argv, strict="--strict" in argv)
+    online, strict = "--online" in argv, "--strict" in argv
+    every = _every_pack_meant()
+    told = report_every_pack(online, strict) if every else doctor_report(_pack(), online=online, strict=strict)
     if "--json" in argv:
         print(json.dumps(told, indent=2))
         return 0 if told["ok"] else 1
@@ -2009,7 +2050,7 @@ def cmd_guard(argv) -> int:
     if argv:
         _header("stray argument", EXAMPLES["guard"])
         return 2
-    from .fence import guard_reason, outside
+    from .fence import guard_reason_of_every_pack, outside
 
     try:
         payload = json.loads(sys.stdin.read() or "{}")
@@ -2023,13 +2064,11 @@ def cmd_guard(argv) -> int:
     texts += [str(tool_input.get(key) or "") for key in ("file_path", "path", "notebook_path")]
     if not outside(cwd=payload.get("cwd") or None):
         return 0
-    from .errors import PackError
-
     try:
         pack = _pack()
-    except (PackError, NeedMigrate, FileNotFoundError):
+    except (CockpitError, NeedMigrate, FileNotFoundError):  # with several packs no one pack is this session's
         pack = {}
-    reason = next((found for found in (guard_reason(text, pack) for text in texts) if found), "")
+    reason = next((found for found in (guard_reason_of_every_pack(text, pack) for text in texts) if found), "")
     if not reason:
         return 0
     print(

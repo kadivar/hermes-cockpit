@@ -476,15 +476,17 @@ def _commit(root: str, name: str) -> str:
     return done.stdout.strip()
 
 
-def _bound_pack() -> str:
-    """The live pack's file, or empty on an installation with no workspace bound."""
+def _bound_packs() -> list:
+    """[(name, pack file)] of every live pack, the name "" with one; [] on an installation with no workspace bound."""
+    from . import paths
     from .errors import NeedMigrate
-    from .paths import pack_path
 
     try:
-        return pack_path()
+        if not paths.several():
+            return [("", paths.pack_path())]
+        return [(name, paths.pack_path()) for name in paths.each_pack()]
     except NeedMigrate:
-        return ""
+        return []
 
 
 def _scratch() -> str:
@@ -635,12 +637,12 @@ def undeclared_message(name: str, silent: list) -> str:
 
 
 def _preflight(root: str, commit: str, compare: bool = True) -> dict:
-    """The commit's own code run against the live pack before the checkout moves to it. Its `pack check` must pass; and
-    when both it and the installed kernel print the pack's effective values, every value must be the same, save the keys
-    the commit's tree declares (CHANGES_FILE). A refusal raises; the exported tree is removed either way. Nothing can
-    skip it; an installation with no workspace has no live pack and says so."""
-    pack = _bound_pack()
-    if not pack:
+    """The commit's own code run against every live pack before the checkout moves to it. Each one's `pack check` must
+    pass; and when both it and the installed kernel print the pack's effective values, every value must be the same, save
+    the keys the commit's tree declares (CHANGES_FILE). A refusal raises; the exported tree is removed either way. Nothing
+    can skip it; an installation with no workspace has no live pack and says so."""
+    packs = _bound_packs()
+    if not packs:
         return {
             "ran": False,
             "checks": [],
@@ -649,45 +651,54 @@ def _preflight(root: str, commit: str, compare: bool = True) -> dict:
                 "pre-flight skipped: no workspace is bound, so there is no live pack to check the new code against"
             ],
         }
-    from .paths import env_naming, hermes_home
-
-    env = env_naming({**os.environ, "COCKPIT_HERMES_HOME": hermes_home(), "PYTHONDONTWRITEBYTECODE": "1"}, pack)
     python = _python(root)
     found = {"ran": True, "checks": ["pack check"], "effective_changes": [], "notes": []}
     folder = _scratch()
     try:
         tree = _export(root, commit, folder)
-        checked = _cockpit(tree, python, env, "pack", "check")
-        if checked.returncode != 0:
-            # a new dependency is installed only after the merge, so the new code may fail here for lack of it: say so
-            hint = (
-                (
-                    " (pyproject.toml changes with it: if the new code needs a dependency this environment lacks, install it "
-                    "into the plugin's environment and apply again)"
-                )
-                if _out(root, "diff", "--name-only", "HEAD", commit, "--", "pyproject.toml")
-                else ""
-            )
-            raise CockpitError(
-                f"update refused: the live pack ({pack}) does not load under {commit[:7]}, and a pack that does not "
-                f"load stops every lane: {_last_line(checked)}{hint}"
-            )
-        compared = _compare(root, tree, python, env, (commit[:7], "the installed kernel")) if compare else None
-        if compared and compared["note"]:
-            found["notes"].append(compared["note"])
-        if compared and compared["compared"]:
-            found["checks"].append("pack effective")
-            if compared["silent"]:
-                raise CockpitError("update refused: " + undeclared_message(commit[:7], compared["silent"]))
-            if compared["differs"]:
-                found["effective_changes"] = compared["differs"]
-                found["notes"].append(
-                    "pre-flight: the update changes these pack values, as it declares: "
-                    + ", ".join(compared["differs"])
-                )
+        for name, pack in packs:
+            _preflight_pack(root, commit, tree, python, (name, pack), compare, found)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     return found
+
+
+def _preflight_pack(root: str, commit: str, tree: str, python: str, bound: tuple, compare: bool, found: dict) -> None:
+    """One live pack against the exported tree, added to what was `found`."""
+    from .paths import env_naming, hermes_home
+
+    name, pack = bound
+    env = env_naming({**os.environ, "COCKPIT_HERMES_HOME": hermes_home(), "PYTHONDONTWRITEBYTECODE": "1"}, pack)
+    checked = _cockpit(tree, python, env, "pack", "check")
+    if checked.returncode != 0:
+        # a new dependency is installed only after the merge, so the new code may fail here for lack of it: say so
+        hint = (
+            (
+                " (pyproject.toml changes with it: if the new code needs a dependency this environment lacks, install it "
+                "into the plugin's environment and apply again)"
+            )
+            if _out(root, "diff", "--name-only", "HEAD", commit, "--", "pyproject.toml")
+            else ""
+        )
+        raise CockpitError(
+            f"update refused: the live pack ({pack}) does not load under {commit[:7]}, and a pack that does not "
+            f"load stops every lane: {_last_line(checked)}{hint}"
+        )
+    compared = _compare(root, tree, python, env, (commit[:7], "the installed kernel")) if compare else None
+    of = f"{name}: " if name else ""
+    if compared and compared["note"]:
+        found["notes"].append(of + compared["note"])
+    if not (compared and compared["compared"]):
+        return
+    if "pack effective" not in found["checks"]:
+        found["checks"].append("pack effective")
+    if compared["silent"]:
+        raise CockpitError("update refused: " + of + undeclared_message(commit[:7], compared["silent"]))
+    if compared["differs"]:
+        found["effective_changes"] += [key for key in compared["differs"] if key not in found["effective_changes"]]
+        found["notes"].append(
+            f"{of}pre-flight: the update changes these pack values, as it declares: " + ", ".join(compared["differs"])
+        )
 
 
 def apply(root: str = "", restart: bool = True, now=None, to: str = "") -> dict:

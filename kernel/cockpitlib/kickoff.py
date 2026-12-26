@@ -12,6 +12,7 @@ intake: no plan file at all) records that on a new plan instead of waiting for a
 import os
 
 from .errors import CockpitError, Conflict
+from .ids import Lane
 from .kanban import one_at_a_time
 from .paths import qa_of
 from .store import write_text
@@ -97,7 +98,6 @@ def _slot_worked(pack, ticket: str, count: int, steps, policy: str, entry: dict)
         return False
     if entry["lane_kind"] != "worker" or entry["capacity_bucket"] != "dev":
         return False
-    import re
 
     from .kanban import board_cards
     from .slots import slot_of
@@ -109,7 +109,7 @@ def _slot_worked(pack, ticket: str, count: int, steps, policy: str, entry: dict)
     slots = {}
     for card in board_cards(pack["board"]):
         lane = str(card.get("assignee") or "")
-        if card.get("status") not in SLOT_WORK or not re.fullmatch(r"worker(-\d+)?", lane):
+        if card.get("status") not in SLOT_WORK or Lane.parse(lane).role != "worker":
             continue
         if card["ticket"] not in slots:
             slots[card["ticket"]] = slot_of(card["ticket"], count)
@@ -460,7 +460,6 @@ def _tester_seat(pack, ticket: str, steps) -> dict:
 
 def _open_on_a_slot_seat(pack, ticket: str) -> dict:
     """A card of the ticket still open on a worker or tester seat: it holds the slot and the records a test would use."""
-    import re
 
     from .kanban import board_cards
 
@@ -469,7 +468,7 @@ def _open_on_a_slot_seat(pack, ticket: str) -> dict:
             card
             for card in board_cards(pack["board"])
             if card.get("ticket") == ticket
-            and re.fullmatch(r"(worker|tester)(-\d+)?", str(card.get("assignee") or ""))
+            and Lane.parse(str(card.get("assignee") or "")).role in ("worker", "tester")
             and card.get("status") not in ("done", "archived")
         ),
         {},

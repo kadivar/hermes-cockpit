@@ -55,7 +55,7 @@ def _added(total, value):
 
 
 def joined(rule: dict, answers: dict, default: str) -> dict:
-    """One answer from {pack: its answer}, by the route's rule. `packs` names those that answered."""
+    """One answer from {pack: its answer}, by the route's rule."""
     out = dict(answers.get(default) or next(iter(answers.values()), {}))
     for key in rule.get("first", ()):
         name = next((name for name, answer in answers.items() if answer.get(key)), "")
@@ -74,13 +74,14 @@ def joined(rule: dict, answers: dict, default: str) -> dict:
                 value = {**value, "pack": name} if isinstance(value, dict) else value
                 table[f"{name}/{entry}" if entry in table else entry] = value
         out[key] = table
-    out["packs"] = list(answers)
     return out
 
 
 async def _every_pack(original, request, rule: dict):
     """The route once inside each pack, joined. A pack that cannot answer is named with why and takes nothing from the
-    others; when none can, the first failure is the answer."""
+    others; when none can, the first failure is the answer. `packs` names every bound pack, one that failed included (a
+    page that saw only those that answered would stop naming the pack its other requests are for), and `default_pack`
+    what a form preselects."""
     answers, failed = {}, {}
     for name in paths.packs():
         try:
@@ -92,6 +93,7 @@ async def _every_pack(original, request, rule: dict):
     if not answers:
         raise next(iter(failed.values()))
     out = joined(rule, answers, paths.default_pack())
+    out["packs"], out["default_pack"] = list(paths.packs()), paths.default_pack()
     out["pack_errors"] = {name: str(getattr(exc, "detail", exc)) for name, exc in failed.items()}
     return JSONResponse(out)
 

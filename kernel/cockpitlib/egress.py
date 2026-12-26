@@ -1493,7 +1493,7 @@ def _edit_path(name: str, tool_input) -> str:
 def _note_review_read(name, tool_input) -> None:
     """A reviewer read of path and line is the record a finding may cite."""
     lane = os.environ.get("COCKPIT_LANE") or ""
-    if not lane.startswith("reviewer") or not isinstance(tool_input, dict):
+    if Lane.parse(lane).role != "reviewer" or not isinstance(tool_input, dict):
         return
     ticket = guard_ticket()
     if not ticket:
@@ -1645,23 +1645,34 @@ def pack_down(name: str) -> str:
     return ""
 
 
+def _outside_barrier(name: str, tool_input) -> str:
+    """With several packs, a lane makes only the calls that stay inside its pack (barrier_seat)."""
+    from . import barrier_seat
+
+    try:
+        return barrier_seat.refusal(name, tool_input)
+    except Exception as exc:  # noqa: BLE001 - a check that failed never lets the call through
+        return f"the separation between packs could not be checked ({type(exc).__name__}: {exc})"
+
+
 def _closed(name: str, tool_input) -> str:
     """Why this process may use no such tool at all: its pack cannot be loaded, or the call is another pack's."""
-    return pack_down(name) or _other_board(name, tool_input)
+    return pack_down(name) or _other_board(name, tool_input) or _outside_barrier(name, tool_input)
 
 
 def _other_board(name: str, tool_input) -> str:
     """With several packs a lane works its own pack's board and no other: not the card it was handed by mistake, and
     not one a board argument names."""
+    from . import caller
     from .paths import several
 
     try:
-        if not os.environ.get("COCKPIT_LANE") or not several():
+        if not caller.lane() or not several():
             return ""
     except Exception:  # noqa: BLE001 - a pack that cannot be read is pack_down's to say, which ran first
         return ""
     own = str(_bound_pack().get("board") or "")
-    named = [os.environ.get("HERMES_KANBAN_BOARD") or ""]
+    named = [caller.board()]
     if str(name).startswith("kanban_") and isinstance(tool_input, dict):
         named.append(str(tool_input.get("board") or ""))
     if any(board and board != own for board in named):

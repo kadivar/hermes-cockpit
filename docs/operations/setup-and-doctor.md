@@ -17,8 +17,8 @@ bound, an override also needs `COCKPIT_PACK_NAME`, the pack it is for.
 
 ### Several packs
 
-One installation may bind several independent projects. The file then names each under `packs:`, with the pack the forms
-open on under `default:`:
+One installation may bind several independent projects ([how, and what stays apart](multiple-packs.md)). The file then
+names each under `packs:`, with the pack the forms open on under `default:`:
 
 ```yaml
 default: alpha

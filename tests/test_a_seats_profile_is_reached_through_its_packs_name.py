@@ -6,6 +6,7 @@ place that joins the profiles folder by hand, or opens a board itself, would mis
 
 import ast
 import pathlib
+import re
 
 import pytest
 
@@ -38,6 +39,7 @@ PROFILES = {
     "pack_migration.rollback": "the profiles an earlier installation names",
 }
 CONNECTS = {"store.read_db", "pack_migration._snapshot"}
+CONNECTS |= {"docker_gate.answering", "docker_gate.connect", "docker_gate._stream"}  # Docker's socket, no database
 
 
 def _functions():
@@ -66,3 +68,21 @@ def test_only_the_listed_places_join_the_profiles_folder():
 def test_only_store_opens_a_database():
     found = {name for name, calls in _functions() if any(_named(call) == "connect" for call in calls)}
     assert sorted(found - CONNECTS) == [], "read a board with store.read_db"
+
+
+ROLES = {"intake", "reviewer", "analyst", "tester", "worker", "gatekeeper", "advisor"}
+LANE_PATTERN = re.compile(r"(intake|reviewer|analyst|tester|worker|gatekeeper|advisor)[^\n]*(\\d|-\\?)|^-\\d\+\$$")
+
+
+def _hand_matched(call) -> bool:
+    """`x.startswith("tester")`, or a regular expression that spells a lane's name."""
+    words = [arg for arg in call.args if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
+    if _named(call) == "startswith":
+        return any(word.value.rstrip("-") in ROLES for word in words)
+    owner = getattr(getattr(call.func, "value", None), "id", "")
+    return owner in ("re", "_re") and any(LANE_PATTERN.search(word.value) for word in words[:1])
+
+
+def test_a_lanes_name_is_read_by_ids_lane_alone():
+    found = {name for name, calls in _functions() if any(_hand_matched(call) for call in calls)}
+    assert sorted(found) == [], "ask ids.Lane.parse(name) for its role, slot or pack"

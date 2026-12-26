@@ -314,14 +314,25 @@ def test_a_job_under_a_name_no_longer_used_is_removed_and_one_of_the_persons_sta
     assert sorted(item["id"] for item in planned if item["op"] == "remove") == ["1", "2"]
 
 
-@pytest.mark.parametrize("rebind", [False, True])
-def test_init_never_rewrites_a_binding_that_names_its_packs(two_packs, tmp_path, rebind):
+def test_init_adds_a_pack_beside_the_bound_ones_and_rebind_drops_none(two_packs, tmp_path, monkeypatch):
+    from cockpitlib import record_table, seat_rename
     from cockpitlib.scaffold import _binding_of
+    from cockpitlib.store import write_json
 
-    binding, against = _binding_of(str(tmp_path / "new"), str(tmp_path / "new" / "pack.yaml"), rebind)
-    assert "names its packs" in against and binding["kept"]
+    new = (str(tmp_path / "new"), str(tmp_path / "new" / "pack.yaml"))
+    assert "--rebind would drop all but this one" in _binding_of(*new, True, "third")[1]
+    binding, against = _binding_of(*new, False, "third")
+    assert binding["add"] == "third" and "run cockpit migrate packs --write first" in against
+    write_json(record_table.marker(), {})
+    monkeypatch.setattr(seat_rename, "blockers", lambda pack, carry: ["a card is open"])
+    assert "cannot be added beside it: a card is open" in _binding_of(*new, False, "third")[1]
+    monkeypatch.setattr(seat_rename, "blockers", lambda pack, carry: [])
+    assert _binding_of(*new, False, "third")[1] == ""
+    assert "a pack named bravo is already bound: name this one with --name" in _binding_of(*new, False, "bravo")[1]
     acme = two_packs["acme"]
-    assert _binding_of(acme["workspace"], acme["pack"], rebind)[1] == ""
+    for rebind in (False, True):
+        binding, against = _binding_of(acme["workspace"], acme["pack"], rebind, "acme")
+        assert binding["kept"] and against == ""
 
 
 def test_a_sandbox_and_a_child_check_drop_a_seats_pack_name(tmp_path):

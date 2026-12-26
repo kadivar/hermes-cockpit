@@ -37,6 +37,9 @@ scripts/check
 It runs everything CI runs, cheapest first, and ends with `CHECK pass` or `CHECK fail · <ids>`. CI runs the same
 command. `scripts/check --quick` runs the fast steps while you work. The whole suite is heavy on a laptop.
 
+The tests of the barrier between packs run lanes inside bubblewrap for real. On Linux install it (`bwrap`); where the
+machine cannot run it, `COCKPIT_NO_BARRIER_TESTS=1` skips them, visibly: say so in your pull request.
+
 Among its steps are the linter and the formatter (`ruff`), the type checker (`mypy`), the workflow scanner (`zizmor`)
 and two ratchets: a file may not gain a type error, and a function may not grow past 15 decisions or 80 lines. Without
 the three tools those steps are skipped with the line that installs them; CI requires them. `ruff format .` writes the layout the check asks for.

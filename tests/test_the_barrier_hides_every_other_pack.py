@@ -3,6 +3,7 @@
 """The barrier run for real: a lane's commands inside bubblewrap, against a second pack's folders. A machine without
 bubblewrap fails here rather than skipping, unless it says it has none (COCKPIT_NO_BARRIER_TESTS=1)."""
 
+import json
 import os
 import subprocess
 import sys
@@ -157,3 +158,15 @@ def test_a_lane_reaches_no_file_or_variable_the_other_pack_signs_in_with(lane, t
     _sign_in(two_packs, "acme", "agent_credentials:\n  forge_command: [env]\n")
     said = lane(script, "acme")[1]
     assert "machine-gh-secret" not in said and "inherited-GH_TOKEN" not in said
+
+
+def test_a_lanes_temporary_files_go_to_its_packs_own_tmp(lane, monkeypatch):
+    for name in ("TMPDIR", "TMP", "TEMP"):
+        monkeypatch.setenv(name, os.path.expanduser("~"))  # a folder a lane may only read
+    assert lane('echo "[${TMPDIR:-unset}${TMP:-}${TEMP:-}]"') == (0, "[unset]\n")
+
+
+def test_no_browser_a_lane_starts_opens_a_file_address(lane):
+    """The network is shared, so another pack's lane can drive this one's browser: the policy inside refuses file://."""
+    code, said = lane("cat /etc/opt/chrome_for_testing/policies/managed/cockpit.json")
+    assert code == 0 and json.loads(said) == {"URLBlocklist": ["file://*"]}

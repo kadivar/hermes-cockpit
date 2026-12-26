@@ -5,8 +5,8 @@
    "lines": 27
   },
   "dashboard/cockpit/router.py::_with_new_comments": {
-   "complexity": 22,
-   "lines": 42
+   "complexity": 21,
+   "lines": 40
   },
   "dashboard/cockpit/router.py::kickoff": {
    "complexity": 18,
@@ -58,7 +58,7 @@
   },
   "kernel/cockpitlib/acts.py::answer_card": {
    "complexity": 72,
-   "lines": 191
+   "lines": 190
   },
   "kernel/cockpitlib/acts.py::attach_evidence": {
    "complexity": 21,
@@ -141,8 +141,8 @@
    "lines": 75
   },
   "kernel/cockpitlib/board_view.py::board": {
-   "complexity": 35,
-   "lines": 103
+   "complexity": 33,
+   "lines": 97
   },
   "kernel/cockpitlib/board_view.py::waiting_cards": {
    "complexity": 16,
@@ -186,15 +186,15 @@
   },
   "kernel/cockpitlib/cli.py::cmd_init": {
    "complexity": 32,
-   "lines": 129
+   "lines": 120
   },
   "kernel/cockpitlib/cli.py::cmd_outbox": {
    "complexity": 57,
    "lines": 273
   },
   "kernel/cockpitlib/cli.py::cmd_pack": {
-   "complexity": 25,
-   "lines": 67
+   "complexity": 23,
+   "lines": 62
   },
   "kernel/cockpitlib/cli.py::cmd_publish": {
    "complexity": 20,
@@ -241,8 +241,8 @@
    "lines": 182
   },
   "kernel/cockpitlib/doctor.py::_collect": {
-   "complexity": 80,
-   "lines": 205
+   "complexity": 79,
+   "lines": 202
   },
   "kernel/cockpitlib/doctor.py::pack_read_problems": {
    "complexity": 20,
@@ -388,10 +388,6 @@
    "complexity": 17,
    "lines": 38
   },
-  "kernel/cockpitlib/inbox.py::queue_act": {
-   "complexity": 16,
-   "lines": 39
-  },
   "kernel/cockpitlib/intent_view.py::brief_fields": {
    "complexity": 73,
    "lines": 136
@@ -422,7 +418,7 @@
   },
   "kernel/cockpitlib/kickoff.py::_slot_worked": {
    "complexity": 18,
-   "lines": 28
+   "lines": 27
   },
   "kernel/cockpitlib/kickoff.py::start": {
    "complexity": 72,
@@ -473,8 +469,8 @@
    "lines": 55
   },
   "kernel/cockpitlib/outbox.py::_rules": {
-   "complexity": 75,
-   "lines": 106
+   "complexity": 70,
+   "lines": 103
   },
   "kernel/cockpitlib/outbox.py::_supersede_reviews": {
    "complexity": 16,
@@ -585,7 +581,7 @@
    "lines": 31
   },
   "kernel/cockpitlib/pack.py::policy": {
-   "complexity": 32,
+   "complexity": 31,
    "lines": 43
   },
   "kernel/cockpitlib/pack_effective.py::_Dump.walk": {
@@ -717,12 +713,12 @@
    "lines": 82
   },
   "kernel/cockpitlib/render.py::adf": {
-   "complexity": 22,
-   "lines": 36
+   "complexity": 19,
+   "lines": 28
   },
   "kernel/cockpitlib/render.py::markdown": {
    "complexity": 22,
-   "lines": 81
+   "lines": 75
   },
   "kernel/cockpitlib/repo_gates.py::_outside": {
    "complexity": 16,
@@ -745,12 +741,8 @@
    "lines": 125
   },
   "kernel/cockpitlib/scaffold.py::plan": {
-   "complexity": 22,
-   "lines": 48
-  },
-  "kernel/cockpitlib/scaffold.py::write": {
-   "complexity": 17,
-   "lines": 59
+   "complexity": 16,
+   "lines": 37
   },
   "kernel/cockpitlib/scrub.py::_gpg_source": {
    "complexity": 22,
@@ -849,8 +841,8 @@
    "lines": 40
   },
   "kernel/cockpitlib/usage.py::plan_windows": {
-   "complexity": 27,
-   "lines": 84
+   "complexity": 25,
+   "lines": 76
   },
   "kernel/cockpitlib/usage.py::seat_rows": {
    "complexity": 16,

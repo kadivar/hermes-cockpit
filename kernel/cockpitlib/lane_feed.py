@@ -283,24 +283,36 @@ def lane_messages(card: dict, since: str = "", indexes=None) -> list:
 
 def live_sources() -> list:
     """The Hermes profiles other plugins asked Live to show: <Hermes home>/cockpit/live/<plugin>.json. A file that is not
-    {profile, label?} with plain names is left out."""
+    {profile, label?} with plain names is left out. With several packs, a file that names a `pack` is shown in that pack's
+    Live only: its sessions are that project's."""
     from .paths import hermes_home
 
     folder = os.path.join(hermes_home(), "cockpit", "live")
     found = []
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-        plugin = name[:-5]
-        if not name.endswith(".json") or not NAME.fullmatch(plugin):
-            continue
-        try:
-            data = json.load(open(os.path.join(folder, name), encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        profile = str((data or {}).get("profile") or "") if isinstance(data, dict) else ""
-        label = str((data or {}).get("label") or plugin).strip()[:40] if isinstance(data, dict) else ""
-        if NAME.fullmatch(profile) and label:
-            found.append({"plugin": plugin, "profile": profile, "label": label})
+        source = _live_source(folder, name)
+        if source:
+            found.append(source)
     return found
+
+
+def _live_source(folder: str, name: str) -> dict:
+    """{plugin, profile, label} of one Live file, or {} when it is left out."""
+    from .paths import asked, several
+
+    plugin = name[:-5]
+    if not name.endswith(".json") or not NAME.fullmatch(plugin):
+        return {}
+    try:
+        data = json.load(open(os.path.join(folder, name), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    data = data if isinstance(data, dict) else {}
+    if data.get("pack") and several() and str(data["pack"]) != asked(None):
+        return {}
+    profile = str(data.get("profile") or "")
+    label = str(data.get("label") or plugin).strip()[:40]
+    return {"plugin": plugin, "profile": profile, "label": label} if NAME.fullmatch(profile) and label else {}
 
 
 def source_messages(source: dict, cards: list, tickets: list, since: str = "") -> list:

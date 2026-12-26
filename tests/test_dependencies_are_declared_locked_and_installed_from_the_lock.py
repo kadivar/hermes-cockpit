@@ -25,7 +25,7 @@ DISTRIBUTION = {
     "pytest": "pytest",
     "packaging": "packaging",
 }
-HERMES = {"agent", "hermes_cli", "hermes_bootstrap"}
+HERMES = {"agent", "gateway", "hermes_cli", "hermes_bootstrap", "hermes_constants"}
 LOCAL = {
     "cockpitlib",
     "dashboard",

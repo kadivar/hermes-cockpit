@@ -8,7 +8,7 @@ import shutil
 
 import yaml
 
-from cockpitlib import paths, sandbox
+from cockpitlib import barrier_seat, paths, sandbox
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # A child process opens the second-pack lock the same way the test does: by this folder on its PYTHONPATH.
@@ -51,4 +51,5 @@ def build(made: dict, monkeypatch, template: str, tmp_path) -> dict:
 def unlock(monkeypatch) -> None:
     """Let a second pack be bound, here and in the processes this test starts."""
     monkeypatch.setattr(paths, "second_pack_refusal", lambda: "")
+    monkeypatch.setattr(barrier_seat, "hermes_unable", lambda: "")  # a test machine has no Hermes to ask
     monkeypatch.setenv("PYTHONPATH", UNLOCKED + os.pathsep + os.environ.get("PYTHONPATH", ""))

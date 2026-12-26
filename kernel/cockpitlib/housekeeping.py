@@ -14,7 +14,7 @@ from .ids import Lane
 from .kanban import BoardWrites, block_reason, db_path, ticket_of
 from .lend import take_back
 from .ops import _health, _health_hold
-from .paths import qa_of
+from .paths import asked, qa_of
 from .slots import claim, data_ready, free_slots, warm_slot
 from .store import dump_json, read_db, write_text
 
@@ -103,7 +103,7 @@ def _tester_lane(connection, ticket: str, pack) -> str:
     for assignee, title in connection.execute("select assignee, title from tasks"):
         if not str(title or "").startswith(f"{ticket}:"):
             continue
-        if str(assignee or "").startswith("tester"):
+        if Lane.parse(str(assignee or "")).role == "tester":
             return str(assignee)
     from .kanban import open_cards
     from .lanes import free_lane
@@ -133,7 +133,7 @@ def return_unfinished(pack) -> str:
     for card_id, title, assignee in rows:
         if _hand_over(owned, card_id):
             continue
-        review = str(assignee or "").startswith("reviewer") or ": review" in str(title or "")
+        review = Lane.parse(str(assignee or "")).role == "reviewer" or ": review" in str(title or "")
         if not review:
             continue
         ticket = ticket_of(title or "")  # the Jira key: a per-repo card is "<ticket> <repo>: …"
@@ -168,7 +168,7 @@ def _send_back_testers(pack) -> int:
         if (
             card.get("status") != "blocked"
             or card.get("parked")
-            or not str(card.get("assignee") or "").startswith("tester")
+            or Lane.parse(str(card.get("assignee") or "")).role != "tester"
         ):
             continue
         if (
@@ -1080,9 +1080,11 @@ def _slot_waiters(pack) -> list:
     try:
         rows = connection.execute("select id, title, assignee from tasks where status = 'blocked'").fetchall()
         return [
-            (str(card), int(str(assignee).split("-")[1]), ticket_of(title or ""))
+            (str(card), Lane.parse(str(assignee)).slot, ticket_of(title or ""))
             for card, title, assignee in rows
-            if re.fullmatch(r"tester-\d+", str(assignee or "")) and block_reason(connection, card) == WAITING_FOR_SLOT
+            if Lane.parse(str(assignee or "")).role == "tester"
+            and Lane.parse(str(assignee or "")).slot
+            and block_reason(connection, card) == WAITING_FOR_SLOT
         ]
     except sqlite3.Error as exc:
         raise RuntimeError(str(exc)) from exc
@@ -1178,6 +1180,11 @@ STEPS = (
     # a card a lane parked as scheduled: ready again at its SCHEDULED_UNTIL, an Inbox row while it waits
     ("wake-scheduled", lambda pack: __import__("cockpitlib.scheduled", fromlist=["step"]).step(pack)),
     ("foreign-lanes", lambda pack: __import__("cockpitlib.machine", fromlist=["refuse_foreign"]).refuse_foreign(pack)),
+    # with several packs, the socket a lane has in Docker's place
+    (
+        "docker-gate",
+        lambda pack: __import__("cockpitlib.docker_gate", fromlist=["ensure"]).ensure(asked(pack)),
+    ),
     ("unguard", unguard),
     ("awake", awake),
     ("return-lends", return_lends),

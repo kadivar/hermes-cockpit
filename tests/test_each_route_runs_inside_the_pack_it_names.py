@@ -93,7 +93,9 @@ def test_a_broken_pack_file_leaves_the_other_packs_lists(two_packs):
     with open(two_packs["bravo"]["pack"], "a", encoding="utf-8") as handle:
         handle.write("\nnot_a_key: [\n")
     answer = _client().get("/tickets").json()
-    assert answer["packs"] == ["acme"] and list(answer["pack_errors"]) == ["bravo"]
+    assert (
+        answer["packs"] == list(NAMES) and answer["default_pack"] == "acme" and list(answer["pack_errors"]) == ["bravo"]
+    )
 
 
 def test_counts_are_added_and_the_installations_own_keys_stay():
@@ -107,7 +109,6 @@ def test_counts_are_added_and_the_installations_own_keys_stay():
         "rows": [{"id": 1, "pack": "a"}, {"id": 1, "pack": "b"}],
         "counts": {"held": 3, "sent": 1},
         "repos": {"web": {"n": 1, "pack": "a"}, "b/web": {"n": 2, "pack": "b"}},
-        "packs": ["a", "b"],
     }
 
 
@@ -149,5 +150,4 @@ def test_the_lent_browser_is_shown_from_the_pack_that_lent_it():
         "ticket": "ABC-1",
         "until": 9,
         "pack": "b",
-        "packs": ["a", "b"],
     }

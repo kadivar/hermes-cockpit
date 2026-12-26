@@ -132,6 +132,7 @@ def drain(pack) -> list:
     """Run every queued press of a cockpit row, oldest first: [{row, ok, out}]. A press is taken off the queue before it
     runs, so one that fails is not run again by the next press."""
     from .inbox import acts_dir
+    from .record_table import refusal
 
     folder = acts_dir(PLUGIN)
     done = []
@@ -145,8 +146,9 @@ def drain(pack) -> list:
         act = entry.get("act") if isinstance(entry.get("act"), dict) else {}
         row = str(entry.get("row") or "")
         handler = HANDLERS.get(str(act.get("do") or ""))
-        if handler is None:
-            done.append({"row": row, "ok": False, "out": f"refused: no such act {act.get('do')!r}"})
+        why = refusal(path, entry) or ("" if handler else f"no such act {act.get('do')!r}")
+        if handler is None or why:
+            done.append({"row": row, "ok": False, "out": f"refused: {why}"})
             _say(row, done[-1]["out"])
             continue
         try:

@@ -11,6 +11,7 @@ from datetime import UTC
 from fastapi import HTTPException, Request
 
 from cockpitlib.errors import CockpitError, NeedMigrate
+from cockpitlib.ids import Lane
 from cockpitlib.paths import chat_dir, outbox, pack_path, platform_dir, qa, qa_of, watch_dir, worktree_of
 from cockpitlib.store import dump_json, read_db, write_bytes, write_text
 
@@ -1614,7 +1615,7 @@ def mount(router):
             status = exc.exit_code if exc.exit_code >= 400 else 400
             raise HTTPException(status, str(exc)) from exc
         # back to the kind of lane that wrote the refused intent (a tester's report goes back to a tester, not to a worker)
-        wrote = str(row.get("lane") or "").split("-")[0] if row else ""
+        wrote = Lane.parse(str(row.get("lane") or "")).role if row else ""
         kind_of = {
             "worker": "rework",
             "tester": "tester",

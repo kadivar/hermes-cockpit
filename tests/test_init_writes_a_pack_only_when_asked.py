@@ -346,7 +346,9 @@ def test_a_binding_to_another_workspace_needs_rebind_and_is_kept_as_a_copy(machi
     open(binding_file(), "w", encoding="utf-8").write(old)
     before = _tree(tmp_path)
     assert cli.main(["init", str(machine["workspace"]), "--no-production", "--write"]) == 2
-    assert "binds another workspace (/srv/other): --rebind keeps a copy and binds this one" in capsys.readouterr().err
+    said = capsys.readouterr().err
+    assert "binds another workspace (/srv/other) and this one cannot be added beside it" in said
+    assert "--rebind keeps a copy and binds this one instead" in said
     assert _tree(tmp_path) == before and open(binding_file(), encoding="utf-8").read() == old
     assert cli.main(["init", str(machine["workspace"]), "--no-production", "--rebind"]) == 0
     assert "(replaces another workspace's; a copy is kept)" in capsys.readouterr().out
@@ -517,3 +519,41 @@ def test_a_draft_replaces_no_file_and_a_worker_and_a_tester_seat_exist_in_it(mac
             str(machine["workspace"] / "other"),
         )
     assert not (machine["workspace"] / "other").exists()
+
+
+def test_a_second_init_adds_a_pack_beside_the_first(machine, tmp_path, monkeypatch, capsys):
+    from cockpitlib import paths
+    from tests.support.two_packs import unlock
+
+    assert cli.main(["init", str(machine["workspace"]), "--no-production", "--write"]) == 0, capsys.readouterr().err
+    other = tmp_path / "x" / "shop"
+    (other / "web").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(other / "web")], check=True)
+    line = ["init", str(other), "--no-production", "--write"]
+    assert cli.main(line) == 2 and "run cockpit migrate packs --write first" in capsys.readouterr().err
+    assert not (other / "cockpit-pack").exists()
+    unlock(monkeypatch)
+    assert cli.main(["migrate", "packs", "--write"]) == 0, capsys.readouterr().err
+    capsys.readouterr()
+    assert cli.main(line[:-1]) == 0
+    assert "(adds the pack shop beside what is bound)" in capsys.readouterr().out
+    assert cli.main(line) == 0, capsys.readouterr().err
+    assert paths.packs() == ["ws", "shop"] and paths.default_pack() == "ws"
+    assert "bound shop" in capsys.readouterr().out
+
+
+def test_an_added_pack_that_clashes_leaves_nothing(machine, tmp_path, monkeypatch, capsys):
+    from tests.support.two_packs import unlock
+
+    shared = machine["workspace"].parent / "shared"  # beside both workspaces, so both packs would list it
+    shared.mkdir()
+    subprocess.run(["git", "init", "-q", str(shared)], check=True)
+    assert cli.main(["init", str(machine["workspace"]), "--no-production", "--write"]) == 0, capsys.readouterr().err
+    unlock(monkeypatch)
+    assert cli.main(["migrate", "packs", "--write"]) == 0, capsys.readouterr().err
+    beside = machine["workspace"].parent / "other-workspace"
+    before = open(binding_file(), encoding="utf-8").read()
+    assert cli.main(["init", str(beside), "--name", "second", "--no-production", "--write"]) == 1
+    said = capsys.readouterr().err
+    assert "the pack cannot be added" in said and "shared" in said
+    assert not (beside / "cockpit-pack").exists() and open(binding_file(), encoding="utf-8").read() == before

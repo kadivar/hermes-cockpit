@@ -43,6 +43,17 @@ def _counted(pack) -> dict:
     return {lane: kind for kind, names in seats_from(pack, load(pack)["seats"]).items() for lane in names}
 
 
+def seats_of_unbound_packs() -> list:
+    """The profiles that are cockpit's seats under the name of a pack that is not bound: what `pack remove` leaves."""
+    bound = set(paths.packs())
+    found = []
+    for folder in _profiles():
+        lane = Lane.parse(folder)
+        if lane.pack and lane.pack not in bound and _is_seat(str(lane.bare), folder, {}):
+            found.append(folder)
+    return found
+
+
 def plan(pack, carry: bool) -> list:
     """(the profile's name now, the name it gets, the lane) for every seat that changes its name."""
     end = f"_{pack.get('name')}"
@@ -202,6 +213,19 @@ def _render(pack, renames: list) -> None:
         if lane in counted:
             _profile(pack, lane, counted[lane])
             _seat_plugin(lane, pack, counted[lane])
+
+
+def render_again(pack) -> None:
+    """The seats that are there written again, each backed up first, as this installation now runs them: a seat written
+    while one pack was bound has no barrier settings, and beside a second pack every call of its lane is refused."""
+    from .seat_names import seat
+    from .setup import _back_up_seat
+
+    there = [lane for lane in _counted(pack) if os.path.isdir(_folder_of(seat(lane)))]
+    stamp = time.strftime("%Y%m%dT%H%M%S")
+    for lane in there:
+        _back_up_seat(lane, stamp)
+    _render(pack, [("", "", lane) for lane in there])
 
 
 def _rename_back(old: str, new: str, files: dict) -> None:

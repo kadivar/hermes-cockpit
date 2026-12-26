@@ -105,12 +105,12 @@ def test_the_rename_moves_the_logins_that_were_there_and_back(env, monkeypatch):
 
 def test_doctor_names_a_pack_that_signs_in_to_a_shared_forge_as_nobody_of_its_own(two_packs, monkeypatch):
     found = doctor._several_pack_problems()
-    named = {line.split()[0] for check, line in found if check == "packs.identity"}
+    named = {line.split()[0] for check, line, _ in found if check == "packs.identity"}
     assert named == set(NAMES)
     for name in NAMES:
         with open(two_packs[name]["pack"], "a", encoding="utf-8") as handle:
             handle.write("\nagent_credentials:\n  forge_command: [env]\n")
-    assert not [line for check, line in doctor._several_pack_problems() if check == "packs.identity"]
+    assert not [line for check, line, _ in doctor._several_pack_problems() if check == "packs.identity"]
 
 
 def test_a_lane_gets_no_variable_that_holds_another_packs_tracker_sign_in(two_packs, monkeypatch):
@@ -121,7 +121,7 @@ def test_a_lane_gets_no_variable_that_holds_another_packs_tracker_sign_in(two_pa
     assert not set(variables["acme"]) & set(variables["bravo"])
     for own, other in (NAMES, NAMES[::-1]):
         unset = barrier.layout(own, barrier.every_pack())["unset"]
-        assert unset == sorted(variables[other])
+        assert set(variables[other]) <= set(unset) and not set(variables[own]) & set(unset)
 
 
 def test_one_packs_restore_keeps_the_masking_index_and_a_broken_record_is_one_error(apart):
@@ -158,6 +158,6 @@ def test_a_copy_onto_a_login_that_is_there_stays_one_record(apart):
 def test_a_pack_that_does_not_load_stops_neither_doctor_nor_names_the_wrong_blocker(two_packs):
     with open(two_packs["bravo"]["pack"], "w", encoding="utf-8") as handle:
         handle.write("name: [")
-    assert [line.split()[0] for check, line in doctor._several_pack_problems() if check == "packs.identity"] == []
+    assert [line.split()[0] for check, line, _ in doctor._several_pack_problems() if check == "packs.identity"] == []
     with paths.use_pack("acme"):
         assert any("bravo: its pack does not load" in line for line in seat_rename._open_cards())

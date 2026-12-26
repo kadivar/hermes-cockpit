@@ -63,7 +63,10 @@ jobs:
           node-version: "22"
           # a release is built from what the lock names, never from a cache another run could have written
           package-manager-cache: false
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # bubblewrap, and the user namespaces Ubuntu keeps from it: the barrier between packs is run for real
+      - run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: pip install --require-hashes -r requirements-test.lock && pip install --no-deps -e .
       - run: scripts/check --json
   # builds what the release carries, still with a token that only reads

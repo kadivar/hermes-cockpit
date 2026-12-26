@@ -10,14 +10,13 @@ from agent.terminal_env_provider import HostSandbox, TerminalEnvironmentProvider
 from hermes_cli.config import get_hermes_home
 
 from . import barrier, paths
+from .barrier_seat import BACKEND
 from .errors import CockpitError
-
-NAME = "cockpit_barrier"
 
 
 def seat_pack(seat_home: str) -> str:
-    """The pack a seat was rendered for, from its own .env; the process's name only when that file has none. One gateway
-    may serve seats of two packs, so the two disagreeing refuses."""
+    """The pack a seat was rendered for, from its own .env; the process's name only when that file has none. One Hermes
+    process serves seats of every pack, so the process's name may be another seat's."""
     named = ""
     try:
         with open(os.path.join(seat_home, ".env"), encoding="utf-8") as handle:
@@ -26,12 +25,19 @@ def seat_pack(seat_home: str) -> str:
                     named = line.split("=", 1)[1].strip().strip("'\"")
     except OSError:
         pass
-    own = os.environ.get(paths.PACK_ENV, "")
-    if named and own and named != own:
-        raise CockpitError(f"this seat is of pack {named} and the process acts for {own}: no command runs")
-    if not (named or own):
+    named = named or os.environ.get(paths.PACK_ENV, "")
+    if not named:
         raise CockpitError(f"this seat names no pack ({paths.PACK_ENV}): run cockpit setup; no command runs")
-    return named or own
+    return named
+
+
+def start_folder(sandbox, asked: str) -> str:
+    """Where a session starts: what Hermes asked for when the lane can enter it, else where this process is, else the
+    pack's workspace. Hermes's default for a backend of a plugin is a folder of a container, which is not there."""
+    for folder in (asked, os.getcwd(), paths.workspace(sandbox.pack)):
+        if folder and os.path.isdir(folder) and os.access(folder, os.X_OK) and sandbox.accept_cwd(folder):
+            return folder
+    return sandbox.scratch
 
 
 def scratch_folder(pack: str) -> str:
@@ -52,11 +58,11 @@ class Sandbox(HostSandbox):
         return tuple(barrier.command(self.pack, self.seat_home, keep=[self.scratch], cwd=launch.cwd))
 
     def accept_cwd(self, cwd: str) -> bool:
-        return barrier.visible(self.pack, cwd, keep=[self.seat_home, self.scratch])
+        return os.access(cwd, os.X_OK) and barrier.visible(self.pack, cwd, keep=[self.seat_home, self.scratch])
 
 
 class Barrier(TerminalEnvironmentProvider):
-    name = NAME
+    name = BACKEND
     display_name = "cockpit barrier"
     is_remote = False  # commands run on this machine, on the host's own files
     is_container = False  # so Hermes keeps asking before a dangerous command
@@ -67,5 +73,5 @@ class Barrier(TerminalEnvironmentProvider):
     def create_environment(self, *, cwd: str, timeout: int, **kwargs):
         seat_home = str(get_hermes_home())
         sandbox = Sandbox(seat_pack(seat_home), seat_home)
-        start = cwd if cwd and sandbox.accept_cwd(cwd) else sandbox.scratch
+        start = start_folder(sandbox, cwd)
         return sandbox.open(cwd=start, timeout=timeout, scratch=sandbox.scratch)

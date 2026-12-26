@@ -11,6 +11,7 @@ import re
 import sqlite3
 import threading
 
+from .ids import Lane
 from .paths import hermes_home
 from .seat_names import seat, suffixed
 from .store import dump_json, locked_file, read_db
@@ -486,7 +487,7 @@ def open_card_rows(slug: str, pack=None) -> list:
                 card["pack_ask"] = ask_row(pack, card["question"])  # one of the pack's own approvals (pack.yaml asks)
                 # A tester asking for the review of a run that is not finished: the Inbox offers Send back, not go.
                 card["not_ready"] = []
-                if str(card["assignee"] or "").startswith("tester") and card["ticket"]:
+                if Lane.parse(str(card["assignee"] or "")).role == "tester" and card["ticket"]:
                     from .test_flow import run_not_ready
 
                     card["not_ready"] = run_not_ready(pack, card["ticket"], card["question"], card=row["id"])
@@ -760,7 +761,7 @@ def model_and_effort(pack, lane: str, model: str) -> tuple:
     its lanes run on. ('', '') for no model; the effort is '' when the model names none."""
     if not model or EFFORT_MARK not in model or not isinstance(pack, dict):
         return model, ""
-    role = (pack.get("roles") or {}).get(re.sub(r"-\d+$", "", lane or ""))
+    role = (pack.get("roles") or {}).get(Lane.parse(lane or "").role)
     provider = ((pack.get("providers") or {}).get(role) or {}).get("hermes_provider") if role else ""
     # Both Cursor SDKs take the whole id. Splitting leaves `high,fast=false`, which Hermes rejects.
     if provider in ("cursor", "cursor-subscription-directsdk"):

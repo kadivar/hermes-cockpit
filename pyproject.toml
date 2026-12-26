@@ -80,7 +80,8 @@ check_untyped_defs = false
 [[tool.mypy.overrides]]
 module = [
   "yaml", "yaml.*", "fastapi", "fastapi.*", "starlette", "starlette.*", "pydantic", "pydantic.*", "packaging", "packaging.*",
-  "hermes_cli", "hermes_cli.*", "agent", "agent.*", "hermes_bootstrap", "tools", "tools.*", "model_tools",
+  "hermes_cli", "hermes_cli.*", "agent", "agent.*", "hermes_bootstrap", "hermes_constants", "gateway", "gateway.*",
+  "tools", "tools.*", "model_tools",
   "cryptography", "cryptography.*",
   "_boot", "replay_support", "replay_support.*",
 ]

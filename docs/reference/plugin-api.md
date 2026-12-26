@@ -150,7 +150,7 @@ The tickets this plugin runs itself, the whole list, rewritten on each of its pa
 packs() -> list
 ```
 
-The bound packs' names. A plugin that works across them passes one of these as `pack` on each call.
+The bound packs' names. A plugin that works across them passes one of these as `pack` on each call (operations/multiple-packs.md).
 
 ## plugin_block
 
@@ -233,6 +233,14 @@ The plugin that runs this ticket, or ''.
 ```python
 unblock(card: str, pack=None) -> None
 ```
+
+## using
+
+```python
+using(pack)
+```
+
+A context manager: every call inside, and every path cockpit resolves, is this pack's. For a plugin that serves several packs from one process, such as a dashboard route. A lane acts for its own pack and no other.
 
 ## wake_marker
 

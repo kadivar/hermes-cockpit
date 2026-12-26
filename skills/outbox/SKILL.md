@@ -8,6 +8,9 @@ description: Write an intent instead of pushing, opening a pull request, or post
 Do not push, open pull requests, comment, review, or write to the tracker yourself. Write an intent. The gatekeeper
 checks it, and the human publishes it.
 
+With several packs bound (`cockpit pack list`), a lane's commands are already its pack's. Anywhere else add
+`--pack <name>` to every command here, and when the person names no pack, ask which: never assume the default.
+
 ```sh
 cockpit outbox new <ticket> <type> --card <card id> --summary "<what and why>" [payload flags]
 cockpit outbox amend <intent id> [--summary "<what changed>"] [payload flags]
