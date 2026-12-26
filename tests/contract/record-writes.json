@@ -49,6 +49,22 @@
    "reason": "a file of the demonstration's checkout, committed by git: no record"
   },
   {
+   "file": "kernel/cockpitlib/docker_gate.py",
+   "function": "ensure",
+   "form": "open",
+   "target": "path + '.log'",
+   "count": 1,
+   "reason": "the gate process's own output, appended by that process: no shared record"
+  },
+  {
+   "file": "kernel/cockpitlib/docker_gate.py",
+   "function": "serve",
+   "form": "open",
+   "target": "path + '.lock'",
+   "count": 1,
+   "reason": "lock file: one gate at a time holds a flock on it and nothing reads what it holds"
+  },
+  {
    "file": "kernel/cockpitlib/gate.py",
    "function": "sweep",
    "form": "os.replace",

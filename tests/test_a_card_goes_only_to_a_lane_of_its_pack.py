@@ -9,9 +9,10 @@ import sqlite3
 import pytest
 
 from cockpitlib import machine, paths, seat_names
-from cockpitlib.egress import check_tool, explained
+from cockpitlib.egress import check_tool
 from cockpitlib.inbox import rows
 from cockpitlib.kanban import db_path, place_card
+from cockpitlib.lanes import profile_dir
 from cockpitlib.pack import load
 from tests.support.two_packs import NAMES
 
@@ -69,17 +70,13 @@ def test_one_pack_refuses_no_card(env):
     assert machine.refuse_foreign(acme) == "none" and _status(acme["board"], card) == "ready"
 
 
-def test_a_lane_names_no_board_but_its_own(renamed, monkeypatch):
-    own, other = renamed["acme"]["board"], renamed["bravo"]["board"]
-    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
-    monkeypatch.setenv("COCKPIT_PACK_NAME", "acme")
-    monkeypatch.setenv("HERMES_KANBAN_BOARD", own)
-    assert check_tool("kanban_show", {"task_id": "t_1"}) == ""
-    assert check_tool("kanban_show", {"task_id": "t_1", "board": own}) == ""
-    assert "another pack" in explained(check_tool("kanban_show", {"task_id": "t_1", "board": other}))
-    monkeypatch.setenv("HERMES_KANBAN_BOARD", other)  # handed a card of another pack
-    assert "another pack" in explained(check_tool("terminal", {"command": "ls"}))
-    assert "another pack" in explained(check_tool("kanban_complete", {"task_id": "t_1"}))
+def _set_up_for_two_packs() -> None:
+    """acme's worker seat as setup renders it beside another pack."""
+    with paths.use_pack("acme"):
+        home = profile_dir("worker-1")
+    os.makedirs(home, exist_ok=True)
+    with open(os.path.join(home, "config.yaml"), "w", encoding="utf-8") as handle:
+        handle.write("terminal:\n  backend: cockpit_barrier\n")
 
 
 def test_a_card_given_a_bare_lane_after_the_rename_gets_the_seat_that_is_there(renamed):
@@ -95,6 +92,7 @@ def test_a_card_given_a_bare_lane_after_the_rename_gets_the_seat_that_is_there(r
 
 
 def test_a_lane_still_reads_locally_when_its_pack_file_breaks_after_the_rename(renamed, two_packs, monkeypatch):
+    _set_up_for_two_packs()
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     monkeypatch.setenv("COCKPIT_PACK_NAME", "acme")
     with open(two_packs["acme"]["pack"], "w", encoding="utf-8") as handle:

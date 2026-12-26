@@ -2,6 +2,8 @@
  "effective_changes": [
   "agent.tester_asks_accepted",
   "agent_credentials",
+  "barrier",
+  "barrier.containers",
   "desktop.diff_held_suffix",
   "desktop.hints",
   "finding_labels",

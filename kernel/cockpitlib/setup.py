@@ -4,15 +4,17 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
 from datetime import UTC, datetime
 
 from .errors import CockpitError
+from .ids import Lane
 from .lanes import profile_dir, role_provider, seats_from
-from .pack import check_known_providers, extra_plugins_for, mcp_config, plugin_root, seat_env, seat_skills_for
-from .paths import hermes_home
+from .pack import check_known_providers, extra_plugins_for, load, mcp_config, plugin_root, seat_env, seat_skills_for
+from .paths import each_pack, hermes_home, pack_path, several
 from .seat_names import seat
 from .store import write_text
 
@@ -362,7 +364,14 @@ def _seat_settings(pack, lane: str, kind: str) -> dict:
         owned["delegation"] = {"max_concurrent_children": MAX_DELEGATES, "inherit_mcp_toolsets": False}
     if kind == "advisor":
         owned["platform_toolsets"] = {"cli": []}  # a saved empty list: the advisor answers and calls no tool
-    return _merged(_seat_overlay(pack, kind), owned)
+    rendered = _merged(_seat_overlay(pack, kind), owned)
+    from .paths import asked, several
+
+    if not several():
+        return rendered
+    from .barrier_seat import settings
+
+    return settings(asked(pack), profile_dir(lane), rendered)
 
 
 def _config_text(pack, lane: str, kind: str) -> str:
@@ -374,6 +383,13 @@ def _config_text(pack, lane: str, kind: str) -> str:
 SEAT_FILES = ("config.yaml", "SOUL.md", ".env", os.path.join("memories", "MEMORY.md"))
 ROOT_SOUL_BEGIN = "<!-- cockpit: the pack's root soul begins -->"
 ROOT_SOUL_END = "<!-- cockpit: the pack's root soul ends -->"
+# With several packs each has its own block, headed by its name.
+NAMED_SOUL_BEGIN = "<!-- cockpit: the root soul of the pack {name} begins -->"
+NAMED_SOUL_END = "<!-- cockpit: the root soul of the pack {name} ends -->"
+NAMED_SOUL = re.compile(
+    r"<!-- cockpit: the root soul of the pack (\S+) begins -->.*?<!-- cockpit: the root soul of the pack \1 ends -->",
+    re.S,
+)
 
 
 def _back_up_seat(lane: str, stamp: str) -> str:
@@ -424,17 +440,66 @@ def _with_stamped(text: str, path: str) -> str:
     return yaml.safe_dump(data, sort_keys=False)
 
 
-def _root_soul(pack) -> str:
-    """The pack's root soul between cockpit's markers in ~/.hermes/SOUL.md. No root soul removes the block."""
+def _every_pack(pack) -> list:
+    """[(name, pack)] of what the root home, which every pack shares, is made from: with one pack bound ("", pack); with
+    several each bound pack by name, its pack None when it does not load: what is in place for it stays."""
+    if not several():
+        return [("", pack)]
+    found: list = []
+    for name in each_pack():
+        try:
+            found.append((name, load(pack_path())))
+        except (CockpitError, OSError):
+            found.append((name, None))
+    return found
+
+
+def _soul_block(name: str, pack, kept: dict) -> str:
+    """One pack's block of the root soul, markers included; "" when the pack gives none."""
+    if pack is None and name:
+        return kept.get(name, "")
+    soul = (((pack or {}).get("seat_config") or {}).get("root") or {}).get("soul")
+    if not soul:
+        return ""
+    body = open(soul, encoding="utf-8").read().strip()
+    if not name:
+        return f"{ROOT_SOUL_BEGIN}\n{body}\n{ROOT_SOUL_END}"
+    begin, end = NAMED_SOUL_BEGIN.format(name=name), NAMED_SOUL_END.format(name=name)
+    return (
+        f"{begin}\nThe rules in this block are for the project {name} and apply to that project only.\n\n{body}\n{end}"
+    )
+
+
+def soul_blocks_missing() -> list:
+    """The packs whose root soul is not in the main profile's SOUL.md as the pack has it now."""
     path = os.path.join(hermes_home(), "SOUL.md")
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+    missing = []
+    for name, one in _every_pack(None):
+        try:
+            block = _soul_block(name, one, {})
+        except OSError:
+            block = ""  # a soul file that is gone is the pack's own check
+        if block and block not in text:
+            missing.append(name)
+    return missing
+
+
+def _root_soul(pack) -> str:
+    """Each pack's root soul between cockpit's markers in ~/.hermes/SOUL.md, the person's own text before them. A pack
+    with no root soul has no block."""
+    path = os.path.join(hermes_home(), "SOUL.md")
+    text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+    kept = {found[1]: found[0] for found in NAMED_SOUL.finditer(text)}
+    blocks = [_soul_block(name, one, kept) for name, one in _every_pack(pack)]
     if ROOT_SOUL_BEGIN in text and ROOT_SOUL_END in text:
         before, rest = text.split(ROOT_SOUL_BEGIN, 1)
         text = before.rstrip("\n") + rest.split(ROOT_SOUL_END, 1)[1]
-    soul = (((pack or {}).get("seat_config") or {}).get("root") or {}).get("soul")
-    if soul:
-        block = open(soul, encoding="utf-8").read().strip()
-        text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + f"{ROOT_SOUL_BEGIN}\n{block}\n{ROOT_SOUL_END}\n"
+    for block in kept.values():
+        text = text.replace("\n\n" + block, "").replace(block, "")
+    blocks = [block for block in blocks if block]
+    if blocks:
+        text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + "\n\n".join(blocks) + "\n"
     if text or os.path.isfile(path):
         _write(path, text)
     return path
@@ -472,6 +537,18 @@ def _seed_memory(pack, folder: str, kind: str) -> None:
     _write(marker, hashlib.sha256(seed.encode()).hexdigest() + "\n")
 
 
+def _browser_in_barrier(pack, folder: str, kind: str) -> None:
+    """With several packs, the program the seat's browser.executable_path names."""
+    from .paths import asked, several
+
+    if not several():
+        return
+    from .barrier_seat import write_browser
+
+    configured = ((_seat_overlay(pack, kind).get("browser") or {}).get("executable_path")) or ""
+    write_browser(asked(pack), folder, str(configured))
+
+
 def _profile(pack, lane, kind) -> str:
     folder = profile_dir(lane)
     os.makedirs(os.path.join(folder, "memories"), exist_ok=True)
@@ -479,6 +556,7 @@ def _profile(pack, lane, kind) -> str:
     config = _with_stamped(_config_text(pack, lane, kind), os.path.join(folder, "config.yaml"))
     _write(os.path.join(folder, "config.yaml"), config)
     _write(os.path.join(folder, "SOUL.md"), _soul(pack, lane, kind))
+    _browser_in_barrier(pack, folder, kind)
     env_path = os.path.join(folder, ".env")
     _write_seat_env(pack, lane, env_path, kind)
     _seed_memory(pack, folder, kind)
@@ -673,8 +751,12 @@ def _seat_plugin(lane, pack=None, kind="") -> None:
 
 
 def _root_plugins(pack) -> None:
-    """The pack's root plugins, beside cockpit in the root home."""
-    plugins = extra_plugins_for(pack, "root")
+    """Every pack's root plugins, beside cockpit in the root home; two packs naming one plugin share its one link."""
+    plugins = list(
+        {
+            plugin["name"]: plugin for _name, one in _every_pack(pack) for plugin in extra_plugins_for(one, "root")
+        }.values()
+    )
     if not plugins:
         return
     for plugin in plugins:
@@ -688,6 +770,37 @@ def _root_plugins(pack) -> None:
             merged = _ensure_plugin(merged, plugin["name"])
     if merged != text:
         _write(path, merged)
+
+
+def _drop_plugin(text: str, name: str) -> str:
+    """The root config without this name under plugins.enabled. It is the person's file: only that line goes."""
+    lines = text.split("\n")
+    for kind, start, end in _top_level_spans(lines):
+        if kind == "plugins":
+            kept = [line for line in lines[start:end] if line.strip() != f"- {name}"]
+            return "\n".join(lines[:start] + kept + lines[end:])
+    return text
+
+
+def pack_removed(gone) -> None:
+    """After a pack was unbound: the root home loses what only that pack put there (its soul block, its root plugins, the
+    editor hook) and keeps the rest. `gone` is the pack as it was, or None when it did not load."""
+    home = hermes_home()
+    left = load(pack_path())
+    _root_soul(left)
+    kept = {plugin["name"] for _name, one in _every_pack(left) for plugin in extra_plugins_for(one, "root")}
+    dropped = [plugin for plugin in extra_plugins_for(gone, "root") if plugin["name"] not in kept]
+    path = os.path.join(home, "config.yaml")
+    for plugin in dropped:
+        name = plugin["name"]
+        link = _plugin_link(home, name, plugin["provider"])
+        if os.path.islink(link):
+            os.remove(link)
+        if os.path.isfile(path):
+            text = open(path, encoding="utf-8").read()
+            if _drop_plugin(text, name) != text:
+                _write(path, _drop_plugin(text, name))
+    _cursor_hook(left)
 
 
 def _unlink_bundled_skills(folder) -> None:
@@ -796,7 +909,7 @@ def _soul(pack, lane, kind) -> str:
     common = os.path.join(root, "souls", "_common.md")
     if os.path.isfile(common):
         parts.append(open(common, encoding="utf-8").read())
-    slot = lane.rsplit("-", 1)[1] if kind in ("worker", "tester") and "-" in lane else ""
+    slot = str(Lane.parse(lane).slot or "") if kind in ("worker", "tester") else ""
     from .pack_local import home
     from .paths import records_name
     from .prompts import resolve
@@ -1241,11 +1354,16 @@ def cursor_hook_installed(path: str = "") -> bool:
     )
 
 
+def _cursor_wanted(pack) -> bool:
+    """Whether any bound pack puts the fence in Cursor's hooks file: the file is one for them all."""
+    return any(((one or {}).get("agent") or {}).get("cursor_hooks") for _name, one in _every_pack(pack))
+
+
 def _cursor_hook(pack) -> str:
     """agent.cursor_hooks puts cockpit's fence in Cursor's hooks file, for the lanes whose model is Cursor's own agent: Hermes
     sees none of that agent's tool calls. The hook allows every call outside a lane, so a person's Cursor is untouched. Other
     hooks in the file stay; turning the key off takes cockpit's entry out again."""
-    wanted = bool((pack.get("agent") or {}).get("cursor_hooks"))
+    wanted = _cursor_wanted(pack)
     path = cursor_hooks_path()
     if not wanted and not os.path.isfile(path):
         return ""

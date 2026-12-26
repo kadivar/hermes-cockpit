@@ -19,6 +19,9 @@ def main() -> int:
     except Exception:  # noqa: BLE001 - an unreadable tool call is blocked
         print(json.dumps({"action": "block", "message": "unreadable tool call", "reason": "unreadable tool call"}))
         return 2
+    from cockpitlib import caller
+
+    caller.adopt()  # Hermes does not give a hook the seat's .env
     tool_input = payload.get("tool_input") or payload.get("args") or {}
     name = str(payload.get("tool") or payload.get("tool_name") or "")
     from cockpitlib.egress import DELEGATE_TOOLS

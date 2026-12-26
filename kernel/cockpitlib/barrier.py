@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 
-from . import paths
+from . import docker_gate, paths
 from .errors import CockpitError
 from .store import dump_json
 
@@ -37,11 +37,22 @@ HERMES_READS = (
 )
 # The host's folders that hold sockets and other people's sessions.
 EMPTY = ("/run", "/mnt", "/media")
-# Under the person's home a lane writes these, each a folder of its pack's own: what build tools fill.
-CACHES = (".cache", ".npm")
+# Under the person's home a lane writes these, each a folder of its pack's own: what build tools and the browser
+# harness fill.
+CACHES = (".cache", ".npm", ".config/browser-harness")
 PRIVATE = ("/tmp", "/var/tmp")  # noqa: S108 - named to be replaced by the pack's own, not to be written here
 # Variables that lead to what is hidden.
-DROPPED = ("SSH_AUTH_SOCK", "WSL_INTEROP", "DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "GPG_AGENT_INFO")
+DROPPED = (
+    "TMPDIR",  # where a program writes its temporary files: the pack's own /tmp, never a folder it may only read
+    "TMP",
+    "TEMP",
+    "SSH_AUTH_SOCK",
+    "WSL_INTEROP",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "XDG_RUNTIME_DIR",
+    "GPG_AGENT_INFO",
+    "DOCKER_CONTEXT",
+)
 
 
 def unavailable() -> str:
@@ -51,6 +62,8 @@ def unavailable() -> str:
     program = shutil.which("bwrap")
     if not program:
         return "bubblewrap is not installed (bwrap)"
+    if not os.path.isdir("/etc/opt"):  # where the browser policy goes: a folder cannot be made in a read-only root
+        return "there is no /etc/opt to hold the browser policy of a lane"
     try:
         ran = subprocess.run(
             [program, "--ro-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--dev", "/dev", "true"],
@@ -70,6 +83,13 @@ FORGE_LOGINS = ("~/.config/gh",)
 GIT_LOGINS = ("~/.ssh", "~/.netrc", "~/.git-credentials")
 GIT_SIGN_IN = ("credential.helper",)  # an ssh command is refused to a pack: the push fence
 NEVER_UNSET = ("PATH", "HOME", "SHELL", "TERM", "LANG", "USER")
+# The network is shared, so a lane can drive another pack's browser over loopback: no browser a lane starts opens a
+# file:// address. {a folder of the host, replaced inside: the folders under it a Chromium reads managed policy from}
+POLICY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "browser-policy.json")
+POLICY_FOLDERS = {
+    "/etc/opt": ("/etc/opt/chrome_for_testing/policies/managed", "/etc/opt/chrome/policies/managed"),
+    "/etc/chromium": ("/etc/chromium/policies/managed",),
+}
 
 
 def _sign_in(pack: dict) -> dict:
@@ -197,7 +217,8 @@ def layout(name: str, table: dict) -> dict:
         hide += [os.path.expanduser(path) for path in GIT_LOGINS]
     read += [path for path in mine["files"] if os.path.isfile(path)]
     unset = sorted(foreign - set(mine["env"]) - set(mine["vars"]) - set(NEVER_UNSET))
-    return {"hide": _real(hide), "read": _real(read), "write": _real(write), "private": private, "unset": unset}
+    seen = {"hide": _real(hide), "read": _real(read), "write": _real(write), "private": private, "unset": unset}
+    return {**seen, "docker": docker_gate.socket_path(name)}
 
 
 def _depth(path: str) -> int:
@@ -212,6 +233,13 @@ def mounts(seen: dict) -> list:
     steps += [(_depth(path), 0, ["--ro-bind", path, path]) for path in seen["read"] if os.path.exists(path)]
     steps += [(_depth(path), 1, ["--bind", path, path]) for path in seen["write"] if os.path.isdir(path)]
     steps += [(_depth(where), 1, ["--bind", source, where]) for where, source in seen["private"].items()]
+    for root, folders in POLICY_FOLDERS.items():
+        if os.path.isdir(root):
+            steps.append((_depth(root), 2, ["--tmpfs", root]))
+            steps += [(_depth(folder) + 1, 1, ["--ro-bind", POLICY, f"{folder}/cockpit.json"]) for folder in folders]
+    gate = seen.get("docker") or ""  # in Docker's place: the pack's own, never the real one
+    if os.path.exists(gate):
+        steps.append((_depth(docker_gate.INSIDE), 1, ["--bind", gate, docker_gate.INSIDE]))
     return [word for _depth_, _rank, words in sorted(steps, key=lambda step: step[:2]) for word in words]
 
 
@@ -253,5 +281,6 @@ def command(name: str, seat_home: str = "", keep=(), table: dict | None = None, 
     argv += mounts(seen)
     for variable in (*DROPPED, *seen["unset"]):
         argv += ["--unsetenv", variable]
+    argv += ["--setenv", "DOCKER_HOST", "unix://" + docker_gate.INSIDE]
     argv += ["--chdir", cwd] if cwd else []
     return [*argv, "--setenv", paths.PACK_ENV, name, "--"]

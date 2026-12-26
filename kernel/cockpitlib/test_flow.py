@@ -5,6 +5,7 @@
 import os
 import re
 
+from .ids import Lane
 from .paths import qa_of
 from .store import read_db
 
@@ -442,7 +443,7 @@ def _test_cards(pack, ticket: str, tester_only: bool = False) -> list:
     except sqlite3.Error:
         return []
     if tester_only:
-        return [row for row in rows if str(row[2] or "").startswith("tester")]
+        return [row for row in rows if Lane.parse(str(row[2] or "")).role == "tester"]
     from .kanban import card_title
 
     titles = {

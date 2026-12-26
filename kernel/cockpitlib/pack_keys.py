@@ -1764,6 +1764,15 @@ _TOP = (
     ),
     _k("awake", "map", "Keeping the machine awake while cards run.", {"command": ["true"]}),
     _k("awake.command", "argv", "The command housekeeping runs while there is work.", ["bin/stay-up"], required=True),
+    _k("barrier", "map", "What the barrier between packs gives this pack's lanes, once several packs are bound.", {}),
+    _k(
+        "barrier.containers",
+        "list",
+        "The Docker labels, as key=value with wildcards in the value, of the containers this pack's lanes may list, read, "
+        "start, stop and exec in. None: cockpit.pack=<name>.",
+        ["com.docker.compose.project=demo-slot-*"],
+        security=True,
+    ),
     _k("ide", "map", "How the human's IDE is opened.", {}),
     _k(
         "ide.command",

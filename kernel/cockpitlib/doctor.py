@@ -487,6 +487,7 @@ REINSTALL = "the kernel's own deny list is damaged: put the plugin's code back (
 # pack key reaches it, and tests/contract/doctor-security.json pins which ids guard a boundary. A fix may name {subject},
 # {pack} (the pack's folder), {home} (the Hermes home), {plugin} (this plugin's folder) and {verified}.
 CHECKS = {
+    "pack.unreadable": _c(E, "correct the pack file in {pack}: cockpit pack check says what is wrong with it"),
     "prompt.missing": _c(E, "write that file, or correct the prompts entry in {pack}/pack.yaml"),
     "egress.push-blocked": _c(E, REINSTALL, security=True),
     "egress.forge-write-blocked": _c(E, REINSTALL, security=True),
@@ -539,6 +540,13 @@ CHECKS = {
     "seat.env-browser-home": _c(E, RERENDER, security=True),
     "records.no-pack": _c(W, "run cockpit migrate packs --write", born=True),
     "packs.identity": _c(W, "name agent_credentials.forge_command and git_config in that pack", born=True),
+    "packs.clash": _c(E, "change that in one of the packs or in the binding: cockpit pack check names both", born=True),
+    "packs.soul": _c(E, SETUP, born=True),
+    "seat.env-pack": _c(E, RERENDER, security=True, born=True),
+    "seat.of-removed-pack": _c(W, "once nothing is needed from it: hermes profile delete {subject}", born=True),
+    "packs.barrier": _c(
+        E, "install bubblewrap and run hermes update; until then no lane of either pack starts", born=True
+    ),
     "seat.memory-full": _c(
         W,
         "shorten {home}/profiles/{subject}/memories/MEMORY.md under 600 characters, or divide its notes with a line holding §",
@@ -1107,16 +1115,16 @@ def _collect(pack, online: bool) -> tuple:
     labels_problem = finding_labels_problem(pack)
     if labels_problem:
         add("pack.finding-labels", f"finding_labels {labels_problem}", "finding_labels")
-    for check_id, line in _several_pack_problems():
-        add(check_id, line)
+    for check_id, line, subject in _several_pack_problems():
+        add(check_id, line, subject)
     if hermes["note"]:
         add("hermes.note", hermes["note"])
     return found, hermes
 
 
 def _several_pack_problems() -> list:
-    """[(check, message)] about an installation of several packs: records, seats and logins that name none, and a pack
-    with no forge sign-in of its own."""
+    """[(check, message, subject)] about an installation of several packs: records, seats and logins that name none, what
+    two packs may not share, and what was left of a removed pack."""
     from .pack_stamp import missing
     from .paths import several
     from .seat_names import suffixed
@@ -1128,12 +1136,64 @@ def _several_pack_problems() -> list:
         lines.append("several packs share the seats: cockpit migrate seats --write")
     if suffixed() and os.path.isdir(os.path.join(vault_dir(), "scopes")):
         lines.append("vault items that name no pack are in the vault's own folder: move them to one pack's")
-    return [("records.no-pack", line) for line in lines] + [("packs.identity", line) for line in _identity_problems()]
+    return (
+        [("records.no-pack", line, "") for line in lines]
+        + [("packs.identity", line, "") for line in _identity_problems()]
+        + [("packs.barrier", line, "") for line in _barrier_problems()]
+        + [("packs.clash", line, "") for line in _clashes()]
+        + [("seat.env-pack", f"{seat} env lacks COCKPIT_PACK_NAME", seat) for seat in _seats_naming_no_pack()]
+        + [
+            ("packs.soul", f"SOUL.md of the main profile lacks the block of the pack {name}", name)
+            for name in _soul_gaps()
+        ]
+        + [("seat.of-removed-pack", f"{seat} is a seat of a pack that is not bound", seat) for seat in _left_seats()]
+    )
+
+
+def _clashes() -> list:
+    """With several packs: what two of them may not share."""
+    from .pack_binding import bound_problems
+    from .paths import several
+
+    return [] if os.environ.get("COCKPIT_LANE") or not several() else bound_problems()
+
+
+def _seats_naming_no_pack() -> list:
+    from .pack_stamp import seats_without_pack
+    from .paths import several
+
+    return [] if os.environ.get("COCKPIT_LANE") or not several() else seats_without_pack()
+
+
+def _soul_gaps() -> list:
+    """With several packs: those whose root soul the main profile does not carry as the pack has it."""
+    from .paths import several
+    from .setup import soul_blocks_missing
+
+    return [] if os.environ.get("COCKPIT_LANE") or not several() else soul_blocks_missing()
+
+
+def _left_seats() -> list:
+    """Seats that carry the name of a pack that is not bound: kept, and said, never deleted."""
+    from .seat_rename import seats_of_unbound_packs
+
+    return [] if os.environ.get("COCKPIT_LANE") else seats_of_unbound_packs()
+
+
+def _barrier_problems() -> list:
+    """With several packs: why a lane could not be held inside its pack here."""
+    from .barrier_seat import blockers
+    from .paths import several
+
+    if os.environ.get("COCKPIT_LANE") or not several():
+        return []
+    return blockers()
 
 
 def _identity_problems() -> list:
     """Two packs on one forge host where one signs in as whoever this machine is: its lanes would act as that account."""
     from .errors import CockpitError
+    from .forges import make
     from .pack import load
     from .paths import pack_path, packs, several, use_pack
 
@@ -1146,10 +1206,9 @@ def _identity_problems() -> list:
                 pack = load(pack_path())
         except (CockpitError, OSError):
             continue  # a pack that does not load is named by its own pack check
-        forge = pack.get("forge") or {}
-        if forge.get("kind") != "local":
-            own = bool((pack.get("agent_credentials") or {}).get("forge_command"))
-            hosts.setdefault(forge.get("host") or "github.com", []).append((name, own))
+        own = bool((pack.get("agent_credentials") or {}).get("forge_command"))
+        for host in make(pack, dry_run=True).hosts():  # none for a forge that is files on this machine
+            hosts.setdefault(host, []).append((name, own))
     return [
         f"{name} shares {host} with another pack and names no agent_credentials.forge_command of its own"
         for host, found in hosts.items()
@@ -1219,6 +1278,53 @@ def report(pack, online: bool = False, strict: bool = False) -> dict:
         "warnings": sum(item["severity"] == W for item in found),
         "pack": pack.get("name") or "",
         "hermes": hermes["version"],
+        "findings": found,
+    }
+
+
+def report_every_pack(online: bool = False, strict: bool = False) -> dict:
+    """With several packs: every pack's findings as one report. One that does not load is its own finding, and the others
+    are still checked."""
+    from .errors import CockpitError
+    from .pack import load
+    from .paths import each_pack, pack_path
+
+    told = []
+    for name in each_pack():
+        try:
+            told.append(report(load(pack_path()), online, strict))
+        except (CockpitError, OSError) as exc:
+            told.append(_unreadable(name, os.path.dirname(pack_path()), exc))
+    return _joined(told)
+
+
+def _unreadable(name: str, folder: str, why: Exception) -> dict:
+    """The report of a pack that does not load: nothing of it can be checked."""
+    found = []
+
+    def add(check_id, message, subject=""):
+        found.append(_finding(check_id, message, subject, {"pack": folder}))
+
+    add("pack.unreadable", f"the pack does not load: {why}", name)
+    return {"ok": False, "errors": 1, "warnings": 0, "pack": name, "hermes": "", "findings": found}
+
+
+def _joined(told: list) -> dict:
+    """One report of several packs'. A finding every pack has is told once; the others name the packs they are about."""
+    seen: dict = {}
+    for one in told:
+        for item in one["findings"]:
+            seen.setdefault((item["id"], item["subject"], item["message"]), (item, []))[1].append(one["pack"])
+    found = [
+        item if len(names) == len(told) else {**item, "message": f"{', '.join(names)}: {item['message']}"}
+        for item, names in seen.values()
+    ]
+    return {
+        "ok": all(one["ok"] for one in told),
+        "errors": sum(item["severity"] == E for item in found),
+        "warnings": sum(item["severity"] == W for item in found),
+        "pack": ", ".join(one["pack"] for one in told),
+        "hermes": next((one["hermes"] for one in told if one["hermes"]), ""),
         "findings": found,
     }
 

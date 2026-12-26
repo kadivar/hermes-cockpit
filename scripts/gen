@@ -740,11 +740,11 @@ class _DoctorScan:
         definition = self.function(function) if function else None
         if definition is None:
             self.fail(call, f"the message {message.id} does not come from a function this script can read")
-        if isinstance(target, ast.Tuple):  # the function hands back (check, line) pairs
+        if isinstance(target, ast.Tuple):  # the function hands back (check, line, ...) tuples
             pairs = [
                 node
                 for node in ast.walk(definition)
-                if isinstance(node, ast.Tuple) and len(node.elts) == 2 and self.known(node.elts[0])
+                if isinstance(node, ast.Tuple) and len(node.elts) >= 2 and self.known(node.elts[0])
             ]
             if not pairs:
                 self.fail(call, f"{function} hands back no (check, line) pair this script can read")
@@ -787,7 +787,7 @@ class _DoctorScan:
             self.keep(check_id, texts[0])
 
     def run(self) -> dict:
-        for call in ast.walk(self.collect):
+        for call in [*ast.walk(self.collect), *ast.walk(self.functions["_unreadable"])]:
             if (
                 isinstance(call, ast.Call)
                 and isinstance(call.func, ast.Name)

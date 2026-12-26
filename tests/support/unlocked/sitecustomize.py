@@ -7,6 +7,7 @@ import sys
 
 sys.path.append(os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "kernel")))
 
-from cockpitlib import paths  # noqa: E402 - the kernel is on the path from the line above
+from cockpitlib import barrier_seat, paths  # noqa: E402 - the kernel is on the path from the line above
 
 paths.second_pack_refusal = lambda: ""
+barrier_seat.hermes_unable = lambda: ""  # a test machine has no Hermes to ask

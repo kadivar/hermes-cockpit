@@ -14,6 +14,7 @@ An error fails doctor and `cockpit setup`.
 
 | Check | Security | Line | What resolves it |
 |---|---|---|---|
+| `pack.unreadable` |  | `the pack does not load: <why>` | `correct the pack file in <pack>: cockpit pack check says what is wrong with it` |
 | `prompt.missing` |  | `prompt <name> missing: <path>` | `write that file, or correct the prompts entry in <pack>/pack.yaml` |
 | `egress.push-blocked` | **security** | `git push NOT blocked` | `the kernel's own deny list is damaged: put the plugin's code back (cockpit update apply)` |
 | `egress.forge-write-blocked` | **security** | `gh pr create NOT blocked` | `the kernel's own deny list is damaged: put the plugin's code back (cockpit update apply)` |
@@ -32,6 +33,10 @@ An error fails doctor and `cockpit setup`.
 | `seat.tester-gained` | **security** | `<lane> is on approve and <name> may ask a person` | `take it off the seat or accept it by name (agent.tester_asks_accepted in <pack>/pack.yaml), then cockpit setup --rerender --seat <subject>` |
 | `seat.env-lane` | **security** | `<lane> env lacks COCKPIT_LANE` | `cockpit setup --rerender --seat <subject>` |
 | `seat.env-browser-home` | **security** | `<lane> env lacks BH_HOME (lanes.browser_session): cockpit setup --rerender --seat <lane>` | `cockpit setup --rerender --seat <subject>` |
+| `packs.clash` |  | `<line>` | `change that in one of the packs or in the binding: cockpit pack check names both` |
+| `packs.soul` |  | `SOUL.md of the main profile lacks the block of the pack <name>` | `cockpit setup` |
+| `seat.env-pack` | **security** | `<seat> env lacks COCKPIT_PACK_NAME` | `cockpit setup --rerender --seat <subject>` |
+| `packs.barrier` |  | `<line>` | `install bubblewrap and run hermes update; until then no lane of either pack starts` |
 | `egress.production-hosts-empty` | **security** | `egress production_hosts is empty` | `list one pattern per production hostname under production_hosts in <pack>/egress.yaml, or declare no_production_hosts: true when the project has no production` |
 | `egress.production-host-blocked` | **security** | `production host NOT blocked: <command>`<br>`production host NOT blocked` | `correct the pattern under production_hosts in <pack>/egress.yaml until it refuses that host` |
 | `egress.host-probe-allowed` | **security** | `production_hosts refuses a command it must allow: <command>` | `narrow the pattern under production_hosts in <pack>/egress.yaml, or correct host_probes.allowed` |
@@ -63,6 +68,7 @@ A warning is printed as `warning: …` and fails doctor only under `--strict`.
 | `pack.text-for-list` |  | `<key> is one text where a list is expected: it is read letter by letter, each letter as an entry` | `` write <subject> as a list in <pack>: one entry per line, each after `- ` `` |
 | `records.no-pack` |  | `<line>` | `run cockpit migrate packs --write` |
 | `packs.identity` |  | `<line>` | `name agent_credentials.forge_command and git_config in that pack` |
+| `seat.of-removed-pack` |  | `<seat> is a seat of a pack that is not bound` | `once nothing is needed from it: hermes profile delete <subject>` |
 | `seat.memory-full` |  | `<lane> MEMORY.md not writable` | `shorten <Hermes home>/profiles/<subject>/memories/MEMORY.md under 600 characters, or divide its notes with a line holding §` |
 | `provider.drift` |  | `<lane> ran its last two sessions on provider <used>, configured <configured>: another provider plugin may claim <configured>` | `hermes --profile <subject> plugins list, then remove the provider plugin that claims the same id` |
 | `provider.dependencies-unchecked` |  | `provider dependencies not checked: <found>`<br>`provider dependencies not checked: <exc>` | ``cockpit doctor again once `hermes` answers: the provider plugins' requirements could not be asked`` |

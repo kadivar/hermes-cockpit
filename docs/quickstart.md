@@ -79,7 +79,8 @@ Expected: `wrote:` with the files, then `next: cockpit setup, then cockpit docto
 
 A refusal names the key and the shape it takes. `cockpit pack explain <key>` prints one key's meaning and the value in
 force; [reference/pack-keys.md](reference/pack-keys.md) lists them all. A workspace that already ran an earlier
-pipeline starts from [operations/migrating.md](operations/migrating.md) instead.
+pipeline starts from [operations/migrating.md](operations/migrating.md) instead. A second project beside this one is
+[operations/multiple-packs.md](operations/multiple-packs.md).
 
 ## 4. Create the seats (5 minutes)
 

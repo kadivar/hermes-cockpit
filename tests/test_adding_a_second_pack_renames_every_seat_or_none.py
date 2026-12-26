@@ -12,6 +12,7 @@ import sys
 import time
 
 import pytest
+import yaml
 
 from cockpitlib import paths, record_table, seat_names, seat_rename, setup
 from cockpitlib.cli import main
@@ -213,3 +214,40 @@ def test_adding_a_second_pack_renames_the_seats_first(seats, env, monkeypatch, t
         writes.flush()
     assert main([*line, "--write"]) == 0, capsys.readouterr().err
     assert paths.packs() == ["acme", "bravo"] and _names() == AFTER
+
+
+def test_the_seats_that_were_there_are_written_again_beside_a_second_pack(
+    seats, env, monkeypatch, tmp_path, capsys, repos_template
+):
+    from tests.support.two_packs import build
+
+    two = build(env, monkeypatch, str(repos_template), tmp_path)
+    bind({"acme": two["acme"]})
+    write_json(record_table.marker(), {})
+    bravo = two["bravo"]
+    line = ["pack", "add", "bravo", "--workspace", bravo["workspace"], "--pack", bravo["pack"], "--root", bravo["root"]]
+    assert main([*line, "--write"]) == 0
+    with paths.use_pack("acme"):
+        for lane in ("intake", "worker-1"):  # the seats in force; a leftover one stays refused until it is set up
+            with open(os.path.join(profile_dir(lane), "config.yaml"), encoding="utf-8") as handle:
+                assert yaml.safe_load(handle)["terminal"]["backend"] == "cockpit_barrier", lane
+
+
+def test_adding_a_pack_and_removing_it_again_leaves_the_seats_as_they_were(
+    seats, env, monkeypatch, tmp_path, capsys, repos_template
+):
+    from tests.support.two_packs import build
+
+    two = build(env, monkeypatch, str(repos_template), tmp_path)
+    bind({"acme": two["acme"]})
+    write_json(record_table.marker(), {})
+    with paths.use_pack("acme"):  # written for this binding, as cockpit setup leaves them
+        seat_rename.render_again(load(paths.pack_path()))
+    before = _files()
+    bravo = two["bravo"]
+    line = ["pack", "add", "bravo", "--workspace", bravo["workspace"], "--pack", bravo["pack"], "--root", bravo["root"]]
+    assert main([*line, "--write"]) == 0, capsys.readouterr().err
+    assert _names() == AFTER
+    assert main(["pack", "remove", "bravo", "--write"]) == 0, capsys.readouterr().err
+    assert main(["migrate", "seats", "--back", "--write"]) == 0, capsys.readouterr().err
+    assert _names() == BEFORE and _files() == before

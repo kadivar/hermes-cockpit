@@ -61,7 +61,7 @@ It checks its own options (the usage above lists them).
 
 ## init
 
-cockpit init [DIR]: a first pack for a workspace. It prints what it detected and the files it would write, and writes nothing without --write. It never replaces a file, and it never guesses what production is: that takes --production-host REGEX (repeatable) or --no-production. The binding file is written last, once the pack loads.
+cockpit init [DIR]: a pack for a workspace: the first one, or with another workspace bound one more beside it. It prints what it detected and the files it would write, and writes nothing without --write. It never replaces a file, and it never guesses what production is: that takes --production-host REGEX (repeatable) or --no-production. The binding file is written last, once the pack loads.
 
 Example:
 
@@ -70,11 +70,11 @@ cockpit init --no-production
 cockpit init ~/work/shop --production-host 'app\.example\.test' --write
 ```
 
-Options: `--accept-gates`, `--json`, `--no-bind`, `--no-production`, `--no-starter`, `--pack`, `--production-host`, `--project`, `--rebind`, `--slots`, `--staging-origin`, `--tracker`, `--tracker-url`, `--write`, `--yes`.
+Options: `--accept-gates`, `--json`, `--name`, `--no-bind`, `--no-production`, `--no-starter`, `--pack`, `--production-host`, `--project`, `--rebind`, `--slots`, `--staging-origin`, `--tracker`, `--tracker-url`, `--write`, `--yes`.
 
 ## pack
 
-cockpit pack check [--all] | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json] | list [--json] | add NAME --workspace DIR [--pack FILE] [--root DIR] [--write] | default NAME [--write] | remove NAME [--write] | rename OLD NEW. list to rename manage the packs the installation binds (pack_cli). The rest read the bound pack, checked (with --all: every problem it has, not only the first); every setting with the value in force (and where it came from); one key with its meaning; the lines that write out each value the pack takes from a default that will change (with --all, from any default).
+cockpit pack check [--all] | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json] | list [--json] | add NAME --workspace DIR [--pack FILE] [--root DIR] [--write] | default NAME [--write] | remove NAME [--write] | rename OLD NEW. list to rename manage the packs the installation binds (pack_cli; operations/multiple-packs.md). The rest read the bound pack, checked (with --all: every problem it has, not only the first); every setting with the value in force (and where it came from); one key with its meaning; the lines that write out each value the pack takes from a default that will change (with --all, from any default).
 
 Example:
 

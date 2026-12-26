@@ -19,6 +19,7 @@ from .environments import named_in
 from .errors import CockpitError, Conflict
 from .gh_cli import ForgeError
 from .halt import clear, write
+from .ids import Lane
 from .intents import check_ticket, ticket_folder
 from .kanban import (
     BoardWrites,
@@ -196,11 +197,11 @@ def _finish_section(assignee: str, title: str) -> str:
     """The section this lane writes when it finishes. Any other card names the section itself."""
     who = str(assignee or "")
     name = str(title or "")
-    if who.startswith("worker"):
+    if Lane.parse(who).role == "worker":
         return "Delivered"
-    if who.startswith("tester") or ": test" in name:
+    if Lane.parse(who).role == "tester" or ": test" in name:
         return "Tested"
-    if who.startswith("reviewer") or ": review" in name:
+    if Lane.parse(who).role == "reviewer" or ": review" in name:
         return "Reviewed"
     return ""
 
@@ -222,7 +223,7 @@ def _release_waiting_reviewer(connection, ticket: str) -> None:
         # only a review card the kickoff blocked to wait for the tester: not the worker's "review the PR", not another question
         from .kanban import block_reason
 
-        if not str(assignee).startswith("reviewer") or block_reason(connection, card_id) != WAITING_FOR_TESTER:
+        if Lane.parse(str(assignee)).role != "reviewer" or block_reason(connection, card_id) != WAITING_FOR_TESTER:
             continue
         _status(connection, card_id, "ready", "")
 
@@ -240,13 +241,13 @@ def release_reviewers(pack) -> str:
     waiting = {
         card.get("ticket")
         for card in cards
-        if str(card.get("assignee") or "").startswith("reviewer") and card.get("status") == "blocked"
+        if Lane.parse(str(card.get("assignee") or "")).role == "reviewer" and card.get("status") == "blocked"
     }
     released = 0
     for ticket in sorted(item for item in waiting if item):
         if any(
             card.get("ticket") == ticket
-            and str(card.get("assignee") or "").startswith("tester")
+            and Lane.parse(str(card.get("assignee") or "")).role == "tester"
             and card.get("status") not in ("done", "archived")
             for card in cards
         ):
@@ -299,7 +300,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         row = _task(connection, card_id)
         if row is None:
             raise CockpitError(f"no card {card_id}")
-        tester_card = str(row["assignee"] if "assignee" in row.keys() else "").startswith("tester")
+        tester_card = Lane.parse(str(row["assignee"] if "assignee" in row.keys() else "")).role == "tester"
         # "Block: rows 3, 4 missing …" on a tester's card (its lane, or a Test card by title, as the go path reads it) is the
         # rows-blocked verdict and is checked as one. On any other card an answer that starts with "block" is the human's
         # text ("Block again with exactly: …" to an analyst), commented and resumed like every other word.
@@ -331,7 +332,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             ticket = ticket_of(row["title"] or "")
             assignee_now = row["assignee"] if "assignee" in row.keys() else ""
             title_now = row["title"] or ""
-            if str(assignee_now).startswith("tester") or ": test" in str(title_now):
+            if Lane.parse(str(assignee_now)).role == "tester" or ": test" in str(title_now):
                 _require_test_table(ticket)
             if ticket:
                 body = text.split(":", 1)[1].strip() if ":" in text else ""
@@ -342,7 +343,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                     require_section(ticket, own)
                 else:
                     require_section(ticket, body or "Delivered")
-                if str(assignee_now).startswith("worker"):
+                if Lane.parse(str(assignee_now)).role == "worker":
                     from .kanban import skills_of
                     from .outbox import extra_skills
                     from .skill_log import loaded
@@ -355,9 +356,8 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if status not in ("blocked", "triage"):
             raise Conflict(f"card {card_id} is {status}: not waiting for an answer")
         waived = re.match(r"^\s*go\s+without\s+screenshots\b", text, re.I)
-        if (re.match(r"^\s*go\s*[.!]?\s*$", text, re.I) or waived) and str(
-            row["assignee"] if "assignee" in row.keys() else ""
-        ).startswith("tester"):
+        held_by = Lane.parse(str(row["assignee"] if "assignee" in row.keys() else ""))
+        if (re.match(r"^\s*go\s*[.!]?\s*$", text, re.I) or waived) and held_by.role == "tester":
             # a plain go accepts a run: only a finished one ("go without screenshots" waives only the missing screenshots)
             from .kanban import block_reason, ticket_of
             from .test_flow import not_ready_go, run_not_ready
@@ -375,7 +375,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if text.lower().startswith("complete"):
             assignee_done = row["assignee"] if "assignee" in row.keys() else ""
             title_done = row["title"] if "title" in row.keys() else ""
-            if str(assignee_done).startswith("tester") or ": test" in str(title_done):
+            if Lane.parse(str(assignee_done)).role == "tester" or ": test" in str(title_done):
                 from .kanban import ticket_of
 
                 finished = ticket_of(str(title_done))
@@ -458,7 +458,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
 
             rerun = rerun_rows(text)
             assignee = row["assignee"] if "assignee" in row.keys() else ""
-            intake = ": intake" in title or str(assignee).startswith("intake")
+            intake = ": intake" in title or Lane.parse(str(assignee)).role == "intake"
             if intake and (text.strip() == "go" or text.lower().startswith("go with changes")):
                 from .plan import init
 
@@ -996,7 +996,7 @@ def reviewer_ready(pack, ticket: str) -> None:
     for card in board_cards(pack["board"]):
         if card.get("ticket") != ticket:
             continue
-        if not str(card.get("assignee") or "").startswith("tester"):
+        if Lane.parse(str(card.get("assignee") or "")).role != "tester":
             continue
         if card.get("status") in ("done", "archived"):
             continue
@@ -1068,7 +1068,7 @@ def finish_intake(pack, card_id, proposal) -> dict:
             raise CockpitError(f"no card {card_id}")
         title = row["title"] if "title" in row.keys() else ""
         assignee = row["assignee"] if "assignee" in row.keys() else ""
-        if not str(assignee).startswith("intake") and ": intake" not in str(title):
+        if Lane.parse(str(assignee)).role != "intake" and ": intake" not in str(title):
             raise CockpitError("not an intake card")
         from .kanban import ticket_of
 
@@ -3009,7 +3009,7 @@ def finish_open_runs(pack, ticket: str) -> list:
                 continue
             assignee = str(card.get("assignee") or "")
             title = str(card.get("title") or "")
-            if not assignee.startswith("tester") and ": test" not in title:
+            if Lane.parse(assignee).role != "tester" and ": test" not in title:
                 continue
             if card.get("status") not in (
                 "ready",

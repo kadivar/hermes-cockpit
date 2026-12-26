@@ -7,6 +7,31 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- `cockpit init` with a workspace already bound adds the new one as another pack (`--name` names it); doctor says what two packs may not share; docs/operations/multiple-packs.md.
+- With several packs, a joined list names every bound pack and the default one, also when one of them could not answer.
+- Adding a second pack writes the seats that were there again, behind the barrier; without it every call of their
+  lanes was refused.
+- With several packs, `cockpit setup`, `cockpit doctor` and the check before an update are about each of them when no
+  `--pack` is named; a pack that does not load is its own finding and stops nothing of the others.
+- With several packs, a plugin's Live profile that names its pack is shown in that pack's Live only.
+- Plugin API: `using(pack)` makes every call inside it act for that pack, for a plugin that serves several from one
+  process.
+- With several packs, the root Hermes home serves them all: a root soul block each, the union of their root plugins, the
+  editor hook while one wants it, and an editor session outside the lanes held by every pack's rules. Removing a pack
+  takes only its own.
+- With several packs, a lane's temporary files go to its pack's own /tmp whatever TMPDIR said, and no browser a lane
+  starts opens a file:// address.
+- With several packs, a kanban call that names no board runs on its own pack's board.
+- With several packs, an Inbox row or queued press stamped for another pack than its folder's is not shown or run.
+- CI installs bubblewrap, and the tests of the barrier between packs run there.
+- A hook reads which seat a call is from in the home the call belongs to, so one Hermes process serving seats of several
+  packs judges each as its own.
+- A second pack is bound only where a seat can be held in it: Linux, a working bubblewrap and a Hermes with host
+  sandboxes; `cockpit doctor` says which is missing.
+- With several packs bound, a lane reaches Docker through a gate of its pack: the containers labelled for it, to list,
+  read, start, stop and exec in (`barrier.containers`), and nothing that makes a container.
+- With several packs bound, a seat's terminal, file and image tools, browser, browser scripts and MCP servers start inside
+  the barrier, every other tool is refused, and a seat not set up so, or without the plugin, calls nothing.
 - Inside the barrier a lane does not get the other pack's env files, key files or variables; a pack that names its own
   forge or git sign-in does not get the machine's either.
 - A lane inherits no environment variable that another pack names as its tracker sign-in.

@@ -89,7 +89,7 @@ def _add(words, values, switches) -> int:
     print(f"plan: bind the pack {name} at {entries[name]['workspace']}; packs after: {', '.join(entries)}")
     if len(entries) > 1:
         _say_the_renames()
-    locked = paths.second_pack_refusal() if len(entries) > 1 else ""
+    locked = _second_pack_locked() if len(entries) > 1 else ""
     for line in wrong:
         print(f"cockpit: {line}", file=sys.stderr)
     if wrong:
@@ -102,13 +102,77 @@ def _add(words, values, switches) -> int:
     from .outbox import human_gate
 
     human_gate("packs")
+    _bind(entries, name)
+    return 0
+
+
+def _bind(entries: dict, name: str) -> None:
+    """Write the binding with `name` added. Beside another pack, the records and seats are made ready for it first and
+    the seats that were there are written again after."""
     if len(entries) > 1:
         from .pack_stamp import before_another_pack
 
         before_another_pack(entries)
     kept = pack_binding.write(entries, _default_name(entries))
     print(f"bound {name}" + (f"; the binding that was there is kept as {kept}" if kept else ""))
-    return 0
+    if len(entries) > 1:
+        _render_the_other_seats(name)
+        print("now run cockpit setup: it sets up every bound pack's seats, board and watchers")
+
+
+def bind_added(name: str, workspace: str, pack_file: str) -> None:
+    """Bind a pack `init` has just written beside the bound ones, as `pack add` does."""
+    entries, wrong = pack_binding.plan_add(name, workspace, pack_file)
+    if wrong:
+        raise CockpitError("; ".join(wrong))
+    _bind(entries, name)
+
+
+def cannot_add(name: str) -> str:
+    """Why a pack named `name` cannot be bound beside the bound ones, as far as that can be known before the pack is
+    there; "" when it can."""
+    from . import record_table
+    from .ids import PackName
+    from .seat_names import suffixed
+
+    PackName(name)
+    if name in paths.configured() or name in pack_binding.table():
+        return f"a pack named {name} is already bound: name this one with --name"
+    if not os.path.isfile(record_table.marker()):
+        return "the records do not name their pack yet: run cockpit migrate packs --write first"
+    locked = _second_pack_locked()
+    if locked or suffixed():
+        return locked
+    from .pack import load
+    from .seat_rename import blockers
+
+    with paths.use_pack(paths.default_pack()):
+        return "; ".join(blockers(load(paths.pack_path()), True))
+
+
+def _render_the_other_seats(added: str) -> None:
+    """The seats that were there are written again, now that another pack is beside theirs."""
+    from .pack import load
+    from .seat_rename import render_again
+
+    for name in paths.packs():
+        if name == added:
+            continue
+        try:
+            with paths.use_pack(name):
+                render_again(load(paths.pack_path()))
+        except (CockpitError, OSError, ValueError) as exc:  # bound all the same; its lanes are refused until rendered
+            print(
+                f"cockpit: {name}: its seats were not written again ({exc}): run cockpit setup --pack {name} --rerender",
+                file=sys.stderr,
+            )
+
+
+def _second_pack_locked() -> str:
+    """Why a second pack is not bound here; "" when it may be."""
+    from .barrier_seat import blockers
+
+    return paths.second_pack_refusal() or "; ".join(blockers())
 
 
 def _say_the_renames() -> None:
@@ -186,9 +250,31 @@ def _remove(words, _values, switches) -> int:
     from .outbox import human_gate
 
     human_gate("packs")
+    gone = _loaded(name)
     kept = pack_binding.write(left, _default_name(left))
     print(f"removed {name}; the binding that was there is kept as {kept}")
+    _clear_from_the_root_home(gone)
     return 0
+
+
+def _loaded(name: str):
+    """A bound pack as it is, or None when it does not load."""
+    from .pack import load
+
+    try:
+        with paths.use_pack(name):
+            return load(paths.pack_path())
+    except (CockpitError, OSError):
+        return None
+
+
+def _clear_from_the_root_home(gone) -> None:
+    from .setup import pack_removed
+
+    try:
+        pack_removed(gone)
+    except (CockpitError, OSError) as exc:  # the pack is unbound all the same
+        print(f"the root home still holds what it put there ({exc}): run cockpit setup", file=sys.stderr)
 
 
 def _rename(words, _values, _switches) -> int:

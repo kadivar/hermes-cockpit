@@ -17,6 +17,7 @@ from .paths import owning, scratch_of
 
 KNOWN = {
     "name",
+    "barrier",
     "agent_credentials",
     "board",
     "ticket_pattern",
@@ -543,6 +544,7 @@ def _steps() -> tuple:
         ("slots", _slots),
         ("providers", _providers),
         ("ide", _ide),
+        ("barrier", _barrier),
         ("desktop", _desktop),
         ("standup_enabled", _standup_enabled),
         ("standup", _standup),
@@ -1508,6 +1510,19 @@ def _providers(data) -> None:
         entry = providers[name]
         if not isinstance(entry, dict) or not entry.get("hermes_provider") or not entry.get("model"):
             raise PackError(f"providers.{name}: hermes_provider and model required")
+
+
+def _barrier(data) -> None:
+    """barrier.containers: the Docker labels, `key=value` with wildcards in the value, of the containers this pack's lanes
+    reach through cockpit's gate while several packs are bound. None: `cockpit.pack=<name>`."""
+    raw = data.get("barrier") or {}
+    if not isinstance(raw, dict) or [key for key in raw if key != "containers"]:
+        raise PackError("barrier holds only containers")
+    listed = raw.get("containers") or []
+    if not isinstance(listed, list) or not all(
+        isinstance(rule, str) and re.fullmatch(r"[^=\s]+=.*[^*=\s].*", rule) for rule in listed
+    ):
+        raise PackError("barrier.containers must list labels as key=value; a value of only * would be every container")
 
 
 def _ide(data) -> None:

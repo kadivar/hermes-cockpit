@@ -49,9 +49,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-      # the failure-video tests run the real recorder; without it they are skipped and their lines are not counted
+      # the failure-video tests run the real recorder; without it they are skipped and their lines are not counted.
+      # The barrier between packs is run for real too: bubblewrap, and the user namespaces Ubuntu keeps from it
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - if: runner.os == 'macOS'
         run: brew install ffmpeg
       # the locked versions, every file checked against its recorded hash; then the plugin itself, resolving nothing

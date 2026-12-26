@@ -20,6 +20,7 @@ import os
 import re
 import time
 
+from .record_table import FIELD, refusal
 from .store import append_line, dump_json
 
 TONES = ("info", "warn", "danger", "ok")
@@ -84,6 +85,16 @@ def dismiss_row(plugin: str, ident: str, pack=None) -> bool:
     return drop_row(plugin, ident)
 
 
+def _shown(path: str):
+    """A file's row, when it is one the Inbox shows: readable, with an id and words, and not another pack's."""
+    try:
+        row = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    whole = isinstance(row, dict) and row.get("id") and row.get("what")
+    return row if whole and not _foreign(path, row) else None
+
+
 def rows(pack=None) -> list:
     """Every plugin's rows, as the Inbox shows them. A file that is not a row is skipped. A row whose plugin is not
     installed any more says so (`orphan`): the Inbox offers Dismiss on it."""
@@ -99,11 +110,8 @@ def rows(pack=None) -> list:
         for name in sorted(os.listdir(folder)):
             if not name.endswith(".json"):
                 continue
-            try:
-                row = json.load(open(os.path.join(folder, name), encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if isinstance(row, dict) and row.get("id") and row.get("what"):
+            row = _shown(os.path.join(folder, name))
+            if row:
                 found.append(
                     {
                         **{field: row.get(field) for field in FIELDS},
@@ -151,6 +159,27 @@ def acts_dir(plugin: str) -> str:
     return os.path.join(_root(), "acts", row_id(plugin))
 
 
+def _foreign(path: str, row) -> str:
+    """Why a row is another pack's; "" when it is this one's. Any plugin writes rows by the file contract, so a row
+    that names no pack is its folder's."""
+    return refusal(path, row) if isinstance(row, dict) and row.get(FIELD) else ""
+
+
+def _own_row(name: str, ident: str):
+    """A row's file as this pack's: one that is not there, or that names another pack, is refused."""
+    from .errors import CockpitError
+
+    path = os.path.join(_folder(name), f"{row_id(ident)}.json")
+    try:
+        row = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise CockpitError(f"no Inbox row {name}/{ident}") from exc
+    reason = _foreign(path, row)
+    if reason:
+        raise CockpitError(reason)
+    return row
+
+
 def queue_act(plugin: str, ident: str, index: int, client: dict = None) -> dict:
     """Queue one of a row's own declared actions for the plugin that wrote the row.
 
@@ -162,11 +191,7 @@ def queue_act(plugin: str, ident: str, index: int, client: dict = None) -> dict:
     from .errors import CockpitError
 
     name = row_id(plugin)
-    path = os.path.join(_folder(name), f"{row_id(ident)}.json")
-    try:
-        row = json.load(open(path, encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise CockpitError(f"no Inbox row {name}/{ident}") from exc
+    row = _own_row(name, ident)
     actions = ((row.get("detail") or {}).get("actions") or []) if isinstance(row, dict) else []
     if not isinstance(index, int) or index < 0 or index >= len(actions):
         raise CockpitError(f"row {name}/{ident} has no action {index}")

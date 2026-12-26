@@ -524,32 +524,35 @@ def detect(
     }
 
 
-def _binding_of(workspace: str, pack_file: str, rebind: bool) -> tuple:
-    """(what init would write to the binding file, why it may not). A file naming its packs under `packs:` is never
-    rewritten here: the flat form would drop every pack but this one."""
+def _binding_of(workspace: str, pack_file: str, rebind: bool, name: str) -> tuple:
+    """(what init would write to the binding file, why it may not). With another workspace bound, the new one is added
+    beside it as the pack `name`, as `cockpit pack add` does; with --rebind it takes that one's place."""
     from .paths import configured, load_binding
 
     wanted = {"workspace": workspace, "pack": pack_file}
     named = configured()
-    if named:
-        kept = any(
-            all(os.path.realpath(str(entry.get(key) or "")) == os.path.realpath(wanted[key]) for key in wanted)
-            for entry in named.values()
-        )
-        against = (
-            f"{binding_file()} names its packs: add this one with `cockpit pack add`, or --no-bind writes the pack only"
-        )
-        return {"path": binding_file(), **wanted, "replaces": False, "kept": True}, "" if kept else against
-    current = load_binding()
-    same = current and all(
-        os.path.realpath(str(current.get(key) or "")) == os.path.realpath(wanted[key]) for key in wanted
-    )
-    binding = {"path": binding_file(), **wanted, "replaces": bool(current and not same), "kept": bool(same)}
-    if not current or same or rebind:
+    flat = load_binding()
+    bound = named or ({"": flat} if flat else {})
+    binding = {"path": binding_file(), **wanted, "replaces": False, "kept": False}
+    for entry in bound.values():
+        if all(os.path.realpath(str(entry.get(key) or "")) == os.path.realpath(wanted[key]) for key in wanted):
+            return {**binding, "kept": True}, ""
+    if not bound:
         return binding, ""
-    return binding, (
-        f"{binding_file()} binds another workspace ({current.get('workspace')}): --rebind keeps a copy and binds this one, "
-        "--no-bind writes the pack only"
+    if rebind and len(named) > 1:
+        return binding, (
+            f"{len(named)} packs are bound and --rebind would drop all but this one: remove the others first with "
+            "`cockpit pack remove`"
+        )
+    if rebind:
+        return {**binding, "replaces": True, "as": name if named else ""}, ""
+    from .pack_cli import cannot_add
+
+    why = cannot_add(name)
+    others = ", ".join(str(entry.get("workspace")) for entry in bound.values())
+    return {**binding, "add": name}, why and (
+        f"{binding_file()} binds another workspace ({others}) and this one cannot be added beside it: {why}. "
+        "--rebind keeps a copy and binds this one instead, --no-bind writes the pack only"
     )
 
 
@@ -580,7 +583,7 @@ def plan(found: dict, bind: bool = True, rebind: bool = False) -> dict:
         refused = "--tracker command needs the starter's bin/tracker: leave --no-starter out, or choose --tracker jira"
     binding = None
     if bind:
-        binding, against = _binding_of(found["workspace"], os.path.join(pack_dir, "pack.yaml"), rebind)
+        binding, against = _binding_of(found["workspace"], os.path.join(pack_dir, "pack.yaml"), rebind, found["name"])
         refused = refused or against
     return {
         "found": found,
@@ -614,6 +617,70 @@ def _starter_texts(copies) -> list:
                 except (OSError, UnicodeError):
                     continue
     return texts
+
+
+def _check_beside(name: str, pack_file: str, workspace: str) -> None:
+    """The written pack loads, may be bound beside the bound ones, has its repos and a provider Hermes knows."""
+    from .pack import check_known_providers, check_repos, load
+    from .pack_binding import plan_add
+    from .paths import using_entry
+
+    _entries, wrong = plan_add(name, workspace, pack_file)
+    if wrong:
+        raise CockpitError("the pack cannot be added:\n  " + "\n  ".join(wrong))
+    with using_entry(name, {"workspace": workspace, "pack": pack_file}):
+        data = load(pack_file)
+        check_repos(data, base_folder(workspace))
+        check_known_providers(data, hermes_home())
+
+
+def _check_written(pack_file: str, workspace: str, added: str) -> None:
+    """The check of a pack just written: the one it will be bound with, alone or beside the bound ones."""
+    if added:
+        _check_beside(added, pack_file, workspace)
+    else:
+        _check(pack_file, workspace)
+
+
+def _bind_written(binding, workspace: str, pack_dir: str) -> str:
+    """Bind the written pack as planned; returns the copy kept of a binding file that was replaced here, or ""."""
+    if not binding or binding["kept"]:
+        return ""
+    if binding.get("add"):
+        _add_written(binding["add"], workspace, pack_dir)  # says the copy it keeps itself
+        return ""
+    return _write_binding(binding)
+
+
+def _add_written(name: str, workspace: str, pack_dir: str) -> None:
+    """Bind the pack that was just written beside the bound ones. A step that fails there leaves the pack, unbound."""
+    from .pack_cli import bind_added
+
+    pack_file = os.path.join(pack_dir, "pack.yaml")
+    try:
+        bind_added(name, workspace, pack_file)
+    except CockpitError as exc:
+        raise CockpitError(
+            f"the pack is written in {pack_dir} and not bound: {exc}\nonce that is settled: "
+            f"cockpit pack add {name} --workspace {workspace} --pack {pack_file} --write"
+        ) from exc
+
+
+def _write_binding(binding: dict) -> str:
+    """The binding file, whole or not at all; returns the copy kept of the one it replaces, or ""."""
+    path, backup = binding["path"], ""
+    if binding["replaces"]:
+        backup = f"{path}.{time.strftime('%Y%m%dT%H%M%S')}"
+        shutil.copy2(path, backup)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    scratch = f"{path}.init-{os.getpid()}"
+    data = {"workspace": binding["workspace"], "pack": binding["pack"]}
+    if binding.get("as"):  # a file that names its packs keeps doing so
+        data = {"default": binding["as"], "packs": {binding["as"]: data}}
+    with open(scratch, "w", encoding="utf-8") as handle:
+        handle.write(yaml.safe_dump(data, sort_keys=False))
+    os.replace(scratch, path)
+    return backup
 
 
 def _remove_made(made) -> None:
@@ -671,6 +738,7 @@ def write(planned: dict, check: bool = True) -> dict:
     found, files, copies = planned["found"], planned["files"], planned["copies"]
     _scan([*files.values(), *_starter_texts(copies)])
     pack_dir = found["pack"]
+    added = (planned["binding"] or {}).get("add", "")  # only a binding that is not kept yet names a pack to add
     made = []
     temp = os.path.join(os.path.dirname(pack_dir), f".{os.path.basename(pack_dir)}.init-{os.getpid()}")
     try:
@@ -696,22 +764,13 @@ def write(planned: dict, check: bool = True) -> dict:
             made.append(os.path.join(temp, "skills"))
             _write_new(os.path.join(temp, "skills", ".gitkeep"), "", made)
         if check:
-            _check(os.path.join(temp, "pack.yaml"), found["workspace"])
+            _check_written(os.path.join(temp, "pack.yaml"), found["workspace"], added)
         os.rename(temp, pack_dir)  # onto nothing, or onto the empty folder that was there
     except BaseException:
         _remove_made(made)
         raise
-    binding, backup = planned["binding"], ""
-    if binding and not binding["kept"]:
-        path = binding["path"]
-        if binding["replaces"]:
-            backup = f"{path}.{time.strftime('%Y%m%dT%H%M%S')}"
-            shutil.copy2(path, backup)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        scratch = f"{path}.init-{os.getpid()}"
-        with open(scratch, "w", encoding="utf-8") as handle:
-            handle.write(yaml.safe_dump({"workspace": binding["workspace"], "pack": binding["pack"]}, sort_keys=False))
-        os.replace(scratch, path)
+    binding = planned["binding"]
+    backup = _bind_written(binding, found["workspace"], pack_dir)
     return {
         "written": [
             path.replace(temp, pack_dir, 1)

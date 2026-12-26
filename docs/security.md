@@ -71,7 +71,8 @@ They read command lines and tool inputs; they do not watch system calls. Known g
 - a program the agent writes and runs can do anything your user can do;
 - a lane that unsets `COCKPIT_LANE` in a child process is no longer recognised as a lane by that process;
 - with several packs, `COCKPIT_PACK_NAME` is read from the environment the same way, so a child process can name another
-  pack. What keeps a lane out of that pack is the barrier below, not the name: its folders are not there to be read;
+  pack. What keeps a lane out of that pack is [the barrier](#several-packs-the-barrier-between-them), not the name: its
+  folders are not there to be read;
 - with a pack's `agent_credentials`, a lane still runs as your user: it can read the token made for the agents, and
   whatever that token reads; it can lock your credential store (work stops, nothing is revealed); and it can cause your
   store to ask you for an approval. Only a separate operating-system user for the agents prevents these.
@@ -107,6 +108,47 @@ cockpit's own pages send.
 **Some read routes have side effects.** `GET /ticket` asks the slot provider for its status, which runs the pack's slot
 status command. `GET /settings` reads the plan's usage windows, which writes the last good reading under the records'
 `watch/` folder. Treat a `GET` as able to run pack code.
+
+## Several packs: the barrier between them
+
+With one pack bound there is no barrier and nothing above changes. With two or more, everything a seat starts is put in
+[bubblewrap](https://github.com/containers/bubblewrap), so this is an operating system's boundary and not a reading of
+command lines. It needs Linux, a working `bwrap` and a Hermes that offers host sandboxes; without them a second pack is
+refused.
+
+| What a seat starts | How it is held in |
+| --- | --- |
+| terminal and background commands, the file tools, `vision_analyze` | cockpit's terminal backend, `cockpit_barrier` |
+| the browser | `browser.executable_path` starts Chromium inside the barrier |
+| `browser_exec` scripts | cockpit's hook runs the script inside the barrier |
+| MCP servers started by a command | each is started inside the barrier |
+| every other tool | refused, unless it only reaches the seat's own home, its pack's board or the network |
+| `docker` | cockpit's gate, one a pack: list, inspect, logs, start, stop, restart and exec on the containers carrying a label of the pack (`barrier.containers`); `run`, `create`, `build`, `cp` and a privileged exec are refused |
+
+Inside, the host's filesystem is read-only. A lane writes its own pack's folders, its seat's home, its board and a `/tmp`,
+`~/.cache` and `~/.npm` of its pack's own. Every other pack's folders, clones, env files and sign-in files, the Hermes
+home beyond the plugins and the program, `/run` (Docker, the agents, the desktop) and the mounted drives are empty, and
+the variables that sign in as the other pack are unset.
+
+A seat that was not rendered this way, or whose cockpit plugin did not load, calls no tool at all.
+
+What it does **not** cover:
+
+- **The network is the machine's.** A lane can reach a port the other pack opens on localhost, unless the egress rules
+  refuse it. That includes a browser of the other pack's lanes: whoever finds its debugging port can drive it, read its
+  open pages and use the sites it is signed in to. A `file://` address is the one thing closed: a browser policy inside
+  every barrier refuses it, so a browser does not hand over the other pack's files. It holds for Chrome, Chrome for
+  Testing and a Chromium that reads `/etc/chromium`; another browser a lane brings along reads no such policy.
+- **A browser of yours that is lent to a lane** runs outside the barrier: what that browser can open, the lane can.
+- **What both packs are given.** A variable or a file both packs name, and the machine's own forge or git sign-in for a
+  pack that names none of its own, is seen by both.
+- **An MCP server reached by URL** is another program on the network: what it holds, it answers.
+- **The programs outside the lanes.** The dashboard, the gateway, the cron jobs, a pack's scripts and the plugins run as
+  you, unheld.
+- **What a pack's container can reach.** An exec runs inside it with whatever it mounts: a container that mounts the
+  other pack's folders, or the Docker socket, hands them to the lanes that may exec in it. `barrier.containers` names only
+  containers you would let that pack run anything in.
+- **A kernel flaw.** Bubblewrap shares the kernel; it is not a virtual machine.
 
 ## What an endorsement binds
 

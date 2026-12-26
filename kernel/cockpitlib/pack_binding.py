@@ -6,6 +6,8 @@ Two packs may share a parent folder and a forge. They may not share a workspace,
 local clone, a slot's port or folder, or a scratch folder. Every check reads all packs at once, so it runs where all of
 them can be read (`pack check`, `pack add`, `setup`, `doctor`, gateway start), never on each read of the binding."""
 
+import contextlib
+import hashlib
 import os
 import subprocess
 
@@ -98,6 +100,26 @@ def _slot_folders(pack: dict) -> dict:
     return found
 
 
+def _tree_digest(folder: str) -> str:
+    """What a plugin's folder holds, whatever it is called and wherever it is."""
+    seen = hashlib.sha256()
+    for base, folders, files in os.walk(folder):
+        folders[:] = sorted(name for name in folders if name not in ("__pycache__", ".git"))
+        for name in sorted(files):
+            path = os.path.join(base, name)
+            seen.update(os.path.relpath(path, folder).encode() + b"\0")
+            with contextlib.suppress(OSError), open(path, "rb") as handle:
+                seen.update(hashlib.sha256(handle.read()).digest())
+    return seen.hexdigest()
+
+
+def _root_plugins(pack: dict) -> dict:
+    """{name: digest} of the plugins the pack puts in the root home, which every pack shares."""
+    from .pack import extra_plugins_for
+
+    return {plugin["name"]: _tree_digest(plugin["path"]) for plugin in extra_plugins_for(pack, "root")}
+
+
 def _longest_seat(pack: dict) -> str:
     from .lanes import seats_from
 
@@ -120,6 +142,7 @@ def read(name: str, entry: dict) -> dict:
             "volumes": paths.volumes(),
             "board": str(pack.get("board") or ""),
             "clones": _clones(pack, paths.root()),
+            "root_plugins": _root_plugins(pack),
             "ports": _ports(pack),
             "folders": _slot_folders(pack),
             "scratch": os.path.realpath(scratch) if scratch else "",
@@ -176,6 +199,9 @@ def _clash(first: dict, second: dict) -> list:
         wrong.append(f"{both}: both use the board {first['board']}")
     for common in sorted(set(first["clones"]) & set(second["clones"])):
         wrong.append(f"{both}: the same local clone, {common}, is in both packs")
+    for plugin in sorted(set(first["root_plugins"]) & set(second["root_plugins"])):
+        if first["root_plugins"][plugin] != second["root_plugins"][plugin]:
+            wrong.append(f"{both}: each puts a different plugin named {plugin} in the root home, which holds one")
     for port in sorted(set(first["ports"]) & set(second["ports"])):
         wrong.append(f"{both}: port {port} is {first['ports'][port]} of one and {second['ports'][port]} of the other")
     return wrong

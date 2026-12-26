@@ -67,7 +67,9 @@ def _may_hook(folder) -> bool:
 
 
 def guards(tool: str) -> bool:
-    kind = Lane.parse(os.environ.get("COCKPIT_LANE") or "").role
+    from .caller import lane
+
+    kind = Lane.parse(lane()).role
     return kind in BROWSER_SEATS and tool in GUARDED
 
 
@@ -78,7 +80,10 @@ def mark() -> None:
 
 def unloaded(tool: str) -> str:
     """For the command hook: why the tool is refused when the Hermes that called it has not loaded the plugin, or ''."""
-    if not guards(tool) or os.environ.get(MARK) == str(os.getppid()):
+    from .barrier_seat import required
+
+    # beside another pack the barrier is registered by the plugin: without it no call of a lane is judged or held in
+    if not (guards(tool) or required()) or os.environ.get(MARK) == str(os.getppid()):
         return ""
     return f"{tool} is refused: cockpit's plugin is not loaded in this Hermes, so nothing judges it (cockpit doctor)"
 

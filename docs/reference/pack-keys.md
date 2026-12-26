@@ -503,6 +503,13 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `awake` | map |  |  | Keeping the machine awake while cards run. | `{"command": ["true"]}` |
 | `awake.command` | argv | required |  | The command housekeeping runs while there is work. | `["bin/stay-up"]` |
 
+### barrier
+
+| Key | Type | Notes | Default | What it does | Example |
+|---|---|---|---|---|---|
+| `barrier` | map |  |  | What the barrier between packs gives this pack's lanes, once several packs are bound. | `{}` |
+| `barrier.containers` | list | security |  | The Docker labels, as key=value with wildcards in the value, of the containers this pack's lanes may list, read, start, stop and exec in. None: cockpit.pack=<name>. | `["com.docker.compose.project=demo-slot-*"]` |
+
 ### ide
 
 | Key | Type | Notes | Default | What it does | Example |

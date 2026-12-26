@@ -32,6 +32,7 @@
     "start_card": "(mode: str, ticket: str, body: str = '', policy: str = 'kickoff', pack=None, prompt: str = '', idempotency_key: str = '', model_override: str = '', max_runtime_seconds: int = 0, repos=()) -> dict",
     "ticket_owner": "(ticket: str, pack=None) -> str",
     "unblock": "(card: str, pack=None) -> None",
+    "using": "(pack)",
     "wake_marker": "(plugin: str, pack=None) -> str",
     "watch_prs": "(plugin: str, prs, pack=None) -> int"
   }

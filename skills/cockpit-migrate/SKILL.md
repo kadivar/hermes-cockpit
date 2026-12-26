@@ -5,7 +5,8 @@ description: Replace an older pipeline with cockpit. Snapshot first. Draft a pac
 
 # Migrate
 
-The path for replacing an older pipeline. A workspace that never had one starts with `cockpit init` instead: it detects the repos, the provider and the coding tool, takes what production is (`--production-host` or `--no-production`), and writes the pack and the binding with `--write`. Keep the workspace. Do not copy the old plugin's scripts, hosts, or product names into this one.
+The path for replacing an older pipeline, one pack at a time: a second project is added when the first one's doctor is
+clean (`cockpit migrate packs --write`, then `cockpit init --write` in its workspace). A workspace that never had one starts with `cockpit init` instead: it detects the repos, the provider and the coding tool, takes what production is (`--production-host` or `--no-production`), and writes the pack and the binding with `--write`. Keep the workspace. Do not copy the old plugin's scripts, hosts, or product names into this one.
 
 1. Read only. Classify the workspace.
 2. Snapshot Hermes home before the first write there.

@@ -15,6 +15,7 @@ import inspect
 
 from . import halt  # noqa: F401  halt.write(ticket, note) and halt.clear(ticket)
 from .errors import CockpitError
+from .ids import Lane
 
 API_VERSION = 2
 API_MIN_SUPPORTED = 1  # the oldest API version a plugin may have been built for
@@ -55,10 +56,17 @@ def _for_pack(function):
 
 
 def packs() -> list:
-    """The bound packs' names. A plugin that works across them passes one of these as `pack` on each call."""
+    """The bound packs' names. A plugin that works across them passes one of these as `pack` on each call
+    (operations/multiple-packs.md)."""
     from .paths import packs as bound
 
     return bound()
+
+
+def using(pack):
+    """A context manager: every call inside, and every path cockpit resolves, is this pack's. For a plugin that serves
+    several packs from one process, such as a dashboard route. A lane acts for its own pack and no other."""
+    return _bound(pack)
 
 
 @_for_pack
@@ -415,7 +423,6 @@ def hand_over_card(card: str, pack=None) -> str:
     """Move a card to another seat of its kind, the least busy one; the new seat, or '' when it has none. Hermes does
     not restart a card whose recent comments carry a PR link unless another seat takes it over, so an answered
     analyst card that cites PRs resumes this way."""
-    import re as _re
 
     from .kanban import BoardWrites, open_cards
     from .lane_feed import card as card_view
@@ -424,7 +431,7 @@ def hand_over_card(card: str, pack=None) -> str:
 
     data = _pack(pack)
     current = str(card_view(data, card).get("assignee") or "")
-    kind = _re.sub(r"-\d+$", "", current)
+    kind = Lane.parse(current).role
     per_slot = kind in ("worker", "tester")
     seats = load_settings(data)["seats"]
     count = seats.get("slots" if per_slot else kind) or 0

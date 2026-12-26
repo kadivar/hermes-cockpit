@@ -207,6 +207,16 @@
         "command"
       ]
     },
+    "barrier": {
+      "description": "What the barrier between packs gives this pack's lanes, once several packs are bound.",
+      "type": "object",
+      "properties": {
+        "containers": {
+          "description": "The Docker labels, as key=value with wildcards in the value, of the containers this pack's lanes may list, read, start, stop and exec in. None: cockpit.pack=<name>.",
+          "type": "array"
+        }
+      }
+    },
     "base_branch": {
       "description": "The branch a repo's work starts from and its PRs target when the repo names no base.",
       "type": [

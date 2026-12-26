@@ -34,8 +34,19 @@ def register(ctx):
     for name in ("outbox", "cockpit-ops", "cockpit-migrate", "platform-map"):
         ctx.register_skill(name, os.path.join(root, "skills", name, "SKILL.md"))
 
-    # Hermes calls hooks by keyword (tool_name=, args=, ...) and keeps a block only when it carries a message.
+    # Hermes calls hooks by keyword (tool_name=, args=, ...) and keeps a block only when it carries a message. A hook
+    # that raises is passed over and the call runs as asked, so an error of cockpit's own is a block.
     def on_tool(tool_name=None, args=None, **_kwargs):
+        try:
+            from cockpitlib.caller import pack_context
+
+            with pack_context():
+                return _judge(tool_name, args, _kwargs)
+        except Exception as exc:  # noqa: BLE001 - a check that failed never lets the call through
+            return {"action": "block", "message": f"cockpit could not check this call ({type(exc).__name__}: {exc})"}
+
+    def _judge(tool_name, args, _kwargs):
+        from cockpitlib.barrier_seat import moved
         from cockpitlib.egress import DELEGATE_TOOLS, check_delegate, check_tool, explained
 
         if tool_name in DELEGATE_TOOLS:
@@ -51,14 +62,19 @@ def register(ctx):
         reason = refusal(tool_name or "", args)
         if reason:
             return {"action": "block", "message": reason}
+        inside = moved(tool_name or "", args)
+        if inside is not None:
+            return {"action": "modify", "args": inside}
         return None
 
     def _scrubbed(text):
+        from cockpitlib.caller import pack_context
         from cockpitlib.vault import scrub_result
 
         if not isinstance(text, str) or not text:
             return None
-        cleaned = scrub_result(text)
+        with pack_context():
+            cleaned = scrub_result(text)
         if cleaned == text:
             return None
         return cleaned
