@@ -87,15 +87,18 @@ export const packChip = (pack, all) => {
 // keep what a filter lets through; a row of no one pack is every pack's
 export const ofPack = (rows, filter) => (filter ? rows.filter((r) => !r || !r.pack || r.pack === filter) : rows)
 
-// the one pack selector, in the toolbar: "All packs" or a pack, kept for the next visit, followed by every page
+// the one pack selector, in the toolbar: "All packs" or a pack, kept for the next visit, followed by every page. A page that
+// is about one pack at a time (`onePack`) offers "All packs" greyed and shows the default pack in its place, or the first
+// that can be read; the choice itself is not touched, so the next page is on all of them again
 const Selector = createContext({ pack: '', choose: () => {} })
-export function useSelector() {
-  const { several: many, packs, def } = usePacks()
+export function useSelector(onePack = false) {
+  const { several: many, packs, def, errors } = usePacks()
   const [chosen, setChosen] = useState(() => CTX.storage.get('pack', ''))
   // a pack that is no longer bound leaves the pages on all of them
-  const pack = many && packs.includes(chosen) ? chosen : ''
+  const named = many && packs.includes(chosen) ? chosen : ''
+  const pack = named || (many && onePack ? [def, ...packs].find((p) => !errors[p]) || def : '')
   const choose = (value) => { setChosen(value); CTX.storage.set('pack', value); announce(value, def) }
-  const picker = many ? selectBox(pack, choose, [['', 'All packs'], ...packs.map((p) => [p, p])], { 'aria-label': 'Pack of every page', title: 'the pack every page shows' }) : null
+  const picker = many ? selectBox(pack, choose, [['', 'All packs', onePack ? 'this page shows one pack at a time' : ''], ...packs.map((p) => [p, p])], { 'aria-label': 'Pack of every page', title: 'the pack every page shows' }) : null
   return { pack, choose, picker }
 }
 export const Selected = ({ selector, children }) => jsx(Selector.Provider, { value: selector, children })
@@ -117,16 +120,12 @@ export function usePackSwitch(label = 'Pack') {
   return [pack, picker]
 }
 
-// a page of one pack's own things: the selected pack's, or one section per pack. Another pack is another page from
+// a page of one pack's own things: the pack the selector shows (its `onePack`). Another pack is another page from
 // scratch: nothing opened, typed or revealed in one carries over
 export function PackPage({ body }) {
-  const { several: many, packs, errors } = usePacks()
+  const { errors } = usePacks()
   const selected = useSelected()
-  if (!many || selected) return h(InPack, { pack: selected, key: selected }, h(body, {}))
-  return h('div', { className: 'flex min-h-0 flex-1 flex-col overflow-auto' }, ...packs.map((pack) => h('section',
-    { key: pack, 'data-pack-section': pack, className: 'flex shrink-0 flex-col border-b', style: { borderColor: stroke, ...(errors[pack] ? {} : { height: '75vh' }) } },
-    h('div', { className: 'flex items-center gap-2 px-3 py-1.5 text-sm font-medium' }, pack),
-    errors[pack] ? unreadable(pack, errors[pack]) : h(InPack, { pack }, h(body, {})))))
+  return errors[selected] ? unreadable(selected, errors[selected]) : h(InPack, { pack: selected, key: selected }, h(body, {}))
 }
 
 // one request per pack for what has no joined route: { <pack>: answer }, a pack that fails left out

@@ -38,8 +38,9 @@ const btn = (label, onClick, extra = {}) =>
     style: { borderColor: extra.accent ? 'var(--ui-accent)' : stroke, color: extra.danger ? 'var(--ui-danger, #d33)' : extra.accent ? 'var(--ui-accent)' : 'var(--ui-text-secondary)', ...(extra.style || {}) },
     title: extra.title || ''
   }, label)
-// one look for every dropdown, its open list included (the theme's colours, not the system's white): options = [[value, label]]
-const selectBox = (value, onChange, options, extra = {}) => h('select', { value, onChange: (e) => onChange(e.target.value), className: 'cockpit-input', ...extra }, ...options.map(([v, l]) => h('option', { key: v, value: v }, l)))
+// one look for every dropdown, its open list included (the theme's colours, not the system's white): options = [[value, label, off]],
+// where `off` says why an option cannot be chosen here: it is shown, greyed, with that reason in its hover
+const selectBox = (value, onChange, options, extra = {}) => h('select', { value, onChange: (e) => onChange(e.target.value), className: 'cockpit-input', ...extra }, ...options.map(([v, l, off]) => h('option', { key: v, value: v, ...(off ? { disabled: true, title: off } : {}) }, l)))
 const seg = (active, id, label, set) => h('button', { type: 'button', onClick: () => set(id), className: 'px-2 py-0.5 text-xs rounded',
   style: { background: active === id ? 'var(--ui-accent)' : 'transparent', color: active === id ? 'var(--ui-on-accent, #fff)' : 'var(--ui-text-secondary)' } }, label)
 

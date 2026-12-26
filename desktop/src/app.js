@@ -146,9 +146,10 @@ function GateTools({ refresh }) {
     btn('Rescan PRs', async () => { try { await post('/pr-scan'); host.notify({ kind: 'info', message: 'PRs rescanned' }); refresh() } catch (e) { host.notifyError(e, 'rescan failed') } }, { title: 'cockpit watch-pr scan now (the cron does it every 5 min)' }))
 }
 
+// the pages about one pack at a time: a platform map and a vault are never read as one with another pack's
+const ONE_PACK = ['platform', 'vault']
 function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openGroups: tests only; the page keeps reading the stored view
   const q = useList()
-  const selector = useSelector()
   // A plugin page can send the reader to one of its own Inbox rows: `/cockpit#plugin=<plugin>/<id>`.
   // The Inbox is a view of this page, not a route of its own, so the page has to be on it before the
   // list can select anything — a link that landed on whatever view was last open selected nothing.
@@ -156,6 +157,7 @@ function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openG
   const asksInbox = () => { try { return /(?:^|[#&])plugin=/.test((window.location || {}).hash || '') } catch { return false } }
   const [view, setViewRaw] = useState(() => { if (asksInbox()) return 'inbox'; const v = initialView ?? CTX.storage.get('view3', 'inbox'); return v === 'outbox' ? 'inbox' : v })   // the Outbox lives under the Inbox now
   const setView = (v) => { setViewRaw(v); CTX.storage.set('view3', v) }
+  const selector = useSelector(ONE_PACK.includes(view))
   const [kick, setKick] = useState(false); const [tools, setTools] = useState(false)
   // and again while the page is open, for a second link followed from the other page
   useEffect(() => {

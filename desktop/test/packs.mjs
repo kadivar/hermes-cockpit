@@ -234,6 +234,7 @@ await test('two packs: every view names a pack wherever the route needs one', as
 const view = (v) => renderToString(createElement(m.OutboxPage, { initialView: v }))
 const count = (html, what) => html.split(what).length - 1
 
+const selectorOf = (html) => html.match(/<select[^>]*aria-label="Pack of every page".*?<\/select>/)[0]
 await test('two packs: every page has the one selector, and shows every pack while it says so', async () => {
   twoPacks(); FX.board = { acme: BASE.board, bravo: BASE.board }
   const html = Object.fromEntries(VIEWS.map((v) => [v, view(v)]))
@@ -242,7 +243,11 @@ await test('two packs: every page has the one selector, and shows every pack whi
     assert.doesNotMatch(html[v], />Pack</, `${v} has no switch of its own`)
   }
   for (const v of ['inbox', 'worktrees', 'qa', 'board']) for (const pack of PACKS) assert.match(html[v], new RegExp(`title="project ${pack}"`), `${v} labels ${pack}'s rows`)
-  for (const v of ['platform', 'vault']) for (const pack of PACKS) assert.match(html[v], new RegExp(`data-pack-section="${pack}"`), `${v} has a part for ${pack}`)
+  for (const v of VIEWS) {
+    const one = ['platform', 'vault'].includes(v); const box = selectorOf(html[v])
+    assert.equal(/<option[^>]*disabled=""[^>]*>All packs/.test(box), one, `${v}: all packs is ${one ? 'greyed' : 'on offer'}`)
+    assert.match(box, one ? /<option value="acme" selected="">/ : /<option value="" selected="">All packs/, v)
+  }
   assert.match(html.settings, /Machine total of seats/)
   assert.match(html.settings, /data-pack-hint/)
   assert.doesNotMatch(html.settings, /data-seats-max|data-worktree-gc/, 'no block of one pack while all are selected')
@@ -256,7 +261,7 @@ await test('two packs: every page follows the pack the selector names', async ()
     html[v] = await pressAll(createElement(m.OutboxPage, { initialView: v }))
     if (['board', 'platform', 'vault', 'settings'].includes(v)) held(v, 'bravo')
     assert.ok(asked.some(([, p]) => p === '/capacity?pack=bravo'), `${v}: the seat pills are bravo's`)
-    assert.doesNotMatch(html[v], /title="project acme"|data-pack-section/, `${v} shows nothing of acme`)
+    assert.doesNotMatch(html[v], /title="project acme"/, `${v} shows nothing of acme`)
   }
   asked.length = 0
   view('usage')
@@ -266,10 +271,35 @@ await test('two packs: every page follows the pack the selector names', async ()
   assert.doesNotMatch(html.settings, /data-pack-hint/)
 })
 
+await test('all packs: a page of one pack asks for the default one, and the choice stays for the next page', async () => {
+  twoPacks(); STORED.pack = ''
+  for (const v of ['platform', 'vault']) {
+    asked.length = 0
+    renderToString(createElement(m.OutboxPage, { initialView: v }))
+    held(v, 'acme')
+    assert.ok(asked.some(([, p]) => p === '/capacity?pack=acme'), `${v}: the seat pills are acme's`)
+    assert.equal(STORED.pack, '')
+  }
+  assert.match(selectorOf(view('inbox')), /<option value="" selected="">All packs/)
+})
+
+await test('all packs: a default pack that cannot be read leaves a page of one pack on one that can', () => {
+  twoPacks(); FX.list = { ...FX.list, pack_errors: { acme: 'line 3 is no mapping' } }
+  assert.match(selectorOf(view('vault')), /<option value="bravo" selected="">/)
+  STORED.pack = 'acme'
+  assert.match(view('vault'), /project acme cannot be read: line 3 is no mapping/)
+})
+
+await test('Tickets has the pack as its second column, and none with one pack', () => {
+  const head = () => view('worktrees').match(/cockpit-head grid.*?worktrees/)[0].replace(/<[^>]*>/g, '|').replace(/\|+/g, '|')
+  twoPacks(); assert.match(head(), /\|ticket\|pack\|flow\|/)
+  onePack(); assert.match(head(), /\|ticket\|flow\|/)
+})
+
 await test('a selected pack that is no longer bound leaves the pages on all of them', () => {
   twoPacks(); STORED.pack = 'gone'
   assert.match(view('inbox'), /title="project acme"/)
-  assert.match(view('platform'), /data-pack-section="bravo"/)
+  assert.match(selectorOf(view('platform')), /<option value="acme" selected="">/)
 })
 
 await test('a gateway that does not answer at first leaves the pages with the packs they knew', () => {

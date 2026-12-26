@@ -117,7 +117,7 @@ function VaultRail({ vaults, vault, setVault, refresh }) {
       h(Danger, { label: 'Delete vault', what: current.title, explain: current.count ? `${current.title} holds ${current.count} record${current.count === 1 ? '' : 's'}. Deleting the vault removes them all.` : `${current.title} is empty.`, run: async () => { if (await act('/vault-delete', { name: vault, confirm: vault, force: current.count > 0 }, 'Delete vault')) setVault('') } })) : null)
 }
 
-// strictly one pack's vaults in each part: with several, the selected one's or one section each
+// strictly one pack's vaults: with several, the one the selector shows
 export const Vault = () => h(PackPage, { body: PackVault })
 function PackVault() {
   const { rest, key } = usePack(); const { settled } = usePacks()
