@@ -8,6 +8,7 @@ request. An installation route runs inside the default pack, where what it reads
 
 import json
 import os
+import re
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
@@ -150,13 +151,19 @@ async def named_pack(request) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _own_path(path: str) -> str:
+    """The route's path as the contract writes it. The host mounts the routes under /api/plugins/<plugin>, and a FastAPI
+    that makes each route again when it includes a router gives it that full path."""
+    return re.sub(r"^/api/plugins/[^/]+(?=/)", "", path)
+
+
 class PackRoute(APIRoute):
     """A route that runs inside the pack its request names."""
 
     def get_route_handler(self):
         original = super().get_route_handler()
-        table = _contract()
-        source = next((table.get((method, self.path), ROW) for method in sorted(self.methods)), ROW)
+        table, own = _contract(), _own_path(self.path)
+        source = next((table.get((method, own), ROW) for method in sorted(self.methods)), ROW)
 
         async def handler(request):
             if not paths.several():
@@ -167,7 +174,7 @@ class PackRoute(APIRoute):
             name = await named_pack(request)
             one = any(request.query_params.get(key) for key in ONE_THING)
             if not name and source == AGGREGATE and not one:
-                return await _every_pack(original, request, JOINED.get(self.path, {}))
+                return await _every_pack(original, request, JOINED.get(own, {}))
             known = paths.packs()
             if name not in known:
                 reason = f"no pack named {name}" if name else "no pack given"

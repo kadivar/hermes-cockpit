@@ -7,10 +7,14 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
 from cockpitlib import paths
 from cockpitlib.pack import load
 from cockpitlib.test_flow import next_run_dir
-from dashboard.cockpit.pack_scope import AGGREGATE, JOINED, SOURCES, joined
+from dashboard.cockpit.pack_scope import AGGREGATE, JOINED, NONE, SOURCES, joined
+from dashboard.cockpit.router import router
 from tests.support.both_packs import _client
 from tests.support.two_packs import NAMES, TICKET
 
@@ -76,6 +80,33 @@ def test_every_list_route_answers_for_both_packs_at_once(two_packs):
         response = client.get(path)
         assert response.status_code == 200, (path, response.text)
         assert response.json()["packs"] == list(NAMES) and response.json()["pack_errors"] == {}, path
+
+
+def _mounted(prefix: str):
+    """A client of the routes under a prefix, each made again with its full path: what the host's older FastAPI does
+    when it includes a router, whichever version runs this test."""
+    app = FastAPI()
+    for route in router.routes:
+        app.router.add_api_route(
+            prefix + route.path, route.endpoint, methods=list(route.methods), route_class_override=type(route)
+        )
+    return TestClient(app)
+
+
+def test_a_route_mounted_under_the_hosts_prefix_keeps_its_rule(two_packs):
+    prefix = "/api/plugins/cockpit"
+    client = _mounted(prefix)
+    for path in _listed():
+        response = client.get(prefix + path)
+        assert response.status_code == 200, (path, response.text)
+        assert response.json()["packs"] == list(NAMES), path
+    with open(os.path.join(ROOT, "dashboard", "routes.contract.json"), encoding="utf-8") as handle:
+        entries = json.load(handle)["routes"]
+    own = [entry["path"] for entry in entries if entry["pack_source"] == NONE and entry["method"] == "GET"]
+    refused = [path for path in own if "no pack given" in client.get(prefix + path).text]
+    assert own and refused == []
+    assert client.get(prefix + "/repos").status_code == 400
+    assert client.get(prefix + "/repos", params={"pack": "bravo"}).status_code == 200
 
 
 def test_a_joined_list_says_whose_each_row_is(two_packs):
