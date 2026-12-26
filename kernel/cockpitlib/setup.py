@@ -40,6 +40,49 @@ HOUR_KEYS = {
 SEAT_JOBS = ("morning-digest",)
 
 
+def cron_table(pack) -> list:
+    """This pack's jobs, [(job name, default schedule, script, kind)]. With one pack the name is the kind and the script
+    is cockpit's own; with several, each pack has its own job under `<kind>-<pack>`, whose script says which pack."""
+    suffix = _job_suffix(pack)
+    if not suffix:
+        return [(name, schedule, script, name) for name, schedule, script in CRON_JOBS]
+    return [(f"{name}-{suffix}", schedule, _pack_script(script, suffix), name) for name, schedule, script in CRON_JOBS]
+
+
+def _job_suffix(pack) -> str:
+    from .paths import asked, several
+
+    return asked(pack) if several() else ""
+
+
+def _pack_script(script: str, name: str) -> str:
+    return f"{script[: -len('.sh')]}.{name}.sh"
+
+
+def job_kind(name: str) -> str:
+    """The kind of a job by its name, whichever pack it is for; "" for a job that is not cockpit's."""
+    for kind, _schedule, _script in CRON_JOBS:
+        if name == kind or name.startswith(kind + "-"):
+            return kind
+    return ""
+
+
+def _unwanted(job: dict) -> bool:
+    """A job cockpit registered under a name this installation no longer uses: the bare one once there are several packs,
+    or one of a pack that is not bound. Told by its script, so a job of the person's own is never taken for one."""
+    from .paths import packs, several
+
+    name, script = str(job.get("name") or ""), str(job.get("script") or "")
+    kind = job_kind(name)
+    if not kind:
+        return False
+    default = next(item[2] for item in CRON_JOBS if item[0] == kind)
+    if name == kind:
+        return script == default and several()
+    owner = name[len(kind) + 1 :]
+    return script == _pack_script(default, owner) and (not several() or owner not in packs())
+
+
 def _analyst_seat(pack) -> str:
     """The pack's first analyst seat. A missing pack still names the analyst profile."""
     from .lanes import seats_from
@@ -56,14 +99,14 @@ def _analyst_seat(pack) -> str:
 
 
 def _profile_args(pack, name: str) -> list:
-    if name in SEAT_JOBS:
+    if job_kind(name) in SEAT_JOBS:
         return ["--profile", _analyst_seat(pack)]
     return []
 
 
 def cron_home(pack, name: str) -> str:
     """The Hermes home that holds this job's script and records the job."""
-    if name in SEAT_JOBS:
+    if job_kind(name) in SEAT_JOBS:
         return profile_dir(_analyst_seat(pack))
     return hermes_home()
 
@@ -72,10 +115,11 @@ def cron_create_argv(hermes: str, pack, name: str, schedule: str, script: str) -
     """Morning digest is the analyst seat and stays read-only. Every other job is the script."""
     argv = [hermes, *_profile_args(pack, name)]
     argv.extend(["cron", "create", schedule])
-    if name == "morning-digest":
+    digest = job_kind(name) == "morning-digest"
+    if digest:
         argv.append("Read the morning digest. Report it. Do not edit files and do not publish.")
     argv.extend(["--name", name, "--script", script, "--deliver", "local"])
-    if name != "morning-digest":
+    if not digest:
         argv.append("--no-agent")
     return argv
 
@@ -475,7 +519,7 @@ def seat_harness_home(pack, env_path) -> str:
 
 
 def _write_seat_env(pack, lane, env_path, kind="") -> None:
-    """COCKPIT_LANE, the agent's arguments, and the pack's block (seat_config env and env_files). Lines a person
+    """COCKPIT_LANE, the pack it belongs to (COCKPIT_PACK_NAME), the agent's arguments, and the pack's block (seat_config env and env_files). Lines a person
     added stay. The file is 0600: env files carry secrets."""
     import shlex
 
@@ -491,13 +535,14 @@ def _write_seat_env(pack, lane, env_path, kind="") -> None:
             continue
         if (
             inside
-            or line.startswith("COCKPIT_LANE=")
+            or line.startswith(("COCKPIT_LANE=", "COCKPIT_PACK_NAME="))
             or line.startswith("HERMES_CURSOR_AGENT_ARGS=")
             or (harness and line == harness)
         ):
             continue
         kept.append(line)
     kept.append(f"COCKPIT_LANE={lane}")
+    kept.append(f"COCKPIT_PACK_NAME={pack['name']}")  # the lane, its hooks and its commands act for this pack
     args = agent_launch(pack)["args"]
     if args:
         kept.append("HERMES_CURSOR_AGENT_ARGS=" + shlex.join(args))
@@ -756,7 +801,9 @@ def _soul(pack, lane, kind) -> str:
     from .prompts import resolve
     from .test_flow import evidence_dir
 
-    text = "\n".join(parts).replace("{{LANE}}", lane).replace("{{SLOT}}", slot).replace("{{RECORDS}}", records_name())
+    text = (
+        "\n".join(parts).replace("{{LANE}}", lane).replace("{{SLOT}}", slot).replace("{{RECORDS}}", records_name(pack))
+    )
     return resolve(pack, text.replace("{{EVIDENCE}}", evidence_dir(pack)).replace("{{HOME}}", home()))
 
 
@@ -997,13 +1044,32 @@ def _crons(pack=None) -> str:
         for name in os.listdir(source):
             if os.path.isfile(os.path.join(source, name)):
                 _copy_script(source, dest, name)
-    for name, _schedule, script in CRON_JOBS:
-        if name not in SEAT_JOBS or not os.path.isdir(cron_home(pack, name)):
+    suffix = _job_suffix(pack)
+    for name, _schedule, script, kind in cron_table(pack):
+        if suffix:
+            _write_pack_script(dest, script, suffix, next(item[2] for item in CRON_JOBS if item[0] == kind))
+        if kind not in SEAT_JOBS or not os.path.isdir(cron_home(pack, name)):
             continue
         seat_scripts = os.path.join(cron_home(pack, name), "scripts")
         _copy_script(source, seat_scripts, "run")
-        _copy_script(source, seat_scripts, script)
+        _copy_script(source, seat_scripts, next(item[2] for item in CRON_JOBS if item[0] == kind))
+        if suffix:
+            _write_pack_script(seat_scripts, script, suffix, next(item[2] for item in CRON_JOBS if item[0] == kind))
     return dest
+
+
+def _write_pack_script(dest: str, script: str, name: str, shared: str) -> None:
+    """A pack's own job script: it names the pack and runs the shared one. The name is a slug (pack add checks it)."""
+    os.makedirs(dest, exist_ok=True)
+    path = os.path.join(dest, script)
+    _write(
+        path,
+        "#!/bin/sh\n"
+        f"COCKPIT_PACK_NAME='{name}'\n"
+        "export COCKPIT_PACK_NAME\n"
+        f'exec "$(CDPATH= cd -- "$(dirname "$0")" && pwd)/{shared}"\n',
+    )
+    os.chmod(path, 0o755)  # noqa: S103 - a job script Hermes runs, as the shared ones are
 
 
 def _reload_gateway() -> None:
@@ -1038,12 +1104,18 @@ def _cron_jobs(home=None) -> list:
 
 def registered_jobs(pack) -> list:
     """Root jobs, plus each seat job from the seat home that records it."""
-    jobs = [job for job in _cron_jobs() if not (isinstance(job, dict) and job.get("name") in SEAT_JOBS)]
-    for name in SEAT_JOBS:
-        jobs.extend(
-            job for job in _cron_jobs(cron_home(pack, name)) if isinstance(job, dict) and job.get("name") == name
-        )
+    jobs = [job for job in _cron_jobs() if not (isinstance(job, dict) and job_kind(str(job.get("name"))) in SEAT_JOBS)]
+    for name, _schedule, _script, kind in cron_table(pack):
+        if kind in SEAT_JOBS:
+            jobs.extend(job for job in _cron_jobs(cron_home(pack, name)) if _seat_job_of(job, name, kind))
     return jobs
+
+
+def _seat_job_of(job, name: str, kind: str) -> bool:
+    """A job of a seat's home that is this one, or the same kind under a name cockpit no longer uses: setup removes it."""
+    if not isinstance(job, dict):
+        return False
+    return job.get("name") == name or (job_kind(str(job.get("name"))) == kind and _unwanted(job))
 
 
 def job_schedule(job) -> str:
@@ -1062,6 +1134,15 @@ def job_schedule(job) -> str:
     return str(schedule.get("display") or "")
 
 
+def _old_jobs(by_name: dict) -> list:
+    """The removals of cockpit's jobs registered under a name this installation no longer uses."""
+    return [
+        {"op": "remove", "name": name, "schedule": "", "script": job["script"], "id": str(job["id"]), "old": True}
+        for name, job in by_name.items()
+        if job.get("id") and _unwanted(job)
+    ]
+
+
 def cron_plan(jobs, pack) -> list:
     """Missing jobs are created. A recorded schedule that differs is updated."""
     by_name = {}
@@ -1069,11 +1150,11 @@ def cron_plan(jobs, pack) -> list:
         for job in jobs:
             if isinstance(job, dict) and job.get("name"):
                 by_name[str(job["name"])] = job
-    planned = []
-    for name, default, script in CRON_JOBS:
-        schedule = cron_schedule(pack, name, default)
+    planned = _old_jobs(by_name)
+    for name, default, script, kind in cron_table(pack):
+        schedule = cron_schedule(pack, kind, default)
         current = by_name.get(name)
-        if name == "standup" and not standup_enabled(pack):
+        if kind == "standup" and not standup_enabled(pack):
             # the pack turned the daily standup note off: no job, and one a setup made before goes
             if current is not None and current.get("id"):
                 planned.append(

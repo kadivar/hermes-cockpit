@@ -45,7 +45,7 @@ def note(tmp_path, monkeypatch):
     monkeypatch.setattr(infra_note, "load", lambda _id: intent)
     monkeypatch.setattr(infra_note, "save", lambda _row: None)
     monkeypatch.setattr(infra_note, "log", lambda _line: None)
-    monkeypatch.setattr(paths, "workspace", lambda: str(tmp_path / "ws"))
+    monkeypatch.setattr(paths, "workspace", lambda *_: str(tmp_path / "ws"))
     monkeypatch.setattr(worktree, "_checkout", lambda _ticket, _repo, _pack=None: str(repo))
     monkeypatch.setattr(
         outbox,
@@ -139,7 +139,7 @@ def at_home(note, monkeypatch):
     from cockpitlib import paths, worktree
 
     repo = note["repo"]
-    monkeypatch.setattr(paths, "workspace", lambda: str(repo))
+    monkeypatch.setattr(paths, "workspace", lambda *_: str(repo))
     monkeypatch.setattr(worktree, "dest", lambda _ticket, _repo: str(repo / "no-such-checkout"))
     monkeypatch.setattr(worktree, "repo_source", lambda _pack, _name: str(repo))
     (repo / "record.md").write_text("not committed\n", encoding="utf-8")

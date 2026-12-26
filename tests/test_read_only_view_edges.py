@@ -457,7 +457,7 @@ def test_a_ticket_folder_is_found_however_its_case_was_written(tmp_path, monkeyp
     from cockpitlib import paths
 
     (tmp_path / "acme-7").mkdir()
-    monkeypatch.setattr(paths, "qa", lambda: str(tmp_path))
+    monkeypatch.setattr(paths, "qa", lambda *_: str(tmp_path))
     real = os.path.isdir
     with monkeypatch.context() as patch:  # a case-sensitive disk, whatever this machine's is
         patch.setattr(
@@ -495,7 +495,7 @@ def test_the_qa_index_skips_underscore_folders_and_loose_files(tmp_path, monkeyp
     (tmp_path / "_archive" / "run-1").mkdir(parents=True)
     (tmp_path / "README.md").write_text("notes\n", encoding="utf-8")
     (tmp_path / "ACME-7" / "run-1").mkdir(parents=True)
-    monkeypatch.setattr(paths, "qa", lambda: str(tmp_path))
+    monkeypatch.setattr(paths, "qa", lambda *_: str(tmp_path))
     monkeypatch.setattr(
         qa_view,
         "_runs_of",
@@ -669,7 +669,7 @@ def note(tmp_path, monkeypatch):
     monkeypatch.setattr(infra_note, "load", lambda _id: intent)
     monkeypatch.setattr(infra_note, "save", lambda _row: None)
     monkeypatch.setattr(infra_note, "log", lambda _line: None)
-    monkeypatch.setattr(paths, "workspace", lambda: str(tmp_path / "ws"))
+    monkeypatch.setattr(paths, "workspace", lambda *_: str(tmp_path / "ws"))
     monkeypatch.setattr(worktree, "_checkout", lambda _ticket, _repo, _pack=None: str(repo))
     monkeypatch.setattr(outbox, "create", lambda *args, **more: made.append(args) or {"id": "BATCH-1/010-push-branch"})
     return {"repo": repo, "intent": intent, "made": made, "patch": patch, "head": _git(repo, "rev-parse", "HEAD")}
@@ -848,7 +848,7 @@ def test_the_max_plan_source_skips_a_window_without_a_reset_and_dates_a_stale_re
         ],
     }
     monkeypatch.setattr(usage, "plan_windows", lambda _pack, _now, fresh=False: read)
-    monkeypatch.setattr(paths, "watch_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(paths, "watch_dir", lambda *_: str(tmp_path))
     source = pace.MaxPlanSource()
     out = source.windows({}, "claude-code", now)
     assert out["windows"] == [pace.PlanWindow("Current week", 40.0, now + 2 * 86400, pace.WEEK, "account")]
@@ -1185,8 +1185,8 @@ def records_repo(tmp_path, monkeypatch):
     (root / "README").write_text("hello\n", encoding="utf-8")
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "init")
-    monkeypatch.setattr(state_commit, "workspace", lambda: str(root))
-    monkeypatch.setattr(state_commit, "records_name", lambda: "records")
+    monkeypatch.setattr(state_commit, "workspace", lambda *_: str(root))
+    monkeypatch.setattr(state_commit, "records_name", lambda *_: "records")
     return root
 
 

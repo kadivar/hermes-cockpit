@@ -78,7 +78,7 @@ def titles(pack, tickets, refresh: bool = False, now=None) -> dict:
     from .paths import watch_dir
 
     moment = time.time() if now is None else now
-    path = os.path.join(watch_dir(), "tracker-titles.json")
+    path = os.path.join(watch_dir(pack), "tracker-titles.json")
     try:
         kept = json.load(open(path, encoding="utf-8"))
     except (OSError, ValueError):

@@ -184,7 +184,7 @@ def lend_chrome(pack, ticket: str) -> dict:
         "hours": hours,
         "tabs": [],
     }
-    path = os.path.join(watch_dir(), "shared-chrome.json")
+    path = os.path.join(watch_dir(pack), "shared-chrome.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     dump_json(path, record)
     return record

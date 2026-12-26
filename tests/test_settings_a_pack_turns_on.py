@@ -1019,7 +1019,7 @@ def test_a_plugin_starts_a_card_with_a_run_limit_and_archives_its_own_cards(env,
     )  # two tickets' worker cards: a slot each
     board = pack["board"]
     ticket = f"{pack['tracker']['project']}-99"
-    assert plugin_api.API_VERSION == 1
+    plugin_api.require(1)  # a plugin built before the newer arguments still loads
 
     def limit_of(card):
         connection = sqlite3.connect(

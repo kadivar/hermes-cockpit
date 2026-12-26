@@ -123,7 +123,7 @@ def _runs(pack, ticket: str, *inner) -> list:
     """A ticket's run folders (or a file inside each) by the pack's testflow.run_dir, oldest first."""
     from .test_flow import run_folders
 
-    folder = qa_of(ticket)
+    folder = qa_of(ticket, pack=pack)
     paths = [os.path.join(folder, run, *inner) for run in run_folders(pack, folder)]
     return [path for path in paths if os.path.exists(path)]
 
@@ -201,7 +201,7 @@ def collect(since: float, until: float, pack=None) -> dict:
                     "ci-rerun": "CI rerun",
                 }[kind]
                 add(ticket, "other", what, pr["url"] or receipt.get("url") or "", at)
-        for path in glob.glob(qa_of(ticket, "pr", "*.json")):  # merges the watch saw
+        for path in glob.glob(qa_of(ticket, "pr", "*.json", pack=pack)):  # merges the watch saw
             state = _read_json(path)
             if not isinstance(state, dict):
                 continue

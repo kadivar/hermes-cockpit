@@ -2,12 +2,12 @@
 
 # Plugin API
 
-`cockpitlib.plugin_api`, version 1 (the oldest version still served: 1). A plugin calls `api.require(N)` first with the version it was built for. The signatures are pinned: a change to one fails the kernel's own tests.
+`cockpitlib.plugin_api`, version 2 (the oldest version still served: 1). A plugin calls `api.require(N)` first with the version it was built for. The signatures are pinned: a change to one fails the kernel's own tests.
 
 ## ack_tickets
 
 ```python
-ack_tickets(tickets) -> list
+ack_tickets(tickets, pack=None) -> list
 ```
 
 Acknowledge every waiting ticket-done item of these tickets, as the human's Confirm done does one: the ids.
@@ -69,7 +69,7 @@ A plugin's decision on a held item, on the human's behalf: confirm (endorsed as 
 ## done_waiting
 
 ```python
-done_waiting(tickets) -> list
+done_waiting(tickets, pack=None) -> list
 ```
 
 The ticket-done items of these tickets still waiting for the human's ack: [{id, ticket}].
@@ -77,13 +77,13 @@ The ticket-done items of these tickets still waiting for the human's ack: [{id, 
 ## drop_inbox_row
 
 ```python
-drop_inbox_row(plugin: str, row_id: str) -> bool
+drop_inbox_row(plugin: str, row_id: str, pack=None) -> bool
 ```
 
 ## halted
 
 ```python
-halted(ticket: str) -> str
+halted(ticket: str, pack=None) -> str
 ```
 
 '' when the ticket takes new cards; otherwise why it does not, in cockpit's words ("TASK-123 is halted ...").
@@ -99,7 +99,7 @@ Move a card to another seat of its kind, the least busy one; the new seat, or ''
 ## held_intents
 
 ```python
-held_intents(tickets) -> list
+held_intents(tickets, pack=None) -> list
 ```
 
 These tickets' outbox items held for the human: what was held and why, with what a push sends.
@@ -123,7 +123,7 @@ The helper groups' status rows and each helper's last run.
 ## inbox_row
 
 ```python
-inbox_row(plugin: str, row: dict) -> str
+inbox_row(plugin: str, row: dict, pack=None) -> str
 ```
 
 A row on the human's Inbox: {id, icon, what, action_label, href, tone}. The same file contract a plugin may write itself: <records>/inbox/<plugin>/<id>.json.
@@ -139,10 +139,18 @@ An intent in the outbox, with the outbox's own checks (ticket pattern, local ref
 ## own_tickets
 
 ```python
-own_tickets(plugin: str, tickets) -> int
+own_tickets(plugin: str, tickets, pack=None) -> int
 ```
 
 The tickets this plugin runs itself, the whole list, rewritten on each of its passes. Cockpit's watchers leave their follow-up to it: a real CI failure on one of them opens no intake card waiting for the human.
+
+## packs
+
+```python
+packs() -> list
+```
+
+The bound packs' names. A plugin that works across them passes one of these as `pack` on each call.
 
 ## plugin_block
 
@@ -155,7 +163,7 @@ The block the bound pack gives this plugin, as the plugin's own validator return
 ## records_root
 
 ```python
-records_root() -> str
+records_root(pack=None) -> str
 ```
 
 The workspace folder the bound pack keeps its records in.
@@ -163,13 +171,13 @@ The workspace folder the bound pack keeps its records in.
 ## register_card_kind
 
 ```python
-register_card_kind(name: str, title: str, flow: str = '', role: str = 'worker', owner: str = '') -> None
+register_card_kind(name: str, title: str, flow: str = '', role: str = 'worker', owner: str = '', pack=None) -> None
 ```
 
 ## register_kickoff_mode
 
 ```python
-register_kickoff_mode(name: str, lane_kind: str, capacity_bucket: str = 'dev', title_kind: str = '', preflight=(), text: str = '', label: str = '', owner: str = '') -> None
+register_kickoff_mode(name: str, lane_kind: str, capacity_bucket: str = 'dev', title_kind: str = '', preflight=(), text: str = '', label: str = '', owner: str = '', pack=None) -> None
 ```
 
 ## repo_checks
@@ -191,7 +199,7 @@ A plugin calls this first with the API version it was built for: any version fro
 ## resume_ticket
 
 ```python
-resume_ticket(ticket: str) -> str
+resume_ticket(ticket: str, pack=None) -> str
 ```
 
 Lift a ticket's halt, as the ticket page's Resume does. Closed cards stay closed.
@@ -215,7 +223,7 @@ Start a card for a kickoff mode with the Kick off page's own checks: halt, twin,
 ## ticket_owner
 
 ```python
-ticket_owner(ticket: str) -> str
+ticket_owner(ticket: str, pack=None) -> str
 ```
 
 The plugin that runs this ticket, or ''.
@@ -229,7 +237,7 @@ unblock(card: str, pack=None) -> None
 ## wake_marker
 
 ```python
-wake_marker(plugin: str) -> str
+wake_marker(plugin: str, pack=None) -> str
 ```
 
 The file housekeeping touches when a card a plugin owns needs that plugin's attention.
@@ -237,7 +245,7 @@ The file housekeeping touches when a card a plugin owns needs that plugin's atte
 ## watch_prs
 
 ```python
-watch_prs(plugin: str, prs) -> int
+watch_prs(plugin: str, prs, pack=None) -> int
 ```
 
 The PRs of the tickets this plugin runs, the whole list ([{ticket, repo, number, url, ready}]), rewritten on each pass. Cockpit's PR watch follows them like its own: the human gets a merge row once the plugin marks one ready, and a ticket's ticket-done ack once every PR of it is merged and nothing of it is open.

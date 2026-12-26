@@ -95,8 +95,34 @@ ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper")
 # A kickoff starts work on one of these; the gatekeeper's single seat only sweeps the outbox.
 KICKOFF_ROLES = ROLES[:-1]
 
-_kinds = {}
+_kinds = {}  # registered in this process, for every pack
 _modes = {}
+_pack_kinds = {}  # pack name -> the same, for that pack alone
+_pack_modes = {}
+
+
+def registered() -> int:
+    """How much plugins have registered in this process, for a cache that has to notice one more."""
+    return sum(len(table) for table in (_kinds, _modes, *_pack_kinds.values(), *_pack_modes.values()))
+
+
+def _into(common: dict, by_pack: dict, pack) -> dict:
+    """Where a registration goes. One named for a pack is that pack's alone once several are bound."""
+    if pack:
+        from .paths import asked, several
+
+        if several():
+            return by_pack.setdefault(asked(pack), {})
+    return common
+
+
+def _registered(common: dict, by_pack: dict, pack) -> dict:
+    """What this process registered for every pack, then for the one meant."""
+    if not by_pack:
+        return common
+    from .paths import asked
+
+    return {**common, **by_pack.get(asked(pack), {})}
 
 
 def _check_kind(name, entry, owner) -> dict:
@@ -146,11 +172,12 @@ def _check_mode(name, entry, owner) -> dict:
     }
 
 
-def register_card_kind(name: str, title: str, flow: str = "", role: str = "worker", owner: str = "") -> None:
+def register_card_kind(name: str, title: str, flow: str = "", role: str = "worker", owner: str = "", pack=None) -> None:
     """A plugin's card kind, for this process."""
     if name in CARD_KINDS:
         raise PackError(f"card kind {name} is cockpit's own")
-    _kinds[name] = _check_kind(name, {"title": title, "flow": flow or name, "role": role}, owner)
+    entry = _check_kind(name, {"title": title, "flow": flow or name, "role": role}, owner)
+    _into(_kinds, _pack_kinds, pack)[name] = entry
 
 
 def register_kickoff_mode(
@@ -162,11 +189,12 @@ def register_kickoff_mode(
     text: str = "",
     label: str = "",
     owner: str = "",
+    pack=None,
 ) -> None:
     """A plugin's kickoff mode, for this process."""
     if name in KICKOFF_MODES:
         raise PackError(f"kickoff mode {name} is cockpit's own")
-    _modes[name] = _check_mode(
+    _into(_modes, _pack_modes, pack)[name] = _check_mode(
         name,
         {
             "lane_kind": lane_kind,
@@ -193,7 +221,7 @@ def _from_pack(pack, field, check, builtin) -> dict:
 def card_kinds(pack=None) -> dict:
     return {
         **{name: {**entry, "owner": ""} for name, entry in CARD_KINDS.items()},
-        **_kinds,
+        **_registered(_kinds, _pack_kinds, pack),
         **_from_pack(pack, "card_kinds", _check_kind, CARD_KINDS),
     }
 
@@ -202,7 +230,7 @@ def kickoff_modes(pack=None) -> dict:
     """Every mode a kickoff may start, with the seat kind the pack picks for it (pack.yaml kickoff.lanes)."""
     modes = {
         **{name: {**entry, "owner": ""} for name, entry in KICKOFF_MODES.items()},
-        **_modes,
+        **_registered(_modes, _pack_modes, pack),
         **_from_pack(pack, "kickoff_modes", _check_mode, KICKOFF_MODES),
     }
     lanes = (((pack or {}).get("kickoff") or {}).get("lanes")) or {}

@@ -15,6 +15,7 @@ import tempfile
 
 from . import self_update
 from .errors import CockpitError
+from .paths import env_naming
 
 FIXTURES = os.path.join("packs", "*", "pack.yaml")
 MARKS = {"undeclared": "UNDECLARED", "refused": "REFUSED"}
@@ -48,7 +49,7 @@ def run(root: str, ref: str, packs=None, python: str = "") -> dict:
 
 def _one(root: str, tree: str, base: str, pack: str, python: str, home: str, name: str) -> dict:
     """One pack: whether this checkout loads it, and the effective values it changes against the base's kernel."""
-    env = {**os.environ, "COCKPIT_PACK": pack, "COCKPIT_HERMES_HOME": home, "PYTHONDONTWRITEBYTECODE": "1"}
+    env = env_naming({**os.environ, "COCKPIT_HERMES_HOME": home, "PYTHONDONTWRITEBYTECODE": "1"}, pack)
     found = {"pack": name, "error": "", "compared": False, "note": "", "changes": {}, "silent": []}
     checked = self_update._cockpit(root, python, env, "pack", "check")
     if checked.returncode != 0:

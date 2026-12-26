@@ -53,7 +53,7 @@ def _bound(pack):
     from .pack import load
     from .paths import pack_path
 
-    return load(pack_path())
+    return load(pack_path(pack))
 
 
 def rules(pack=None) -> list:
@@ -113,7 +113,7 @@ def _asks_on_the_board(pack) -> list:
             from .pack import load
             from .paths import pack_path
 
-            pack = load(pack_path())
+            pack = load(pack_path(pack))
         except Exception:  # noqa: BLE001 - no readable pack means nothing to list
             return []
     from .kanban import open_card_rows

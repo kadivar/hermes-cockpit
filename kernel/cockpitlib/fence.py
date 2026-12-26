@@ -66,7 +66,7 @@ def guard_reason(command: str, pack=None) -> str:
     for pattern in (*GUARDED, *denies(pack)):
         if re.search(pattern, text):
             return "outside the lanes: slots, vaults, and publishing belong to the lanes and the human"
-    if _secret_read(text) or os.path.realpath(volumes()) in text:
+    if _secret_read(text) or os.path.realpath(volumes(pack)) in text:
         return "outside the lanes: the slots and the vaults stay closed"
     for account in _lane_accounts(pack):
         if account in text:

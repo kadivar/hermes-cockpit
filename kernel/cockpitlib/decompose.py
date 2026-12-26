@@ -246,7 +246,7 @@ def decompose(pack, ticket: str, breakdown, parent_card=None) -> dict:
             made.append({"repo": row["repo"], "kind": kind, "lane": lane, "card": card, "parent": parent})
             parent = card
         last[row["repo"]] = parent
-    folder = qa_of(ticket)
+    folder = qa_of(ticket, pack=pack)
     os.makedirs(folder, exist_ok=True)
     dump_json(os.path.join(folder, "breakdown.json"), {"rows": rows, "cards": made}, indent=1)
     return {"ok": True, "ticket": ticket, "cards": made}

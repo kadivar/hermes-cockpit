@@ -294,13 +294,13 @@ def lane_reaches(pack, target: str) -> bool:
     """True when the path sits in the lane's record tree, scratch, or ticket checkout."""
     if not target:
         return False
-    from .paths import outbox, qa, workspace, wt
+    from .paths import outbox, qa, scratch_of, workspace, wt
 
-    roots = [qa(), outbox(), wt()]
-    scratch = str((pack or {}).get("scratch") or "")
+    roots = [qa(pack), outbox(pack), wt(pack)]
+    scratch = scratch_of(pack)
     if scratch:
         roots.append(scratch)
-    candidate = target if os.path.isabs(target) else os.path.join(workspace(), target)
+    candidate = target if os.path.isabs(target) else os.path.join(workspace(pack), target)
     real = os.path.realpath(candidate)
     for root in roots:
         base = os.path.realpath(root)
@@ -351,7 +351,7 @@ BANNERS = (BANNER_NOT_OK, BANNER_OK, BANNER_IN_PROGRESS)  # the kernel's own thr
 
 def results_text(pack, ticket: str) -> str:
     """The ticket's latest test results: the newest run folder's, else the ticket's own file."""
-    folder = qa_of(ticket)
+    folder = qa_of(ticket, pack=pack)
     name = results_file(pack)
     for run in reversed(run_folders(pack, folder)):
         path = os.path.join(folder, run, name)
@@ -391,7 +391,7 @@ def failed_media(pack, ticket: str, run: str = "") -> list:
     from .paths import workspace
     from .qa_view import parse_results
 
-    folder = qa_of(ticket)
+    folder = qa_of(ticket, pack=pack)
     runs = run_folders(pack, folder)
     if run:
         if run not in runs:
@@ -403,7 +403,7 @@ def failed_media(pack, ticket: str, run: str = "") -> list:
     path = os.path.join(base, results_file(pack))
     if not os.path.isfile(path):
         raise CockpitError(f"{ticket} has no {results_file(pack)} to read the failed rows from")
-    shown = os.path.relpath(base, workspace())
+    shown = os.path.relpath(base, workspace(pack))
     found = []
     for row in parse_results(path)["rows"]:
         if row_state(row.get("result") or "") != "fail":
@@ -413,10 +413,10 @@ def failed_media(pack, ticket: str, run: str = "") -> list:
             rel = str(link.get("rel") or "")
             if not rel.lower().endswith(MEDIA):
                 continue
-            for root in (base, folder, workspace()):
+            for root in (base, folder, workspace(pack)):
                 full = os.path.normpath(os.path.join(root, rel))
                 if os.path.isfile(full):
-                    media.append(os.path.relpath(full, workspace()))
+                    media.append(os.path.relpath(full, workspace(pack)))
                     break
         if not media:
             raise CockpitError(
@@ -650,7 +650,7 @@ NO_VIDEO_MARK = "no failure video"
 
 def _newest_results(pack, ticket: str) -> str:
     """The results file of the ticket's newest run that has one, else the ticket's own, else ""."""
-    folder = qa_of(ticket)
+    folder = qa_of(ticket, pack=pack)
     name = results_file(pack)
     runs = [os.path.join(folder, run, name) for run in run_folders(pack, folder)]
     runs = [path for path in runs if os.path.isfile(path)] or [
@@ -686,7 +686,7 @@ def failure_videos(pack, ticket: str) -> dict:
     if not path:
         return out
     base = os.path.dirname(path)
-    out["run"] = os.path.relpath(base, workspace())
+    out["run"] = os.path.relpath(base, workspace(pack))
     folder = os.path.join(base, evidence_dir(pack), "videos")
     names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
     for row in parse_results(path)["rows"]:

@@ -208,7 +208,7 @@ def _rework_repos(pack, ticket: str) -> list:
     """The repos a rework can go to: those with an author PR record, else the ticket's checkouts."""
     from .acts import _ticket_repos
 
-    folder = qa_of(ticket, "pr")
+    folder = qa_of(ticket, "pr", pack=pack)
     delivered = []
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         record = read_json(os.path.join(folder, name)) if name.endswith(".json") else None

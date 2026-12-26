@@ -137,7 +137,7 @@ def return_unfinished(pack) -> str:
         if not review:
             continue
         ticket = ticket_of(title or "")  # the Jira key: a per-repo card is "<ticket> <repo>: …"
-        results = qa_of(ticket, results_name)
+        results = qa_of(ticket, results_name, pack=pack)
         if not os.path.isfile(results):
             continue
         text = open(results, encoding="utf-8").read()
@@ -340,7 +340,7 @@ def _answer_other_session(pack) -> int:
             return 0
         from .paths import watch_dir
 
-        folder = watch_dir()
+        folder = watch_dir(pack)
         os.makedirs(folder, exist_ok=True)
         cleared_path = os.path.join(folder, "session-cleared.json")
         cleared = {str(item) for item in _load_list(cleared_path)}
@@ -878,7 +878,7 @@ def retry_sweeps(pack) -> str:
     if connection is None:
         return "0"
     kinds = _index().get(pack["board"]) or {}
-    path = os.path.join(watch_dir(), "sweep-retried.json")
+    path = os.path.join(watch_dir(pack), "sweep-retried.json")
     seen = set(read_json(path) or [])
     writes = BoardWrites(pack["board"])
     sent = 0
@@ -924,7 +924,7 @@ def unblock_published(pack) -> str:
     connection = _db(pack)
     if connection is None:
         return "0"
-    path = os.path.join(watch_dir(), "publish-unblocked.json")
+    path = os.path.join(watch_dir(pack), "publish-unblocked.json")
     seen = published_seen()
     writes = BoardWrites(pack["board"])
     sent = 0
@@ -1028,7 +1028,7 @@ def slot_assign(pack) -> str:
     from .slots import read_owner, read_ticket, slot_of
 
     slots = (pack.get("seats") or {}).get("slots") or 0
-    path = os.path.join(watch_dir(), "slot-assign.json")
+    path = os.path.join(watch_dir(pack), "slot-assign.json")
     try:
         told = json.load(open(path, encoding="utf-8"))
     except (OSError, ValueError):
@@ -1065,7 +1065,7 @@ def slot_assign(pack) -> str:
         told[card["id"]] = reason
         commented += 1
     writes.flush()
-    os.makedirs(watch_dir(), exist_ok=True)
+    os.makedirs(watch_dir(pack), exist_ok=True)
     dump_json(path, told)
     return str(commented)
 
@@ -1121,7 +1121,7 @@ def release_slot_waiters(pack) -> str:
     waiting = _slot_waiters(pack)
     if not waiting:
         return "0"
-    path = os.path.join(watch_dir(), "slot-waiters.json")
+    path = os.path.join(watch_dir(pack), "slot-waiters.json")
     try:
         told = json.load(open(path, encoding="utf-8"))
     except (OSError, ValueError):
@@ -1140,7 +1140,7 @@ def release_slot_waiters(pack) -> str:
         writes.comment(card, "cockpit", f"{WAITING_FOR_SLOT}: slot {slot} {answer}")
         told[card] = answer
     writes.flush()
-    os.makedirs(watch_dir(), exist_ok=True)
+    os.makedirs(watch_dir(pack), exist_ok=True)
     dump_json(path, told)
     return str(started)
 
@@ -1151,7 +1151,7 @@ def staging_audit(pack) -> str:
     from .paths import watch_dir
 
     stamps = store_stamps(pack)
-    path = os.path.join(watch_dir(), "staging-audit.json")
+    path = os.path.join(watch_dir(pack), "staging-audit.json")
     try:
         last = json.load(open(path, encoding="utf-8"))
     except (OSError, ValueError):
@@ -1159,7 +1159,7 @@ def staging_audit(pack) -> str:
     if not stamps or last.get("stamps") == stamps:
         return "0"
     findings = audit(pack)
-    os.makedirs(watch_dir(), exist_ok=True)
+    os.makedirs(watch_dir(pack), exist_ok=True)
     if findings:
         dump_json(path, {"findings": [str(item) for item in findings]})
         raise CockpitError(f"vault audit: {len(findings)} findings ({findings[0]}); cockpit vault audit --fix")

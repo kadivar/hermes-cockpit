@@ -218,10 +218,10 @@ def index(pack=None) -> dict:
 
     pack = pack if pack is not None else _bound_pack()  # once for every ticket, not per folder
     results_name = results_file(pack)
-    root = qa()
+    root = qa(pack)
     tickets = []
     for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-        folder = qa_of(name)
+        folder = qa_of(name, pack=pack)
         if name.startswith("_") or not os.path.isdir(folder):
             continue
         runs = _runs_of(folder, pack)

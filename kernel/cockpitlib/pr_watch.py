@@ -813,7 +813,7 @@ def _ticket_done(pack, ticket: str) -> str:
     from .kanban import OPEN
     from .outbox import create
 
-    folder = qa_of(ticket, "pr")
+    folder = qa_of(ticket, "pr", pack=pack)
     records = (
         [_read(os.path.join(folder, name)) for name in sorted(os.listdir(folder)) if name.endswith(".json")]
         if os.path.isdir(folder)
@@ -1000,7 +1000,7 @@ def watch(pack, now=None) -> dict:
     # after the merged PR has left the watch
     from .paths import watch_dir  # runtime state, not a record: it never makes the records folder change
 
-    owed_path = os.path.join(watch_dir(), "ticket-done-owed.json")
+    owed_path = os.path.join(watch_dir(pack), "ticket-done-owed.json")
     owed = set(_read(owed_path).get("tickets") or [])
     was = set(owed)
     for ticket in sorted(tickets | owed):

@@ -58,13 +58,13 @@ def stale_minutes(pack, name: str, schedule: str) -> int:
 def stale_records(pack, folder: str, now=None) -> list:
     """Registered jobs that have not succeeded within their limit: an old success, or no run at all since the job
     was registered (the cron file's time). A job that is not registered is doctor's matter, not a row here."""
-    from .setup import CRON_JOBS, cron_home, cron_schedule, registered_jobs
+    from .setup import cron_home, cron_schedule, cron_table, registered_jobs
 
     moment = time.time() if now is None else now
     registered = {str(job.get("name")) for job in registered_jobs(pack) if isinstance(job, dict)}
     found = []
-    for name, default, _script in CRON_JOBS:
-        if name not in registered:
+    for job, default, _script, name in cron_table(pack):
+        if job not in registered:
             continue
         limit = stale_minutes(pack, name, cron_schedule(pack, name, default)) * 60
         record = load_quiet(folder, name)
@@ -75,7 +75,7 @@ def stale_records(pack, folder: str, now=None) -> list:
             if moment - last > limit:
                 found.append({"name": name, "record": record, "reason": f"no successful run in {_span(moment - last)}"})
             continue
-        jobs = os.path.join(cron_home(pack, name), "cron", "jobs.json")
+        jobs = os.path.join(cron_home(pack, job), "cron", "jobs.json")
         since = os.path.getmtime(jobs) if os.path.isfile(jobs) else moment
         if moment - since > limit:
             found.append(

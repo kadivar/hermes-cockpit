@@ -179,7 +179,7 @@ def _bumps_batch(pack, mode, named, body, prompt) -> dict:
             continue
         repo_lane = free_lane("reviewer", pack, open_cards(pack["board"]))
         text = kickoff_text(pack, batch, "bumps", prompt)
-        folder = qa_of(batch, "human")
+        folder = qa_of(batch, "human", pack=pack)
         os.makedirs(folder, exist_ok=True)
         write_text(os.path.join(folder, f"{repo_name}.md"), text)
         skills = ((pack.get("skills") or {}).get("kickoff") or {}).get("bumps") or []
@@ -387,7 +387,7 @@ def start(
             "browser: external (the test kickoff's option: Chrome MCP drives the external browser on this card only; "
             "failure videos come from it)\n"
         )
-    folder = qa_of(ticket, "human") if ticket else os.path.join(platform_dir(), "human")
+    folder = qa_of(ticket, "human", pack=pack) if ticket else os.path.join(platform_dir(pack), "human")
     os.makedirs(folder, exist_ok=True)
     write_text(os.path.join(folder, f"{mode}.md"), text)
     skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []

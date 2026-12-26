@@ -163,7 +163,7 @@ def merged_prs_count(pack) -> bool:
 
 
 def keep_reason(pack, ticket: str, days: int, held: set, carded: dict, cwds: list, now: float) -> str:
-    folder = worktree_of(ticket)
+    folder = worktree_of(ticket, pack=pack)
     cutoff = now - days * 86400
     recent = _touched(folder, cutoff)
     if recent:
@@ -201,13 +201,13 @@ def inventory(pack, days: int = 0, now=None) -> list:
     """Every ticket folder under wt/: {ticket, repos, keep} — keep is the reason it stays, "" when it can go."""
     days = int(days or DEFAULT_DAYS)
     moment = time.time() if now is None else now
-    base = wt()
+    base = wt(pack)
     if not os.path.isdir(base):
         return []
     held, carded, cwds = _held(pack), _carded(pack), _cwds()
     found = []
     for name in sorted(os.listdir(base)):
-        folder = worktree_of(name)
+        folder = worktree_of(name, pack=pack)
         if not os.path.isdir(folder):
             continue
         repos = [os.path.basename(path) for path in list_worktrees(name) if os.path.exists(os.path.join(path, ".git"))]
@@ -246,7 +246,7 @@ def gc(pack, days: int = 0, dry_run: bool = False, now=None) -> dict:
             kept.append({"ticket": row["ticket"], "why": row["keep"]})
             lines.append(f"keep {row['ticket']}: {row['keep']}")
             continue
-        folder = worktree_of(row["ticket"])
+        folder = worktree_of(row["ticket"], pack=pack)
         kb = _size_kb(folder)
         if not dry_run:
             try:

@@ -13,7 +13,7 @@ import time
 import uuid
 from datetime import UTC, datetime
 
-from .paths import qa_of, root, workspace, worktree_of, wt
+from .paths import in_context, qa_of, root, workspace, worktree_of, wt
 from .store import dump_json, write_text
 
 _LOCK = threading.Lock()
@@ -274,7 +274,7 @@ class Term:
         self.pid = pid
         self.fd = fd
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
-        threading.Thread(target=self._pump, daemon=True).start()
+        threading.Thread(target=in_context(self._pump), daemon=True).start()
 
     def _pump(self):
         while True:

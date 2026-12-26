@@ -213,9 +213,9 @@ def _fill(words, pack, name, verb, choice) -> list:
 
     values = {
         "pack": pack["_dir"],
-        "workspace": workspace(),
-        "root": root(),
-        "records": records(),
+        "workspace": workspace(pack),
+        "root": root(pack),
+        "records": records(pack),
         "verb": verb,
         "choice": choice,
         "helper": name,

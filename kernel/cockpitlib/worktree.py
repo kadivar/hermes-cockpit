@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .agent_credentials import git_env
 from .errors import CockpitError
-from .paths import root, worktree_of, wt
+from .paths import in_context, root, worktree_of, wt
 
 
 def dest(ticket: str, repo: str) -> str:
@@ -401,7 +401,7 @@ def _checkout_states(paths: list) -> dict:
         if not _unchanged(signature, now, kept) or now - kept["counted"] >= _DIRTY_SECONDS
     ]
     with ThreadPoolExecutor(max_workers=8) as pool:
-        states = dict(zip(stale, pool.map(lambda path: _checkout_state(path, *looked[path]), stale)))
+        states = dict(zip(stale, pool.map(in_context(lambda path: _checkout_state(path, *looked[path])), stale)))
     return {path: states.get(path) or _checkout_state(path, *looked[path]) for path in looked}
 
 
@@ -452,6 +452,6 @@ def repo_source(pack, name: str) -> str:
         if repo["name"] == name:
             path = repo["path"]
             if not os.path.isabs(path):
-                path = os.path.join(root(), path)
+                path = os.path.join(root(pack), path)
             return path
     raise CockpitError(f"unknown repo {name}")

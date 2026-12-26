@@ -11,10 +11,10 @@ from .lanes import seats_from
 from .pack import extra_plugins_for, plugin_root, seat_skills_for
 from .paths import hermes_home
 from .setup import (
-    CRON_JOBS,
     calls_tools,
     cron_home,
     cron_plan,
+    cron_table,
     gateway_status,
     plugin_enabled,
     plugin_present,
@@ -853,7 +853,7 @@ def _repo_path_problems(pack) -> list:
         path = repo.get("path") if isinstance(repo, dict) else None
         if not isinstance(path, str) or not path:
             continue
-        full = path if os.path.isabs(path) else os.path.join(root(), path)
+        full = path if os.path.isabs(path) else os.path.join(root(pack), path)
         if not os.path.isdir(full):
             missing.append((str(repo.get("name")), full))
     return missing
@@ -1055,7 +1055,7 @@ def _collect(pack, online: bool) -> tuple:
         add("seat.drift", line)
     if gateway_status() not in ("running", "stopped"):
         add("gateway.state", "gateway state unreadable")
-    for name, _schedule, script in CRON_JOBS:
+    for name, _schedule, script, _kind in cron_table(pack):
         if not os.path.isfile(os.path.join(cron_home(pack, name), "scripts", script)):
             add("cron.script-missing", f"{name} script missing", name)
     hermes = _hermes()
@@ -1065,6 +1065,9 @@ def _collect(pack, online: bool) -> tuple:
     for action in cron_plan(registered_jobs(pack), pack):
         if action["op"] == "create":
             add("cron.not-registered", f"{action['name']} cron not registered", action["name"])
+            continue
+        if action["op"] == "remove" and action.get("old"):
+            add("cron.turned-off", f"{action['name']} cron is registered under an old name: run setup", action["name"])
             continue
         if action["op"] == "remove":
             add(
