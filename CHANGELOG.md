@@ -74,6 +74,8 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Fixed
 
+- A pack that names no `hours.standup` gets no daily standup job. It was made for midnight and failed every night; setup
+  removes it, and its red row goes.
 - With several packs bound, a lane is refused the other packs' clones, worktrees and volumes too, and a lane that takes
   a slot counts the slots the other packs hold.
 - With several packs bound, the pages' lists answer again when the host runs a FastAPI that mounts each route under its

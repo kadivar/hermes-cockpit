@@ -26,7 +26,7 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `finding_labels` | list |  | `[]` (for anything but a list with items) | The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; with none, as with a value that is no list, only a suggestion block asks for work. | `["B", "Q"]` |
 | `working_days` | list |  | `[]` (also when the key has no value) | The days of the week work happens on, Monday 0 to Sunday 6: the crons and the standup window follow them. | `[0, 1, 2, 3, 4]` |
 | `scratch` | path | security | `""` (also when empty or 0) | A folder outside the workspace a lane may write throwaway files in. | `/tmp/example-scratch` |
-| `standup_enabled` | bool |  | `true` | The daily standup note, its cron and its Inbox row: on unless the pack says false. | `false` |
+| `standup_enabled` | bool |  | `true` | The daily standup note, its cron and its Inbox row: on when the pack names hours.standup, unless this says false. | `false` |
 | `runtime` | str | one of ``, `worktree` |  | Where a ticket's code is checked out: worktree, which absent also means. | `worktree` |
 | `slot_browser` | argv |  |  | The command that starts a slot's browser ({slot} and the slot's ports filled in). | `["true"]` |
 | `dev_servers` | list |  |  | The commands that start a slot's dev servers, each an argv. | `[["true"]]` |

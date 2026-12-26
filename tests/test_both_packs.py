@@ -314,7 +314,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
         f"T{other['hours']['standup_window']}:00" in their_since and f" {other['hours']['standup_window']}**" in theirs
     )
     assert mine != theirs
-    with pytest.raises(CockpitError, match="standup hour"):
+    with pytest.raises(CockpitError, match=r"names no hours\.standup"):
         standup_draft({"name": "bare", "working_days": [0]})
     with pytest.raises(CockpitError, match="working days"):
         standup_draft({"name": "nodays", "hours": {"standup": 6}})

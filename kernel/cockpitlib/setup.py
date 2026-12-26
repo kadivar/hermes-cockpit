@@ -1326,7 +1326,7 @@ def cron_plan(jobs, pack) -> list:
         schedule = cron_schedule(pack, kind, default)
         current = by_name.get(name)
         if kind == "standup" and not standup_enabled(pack):
-            # the pack turned the daily standup note off: no job, and one a setup made before goes
+            # the pack has no daily standup note: no job, and one a setup made before goes
             if current is not None and current.get("id"):
                 planned.append(
                     {"op": "remove", "name": name, "schedule": "", "script": script, "id": str(current["id"])}
@@ -1349,9 +1349,19 @@ def cron_plan(jobs, pack) -> list:
     return planned
 
 
+def standup_off(pack) -> str:
+    """Why the daily standup note is not drafted for this pack; "" when it is. It needs the time its window opens at."""
+    if (pack or {}).get("standup_enabled", True) is False:
+        return "standup_enabled: false"
+    hours = (pack or {}).get("hours") or {}
+    if hours.get("standup") is None and hours.get("standup_window") is None:
+        return "the pack names no hours.standup"
+    return ""
+
+
 def standup_enabled(pack) -> bool:
-    """The daily standup note (its cron and its Inbox row): on unless the pack says standup_enabled: false."""
-    return (pack or {}).get("standup_enabled", True) is not False
+    """The daily standup note (its cron and its Inbox row): on when the pack names its hour and does not turn it off."""
+    return not standup_off(pack)
 
 
 def _register_crons(pack=None) -> None:

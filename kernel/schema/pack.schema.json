@@ -1615,7 +1615,7 @@
       }
     },
     "standup_enabled": {
-      "description": "The daily standup note, its cron and its Inbox row: on unless the pack says false.",
+      "description": "The daily standup note, its cron and its Inbox row: on when the pack names hours.standup, unless this says false.",
       "type": "boolean"
     },
     "stores": {

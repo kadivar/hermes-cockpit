@@ -74,9 +74,9 @@ many are unread; an area carries its features' numbers. It reads `platform/map.y
 ## Standup
 
 The standup draft lists, per ticket: testings, developments (opened PRs, merged), PR reviews, dependency bumps, tickets
-created, closed, and what waits on colleagues; the channel gets its own format. The note is on by default;
-`standup_enabled: false` in the pack turns it off: setup removes its cron job, the draft command refuses, and the Inbox
-shows no standup row.
+created, closed, and what waits on colleagues; the channel gets its own format. The note is on
+when the pack names its time (`hours.standup`), and `standup_enabled: false` turns it off. Without it setup removes its
+cron job, the draft command refuses, and the Inbox shows no standup row.
 
 ## Usage and pace
 

@@ -1265,6 +1265,31 @@ def test_the_daily_standup_note_is_on_by_default_and_the_pack_can_turn_it_off(en
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_pack_that_names_no_standup_hour_has_no_standup_job_and_no_red_row(env, pack_file, tmp_path):
+    """The job used to be made for midnight, and failed every night with "pack has no standup hour"."""
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.health import save, watcher_rows
+    from cockpitlib.ops import standup_draft
+    from cockpitlib.setup import cron_plan, standup_enabled
+
+    pack = load(pack_file)
+    hours = {key: value for key, value in pack["hours"].items() if key not in ("standup", "standup_window")}
+    timeless = {**pack, "hours": hours}
+    assert standup_enabled(pack) and not standup_enabled(timeless)
+    assert "standup" not in [row["name"] for row in cron_plan(None, timeless)], "no job at a time nobody chose"
+    made = [{"name": "standup", "id": "id-standup", "schedule": {"kind": "cron", "expr": "0 0 * * *"}}]
+    assert {"op": "remove", "name": "standup", "schedule": "", "script": "standup.sh", "id": "id-standup"} in cron_plan(
+        made, timeless
+    ), "one an older setup made goes"
+    assert standup_draft(timeless, after_send="skip") == "the standup note is off (the pack names no hours.standup)"
+    with pytest.raises(CockpitError, match=r"names no hours\.standup"):
+        standup_draft(timeless)
+    save(str(tmp_path), "standup", {"name": "standup", "ok": False, "summary": "the watcher crashed"})
+    assert "standup" in [row["name"] for row in watcher_rows(pack, str(tmp_path))]
+    assert "standup" not in [row["name"] for row in watcher_rows(timeless, str(tmp_path))], "it will not run again"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_dependency(
     env, pack_file, monkeypatch, tmp_path
 ):

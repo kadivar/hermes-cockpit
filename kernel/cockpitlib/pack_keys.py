@@ -637,7 +637,7 @@ _TOP = (
     _k(
         "standup_enabled",
         "bool",
-        "The daily standup note, its cron and its Inbox row: on unless the pack says false.",
+        "The daily standup note, its cron and its Inbox row: on when the pack names hours.standup, unless this says false.",
         False,
         default=True,
         when=ABSENT,
