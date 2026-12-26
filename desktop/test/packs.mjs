@@ -290,6 +290,12 @@ await test('all packs: a default pack that cannot be read leaves a page of one p
   assert.match(view('vault'), /project acme cannot be read: line 3 is no mapping/)
 })
 
+await test('QA evidence has the pack as its second column, and none with one pack', () => {
+  const head = () => view('qa').match(/cockpit-head grid.*?last run/)[0].replace(/<[^>]*>/g, '|').replace(/\|+/g, '|')
+  twoPacks(); assert.match(head(), /\|ticket\|pack\|runs\|/)
+  onePack(); assert.match(head(), /\|ticket\|runs\|/)
+})
+
 await test('Tickets has the pack as its second column, and none with one pack', () => {
   const head = () => view('worktrees').match(/cockpit-head grid.*?worktrees/)[0].replace(/<[^>]*>/g, '|').replace(/\|+/g, '|')
   twoPacks(); assert.match(head(), /\|ticket\|pack\|flow\|/)

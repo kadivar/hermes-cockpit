@@ -25,7 +25,7 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 - With several packs, every command takes `--pack NAME` after its words and every dashboard request names its pack. The
   web and Desktop pages label each row with its pack and ask which pack on forms. One selector in the Desktop's toolbar
   names the pack every page shows, or all of them; Platform and Vault show one pack at a time, the default one when all
-  are selected. The Tickets page has the pack in a column of its own. A request
+  are selected. Tickets and QA evidence have the pack in a column of its own. A request
   that needs a pack and names none is refused.
 - With several packs, Settings saves the installation's part apart from each pack's own, every message starts with its
   pack, and `cockpit setup`, `cockpit doctor` and the check before an update cover each pack when none is named.

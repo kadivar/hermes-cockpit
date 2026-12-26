@@ -1029,7 +1029,7 @@ function Evidence({ ticket }) {
     d.review.length ? h("div", { className: "text-xs flex flex-wrap gap-1 items-center" }, h("span", { style: sub }, "review files:"), ...d.review.map((f) => h("button", { key: f.rel, type: "button", onClick: () => setFile(f), className: "rounded border px-1 text-[0.6875rem]", style: { borderColor: stroke } }, f.rel))) : null
   );
 }
-var QA_COLS = "6rem 3.5rem 4.5rem 6.5rem 1fr 4rem";
+var qaCols = (packs) => `minmax(9rem,1.3fr) ${packs ? "6.5rem " : ""}3.5rem 4.5rem 6.5rem minmax(15rem,1fr) 4rem`;
 function Counts({ c, total }) {
   const cell = (n, glyph, color) => h("div", { className: "text-right whitespace-nowrap", style: { color: n ? color : "var(--ui-text-quaternary)", fontVariantNumeric: "tabular-nums" } }, n ? `${n} ${glyph}` : "\u2013");
   return h(
@@ -1047,10 +1047,12 @@ function QaIndex() {
   const filter = useSelected();
   if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
   if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
+  const cols = qaCols(several());
   return h(UnderPacks, { errors: q2.data.pack_errors }, h(SplitList, {
-    cols: QA_COLS,
+    cols,
     labels: [
       "ticket",
+      ...several() ? ["pack"] : [],
       ">runs",
       "last run",
       "date",
@@ -1071,9 +1073,9 @@ function QaIndex() {
     renderRow: (t) => {
       const id = scopeOf(t.pack).id(t.ticket);
       const on = Boolean(selected) && selected.id === id;
-      const chip = packChip(t.pack);
-      return trow(QA_COLS, { key: id, onClick: () => setSelected(on ? null : { id, ticket: t.ticket, pack: t.pack }), selected: on, children: [
-        h("div", { key: "t", className: "font-medium truncate" }, ...chip ? [chip, " "] : [], (t.ticket || "").toUpperCase()),
+      return trow(cols, { key: id, onClick: () => setSelected(on ? null : { id, ticket: t.ticket, pack: t.pack }), selected: on, children: [
+        h("div", { key: "t", className: "font-medium truncate" }, (t.ticket || "").toUpperCase()),
+        ...several() ? [h("div", { key: "pk", className: "truncate" }, packChip(t.pack))] : [],
         h("div", { key: "r", className: "text-right", style: mono }, t.runs || 0),
         h("div", { key: "l", style: mono }, (t.last_run || "").replace("test_run_", "#")),
         h("div", { key: "d", className: "truncate", style: sub, title: t.date_detail || t.date }, t.date || "\u2013"),
