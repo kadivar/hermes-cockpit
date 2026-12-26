@@ -543,10 +543,12 @@ CHECKS = {
     "packs.identity": _c(W, "name agent_credentials.forge_command and git_config in that pack", born=True),
     "packs.clash": _c(E, "change that in one of the packs or in the binding: cockpit pack check names both", born=True),
     "packs.soul": _c(E, SETUP, born=True),
-    "seat.env-pack": _c(E, RERENDER, security=True, born=True),
+    "seat.env-pack": _c(E, RERENDER, born=True),
     "seat.of-removed-pack": _c(W, "once nothing is needed from it: hermes profile delete {subject}", born=True),
     "packs.barrier": _c(
-        E, "install bubblewrap and run hermes update; until then no lane of either pack starts", born=True
+        E,
+        "install bubblewrap and run hermes update; until then no lane of a pack with the barrier on starts",
+        born=True,
     ),
     "seat.memory-full": _c(
         W,
@@ -1127,14 +1129,14 @@ def _several_pack_problems() -> list:
     """[(check, message, subject)] about an installation of several packs: records, seats and logins that name none, what
     two packs may not share, and what was left of a removed pack."""
     from .pack_stamp import missing
-    from .paths import several
+    from .paths import default_pack, several
     from .seat_names import suffixed
     from .vault import vault_dir
 
     found = missing()
     lines = [f"{len(found)} records name no pack, the first {found[0]}"] if found else []
     if several() and not suffixed():
-        lines.append("several packs share the seats: cockpit migrate seats --write")
+        lines.append(f"several packs share the seats: cockpit migrate seats --pack {default_pack()} --write")
     if suffixed() and os.path.isdir(os.path.join(vault_dir(), "scopes")):
         lines.append("vault items that name no pack are in the vault's own folder: move them to one pack's")
     return (
@@ -1215,11 +1217,11 @@ def _settings_problems() -> list:
 
 
 def _barrier_problems() -> list:
-    """With several packs: why a lane could not be held inside its pack here."""
+    """With a barrier on: why a lane could not be held inside its pack here."""
     from .barrier_seat import blockers
-    from .paths import several
+    from .paths import any_barred
 
-    if os.environ.get("COCKPIT_LANE") or not several():
+    if os.environ.get("COCKPIT_LANE") or not any_barred():
         return []
     return blockers()
 

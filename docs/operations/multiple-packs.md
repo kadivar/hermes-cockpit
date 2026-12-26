@@ -4,15 +4,19 @@ One installation may bind several independent projects and work on them side by 
 board, records, seats, logins and accounts. Bind a second pack when the projects are yours to run from one machine and you
 want one set of pages, one budget and one gateway for them. Two machines, or two Hermes homes, need none of this.
 
-With one pack bound nothing described here applies: no seat changes its name, no command needs `--pack` and no barrier is
-set up.
+**The packs are kept from mixing, not walled off from each other.** Each pack's lanes work from its own files, skills,
+instructions, histories and logins. Every lane still runs as your user, so one that goes looking, or is steered by text it
+reads, can reach another pack. For a pack that must not be read by another, use a separate operating-system user or a
+virtual machine.
+
+With one pack bound nothing described here applies: no seat changes its name and no command needs `--pack`.
 
 ## What it needs
 
-- Linux, with [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) working and a Hermes that offers plugins
-  host sandboxes. Without them a second pack is refused; macOS is refused.
 - Two packs that do not clash: distinct workspaces, `wt` and `volumes` folders, board names, local clones, and slot ports
   and folders. `cockpit pack check` reads every bound pack and names each clash.
+- Containers named after the pack: cockpit checks ports and folders, and a slot script's Compose project names are the
+  pack's to keep apart.
 - On a forge host both packs use, a sign-in of each pack's own (`agent_credentials.forge_command` and `git_config`).
   `cockpit doctor` warns while one of them signs in as whoever the machine is.
 
@@ -67,13 +71,32 @@ A card running or a slot held in one pack counts against the totals of all: one 
 
 ## What keeps them apart
 
-Every lane runs inside a barrier that hides the other packs' folders, sign-ins and containers. Read
-[what it does not cover](../security.md#several-packs-the-barrier-between-them) before you rely on it: the machine's
-network is shared.
+- Each pack has its own seats, so sessions, memory, skills and rules are not shared.
+- A card goes only to a seat of its own pack, and a lane works its own pack's board.
+- A lane that names a file, a folder to work in, a place to search or a session of another pack is refused. This reads
+  what a call says: a path built at run time, or one inside a script, is not seen.
+- Records say which pack they are of, and each pack has its own jobs, vault and accounts.
 
-The containers a pack's lanes may reach are named by their Docker labels (`barrier.containers` in `pack.yaml`; by default
-`cockpit.pack=<name>`). Lanes may list, read, start, stop and exec in them; `docker run`, `build` and `compose up` belong
-in a slot command.
+## The barrier (experimental, off by default)
+
+A pack's lanes can also be run inside an operating-system sandbox that hides the other packs from them:
+
+```sh
+cockpit pack add shop --workspace ~/work/shop --barrier --write   # when binding it
+cockpit pack barrier shop on --write                              # or later
+cockpit pack barrier shop off --write
+```
+
+It needs Linux, a working [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) and a Hermes that offers plugins
+host sandboxes; without them it cannot be turned on. It limits what **that pack's** lanes reach. It does not hide that
+pack from the lanes of a pack without one. It is not finished: read
+[what it does not cover](../security.md#the-barrier) before you rely on it.
+
+Its lanes also give up some things. They run no background command (keep what must run, a development server for one, in
+a slot command), a card sends no files, and only listed tools answer. They reach Docker containers by their labels
+(`barrier.containers` in `pack.yaml`; by default `cockpit.pack=<name>`) to list, read, start, stop and exec in them;
+`docker run`, `build` and `compose up` belong in a slot command. The Hermes home and the other packs' folders are empty to
+them; name a folder of their own outside their checkouts in `barrier.reach` and run `cockpit setup`.
 
 ## Going back to one pack
 

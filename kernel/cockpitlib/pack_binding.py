@@ -24,7 +24,8 @@ def table() -> dict:
     names = paths.packs()
     found = paths.configured()
     if found:
-        return {name: found[name] for name in names}
+        asked = paths._table()  # a second pack being proposed is not in the file yet
+        return {name: found.get(name) or asked[name] for name in names}
     if not names:
         return {}
     data = paths.load_binding()
@@ -103,8 +104,8 @@ def _ports(pack: dict) -> dict:
     return found
 
 
-def _slot_folders(pack: dict) -> dict:
-    """{real path: what names it} of every slot's state and data folder."""
+def slot_paths(pack: dict) -> dict:
+    """{path as it is named, links not followed: what names it} of every slot's state and data folder."""
     config = pack.get("slots") or {}
     found: dict = {}
     if not config:
@@ -116,8 +117,13 @@ def _slot_folders(pack: dict) -> dict:
                 path = template.format(slot=slot, root=paths.root(), workspace=paths.workspace())
             else:
                 path = os.path.join(paths.volumes(), f"slot-{slot}")
-            found[os.path.realpath(path)] = f"slots.{field} (slot {slot})"
+            found[os.path.abspath(path)] = f"slots.{field} (slot {slot})"
     return found
+
+
+def _slot_folders(pack: dict) -> dict:
+    """{real path: what names it} of every slot's state and data folder."""
+    return {os.path.realpath(path): told for path, told in slot_paths(pack).items()}
 
 
 def _tree_digest(folder: str) -> str:

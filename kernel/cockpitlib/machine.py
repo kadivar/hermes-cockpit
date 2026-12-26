@@ -90,6 +90,20 @@ def _holds(slot: int, count: int) -> int:
     return int(slot <= count and (read_owner(slot) != "free" or claimed_recently(slot)))
 
 
+def within_caps(free: list, pack) -> list:
+    """Of these free slots, those `reserve` would give this pack: its own cap (seats.max) and the machine's total."""
+    if not paths.several():
+        return free
+    from .settings import load as saved
+    from .settings import seat_caps
+
+    total = int(saved(pack)["seats"]["slots"])
+    here = _held(total)
+    room = total - here - sum(_of(name, lambda: _held(total)) or 0 for name in _others())
+    most = seat_caps(pack).get("slots")
+    return free[: max(0, room if most is None else min(room, most - here))]
+
+
 def slots_left(free: list, count: int) -> list:
     """Of this pack's free slots, those the machine has room for: its total counts the slots the other packs hold."""
     if not paths.several():

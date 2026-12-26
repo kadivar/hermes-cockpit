@@ -15,6 +15,7 @@ is reset; no push is filed, the commit is the human's to push.
 import os
 import subprocess
 
+from . import host_git
 from .agent_credentials import git_env
 from .errors import CockpitError
 from .intents import OPEN_STATUSES, advance, load, save
@@ -23,7 +24,7 @@ from .time_util import iso
 
 
 def _git(folder: str, *args, env=None) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, check=False, env=env)
+    return subprocess.run(host_git.argv(folder, *args), capture_output=True, text=True, check=False, env=env)
 
 
 def _said(done) -> str:

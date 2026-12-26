@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 
+from . import host_git
 from .errors import CockpitError
 
 MAX_DIFF = 600_000
@@ -18,7 +19,7 @@ REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 def git(repo_dir: str, *args, timeout: int = 30) -> str:
     try:
         done = subprocess.run(
-            ["git", "-C", repo_dir, *args],
+            host_git.argv(repo_dir, *args),
             capture_output=True,
             text=True,
             timeout=timeout,
@@ -35,7 +36,7 @@ def git(repo_dir: str, *args, timeout: int = 30) -> str:
 
 
 def _ok(repo_dir: str, *args) -> bool:
-    return subprocess.run(["git", "-C", repo_dir, *args], capture_output=True, check=False).returncode == 0
+    return subprocess.run(host_git.argv(repo_dir, *args), capture_output=True, check=False).returncode == 0
 
 
 def ref_ok(value: str) -> bool:
@@ -143,11 +144,11 @@ def _patch_ids(repo_dir: str, rng: str) -> list:
     """(patch-id, commit) for every commit in the range, oldest first."""
     out = []
     revs = subprocess.run(
-        ["git", "-C", repo_dir, "rev-list", "--reverse", rng, "--"], capture_output=True, text=True, check=False
+        host_git.argv(repo_dir, "rev-list", "--reverse", rng, "--"), capture_output=True, text=True, check=False
     ).stdout.split()
     for commit in revs:
         shown = subprocess.run(
-            ["git", "-C", repo_dir, "show", "--no-color", "--format=", commit],
+            host_git.argv(repo_dir, "show", "--no-color", "--format=", commit),
             capture_output=True,
             text=True,
             check=False,

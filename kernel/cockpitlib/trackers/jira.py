@@ -18,6 +18,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from .. import links
 from ..errors import CockpitError
 from . import base
 from .base import Tracker
@@ -150,7 +151,7 @@ class JiraTracker(Tracker):
 
         if payload.get("body_file"):
             path = os.path.join(workspace(), payload["body_file"])
-            text = open(path, encoding="utf-8").read()
+            text = links.read_text(path)
             if path.endswith(".json"):
                 return "3", json.loads(text)
             return "2", text
@@ -177,7 +178,7 @@ class JiraTracker(Tracker):
                 f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
                 "Content-Type: application/octet-stream\r\n\r\n"
             ).encode()
-            + open(full, "rb").read()
+            + links.read_bytes(full)
             + f"\r\n--{boundary}--\r\n".encode()
         )
         found = self._request(

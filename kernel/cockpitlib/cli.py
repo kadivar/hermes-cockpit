@@ -19,7 +19,8 @@ EXAMPLES = {
     "pack": (
         "cockpit pack check [--all] | cockpit pack effective [--json] [--sources] | cockpit pack explain forge.bump_batch [--json] | "
         "cockpit pack pin [--all] [--json] | cockpit pack list [--json] | "
-        "cockpit pack add beta --workspace . [--pack pack.yaml] [--root .] [--write] | "
+        "cockpit pack add beta --workspace . [--pack pack.yaml] [--root .] [--barrier] [--write] | "
+        "cockpit pack barrier beta on [--write] | "
         "cockpit pack default beta [--write] | cockpit pack remove beta [--write] | cockpit pack rename alpha beta"
     ),
     "describe": "cockpit describe --json",
@@ -75,14 +76,14 @@ EXAMPLES = {
     ),
 }
 FLAGS = {
-    "pack": {"--json", "--sources", "--all", "--workspace", "--pack", "--root", "--write"},
+    "pack": {"--json", "--sources", "--all", "--workspace", "--pack", "--root", "--barrier", "--write"},
     "migrate": {"--write", "--back"},
     "publish": {"--dry-run", "--approve", "--id", "--all"},
     "advisories": {"--note"},
     "export": {"--keep"},
     "vault": {"--key", "--fix", "--lane", "--force", "--to-keyring-key", "--title", "--to"},
     "ticket": {"--force"},
-    "setup": {"--rerender", "--seat"},
+    "setup": {"--rerender", "--seat", "--repin"},
     "update": {"--no-restart", "--to", "--branch", "--dry-run", "--undo"},
     "describe": {"--json"},
     "demo": {"--yes", "--keep"},
@@ -154,7 +155,7 @@ CREATES = {
 
 def _handled(handler, argv: list) -> int:
     code = handler(argv[1:])
-    if code == 0 and tuple(argv[:2]) in CREATES:  # a person with several projects sees where it landed
+    if code == 0 and tuple(argv[:2]) in CREATES and several():  # a person with several projects sees where it landed
         with contextlib.suppress(NeedMigrate):
             print(f"pack: {current_pack()}", file=sys.stderr)
     return code
@@ -222,6 +223,9 @@ def main(argv=None) -> int:
         return exc.exit_code
 
 
+TWO_WORDS = ("outbox", "update", "vault")  # their second word says what is done
+
+
 def _named_pack(argv: list) -> tuple:
     """(the pack `--pack NAME` names, the line without it). `init` and `pack add` keep a `--pack` of their own, a file."""
     if argv[0] == "init" or argv[:2] == ["pack", "add"]:
@@ -230,6 +234,8 @@ def _named_pack(argv: list) -> tuple:
     if "--pack" not in head:
         return "", argv
     at = head.index("--pack")
+    if at < (2 if argv[0] in TWO_WORDS else 1):  # what the fence denies is read from those words, side by side
+        raise CockpitError("--pack goes after the command: cockpit outbox list --pack NAME")
     if at + 1 >= len(head) or head[at + 1].startswith("--"):
         raise CockpitError("--pack needs the name of a bound pack")
     return head[at + 1], argv[:at] + argv[at + 2 :]
@@ -241,8 +247,8 @@ def _pack():
 
 def cmd_pack(argv) -> int:
     """cockpit pack check [--all] | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json] |
-    list [--json] | add NAME --workspace DIR [--pack FILE] [--root DIR] [--write] | default NAME [--write] |
-    remove NAME [--write] | rename OLD NEW. list to rename manage the packs the installation binds (pack_cli;
+    list [--json] | add NAME --workspace DIR [--pack FILE] [--root DIR] [--barrier] [--write] |
+    barrier NAME on|off [--write] | default NAME [--write] | remove NAME [--write] | rename OLD NEW. list to rename manage the packs the installation binds (pack_cli;
     operations/multiple-packs.md). The rest read the bound pack, checked (with --all: every problem it has, not only the first); every setting with the value in force (and where it came from); one key with its meaning; the lines
     that write out each value the pack takes from a default that will change (with --all, from any default)."""
     if not argv:
@@ -602,11 +608,15 @@ def cmd_update(argv) -> int:
 
 
 def cmd_setup(argv) -> int:
-    rerender = False
+    rerender = repin = False
     seat = ""
     index = 0
     while index < len(argv):
         token = argv[index]
+        if token == "--repin" and not repin:
+            repin = True
+            index += 1
+            continue
         if token == "--rerender" and not rerender:
             rerender = True
             index += 1
@@ -623,6 +633,8 @@ def cmd_setup(argv) -> int:
     if seat and not rerender:
         _header("--seat needs --rerender", "cockpit setup --rerender --seat worker-1")
         return 2
+    if repin:
+        _take_over_what_repositories_say()
     if not _every_pack_meant():
         return _set_up(_pack(), rerender, seat)
     if seat:
@@ -631,6 +643,15 @@ def cmd_setup(argv) -> int:
         )
         return 2
     return _set_up_every_pack(rerender)
+
+
+def _take_over_what_repositories_say() -> None:
+    """The person saw that a repository's address or git folder changed and says it was them."""
+    from .barrier import pin_all
+    from .outbox import human_gate
+
+    human_gate("what a repository says of itself")  # a lane writes those files: it never takes its own word
+    pin_all(repin=True)
 
 
 def _every_pack_meant() -> bool:

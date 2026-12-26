@@ -195,36 +195,6 @@ def test_one_scratch_folder_becomes_a_folder_of_each_packs_own(two_packs, tmp_pa
     assert paths.scratch_of({"name": "bravo", "scratch": "/s"}, many=False) == "/s"
 
 
-def test_a_second_pack_cannot_be_written_while_the_lock_is_closed(env, two_packs, monkeypatch, capsys):
-    monkeypatch.undo()
-    monkeypatch.setenv("COCKPIT_HERMES_HOME", str(env["home"]))
-    monkeypatch.setenv("COCKPIT_HUMAN", "1")
-    _flat(env, two_packs)
-    before = open(paths.binding_file(), encoding="utf-8").read()
-    write_json(record_table.marker(), {})  # the records name their packs
-    bravo = two_packs["bravo"]
-    line = ["pack", "add", "bravo", "--workspace", bravo["workspace"], "--pack", bravo["pack"], "--root", bravo["root"]]
-    assert main(line) == 0
-    assert "plan: bind the pack bravo" in capsys.readouterr().out
-    assert main([*line, "--write"]) != 0
-    assert "cannot be bound yet" in capsys.readouterr().err
-    assert open(paths.binding_file(), encoding="utf-8").read() == before
-
-
-def test_a_hand_edited_second_pack_is_refused_and_the_one_that_runs_goes_on(env, two_packs, monkeypatch):
-    monkeypatch.undo()
-    monkeypatch.setenv("COCKPIT_HERMES_HOME", str(env["home"]))
-    assert paths.packs() == ["acme"] and paths.workspace() == two_packs["acme"]["workspace"]
-    with pytest.raises(CockpitError, match="cannot be bound yet"):
-        paths.workspace("bravo")
-
-
-@pytest.mark.parametrize("variable", ["COCKPIT_UNLOCK", "COCKPIT_SECOND_PACK", "COCKPIT_HUMAN"])
-def test_no_variable_of_an_installation_opens_the_lock(variable, monkeypatch):
-    monkeypatch.setenv(variable, "1")
-    assert paths.second_pack_refusal()
-
-
 def test_adding_a_pack_writes_the_map_form_and_keeps_the_file_it_replaced(env, two_packs, capsys):
     _flat(env, two_packs)
     before = open(paths.binding_file(), encoding="utf-8").read()

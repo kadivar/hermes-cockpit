@@ -235,6 +235,21 @@ def _running_agent_homes(base: str):
     return homes
 
 
+def _stop_docker_gates(base: str) -> None:
+    """A test whose housekeeping starts a pack's Docker gate leaves it running: end those of this run's homes."""
+    mine = f"COCKPIT_HERMES_HOME={base}".encode()
+    for pid in [name for name in os.listdir("/proc") if name.isdigit()] if os.path.isdir("/proc") else []:
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as handle:
+                if b"_gate.py" not in handle.read():
+                    continue
+            with open(f"/proc/{pid}/environ", "rb") as handle:
+                if any(word.startswith(mine) for word in handle.read().split(b"\0")):
+                    os.kill(int(pid), 9)
+        except OSError:
+            continue
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _stop_test_gpg_agents(tmp_path_factory):
     """Tests that switch GNUPGHOME between several homes start an agent in each: stop every one still running under
@@ -242,6 +257,7 @@ def _stop_test_gpg_agents(tmp_path_factory):
     ever held a key cost a third of a second each, an agent or not, after a walk of every test's folders."""
     yield
     base = str(tmp_path_factory.getbasetemp())
+    _stop_docker_gates(base)
     homes = _running_agent_homes(base)
     for home in _homes_with_keys(base) if homes is None else homes:
         _stop_agent(home)

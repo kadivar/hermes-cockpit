@@ -109,7 +109,7 @@ def test_the_installations_budget_wins_and_doctor_says_so(two_packs):
     for name in NAMES:
         with paths.use_pack(name):
             assert settings.load(_pack(name))["budget"]["monthly_usd"] == 10
-    said = [line for check, line in doctor._several_pack_problems() if check == "packs.settings"]
+    said = [line for check, line, _seat in doctor._several_pack_problems() if check == "packs.settings"]
     assert any(line.startswith("bravo: budget is set in installation settings") for line in said)
 
 
@@ -182,10 +182,18 @@ def test_usage_splits_by_pack_and_shows_one_packs_consumption(two_packs, monkeyp
     assert one["of"] == "bravo" and one["providers"] == everything["providers"]
 
 
-def test_a_verb_that_creates_something_says_which_pack_took_it(env, capsys):
+def test_a_verb_that_creates_something_says_which_pack_took_it(two_packs, capsys):
+    from cockpitlib.cli import _handled
+
+    with paths.use_pack("acme"):
+        assert _handled(lambda words: 0, ["outbox", "new"]) == 0
+    assert capsys.readouterr().err == "pack: acme\n"
+    assert _handled(lambda words: 2, ["outbox", "new"]) == 2 and _handled(lambda words: 0, ["outbox", "list"]) == 0
+    assert capsys.readouterr().err == ""
+
+
+def test_with_one_pack_a_verb_says_nothing_of_packs(env, capsys):
     from cockpitlib.cli import _handled
 
     assert _handled(lambda words: 0, ["outbox", "new"]) == 0
-    assert capsys.readouterr().err == f"pack: {paths.current_pack()}\n"
-    assert _handled(lambda words: 2, ["outbox", "new"]) == 2 and _handled(lambda words: 0, ["outbox", "list"]) == 0
     assert capsys.readouterr().err == ""

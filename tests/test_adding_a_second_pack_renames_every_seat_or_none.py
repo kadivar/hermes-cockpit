@@ -216,6 +216,16 @@ def test_adding_a_second_pack_renames_the_seats_first(seats, env, monkeypatch, t
     assert paths.packs() == ["acme", "bravo"] and _names() == AFTER
 
 
+def _backends(pack: str) -> list:
+    """The terminal backend of two seats of this pack; a leftover seat stays refused until it is set up."""
+    found = []
+    with paths.use_pack(pack):
+        for lane in ("intake", "worker-1"):
+            with open(os.path.join(profile_dir(lane), "config.yaml"), encoding="utf-8") as handle:
+                found.append((yaml.safe_load(handle).get("terminal") or {}).get("backend"))
+    return found
+
+
 def test_the_seats_that_were_there_are_written_again_beside_a_second_pack(
     seats, env, monkeypatch, tmp_path, capsys, repos_template
 ):
@@ -227,10 +237,7 @@ def test_the_seats_that_were_there_are_written_again_beside_a_second_pack(
     bravo = two["bravo"]
     line = ["pack", "add", "bravo", "--workspace", bravo["workspace"], "--pack", bravo["pack"], "--root", bravo["root"]]
     assert main([*line, "--write"]) == 0
-    with paths.use_pack("acme"):
-        for lane in ("intake", "worker-1"):  # the seats in force; a leftover one stays refused until it is set up
-            with open(os.path.join(profile_dir(lane), "config.yaml"), encoding="utf-8") as handle:
-                assert yaml.safe_load(handle)["terminal"]["backend"] == "cockpit_barrier", lane
+    assert _backends("acme") == [None, None]  # written again, and no barrier unless one is asked for
 
 
 def test_adding_a_pack_and_removing_it_again_leaves_the_seats_as_they_were(

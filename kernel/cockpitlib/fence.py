@@ -64,9 +64,9 @@ def _lane_accounts(pack) -> list:
 
 
 def _refused_outside(text: str, patterns) -> str:
-    import re
+    from .egress import denied_by
 
-    if any(re.search(pattern, text) for pattern in patterns):
+    if denied_by(patterns, text):
         return "outside the lanes: slots, vaults, and publishing belong to the lanes and the human"
     return ""
 

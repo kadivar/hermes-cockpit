@@ -26,6 +26,7 @@ import sys
 import time
 import urllib.request
 
+from . import links
 from .errors import CockpitError
 from .seat_names import bare
 from .store import append_line, dump_json
@@ -371,7 +372,7 @@ def start(
         "board": who["board"],
     }
     _write_json(state_path, state)
-    log = open(os.path.join(_state_dir(), f"{session}.log"), "w", encoding="utf-8")
+    log = links.opened(os.path.join(_state_dir(), f"{session}.log"), "w")
     code = f"import sys; sys.path.insert(0, {KERNEL!r}); from cockpitlib.record import run_recorder; run_recorder({state_path!r})"
     child = subprocess.Popen(
         [sys.executable, "-c", code],

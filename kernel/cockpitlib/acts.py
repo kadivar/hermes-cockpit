@@ -14,6 +14,7 @@ import sqlite3
 import subprocess
 import time
 
+from . import host_git, links
 from .chat import end_chat
 from .environments import named_in
 from .errors import CockpitError, Conflict
@@ -66,7 +67,7 @@ def watchers() -> dict:
 
 
 def _git(folder, args):
-    return subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, check=False)
+    return subprocess.run(host_git.argv(folder, *args), capture_output=True, text=True, check=False)
 
 
 def _columns(connection, table):
@@ -1633,7 +1634,7 @@ def fetch_ref(pack, repo_name, branch, ticket="") -> dict:
         return {"ok": False, "fetched": False, "out": f"no origin in {folder}", "repo": repo_name}
     from .agent_credentials import git_env
 
-    fetch = ["git", "-C", folder, "fetch", "origin", ref]
+    fetch = host_git.argv(folder, "fetch", "origin", ref)
     result = subprocess.run(fetch, capture_output=True, text=True, check=False, env=git_env(pack))
     out = (result.stderr or result.stdout or "").strip()
     return {
@@ -2416,10 +2417,10 @@ def checkout_diff(pack, ticket: str, repo: str) -> str:
 
     base = repo_branch(pack, repo)
     probe = subprocess.run(
-        ["git", "-C", folder, "rev-parse", "--verify", "--quiet", base], check=False, capture_output=True, text=True
+        host_git.argv(folder, "rev-parse", "--verify", "--quiet", base), check=False, capture_output=True, text=True
     )
     spec = [f"{base}...HEAD"] if probe.returncode == 0 else ["HEAD~1", "HEAD"]
-    done = subprocess.run(["git", "-C", folder, "diff", *spec], check=False, capture_output=True, text=True)
+    done = subprocess.run(host_git.argv(folder, "diff", *spec), check=False, capture_output=True, text=True)
     if done.returncode != 0:
         return ""
     return done.stdout or ""
@@ -2888,7 +2889,7 @@ def run_watcher(name) -> dict:
     # One run of a script at a time from here: a second Run now while the first is going would run it twice. The script
     # inherits the lock's descriptor, so the lock is held until the script ends, also when the answer went before.
     with (
-        open(os.path.join(watch_dir(), f".run-{script}.lock"), "w", encoding="utf-8") as lock,
+        links.opened(os.path.join(watch_dir(), f".run-{script}.lock"), "w") as lock,
         tempfile.TemporaryFile() as out,
         tempfile.TemporaryFile() as err,
     ):

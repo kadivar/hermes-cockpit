@@ -11,8 +11,6 @@ import yaml
 from cockpitlib import barrier_seat, paths, sandbox
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-# A child process opens the second-pack lock the same way the test does: by this folder on its PYTHONPATH.
-UNLOCKED = os.path.join(ROOT, "tests", "support", "unlocked")
 NAMES = ("acme", "bravo")
 TICKET = "ABC-1"
 
@@ -32,7 +30,7 @@ def pack_copy(name: str, workspace: str) -> str:
 
 
 def build(made: dict, monkeypatch, template: str, tmp_path) -> dict:
-    """From the `env` fixture's workspace: {name: {workspace, root, pack}} of the two packs, bound and unlocked."""
+    """From the `env` fixture's workspace: {name: {workspace, root, pack}} of the two packs, bound."""
     side = tmp_path / "side"
     (side / "ws" / "homes" / "bravo").mkdir(parents=True)
     sandbox.copy_repos(template, str(side / "root"), ("ledger", "site"))
@@ -44,12 +42,19 @@ def build(made: dict, monkeypatch, template: str, tmp_path) -> dict:
     for variable in (*paths.OVERRIDES, paths.PACK_ENV):
         monkeypatch.delenv(variable, raising=False)
     bind(entries)
-    unlock(monkeypatch)
+    no_hermes(monkeypatch)
     return entries
 
 
-def unlock(monkeypatch) -> None:
-    """Let a second pack be bound, here and in the processes this test starts."""
-    monkeypatch.setattr(paths, "second_pack_refusal", lambda: "")
-    monkeypatch.setattr(barrier_seat, "hermes_unable", lambda: "")  # a test machine has no Hermes to ask
-    monkeypatch.setenv("PYTHONPATH", UNLOCKED + os.pathsep + os.environ.get("PYTHONPATH", ""))
+def no_hermes(monkeypatch) -> None:
+    """A test machine has no Hermes to ask whether it can hold a seat in a barrier."""
+    monkeypatch.setattr(barrier_seat, "hermes_unable", lambda: "")
+
+
+def bar(*names: str) -> None:
+    """Turn the barrier on for these packs (all of them when none is named), in the binding file."""
+    data = paths.load_binding()
+    for name, entry in data["packs"].items():
+        if not names or name in names:
+            entry["barrier"] = True
+    bind(data["packs"], data["default"])

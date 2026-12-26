@@ -35,8 +35,8 @@ An error fails doctor and `cockpit setup`.
 | `seat.env-browser-home` | **security** | `<lane> env lacks BH_HOME (lanes.browser_session): cockpit setup --rerender --seat <lane>` | `cockpit setup --rerender --seat <subject>` |
 | `packs.clash` |  | `<line>` | `change that in one of the packs or in the binding: cockpit pack check names both` |
 | `packs.soul` |  | `SOUL.md of the main profile lacks the block of the pack <name>` | `cockpit setup` |
-| `seat.env-pack` | **security** | `<seat> env lacks COCKPIT_PACK_NAME` | `cockpit setup --rerender --seat <subject>` |
-| `packs.barrier` |  | `<line>` | `install bubblewrap and run hermes update; until then no lane of either pack starts` |
+| `seat.env-pack` |  | `<seat> env lacks COCKPIT_PACK_NAME` | `cockpit setup --rerender --seat <subject>` |
+| `packs.barrier` |  | `<line>` | `install bubblewrap and run hermes update; until then no lane of a pack with the barrier on starts` |
 | `egress.production-hosts-empty` | **security** | `egress production_hosts is empty` | `list one pattern per production hostname under production_hosts in <pack>/egress.yaml, or declare no_production_hosts: true when the project has no production` |
 | `egress.production-host-blocked` | **security** | `production host NOT blocked: <command>`<br>`production host NOT blocked` | `correct the pattern under production_hosts in <pack>/egress.yaml until it refuses that host` |
 | `egress.host-probe-allowed` | **security** | `production_hosts refuses a command it must allow: <command>` | `narrow the pattern under production_hosts in <pack>/egress.yaml, or correct host_probes.allowed` |

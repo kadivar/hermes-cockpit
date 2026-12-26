@@ -214,6 +214,10 @@
         "containers": {
           "description": "The Docker labels, as key=value with wildcards in the value, of the containers this pack's lanes may list, read, start, stop and exec in. None: cockpit.pack=<name>.",
           "type": "array"
+        },
+        "reach": {
+          "description": "Folders of this pack's own, under your home folder, that its lanes reach and no other pack's lanes see: a credential holder's socket folder. In the Hermes home only a folder under run/.",
+          "type": "array"
         }
       }
     },

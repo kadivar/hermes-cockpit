@@ -48,7 +48,17 @@ def runtime_argv(script: str) -> list:
 
 
 def run_helper(name: str, request: dict) -> dict:
-    """One helper process for a batch of requests. A failed helper raises with its last words."""
+    """One helper process for a batch of requests. A failed helper raises with its last words. Behind a pack's barrier
+    the board is read-only, and its writes go to the pack's board gate."""
+    from . import board_gate
+
+    if name == "board" and os.environ.get(board_gate.ENV):
+        return board_gate.ask(request)
+    return run_here(name, request)
+
+
+def run_here(name: str, request: dict) -> dict:
+    """`run_helper`, run by this process whatever it was told: what the board gate does for a lane."""
     script = os.path.join(HELPERS, f"{name}.py")
     env = os.environ.copy()
     env["HERMES_HOME"] = hermes_home()

@@ -22,6 +22,8 @@ PROFILES = {
     "record._profiles": "takes the pack's name off what it lists",
     "usage._databases": "every profile; the reader takes the name off",
     "vault._seat_stores": "every profile, kept under its folder's name",
+    "links._marks": "the folder's own time: whether a seat was added",
+    "barrier.lane_writes": "one pack's seats, found by the pack's name they end in",
     "vault._restore_seats": "puts the pack's name on",
     "scrub.seat_homes": "every home, whoever it is",
     "pack_stamp.seats_without_pack": "every home, whoever it is",
@@ -35,11 +37,13 @@ PROFILES = {
     "migrate.rollback": "puts an earlier installation's homes back as they were",
     "pack_migration.scan": "the profiles an earlier installation names",
     "pack_migration._snapshot": "the profiles an earlier installation names",
+    "pack_folders._of": "every seat of a pack, found by the pack its name ends with",
     "pack_migration.apply": "the profiles an earlier installation names",
     "pack_migration.rollback": "the profiles an earlier installation names",
 }
 CONNECTS = {"store.read_db", "pack_migration._snapshot"}
 CONNECTS |= {"docker_gate.answering", "docker_gate.connect", "docker_gate._stream"}  # Docker's socket, no database
+CONNECTS |= {"board_gate.ask"}  # the board gate's socket, no database
 
 
 def _functions():

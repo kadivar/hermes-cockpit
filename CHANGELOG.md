@@ -7,64 +7,42 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
-- On Hermes 1.1 `setup` and `doctor` no longer fail on the version: the live hook probe reads a shell hook's block where 1.1 keeps its parser.
-- `cockpit init` with a workspace already bound adds the new one as another pack (`--name` names it); doctor says what two packs may not share; docs/operations/multiple-packs.md.
-- With several packs a long list of records no longer looks up where each pack keeps them once per record.
-- With several packs the dashboard page also sets the default pack, and the Desktop pages are described in the docs.
-- With several packs the web dashboard page labels rows with their pack, filters or switches by pack, and publishes and kicks off in the pack named.
-- With several packs the Desktop pages label every row with its pack, filter or switch by pack, act in the pack of the row, ask which pack on forms, and split Settings into installation and pack parts.
-- `cockpit outbox new`, `flow`, `vault add` and `worktree add` say which pack took what they made; the outbox and cockpit-ops skills ask which project is meant when several are bound.
-- With several packs, Settings saves the installation's part (default pack, budget, machine totals, Desktop fixes) apart from each pack's own; a pack caps its share with `seats.max`, `cockpit doctor` names a pack file key the installation decides, a default pack that cannot be read is an Inbox row, and every message starts with its pack.
-- With several packs, a joined list names every bound pack and the default one, also when one of them could not answer.
-- Adding a second pack writes the seats that were there again, behind the barrier; without it every call of their
-  lanes was refused.
-- With several packs, `cockpit setup`, `cockpit doctor` and the check before an update are about each of them when no
-  `--pack` is named; a pack that does not load is its own finding and stops nothing of the others.
-- With several packs, a plugin's Live profile that names its pack is shown in that pack's Live only.
-- Plugin API: `using(pack)` makes every call inside it act for that pack, for a plugin that serves several from one
-  process.
-- With several packs, the root Hermes home serves them all: a root soul block each, the union of their root plugins, the
-  editor hook while one wants it, and an editor session outside the lanes held by every pack's rules. Removing a pack
-  takes only its own.
-- With several packs, a lane's temporary files go to its pack's own /tmp whatever TMPDIR said, and no browser a lane
-  starts opens a file:// address.
-- With several packs, a kanban call that names no board runs on its own pack's board.
-- With several packs, an Inbox row or queued press stamped for another pack than its folder's is not shown or run.
-- CI installs bubblewrap, and the tests of the barrier between packs run there.
-- A hook reads which seat a call is from in the home the call belongs to, so one Hermes process serving seats of several
-  packs judges each as its own.
-- A second pack is bound only where a seat can be held in it: Linux, a working bubblewrap and a Hermes with host
-  sandboxes; `cockpit doctor` says which is missing.
-- With several packs bound, a lane reaches Docker through a gate of its pack: the containers labelled for it, to list,
-  read, start, stop and exec in (`barrier.containers`), and nothing that makes a container.
-- With several packs bound, a seat's terminal, file and image tools, browser, browser scripts and MCP servers start inside
-  the barrier, every other tool is refused, and a seat not set up so, or without the plugin, calls nothing.
-- Inside the barrier a lane does not get the other pack's env files, key files or variables; a pack that names its own
-  forge or git sign-in does not get the machine's either.
-- A lane inherits no environment variable that another pack names as its tracker sign-in.
-- Doctor names a pack that shares a forge host with another and has no forge sign-in of its own.
-- With several packs each pack has a vault of its own and its own vault backups; `cockpit vault copy` copies one login to
-  another pack.
-- Adding a second pack renames the seats that are there to `<lane>_<pack>`, all of them or none, and `cockpit migrate
-  seats` does the same by itself or takes the suffix off again.
-- With several packs a card assigned to another pack's lane is blocked and shown in the Inbox, and a lane works no
-  board but its own pack's.
-- Seats can carry their pack's name (`worker-1_beta`) as Hermes profiles and card assignees, while cockpit keeps the
-  lane's own name everywhere else.
-- The packs of one installation share its seat and slot totals, monthly budget, plan percentage, shared-browser hours,
-  quota reads and provider holds, kept under `~/.hermes/cockpit/installation/`. With one pack nothing changes.
-- Cockpit's own records say which pack they are of, and `cockpit migrate packs` stamps the ones that do not, keeping a
-  copy first. Run it before a second pack is bound.
-- With several packs bound, a Hermes seat can be held to its own pack by a bubblewrap barrier (`cockpit_barrier`): the
-  other packs' folders are not there for its commands and file tools.
-- `cockpit pack list`, `add`, `default` and `remove` manage the packs an installation binds, and `~/.hermes/cockpit.yaml`
-  may name several under `packs:` with a `default:`. Two packs may not share a workspace, a worktree or volumes folder,
-  a board, a local clone, a slot's port or folder; `cockpit pack check` names each clash.
-- With several packs bound, every command takes `--pack NAME` and every dashboard request names its pack; the list
-  pages show all packs, each row saying whose it is. A request or command that needs a pack and names none is refused.
-- Plugin API version 2: every function takes `pack`, and `packs()` lists the bound ones. Version 1 is still served.
-- With several packs, each pack has its own scheduled jobs (`ci-watch-<pack>` and so on) at its own hours; `cockpit setup`
+- **Several packs side by side.** One installation may bind several projects, each with its own workspace, board,
+  records, seats and their histories, rules, skills, logins and vault. `cockpit pack list`, `add`, `default` and `remove`
+  manage them; `~/.hermes/cockpit.yaml` may name several under `packs:` with a `default:`. Two packs may not share a
+  workspace, a worktree or volumes folder, a board, a local clone, or a slot's port or folder; `cockpit pack check` names
+  each clash. See docs/operations/multiple-packs.md.
+- With several packs, a lane that names a file, a folder to work in, a search or a session of another pack is refused,
+  and a card goes only to a seat of its own pack. This keeps packs from mixing by mistake; it is not a security boundary
+  between them.
+- **Experimental, off by default: a barrier for a pack** (`cockpit pack add --barrier`, `cockpit pack barrier NAME on`).
+  Its lanes then run inside bubblewrap, which hides the other packs from them. It needs Linux and a Hermes with host
+  sandboxes, such a lane runs no background command and sends no files, and it is not a security boundary.
+  `barrier.containers` and `barrier.reach` in `pack.yaml` name what those lanes may reach.
+- The packs share the seat and slot totals, monthly budget, plan percentage, shared-browser hours, quota reads and
+  provider holds, kept under `~/.hermes/cockpit/installation/`. A pack caps its share with `seats.max`.
+- With several packs, every command takes `--pack NAME` after its words and every dashboard request names its pack. The
+  web and Desktop pages label each row with its pack, filter or switch by pack, and ask which pack on forms. A request
+  that needs a pack and names none is refused.
+- With several packs, Settings saves the installation's part apart from each pack's own, every message starts with its
+  pack, and `cockpit setup`, `cockpit doctor` and the check before an update cover each pack when none is named.
+- With several packs, each has its own scheduled jobs (`ci-watch-<pack>` and so on) at its own hours; `cockpit setup`
   writes them and removes the ones registered under the old names.
+- Adding a second pack renames the seats that are there to `<lane>_<pack>`, all of them or none; `cockpit migrate seats`
+  does the same by itself or takes the suffix off again.
+- Cockpit's records say which pack they are of. `cockpit migrate packs` stamps the ones that do not, keeping a copy
+  first; run it before a second pack is bound.
+- On a forge host two packs use, each needs a sign-in of its own, and `cockpit doctor` names one that has none. A lane
+  inherits no variable another pack names as its tracker sign-in.
+- `cockpit vault copy` copies one login to another pack's vault.
+- `cockpit init` with a workspace already bound adds the new one as another pack (`--name` names it).
+- Plugin API version 2: every function takes `pack`, `packs()` lists the bound ones, and `using(pack)` makes the calls
+  inside it act for that pack. Version 1 is still served.
+- A rollback is refused while a folder in use is one an older cockpit would not look in.
+- A rebind of the same workspace keeps the root, worktree and volumes folders the binding names; `init --rebind` to
+  another workspace takes none of the old one's seats, holds or budget along.
+- The worktree pass keeps a ticket folder with a checkout deeper down that it has not judged.
+- On Hermes 1.1 `setup` and `doctor` no longer fail on the version.
 - A review's `threads_file` row may carry `in_reply_to` instead of `path` and `line`: it replies in that comment's
   thread, inside the pending review, and the Inbox shows where each reply goes. A row without a body, or with both
   forms, is now refused when the intent is made.

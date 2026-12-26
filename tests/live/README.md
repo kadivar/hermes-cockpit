@@ -15,5 +15,7 @@ temporary homes, for both fixture packs. Run them at every milestone and put the
 | `push.sh` | the CLI writes, endorses and publishes a push to a local bare remote |
 | `extras.sh` | Hermes's own view of each home's extra plugins, provider plugins and skills |
 | `migrate.sh` | the migrator's plan, apply, verify and rollback on a real home |
+| `two-packs.sh` | both fixture packs in one installation: what a lane of one reaches of the other, a card per seat up to a published branch, one pack's failures beside the other; Linux with bubblewrap, on its own, not part of `run-all.sh` |
 
-`HERMES_AGENT` names Hermes's checkout (default `~/.hermes/hermes-agent`). Nothing here touches the live `~/.hermes`.
+`HERMES_AGENT` names Hermes's checkout (default `~/.hermes/hermes-agent`). Each fresh home is warmed first (`lib.sh`),
+so Hermes's default plugins are not added to seats mid-run. Nothing here touches the live `~/.hermes`.

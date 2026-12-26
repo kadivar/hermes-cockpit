@@ -10,11 +10,12 @@ import subprocess
 import time
 from datetime import UTC, datetime
 
+from .barrier import pin_all
 from .errors import CockpitError
 from .ids import Lane
 from .lanes import profile_dir, role_provider, seats_from
 from .pack import check_known_providers, extra_plugins_for, load, mcp_config, plugin_root, seat_env, seat_skills_for
-from .paths import each_pack, hermes_home, pack_path, several
+from .paths import any_barred, default_pack, each_pack, hermes_home, pack_path, several, use_pack
 from .seat_names import seat
 from .store import write_text
 
@@ -265,6 +266,8 @@ def setup(pack, rerender=False, seat="") -> list:
     if calls_tools(hermes_home()):
         _link_plugin(hermes_home())
     _root_plugins(pack)
+    if any_barred():
+        pin_all()  # what each pack's lanes reach is read now, by the person, and not from what a lane may write
     written.append(_crons(pack))
     written.append(_gateway_marker())
     written.append(_allow_hook(pack))
@@ -365,9 +368,9 @@ def _seat_settings(pack, lane: str, kind: str) -> dict:
     if kind == "advisor":
         owned["platform_toolsets"] = {"cli": []}  # a saved empty list: the advisor answers and calls no tool
     rendered = _merged(_seat_overlay(pack, kind), owned)
-    from .paths import asked, several
+    from .paths import asked, barred
 
-    if not several():
+    if not barred(asked(pack)):
         return rendered
     from .barrier_seat import settings
 
@@ -538,10 +541,10 @@ def _seed_memory(pack, folder: str, kind: str) -> None:
 
 
 def _browser_in_barrier(pack, folder: str, kind: str) -> None:
-    """With several packs, the program the seat's browser.executable_path names."""
-    from .paths import asked, several
+    """With the pack's barrier on, the program the seat's browser.executable_path names."""
+    from .paths import asked, barred
 
-    if not several():
+    if not barred(asked(pack)):
         return
     from .barrier_seat import write_browser
 
@@ -785,6 +788,11 @@ def _drop_plugin(text: str, name: str) -> str:
 def pack_removed(gone) -> None:
     """After a pack was unbound: the root home loses what only that pack put there (its soul block, its root plugins, the
     editor hook) and keeps the rest. `gone` is the pack as it was, or None when it did not load."""
+    with use_pack(default_pack()):  # the root home is the machine's: any bound pack's paths serve
+        _clear_the_root_home(gone)
+
+
+def _clear_the_root_home(gone) -> None:
     home = hermes_home()
     left = load(pack_path())
     _root_soul(left)

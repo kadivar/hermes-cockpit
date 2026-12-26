@@ -15,9 +15,10 @@ from http.server import BaseHTTPRequestHandler
 
 import pytest
 
-from cockpitlib import docker_gate, paths
+from cockpitlib import barrier, docker_gate, paths
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
+from tests.support.two_packs import bar
 
 CONTAINERS = {"aaa1": ("mine", {"cockpit.pack": "acme"}), "bbb2": ("theirs", {"cockpit.pack": "bravo"})}
 
@@ -177,6 +178,8 @@ def test_a_pack_names_its_containers_by_their_labels(two_packs):
     assert docker_gate.rules("acme") == ["cockpit.pack=acme"]
     with open(two_packs["acme"]["pack"], "a", encoding="utf-8") as handle:
         handle.write('\nbarrier:\n  containers: ["com.docker.compose.project=acme-slot-*"]\n')
+    assert docker_gate.rules("acme") == ["cockpit.pack=acme"]  # read by the person's setup, not by a running gate
+    barrier.pin_all()
     wanted = docker_gate.rules("acme")
     assert docker_gate.owned({"com.docker.compose.project": "acme-slot-2"}, wanted)
     assert not docker_gate.owned({"com.docker.compose.project": "bravo-slot-2", "cockpit.pack": "acme"}, wanted)
@@ -191,6 +194,8 @@ def test_a_rule_that_would_take_every_container_is_refused(two_packs, rule):
 
 
 def test_it_is_started_once_when_two_packs_are_bound_and_answers(two_packs, monkeypatch, tmp_path):
+    assert docker_gate.ensure("acme") == "none needed"  # no barrier, no gate
+    bar()
     folder = tempfile.mkdtemp(prefix="gate-", dir="/tmp")  # noqa: S108
     real = f"{folder}/real"
     open(real, "w").close()
@@ -304,3 +309,13 @@ def test_a_gate_whose_address_would_not_fit_a_socket_is_refused(two_packs, monke
     with pytest.raises(CockpitError, match="too long"):
         docker_gate.serve("acme")
     assert not docker_gate.answering("/tmp/" + "x" * 200)
+
+
+def test_a_process_without_the_shells_variables_uses_the_socket_setup_saw(env, monkeypatch):
+    monkeypatch.setenv("DOCKER_HOST", "unix:///elsewhere/docker.sock")
+    docker_gate.record_upstream()
+    monkeypatch.delenv("DOCKER_HOST")
+    assert docker_gate.upstream() == "/elsewhere/docker.sock"
+    monkeypatch.setenv("DOCKER_HOST", "unix://" + docker_gate.INSIDE)  # a lane's own, inside: never the real one
+    docker_gate.record_upstream()
+    assert docker_gate.upstream() == "/elsewhere/docker.sock"

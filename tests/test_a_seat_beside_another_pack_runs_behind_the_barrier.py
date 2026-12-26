@@ -3,9 +3,11 @@
 """What a seat is rendered with and may call once a second pack is bound, and the browser script and browser it starts,
 run for real inside bubblewrap."""
 
+import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -13,15 +15,26 @@ from cockpitlib import barrier, barrier_seat, paths, setup
 from cockpitlib.egress import check_tool
 from cockpitlib.lanes import profile_dir
 from cockpitlib.pack import load
+from tests.support.two_packs import bar
 
 pytestmark = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="the barrier is Linux only")
 if os.environ.get("COCKPIT_NO_BARRIER_TESTS") == "1":
     pytestmark = pytest.mark.skip(reason="NOT VERIFIED: this machine says it cannot run the barrier")
 
 
+@pytest.fixture
+def two_packs(two_packs):
+    """The two packs with their barriers on."""
+    bar()
+    return two_packs
+
+
 def _pack(name: str) -> dict:
     with paths.use_pack(name):
         return load(paths.pack_path())
+
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 @pytest.fixture
@@ -158,16 +171,18 @@ def test_nothing_starts_when_the_barrier_cannot_be_made(seated):
     assert done.returncode == 1 and "ran" not in done.stdout and "no pack named" in done.stderr
 
 
-def test_a_second_pack_is_refused_where_a_seat_cannot_be_held_in(env, monkeypatch):
+def test_a_barrier_is_refused_where_a_seat_cannot_be_held_in(env, monkeypatch):
     from cockpitlib.doctor import _several_pack_problems
-    from cockpitlib.pack_cli import _second_pack_locked
+    from cockpitlib.pack_cli import _cannot_hold
 
-    monkeypatch.setattr(paths, "second_pack_refusal", lambda: "")
+    asked = {"acme": {}, "bravo": {"barrier": True}}
     monkeypatch.setattr(barrier_seat, "hermes_unable", lambda: "")
-    assert _second_pack_locked() == ""
+    assert _cannot_hold(asked) == ""
     monkeypatch.setattr(barrier, "unavailable", lambda: "bubblewrap is not installed (bwrap)")
-    assert "bubblewrap" in _second_pack_locked()
+    assert "bubblewrap" in _cannot_hold(asked)
+    assert _cannot_hold({"acme": {}, "bravo": {}}) == ""
     monkeypatch.setattr(paths, "several", lambda: True)
+    monkeypatch.setattr(paths, "any_barred", lambda: True)
     assert any(check == "packs.barrier" and "bubblewrap" in line for check, line, _ in _several_pack_problems())
 
 
@@ -216,3 +231,80 @@ def test_the_browser_harness_scratch_is_the_packs_own(seated):
     mine = barrier.layout("acme", barrier.every_pack())["private"][place]
     theirs = barrier.layout("bravo", barrier.every_pack())["private"][place]
     assert mine != theirs and f"cockpit-barrier{os.sep}acme{os.sep}" in mine
+
+
+@pytest.mark.parametrize(
+    "tool, args",
+    [
+        ("kanban_create", {"title": "x"}),
+        ("kanban_create", {"assignee": "default"}),
+        ("kanban_create", {"assignee": "worker-1_bravo"}),
+        ("kanban_create", {"assignee": "nobody_acme"}),
+        ("kanban_create", {"assignee": "worker-1_acme", "workspace_path": "/etc"}),
+        ("kanban_create", {"assignee": "worker-1_acme", "workspace_kind": "worktree"}),
+        ("kanban_create", {"assignee": "worker-1_acme", "project": "p"}),
+        ("kanban_request_review", {"reviewer": "default"}),
+        ("kanban_something_new", {}),
+    ],
+)
+def test_no_card_is_given_to_a_seat_that_is_not_the_packs(seated, env, tool, args):
+    for seat in ("worker-1_acme", "worker-1_bravo"):
+        (env["home"] / "profiles" / seat).mkdir(parents=True, exist_ok=True)
+    assert barrier_seat.refusal(tool, args) and check_tool(tool, args)
+
+
+@pytest.mark.parametrize(
+    "tool, args",
+    [
+        ("kanban_create", {"assignee": "worker-1_acme"}),
+        ("kanban_create", {"assignee": "worker-1_acme", "workspace_kind": "scratch"}),
+        ("kanban_request_review", {"summary": "done"}),
+        ("kanban_complete", {}),
+    ],
+)
+def test_a_card_for_a_seat_of_the_pack_is_made(seated, env, tool, args):
+    (env["home"] / "profiles" / "worker-1_acme").mkdir(parents=True, exist_ok=True)
+    assert barrier_seat.refusal(tool, args) == ""
+
+
+def test_another_profiles_sessions_are_not_searched(seated):
+    assert barrier_seat.refusal("session_search", {"query": "x"}) == ""
+    assert barrier_seat.refusal("session_search", {"query": "x", "profile": "worker-1_bravo"})
+
+
+def test_a_card_sends_no_files_and_its_summary_names_none_to_upload(seated):
+    for extra in (
+        {"artifacts": ["/a/b.txt"]},
+        {"metadata": {"artifacts": ["/a/b.txt"]}},
+        {"metadata": '{"art\\u0069facts": ["/a/b.txt"]}'},
+        {"summary": ["/a/b.txt"]},
+    ):
+        assert barrier_seat.refusal("kanban_complete", {"summary": "done", **extra})
+    moved = barrier_seat.moved("kanban_complete", {"summary": "see /a/b/notes.md", "result": "~/x.csv"})
+    assert "/a/b/" not in moved["summary"] and "~/x" not in moved["result"] and moved["board"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("session_search", {"session_id": "reviewer_bravo/ "}),
+        ("delegate_task", {"tasks": [{"goal": "g", "images": ["/a.png"]}]}),
+        ("delegate_task", {"images": ["/a.png"], "tasks": [{"goal": "g"}]}),
+        ("read_file", {"path": "x", "line": "a\nb"}),
+        ("terminal", {"command": "true", "host": "x"}),
+    ],
+)
+def test_a_tool_is_asked_only_what_is_listed_for_it(seated, tool, args):
+    assert barrier_seat.refusal(tool, args)
+
+
+def test_what_is_listed_is_what_hermes_offers():
+    contract = json.loads((ROOT / "tests" / "contract" / "hermes-tools.json").read_text(encoding="utf-8"))["tools"]
+    listed = {**barrier_seat.ASKED, **{f"kanban_{verb}": keys for verb, keys in barrier_seat.CARD_ASKED.items()}}
+    gone = {"artifacts", "profile"}  # what a lane beside another pack is never given
+    short = {
+        tool: sorted(set(keys) - set(listed[tool].split()) - gone)
+        for tool, keys in contract.items()
+        if listed.get(tool) is not None
+    }
+    assert {tool: keys for tool, keys in short.items() if keys} == {}

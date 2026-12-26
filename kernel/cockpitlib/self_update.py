@@ -91,10 +91,11 @@ def _read_check() -> dict:
 
 def _write_check(data: dict) -> None:
     from .errors import NeedMigrate
-    from .paths import watch_dir
+    from .paths import several, watch_dir
 
     try:
-        watch_dir()  # with no workspace bound no record is kept, so a rollback names its commit
+        if not several():  # several are bound workspaces, and the record is the installation's: no pack is asked for
+            watch_dir()  # with no workspace bound no record is kept, so a rollback names its commit
         _read_check()  # copies an older cockpit's record in first, so it is not written over
         paths = machine_places("plugin-update.json")
     except NeedMigrate:
@@ -880,6 +881,29 @@ def _refuse_long_names(root: str, target: str) -> None:
         )
 
 
+def _refuse_moved_folders() -> None:
+    """A cockpit from before the binding named packs reads no `root`, `wt` or `volumes` of it: what is in a folder they
+    place elsewhere would be out of its sight, and its worktree pass could remove it as a ticket's folder."""
+    from .paths import binding_file, configured, load_binding, using_entry, volumes, wt
+
+    name, entry = next(iter(configured().items()), ("", load_binding()))
+    workspace = str(entry.get("workspace") or "")
+    if not workspace:
+        return  # the binding places nothing
+    root = os.environ.get("COCKPIT_ROOT") or os.path.dirname(os.path.realpath(workspace))
+    with using_entry(name, entry):
+        now = {"wt": wt(), "volumes": volumes()}
+    for kind, named in now.items():
+        usual = os.path.join(os.path.realpath(root), kind)
+        moved = not os.environ.get(f"COCKPIT_{kind.upper()}") and os.path.realpath(named) != usual
+        if moved and os.path.isdir(named) and os.listdir(named):
+            raise CockpitError(
+                f"that cockpit reads no `{kind}` or `root` of the binding and would look in {usual}: move what is in "
+                f"{named} there (then git worktree repair), take `{kind}` and `root` out of {binding_file()}, "
+                "and roll back"
+            )
+
+
 def _older_binding(root: str, target: str) -> str:
     """Before an older cockpit is asked to load anything: the machine's values go back where it reads them, and the
     one-pack binding is written where it reads no other. The text that binding replaced, or ""."""
@@ -889,6 +913,7 @@ def _older_binding(root: str, target: str) -> str:
     _refuse_long_names(root, target)
     if _git(root, "cat-file", "-e", f"{target}:kernel/cockpitlib/pack_binding.py").returncode == 0:
         return ""
+    _refuse_moved_folders()
     if not configured():
         hand_back()
         return ""

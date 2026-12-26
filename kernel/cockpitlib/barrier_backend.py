@@ -5,11 +5,12 @@ Hermes runs for that seat through its terminal (commands, background commands, t
 `barrier.command`. Imported only on a Hermes that has host sandboxes."""
 
 import os
+import sys
 
 from agent.terminal_env_provider import HostSandbox, TerminalEnvironmentProvider
 from hermes_cli.config import get_hermes_home
 
-from . import barrier, paths
+from . import barrier, board_gate, docker_gate, paths
 from .barrier_seat import BACKEND
 from .errors import CockpitError
 
@@ -48,13 +49,26 @@ def scratch_folder(pack: str) -> str:
 
 
 class Sandbox(HostSandbox):
+    # Each call has a process namespace of its own, which ends with it and takes along whatever it left running.
+    supports_background = False
+    background_refusal = (
+        "A lane beside another pack runs no background command: each call ends with everything it started. "
+        "Run it in the foreground, with a timeout long enough for it."
+    )
+
     def __init__(self, pack: str, seat_home: str) -> None:
         self.pack = pack
         self.seat_home = seat_home
         self.scratch = scratch_folder(pack)
 
     def prefix(self, launch) -> tuple:
-        """Raises rather than answer with no barrier: Hermes then runs nothing."""
+        """Raises rather than answer with no barrier: Hermes then runs nothing. A lane that has no Docker gate or no
+        board gate runs all the same, and its Docker commands or its card writes fail."""
+        for gate in (docker_gate, board_gate):
+            try:
+                gate.ensure(self.pack)
+            except (CockpitError, OSError) as exc:
+                print(f"cockpit: {exc}", file=sys.stderr)
         return tuple(barrier.command(self.pack, self.seat_home, keep=[self.scratch], cwd=launch.cwd))
 
     def accept_cwd(self, cwd: str) -> bool:
@@ -66,6 +80,15 @@ class Barrier(TerminalEnvironmentProvider):
     display_name = "cockpit barrier"
     is_remote = False  # commands run on this machine, on the host's own files
     is_container = False  # so Hermes keeps asking before a dangerous command
+
+    @property
+    def default_cwd(self) -> str:
+        """The worker's own folder, as a command would start with no barrier: the card's. Hermes's answer for a plugin's
+        backend is /root, a container's folder."""
+        try:
+            return os.getcwd()
+        except OSError:
+            return "/"
 
     def is_available(self) -> bool:
         return not barrier.unavailable()

@@ -18,7 +18,9 @@ import subprocess
 import sys
 import time
 
+from . import links
 from .errors import CockpitError, PackError
+from .paths import child_env
 from .store import dump_json
 
 GROUP_KEYS = {"label", "status"}
@@ -238,7 +240,8 @@ def _caller_allowed(entry) -> None:
 
 def _exec(argv, log) -> tuple:
     """Run one command; (code, data or text). An exit outside the contract counts as failed."""
-    env = {**os.environ, "COCKPIT_HELPER_RUN": "1"}
+    # a pack's script calls cockpit back: told its pack, or with several it is refused for naming none
+    env = child_env({**os.environ, "COCKPIT_HELPER_RUN": "1"})
     try:
         done = subprocess.run(argv, capture_output=True, text=True, env=env, check=False, timeout=3600)
         code, out, err = done.returncode, done.stdout or "", done.stderr or ""
@@ -371,7 +374,7 @@ def run(pack, name: str, verb: str, choice: str = "", background: bool = False, 
     helpers = _registry(pack)["helpers"]
     steps = []
     down = set()
-    with open(log_path, "w", encoding="utf-8") as log:
+    with links.opened(log_path, "w") as log:
         for step in _steps(pack, name, verb):
             needs = [other for other in helpers[step]["depends_on"] if other in down]
             if needs and verb not in ("stop", "down"):

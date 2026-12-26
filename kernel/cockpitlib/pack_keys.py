@@ -1783,6 +1783,14 @@ _TOP = (
         ["com.docker.compose.project=demo-slot-*"],
         security=True,
     ),
+    _k(
+        "barrier.reach",
+        "list",
+        "Folders of this pack's own, under your home folder, that its lanes reach and no other pack's lanes see: a "
+        "credential holder's socket folder. In the Hermes home only a folder under run/.",
+        ["~/.hermes/run/demo-holder"],
+        security=True,
+    ),
     _k("ide", "map", "How the human's IDE is opened.", {}),
     _k(
         "ide.command",

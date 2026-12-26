@@ -7,9 +7,12 @@ pushes with --force-with-lease on the remote tip recorded when the intent was wr
 A rebase-only push re-applies the same patches on a new base; its proof compares patch-ids.
 """
 
+import os
 import re
+import shlex
 import subprocess
 
+from . import host_git, paths
 from .agent_credentials import git_env
 from .errors import CockpitError
 
@@ -18,7 +21,7 @@ FIXUP = re.compile(r"^(fixup|squash|amend)! ")
 
 
 def _git(folder, *args, check=True) -> str:
-    done = subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, check=False)
+    done = subprocess.run(host_git.argv(folder, *args), capture_output=True, text=True, check=False)
     if check and done.returncode != 0:
         raise CockpitError(f"git {' '.join(args[:3])}: {(done.stderr or done.stdout).strip()[-300:]}")
     return (done.stdout or "").strip() if done.returncode == 0 else ""
@@ -35,6 +38,44 @@ def source(pack, name: str) -> str:
     from .worktree import repo_source
 
     return repo_source(pack, name)
+
+
+def sender(pack, name: str, branch: str = "") -> str:
+    """The repository the person's push leaves from: the repo's main checkout. Beside another pack that checkout is a
+    lane's to write, its remote's address and its git configuration with it, and the person's sign-in goes to none of
+    that: the push leaves from a repository of cockpit's own, which holds the address read at setup and takes the branch
+    across with the lane's side of the copy behind the barrier."""
+    folder = source(pack, name)
+    owner = host_git.owner(folder)
+    if not owner:
+        return folder
+    from .barrier import command, every_pack
+    from .barrier_pins import pinned
+
+    table = every_pack()
+    url = pinned(owner, table[owner], table)["remotes"].get(name)
+    if not url or remote_url(folder) != url:
+        raise CockpitError(
+            f"{name}: the {REMOTE} remote of {folder} is not the one read at setup: check it, then run cockpit setup"
+        )
+    staged = os.path.join(paths.hermes_home(), "cockpit-barrier", owner, "send", f"{name}.git")
+    if not os.path.isdir(staged):
+        _run(["git", "init", "--quiet", "--bare", staged])
+    _git(staged, "config", f"remote.{REMOTE}.url", url)
+    _git(staged, "config", f"remote.{REMOTE}.fetch", f"+refs/heads/*:refs/remotes/{REMOTE}/*")
+    _run(["git", "-C", staged, "fetch", "--quiet", "--prune", "--no-tags", REMOTE], env=git_env(pack))
+    if branch:
+        upload = shlex.join([*command(owner), "git-upload-pack"])
+        ref = f"+refs/heads/{branch}:refs/heads/{branch}"
+        _run(["git", "-C", staged, "fetch", "--quiet", "--no-tags", f"--upload-pack={upload}", folder, ref])
+    return staged
+
+
+def _run(argv: list, env=None) -> None:
+    done = subprocess.run(argv, capture_output=True, text=True, check=False, env=env, timeout=600)
+    if done.returncode != 0:
+        said = (done.stderr or done.stdout).strip()[-300:]
+        raise CockpitError(f"git {' '.join(argv[1:5])}: {said}")
 
 
 def checkout(pack, ticket: str, name: str) -> str:
@@ -86,14 +127,34 @@ def remote_url(folder: str) -> str:
     return url
 
 
+def _listed(folder: str) -> tuple:
+    """(the git command, what it lists) for a remote's tips. A checkout a lane writes is not asked: its git
+    configuration would run with the person's sign-in. Its remote's address as read at setup is listed instead."""
+    owner = host_git.owner(folder)
+    if not owner:
+        return ["git", "-C", folder], REMOTE
+    from .barrier import every_pack
+    from .barrier_pins import pinned
+
+    table = every_pack()
+    url = remote_url(folder)
+    if url not in pinned(owner, table[owner], table)["remotes"].values():
+        raise CockpitError(
+            f"the {REMOTE} remote of {folder} is not one read at setup: check it, then run cockpit setup"
+        )
+    return ["git"], url
+
+
 def remote_tip(folder: str, branch: str) -> str:
+    where, at = _listed(folder)
     done = subprocess.run(
-        ["git", "-C", folder, "ls-remote", "--heads", REMOTE, branch],
+        [*where, "ls-remote", "--heads", at, branch],
         capture_output=True,
         text=True,
         check=False,
         timeout=60,
         env=git_env(),
+        cwd="/",
     )
     if done.returncode != 0:
         raise CockpitError(f"git ls-remote {REMOTE} {branch}: {(done.stderr or '').strip()[-200:]}")
@@ -188,7 +249,7 @@ def _patch_ids(folder, rng) -> list:
     found = []
     for commit in _git(folder, "rev-list", "--reverse", rng, check=False).splitlines():
         shown = subprocess.run(
-            ["git", "-C", folder, "show", "--no-color", "--format=", commit], capture_output=True, check=False
+            host_git.argv(folder, "show", "--no-color", "--format=", commit), capture_output=True, check=False
         )
         pid = subprocess.run(["git", "patch-id", "--stable"], input=shown.stdout, capture_output=True, check=False)
         words = pid.stdout.decode("utf-8", "replace").split()
@@ -200,7 +261,7 @@ def _landed_patch_ids(folder, rng) -> set:
     """The patch-ids of the non-merge commits in `rng`, in one `git log -p | git patch-id` pass: the base may have moved
     by hundreds of commits. A merge commit carries no patch of its own, so it can never stand for a dropped one."""
     log = subprocess.run(
-        ["git", "-C", folder, "log", "--no-merges", "--no-color", "-p", "--format=commit %H", rng],
+        host_git.argv(folder, "log", "--no-merges", "--no-color", "-p", "--format=commit %H", rng),
         capture_output=True,
         check=False,
     )
@@ -249,7 +310,7 @@ def rebase_proof(folder: str, payload: dict) -> str:
 def push(pack, intent: dict, dry_run: bool = False) -> str:
     """Send the branch from the repo's main checkout and read the remote back."""
     payload = intent["payload"]
-    repo = source(pack, payload["repo"])
+    repo = sender(pack, payload["repo"], payload["branch"])
     target = payload.get("publish_as") or payload["branch"]
     head = _git(repo, "rev-parse", "--verify", f"refs/heads/{payload['branch']}", check=False)
     if not head:
@@ -271,11 +332,11 @@ def push(pack, intent: dict, dry_run: bool = False) -> str:
     if (
         not tip
         or subprocess.run(
-            ["git", "-C", repo, "merge-base", "--is-ancestor", tip, head], check=False, capture_output=True
+            host_git.argv(repo, "merge-base", "--is-ancestor", tip, head), check=False, capture_output=True
         ).returncode
         == 0
     ):
-        argv, how = ["git", "-C", repo, "push", url, f"{head}:refs/heads/{target}"], "fast-forward"
+        argv, how = host_git.argv(repo, "push", url, f"{head}:refs/heads/{target}"), "fast-forward"
     else:
         lease = payload.get("remote_sha")
         if lease is None:
@@ -286,18 +347,10 @@ def push(pack, intent: dict, dry_run: bool = False) -> str:
             raise CockpitError(
                 f"{REMOTE}/{target} moved since the intent was written ({lease[:10] or 'absent'} → {tip[:10]}): rebase and amend"
             )
-        argv, how = (
-            [
-                "git",
-                "-C",
-                repo,
-                "push",
-                f"--force-with-lease=refs/heads/{target}:{lease}",
-                url,
-                f"{head}:refs/heads/{target}",
-            ],
-            f"force-with-lease on {lease[:10]}",
+        argv = host_git.argv(
+            repo, "push", f"--force-with-lease=refs/heads/{target}:{lease}", url, f"{head}:refs/heads/{target}"
         )
+        how = f"force-with-lease on {lease[:10]}"
     if dry_run:
         return f"would push ({how}): {REMOTE} {argv[-1]}"
     done = subprocess.run(argv, capture_output=True, text=True, check=False, env=git_env(pack))

@@ -17,6 +17,7 @@ import datetime
 import json
 import os
 
+from .. import links
 from ..errors import CockpitError
 from . import base
 from .base import Tracker
@@ -99,7 +100,7 @@ class LocalTracker(Tracker):
         if payload.get("body_file"):
             from ..paths import workspace
 
-            return open(os.path.join(workspace(), payload["body_file"]), encoding="utf-8").read()
+            return links.read_text(os.path.join(workspace(), payload["body_file"]))
         return str(payload.get("body") or "")
 
     # ---- identity and reads

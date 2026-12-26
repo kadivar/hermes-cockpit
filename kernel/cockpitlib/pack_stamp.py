@@ -13,6 +13,8 @@ import os
 import re
 import stat
 
+import yaml
+
 from . import pack_binding, paths, record_table
 from .errors import CockpitError
 from .intents import is_intent_file
@@ -155,9 +157,9 @@ def _blockers() -> list:
     return wrong
 
 
-def apply() -> dict:
+def apply(name_packs: bool = True) -> dict:
     """Stamp every record, and say so. {stamped, backup, unreadable}. Refuses, with nothing written, what would leave
-    a lane or a record without its pack."""
+    a lane or a record without its pack. name_packs=False leaves the binding as it is: for packs not written there yet."""
     wrong = _blockers()
     if wrong:
         raise CockpitError("; ".join(wrong))
@@ -167,7 +169,8 @@ def apply() -> dict:
     for name, found in todo.items():
         for _kind, path in found:
             _keep(folder, name, path)
-    _name_the_packs(folder)
+    if name_packs:
+        _name_the_packs(folder)
     for name, found in todo.items():
         for kind, path in found:
             _stamp(name, kind, path)
@@ -191,11 +194,15 @@ def before_another_pack(entries: dict) -> None:
     the seats that are there their pack's name."""
     if not os.path.isfile(record_table.marker()):
         raise CockpitError("the records do not name their pack yet: run cockpit migrate packs --write first")
+    # Before anything else changes, and first those that are bound: with two packs in the binding it can no longer be
+    # written in its named form from the one-pack form.
+    if report()["total"]:
+        apply()
+    with paths.with_table(entries):
+        if report()["total"]:  # what the new pack's workspace already holds
+            apply(name_packs=False)
     _share_the_totals()
     _name_the_seats()
-    with paths.with_table(entries):
-        if report()["total"]:
-            apply()
 
 
 def _share_the_totals() -> None:
@@ -220,7 +227,13 @@ def missing() -> list:
     """What doctor says about records without a pack, once a run has said there are none."""
     if not os.path.isfile(record_table.marker()):
         return []
-    return [path for name in paths.packs() for _kind, path in unstamped(name)[0]]
+    found = []
+    for name in paths.packs():
+        try:
+            found += [path for _kind, path in unstamped(name)[0]]
+        except (OSError, yaml.YAMLError):  # where its records are is in its file: doctor says it does not load
+            continue
+    return found
 
 
 def flat_binding() -> dict:

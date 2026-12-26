@@ -63,6 +63,11 @@ def test_a_session_starts_where_it_was_asked_when_the_lane_can_enter_it(backend,
     assert backend.start_folder(sandbox, "") == sandbox.scratch
 
 
+def test_commands_start_in_the_workers_own_folder_unless_told_otherwise(backend, env, monkeypatch):
+    monkeypatch.chdir(env["workspace"])
+    assert backend.Barrier().default_cwd == os.getcwd()
+
+
 def test_the_seats_own_file_says_its_pack_and_a_seat_naming_none_runs_nothing(backend, env, monkeypatch):
     monkeypatch.delenv(paths.PACK_ENV, raising=False)
     with pytest.raises(CockpitError, match="names no pack"):
@@ -77,3 +82,8 @@ def test_availability_is_the_barriers(backend, monkeypatch):
     assert not backend.Barrier().is_available()
     monkeypatch.setattr(barrier, "unavailable", lambda: "")
     assert backend.Barrier().is_available()
+
+
+def test_a_background_command_is_refused_because_it_would_end_with_the_call(backend, two_packs, env):
+    sandbox, _opened = backend.Barrier().create_environment(cwd=_named(env, "acme"), timeout=30)
+    assert sandbox.supports_background is False and "no background command" in sandbox.background_refusal
