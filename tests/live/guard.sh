@@ -8,6 +8,8 @@
 # closed as superseded with a result.
 # Usage: guard.sh <plugin-root> <pack-name> <out-dir>
 set -u
+# shellcheck source=tests/live/lib.sh
+. "$(dirname "$0")/lib.sh"
 plugin=$1; name=$2; out=$3
 rm -rf "$out"; mkdir -p "$out"
 base=$(mktemp -d "$out/run.XXXX")
@@ -25,6 +27,7 @@ PY
 export COCKPIT_WORKSPACE=$ws COCKPIT_ROOT=$root COCKPIT_HERMES_HOME=$home HERMES_HOME=$home COCKPIT_PACK=$base/pack/pack.yaml
 export COCKPIT_WT=$root/wt COCKPIT_VOLUMES=$root/volumes COCKPIT_HUMAN=1
 unset PYTEST_CURRENT_TEST COCKPIT_LANE
+warm_home "$home" "$plugin"
 echo "== setup"; "$plugin/bin/cockpit" setup >/dev/null; echo "exit $?"
 cat > "$base/guard.py" <<'PY'
 import json, sys

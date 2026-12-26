@@ -5,6 +5,8 @@
 # Outside pytest: cockpit's plugin API against a real Hermes board on a fresh temp home.
 # Usage: api.sh <plugin-root> <pack-name> <out-dir>
 set -u
+# shellcheck source=tests/live/lib.sh
+. "$(dirname "$0")/lib.sh"
 plugin=$1; name=$2; out=$3
 rm -rf "$out"; mkdir -p "$out"
 base=$(mktemp -d "$out/run.XXXX")
@@ -19,6 +21,7 @@ cp -r "$plugin/packs/$name" "$base/pack"
 export COCKPIT_WORKSPACE=$ws COCKPIT_ROOT=$root COCKPIT_HERMES_HOME=$home HERMES_HOME=$home COCKPIT_PACK=$base/pack/pack.yaml
 export COCKPIT_WT=$root/wt COCKPIT_VOLUMES=$root/volumes COCKPIT_HUMAN=1
 unset PYTEST_CURRENT_TEST COCKPIT_LANE
+warm_home "$home" "$plugin"
 "$plugin/.venv/bin/python" - "$base/pack/pack.yaml" "$name" <<'PY'
 import sys, yaml
 path, name = sys.argv[1:]
@@ -36,7 +39,7 @@ PY
 echo "== setup"; "$plugin/bin/cockpit" setup >/dev/null; echo "exit $?"
 echo "== api"; PYTHONPATH=$plugin/kernel:$plugin "$plugin/.venv/bin/python" - "$name" <<'PY'
 import sys
-from cockpitlib import api
+from cockpitlib import plugin_api as api
 from cockpitlib.kanban import open_card_rows
 from cockpitlib.registry import kickoff_modes
 name = sys.argv[1]
@@ -66,4 +69,4 @@ b = place_card(pack["board"], f"{pack['tracker']['project']}-703: work", "worker
 print("same idempotency key, Hermes create_task twice:", a, b, "one card" if a == b else "TWO CARDS")
 print("board cards:", [(c["ticket"], c["kind"], c["flow"], c["status"]) for c in api.board_cards(pack=pack)])
 PY
-echo "== hermes kanban list"; hermes kanban --board "$(PYTHONPATH=$plugin/kernel "$plugin/.venv/bin/python" -c 'from cockpitlib import api; print(api._pack()["board"])')" list 2>&1 | head -12
+echo "== hermes kanban list"; hermes kanban --board "$(PYTHONPATH=$plugin/kernel "$plugin/.venv/bin/python" -c 'from cockpitlib import plugin_api as api; print(api._pack()["board"])')" list 2>&1 | head -12

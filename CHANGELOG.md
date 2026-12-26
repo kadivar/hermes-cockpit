@@ -7,6 +7,7 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- On Hermes 1.1 `setup` and `doctor` no longer fail on the version: the live hook probe reads a shell hook's block where 1.1 keeps its parser.
 - `cockpit init` with a workspace already bound adds the new one as another pack (`--name` names it); doctor says what two packs may not share; docs/operations/multiple-packs.md.
 - With several packs, a joined list names every bound pack and the default one, also when one of them could not answer.
 - Adding a second pack writes the seats that were there again, behind the barrier; without it every call of their
