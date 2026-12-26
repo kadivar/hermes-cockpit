@@ -61,6 +61,8 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Fixed
 
+- With several packs bound, a lane is refused the other packs' clones, worktrees and volumes too, and a lane that takes
+  a slot counts the slots the other packs hold.
 - With several packs bound, the pages' lists answer again when the host runs a FastAPI that mounts each route under its
   full path; they were refused with "no pack given".
 - A pull request with 30 or more reviews, or a pending review with 30 or more comments, is read in full.
