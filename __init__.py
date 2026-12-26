@@ -9,6 +9,19 @@ _ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_ROOT, "kernel"))
 
 
+def _register_barrier(ctx) -> None:
+    """The terminal backend a seat runs in once several packs are bound. A Hermes without host sandboxes gets none, and
+    cockpit then refuses a second pack."""
+    register = getattr(ctx, "register_terminal_environment_provider", None)
+    if register is None:
+        return
+    try:
+        from cockpitlib.barrier_backend import Barrier
+    except ImportError:  # a Hermes that has the registration and no host sandbox
+        return
+    register(Barrier())
+
+
 def register(ctx):
     root = _ROOT
     # A cockpit process outside Hermes (a cron job, the CLI) calls Hermes's connectors on Hermes's interpreter.
@@ -64,6 +77,7 @@ def register(ctx):
     def on_terminal(output=None, **_kwargs):
         return _scrubbed(output)
 
+    _register_barrier(ctx)
     ctx.register_hook("transform_tool_result", on_result)
     ctx.register_hook("transform_terminal_output", on_terminal)
     ctx.register_hook("pre_tool_call", on_tool)
