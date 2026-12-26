@@ -21,7 +21,7 @@ from .setup import (
     profile_dir,
     registered_jobs,
 )
-from .store import read_db
+from .store import read_db, read_json
 
 # The Hermes minor versions whose hook, board, delegation, and config shapes this plugin was checked against
 # (recorded under tests/contract). A newer Hermes may change them, so doctor asks for a check before trusting it:
@@ -539,6 +539,7 @@ CHECKS = {
     "seat.env-lane": _c(E, RERENDER, security=True),
     "seat.env-browser-home": _c(E, RERENDER, security=True),
     "records.no-pack": _c(W, "run cockpit migrate packs --write", born=True),
+    "packs.settings": _c(W, "remove the key from the pack file, or choose a default pack that loads", born=True),
     "packs.identity": _c(W, "name agent_credentials.forge_command and git_config in that pack", born=True),
     "packs.clash": _c(E, "change that in one of the packs or in the binding: cockpit pack check names both", born=True),
     "packs.soul": _c(E, SETUP, born=True),
@@ -1138,6 +1139,7 @@ def _several_pack_problems() -> list:
         lines.append("vault items that name no pack are in the vault's own folder: move them to one pack's")
     return (
         [("records.no-pack", line, "") for line in lines]
+        + [("packs.settings", line, "") for line in _settings_problems()]
         + [("packs.identity", line, "") for line in _identity_problems()]
         + [("packs.barrier", line, "") for line in _barrier_problems()]
         + [("packs.clash", line, "") for line in _clashes()]
@@ -1178,6 +1180,38 @@ def _left_seats() -> list:
     from .seat_rename import seats_of_unbound_packs
 
     return [] if os.environ.get("COCKPIT_LANE") else seats_of_unbound_packs()
+
+
+def _settings_problems() -> list:
+    """With several packs: a default pack that cannot be used, and a pack file that sets what the installation's
+    settings decide."""
+    from .errors import CockpitError
+    from .pack import load
+    from .pack_binding import unusable_default
+    from .paths import installation, pack_path, packs, several, use_pack
+
+    if os.environ.get("COCKPIT_LANE") or not several():
+        return []
+    broken = unusable_default()
+    found = [broken] if broken else []
+    decided = read_json(installation("settings.json")) or {}
+    for name in packs():
+        try:
+            with use_pack(name):
+                pack = load(pack_path())
+        except (CockpitError, OSError):
+            continue  # a pack that does not load is named by its own pack check
+        written = {
+            "budget": pack.get("budget"),
+            "shared_chrome_hours": pack.get("shared_chrome_hours"),
+            "desktop.overrides": (pack.get("desktop") or {}).get("overrides"),
+        }
+        found += [
+            f"{name}: {key} is set in installation settings, which win over the pack file"
+            for key, value in written.items()
+            if value not in (None, "", [], {}) and key.replace(".", "_") in decided
+        ]
+    return found
 
 
 def _barrier_problems() -> list:

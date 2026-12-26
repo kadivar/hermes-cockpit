@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState } from 'react'
-import { host, haptic, h, sub, stroke, ClearableTextarea, post, Section } from '../lib/sdk.js'
+import { host, haptic, h, sub, stroke, ClearableTextarea, Section } from '../lib/sdk.js'
+import { usePack } from '../lib/pack.js'
 import { RichMd } from '../lib/markdown.js'
 import { TicketTools, intentCard } from './demo.js'
 
@@ -18,6 +19,7 @@ const decisionText = (hold, choice, note) => {
 const afterNote = (r) => (['push-branch', 'pr-patch-apply', 'open-pr'].includes(r.type) ? 'a tester and a reviewer check the result, then the gatekeeper again' : 'the gatekeeper checks the result again')
 
 function DecidePanel({ r, onDone }) {
+  const { post } = usePack()
   const hold = r.hold || {}; const options = hold.options || []; const hh = r.hold_html || {}
   const [choice, setChoice] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false)
   const ready = Boolean(choice || note.trim())

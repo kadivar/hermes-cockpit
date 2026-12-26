@@ -10,7 +10,7 @@ import re
 
 from .errors import CockpitError, Conflict, UsageError
 from .paths import outbox, outbox_of
-from .record_table import refusal
+from .record_table import refusal, refusals
 from .store import claim, locked, log, read_json, refuse_claimed, unclaim, write_bytes, write_json
 
 TYPES = [
@@ -331,6 +331,7 @@ def all_intents(ticket=None):
     found = []
     if not os.path.isdir(root):
         return found
+    refused = refusals()
     for name in sorted(os.listdir(root)):
         if name.startswith("_"):
             continue
@@ -343,7 +344,7 @@ def all_intents(ticket=None):
             if is_intent_file(filename):
                 path = os.path.join(folder, filename)
                 record = _read(path)
-                if record is not None and not refusal(path, record):
+                if record is not None and not refused(path, record):
                     found.append(record)
     return found
 

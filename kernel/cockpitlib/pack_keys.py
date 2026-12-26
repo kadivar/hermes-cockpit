@@ -153,6 +153,16 @@ _TOP = (
     _k("seats.reviewer", "int", "How many reviewer seats there are.", 1, required=True, min=1, max=8),
     _k("seats.analyst", "int", "How many analyst seats there are.", 1, required=True, min=1, max=8),
     _k(
+        "seats.max",
+        "map",
+        "With several packs, the most of the machine's seats this pack takes, per kind; 0 starts none of that kind.",
+        {"slots": 1, "intake": 1},
+    ),
+    _k("seats.max.slots", "int", "The most slots this pack holds at once.", 1, min=0, max=8),
+    _k("seats.max.intake", "int", "The most intake seats this pack works at once.", 1, min=0, max=8),
+    _k("seats.max.reviewer", "int", "The most reviewer seats this pack works at once.", 1, min=0, max=8),
+    _k("seats.max.analyst", "int", "The most analyst seats this pack works at once.", 1, min=0, max=8),
+    _k(
         "budget",
         "map",
         "The spending limits a kickoff is held against; the Settings page overlays them.",

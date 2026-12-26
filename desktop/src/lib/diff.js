@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useMemo } from 'react'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, seg, post, openIde } from './sdk.js'
+import { host, useQuery, useQueryClient, h, sub, mono, stroke, btn, seg } from './sdk.js'
+import { usePack } from './pack.js'
 
 // ---------- diff viewer (unified diff → per-file collapsible blocks) ----------
 function parseDiff(text) {
@@ -25,6 +26,7 @@ function parseDiff(text) {
 const TEST_PATH = /(^|\/)(tests?|__tests__|__mocks__|spec|specs|cypress|fixtures|__snapshots__|testing)\/|\.(test|spec|cy)\.[jt]sx?$|Test\.php$|\.snap$|\/factories\/|\/seeders\/|\/stories\//
 const isTestFile = (path) => TEST_PATH.test(path || '')
 function DiffFile({ f, repoDir, ticket, startOpen }) {
+  const { openIde } = usePack()
   const [open, setOpen] = useState(startOpen && !isTestFile(f.path))
   const kind = f.kind ? ` · ${f.kind}` : ''
   return h('div', { className: 'f' },
@@ -88,8 +90,9 @@ function DiffView({ data, onFetch }) {
 function DiffPanel({ params, defaultMode, chained, rebaseOnly }) {
   const [mode, setMode] = useState(defaultMode || 'base')
   const qc = useQueryClient()
+  const { post, rest, key } = usePack()
   const qs = Object.entries({ ...params, mode }).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')
-  const q = useQuery({ queryKey: ['cockpit', 'diff', qs], queryFn: () => CTX.rest('/diff?' + qs), staleTime: 15000, retry: 0 })
+  const q = useQuery({ queryKey: key('cockpit', 'diff', qs), queryFn: () => rest('/diff?' + qs), staleTime: 15000, retry: 0 })
   const fetchOrigin = async () => {
     const d = q.data; if (!d) return
     const branch = (d.remote || '').replace(/^origin\//, '')

@@ -35,6 +35,26 @@ def table() -> dict:
     return {names[0]: entry}
 
 
+def unusable_default() -> str:
+    """With several packs, why the default one cannot be used; "" when it can. Forms then open on a pack that is not the
+    one the person chose, so the pages say it."""
+    if not paths.several():
+        return ""
+    from .pack import load
+
+    choose = "choose another with `cockpit pack default NAME --write`"
+    named = str(paths.load_binding().get("default") or "")
+    if named and named not in paths.packs():
+        return f"the default pack {named} is not bound: {choose}"
+    name = paths.default_pack()
+    try:
+        with paths.use_pack(name):
+            load(paths.pack_path())
+    except (CockpitError, NeedMigrate, OSError) as exc:
+        return f"the default pack {name} cannot be read ({exc}): fix it, or {choose}"
+    return ""
+
+
 def _git_common_dir(folder: str) -> str:
     """The repository a checkout belongs to: a clone's own .git, and the same for every worktree of it."""
     try:

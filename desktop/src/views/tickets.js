@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect } from 'react'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, selectBox, ago, fmtDur, post, openIde, openFile, trow, SplitList, detailHead, tabs, Section, prList } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, selectBox, ago, fmtDur, trow, SplitList, detailHead, tabs, Section, prList } from '../lib/sdk.js'
 import { RichMd, escapeHtml } from '../lib/markdown.js'
 import { DiffPanel } from '../lib/diff.js'
 import { Evidence } from './qa.js'
@@ -9,10 +9,12 @@ import { ReopenForm, ReworkForm } from './outbox.js'
 import { CardView } from './inbox.js'
 import { TicketTools } from './demo.js'
 import { FindPrs } from './find-prs.js'
+import { InPack, usePack, usePackFilter, scopeOf, ofPack, packChip, underPacks } from '../lib/pack.js'
 
 // ---------- the ticket's plan on disk (qa/<ticket>/plan.md): approved outline → worker plan → delivered → tested → reviewed ----------
 function PlanView({ path, sections }) {
-  const q = useQuery({ queryKey: ['cockpit', 'plan', path], queryFn: () => CTX.rest('/qa-file?path=' + encodeURIComponent(path)), refetchInterval: 20000, retry: 1 })
+  const { rest, key, openFile } = usePack()
+  const q = useQuery({ queryKey: key('cockpit', 'plan', path), queryFn: () => rest('/qa-file?path=' + encodeURIComponent(path)), refetchInterval: 20000, retry: 1 })
   if (q.isLoading) return h('div', { className: 'text-xs', style: sub }, 'loading')
   if (q.error) return h('div', { className: 'text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
   const stages = ['Decision', 'Worker plan', 'Delivered', 'Tested', 'Reviewed']
@@ -30,10 +32,11 @@ function PlanView({ path, sections }) {
 const TICKET_COLS = '9rem 6rem 8rem 5rem 5.5rem 1fr 4rem 7rem 4rem'
 const phaseColor = (p) => p === 'blocked' ? 'var(--ui-danger, #d33)' : p === 'running' || p === 'in review' ? 'var(--ui-accent)' : p === 'at the gate' ? 'var(--ui-success, #2a9d5c)' : p === 'manual session' ? 'var(--ui-warning, #c98a00)' : p.startsWith('done (unpushed') ? 'var(--ui-warning, #c98a00)' : 'var(--ui-text-tertiary)'
 function TicketDetail({ ticket, refresh }) {
-  const q = useQuery({ queryKey: ['cockpit', 'ticket', ticket], queryFn: () => CTX.rest('/ticket?ticket=' + encodeURIComponent(ticket)), refetchInterval: 15000, retry: 1 })
+  const { post, rest, key, openIde, openFile } = usePack()
+  const q = useQuery({ queryKey: key('cockpit', 'ticket', ticket), queryFn: () => rest('/ticket?ticket=' + encodeURIComponent(ticket)), refetchInterval: 15000, retry: 1 })
   const [tab, setTab] = useState('overview'); const [ask, setAsk] = useState(null); const [force, setForce] = useState(false); const [busy, setBusy] = useState(false); const [note, setNote] = useState(''); const [slot, setSlot] = useState('auto')
   const [cardId, setCardId] = useState(null)
-  const cq = useQuery({ queryKey: ['cockpit', 'card-detail', cardId], queryFn: () => CTX.rest('/card-detail?id=' + cardId), enabled: Boolean(cardId), retry: 0 })
+  const cq = useQuery({ queryKey: key('cockpit', 'card-detail', cardId), queryFn: () => rest('/card-detail?id=' + cardId), enabled: Boolean(cardId), retry: 0 })
   useEffect(() => { setTab('overview'); setAsk(null); setCardId(null) }, [ticket])
   if (q.isLoading) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
   if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
@@ -118,19 +121,21 @@ function Tickets() {
   const qc = useQueryClient()
   const [selected, setSelected] = useState(null)
   const [showAll, setShowAll] = useState(false)
+  const [filter, picker] = usePackFilter('tickets')
   if (q.isLoading) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
   if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
-  const all = q.data.tickets || []
+  const all = ofPack(q.data.tickets || [], filter)
   const rows = showAll ? all : all.filter((t) => t.phase !== 'evidence only')
   const refresh = () => qc.invalidateQueries({ queryKey: ['cockpit'] })
-  return h(SplitList, { cols: TICKET_COLS, labels: ['ticket', 'flow', 'status', 'cards', '>duration', 'worktrees (unpushed↑ dirty✎)', 'slot',
+  return underPacks(picker, q.data.pack_errors, h(SplitList, { cols: TICKET_COLS, labels: ['ticket', 'flow', 'status', 'cards', '>duration', 'worktrees (unpushed↑ dirty✎)', 'slot',
     'outbox · qa', h('label', { className: 'flex items-center justify-end gap-1 cursor-pointer normal-case tracking-normal',
     title: 'tickets that only have evidence folders' }, h('input', { type: 'checkbox', checked: showAll, onChange: (e) => setShowAll(e.target.checked) }),
     'all')],
     rows, selected, onSelect: setSelected, empty: 'No tickets in flight on this machine.',
     renderRow: (t) => { const ic = t.intents || {}; const cc = t.cards || {}
-      return trow(TICKET_COLS, { key: t.ticket, onClick: () => setSelected(selected === t.ticket ? null : t.ticket), selected: selected === t.ticket, children: [
-        h('div', { key: 't', className: 'font-medium truncate', title: t.summary || '' }, t.ticket, t.summary ? h('span', { className: 'font-normal', style: sub }, ' ' + t.summary) : null),
+      const id = scopeOf(t.pack).id(t.ticket); const on = Boolean(selected) && selected.id === id; const chip = packChip(t.pack)
+      return trow(TICKET_COLS, { key: id, onClick: () => setSelected(on ? null : { id, ticket: t.ticket, pack: t.pack }), selected: on, children: [
+        h('div', { key: 't', className: 'font-medium truncate', title: t.summary || '' }, ...(chip ? [chip, ' '] : []), t.ticket, t.summary ? h('span', { className: 'font-normal', style: sub }, ' ' + t.summary) : null),
         h('div', { key: 'f', className: 'truncate', style: sub, title: (t.flows || []).length > 1 ? 'flows, in order: ' + t.flows.join(' → ') : 'the flow the ticket came from' }, t.flow ? t.flow + ((t.flows || []).length > 1 ? ` +${t.flows.length - 1}` : '') : '–'),
         h('div', { key: 'p', className: 'truncate', style: { color: phaseColor(t.phase) } }, t.phase),
         h('div', { key: 'c', title: Object.entries(cc).map(([k, v]) => `${k}: ${v}`).join(', ') }, t.cards_total ? `${t.cards_open}/${t.cards_total}` + (cc.blocked ? ' ⚠' : '') : '–'),
@@ -144,7 +149,7 @@ function Tickets() {
         h('div', { key: 's', style: sub }, t.slot ? `${t.slot.slot} ${t.slot.owner === 'human' ? '👤' : ''}` : '–'),
         h('div', { key: 'o', className: 'truncate', title: 'outbox open/total · endorsed ✓ · published ↗ · qa runs' }, t.intents_total ? `${t.intents_open}/${t.intents_total}` + (ic.endorsed ? ` ${ic.endorsed}✓` : '') + (ic.published ? ` ${ic.published}↗` : '') : '–', h('span', { style: sub }, t.qa && t.qa.runs ? ` · qa ${t.qa.runs}` : '')),
         h('div', { key: 'a', className: 'text-right truncate', style: sub }, t.last_card ? ago(t.last_card) : '')] }) },
-    detail: selected ? h(TicketDetail, { ticket: selected, refresh }) : null })
+    detail: selected ? h(InPack, { pack: selected.pack, key: selected.pack || '' }, h(TicketDetail, { ticket: selected.ticket, refresh })) : null }))
 }
 
 export { Tickets, TicketDetail, PlanView, phaseColor, TICKET_COLS }

@@ -46,6 +46,11 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `seats.intake` | int | required; 1 to 8 |  | How many intake seats there are. | `1` |
 | `seats.reviewer` | int | required; 1 to 8 |  | How many reviewer seats there are. | `1` |
 | `seats.analyst` | int | required; 1 to 8 |  | How many analyst seats there are. | `1` |
+| `seats.max` | map |  |  | With several packs, the most of the machine's seats this pack takes, per kind; 0 starts none of that kind. | `{"intake": 1, "slots": 1}` |
+| `seats.max.slots` | int | 0 to 8 |  | The most slots this pack holds at once. | `1` |
+| `seats.max.intake` | int | 0 to 8 |  | The most intake seats this pack works at once. | `1` |
+| `seats.max.reviewer` | int | 0 to 8 |  | The most reviewer seats this pack works at once. | `1` |
+| `seats.max.analyst` | int | 0 to 8 |  | The most analyst seats this pack works at once. | `1` |
 
 ### budget
 

@@ -109,6 +109,7 @@ WRITERS = {
     "self_update._write_check": INSTALL,
     "settings._refreeze": INSTALL,
     "settings._save": INSTALL,
+    "settings._save_pack": FOLDER,
     "settings.lend_chrome": FOLDER,
     "settings.seed_installation": INSTALL,
     "slots._write_stores": FOLDER,
@@ -135,16 +136,20 @@ def type_of(relative: str) -> str:
     return ""
 
 
-def owner(path: str) -> tuple:
+def record_roots() -> list:
+    """(pack, its records folder) of every bound pack; [] where that cannot be told."""
+    try:
+        return [(name, os.path.abspath(paths.records(name))) for name in paths.packs()]
+    except (CockpitError, NeedMigrate, OSError):
+        return []  # no pack can be told: the record is written as it is, and the migration stamps it
+
+
+def owner(path: str, roots: list | None = None) -> tuple:
     """(pack, path under its records folder) of a file, by the folder it is in; ("", "") outside every pack's records."""
     real = os.path.abspath(path)
-    try:
-        for name in paths.packs():
-            root = os.path.abspath(paths.records(name))
-            if real.startswith(root + os.sep):
-                return name, real[len(root) + 1 :]
-    except (CockpitError, NeedMigrate, OSError):
-        return "", ""  # no pack can be told: the record is written as it is, and the migration stamps it
+    for name, root in record_roots() if roots is None else roots:
+        if real.startswith(root + os.sep):
+            return name, real[len(root) + 1 :]
     return "", ""
 
 
@@ -163,18 +168,31 @@ def marker() -> str:
     return os.path.join(paths.hermes_home(), "cockpit", "records-stamped.json")
 
 
+def refusals():
+    """`refusal` for one pass over many records: where each pack keeps its records is found once for all of them. A list
+    of hundreds of records would otherwise spend most of its time finding that again for every one."""
+    if not paths.several():
+        return lambda _path, _data: ""
+    roots, stamped = record_roots(), os.path.isfile(marker())
+    return lambda path, data: _refused(path, data, roots, stamped)
+
+
 def refusal(path: str, data) -> str:
     """Why a record read from this file is not to be acted on; "" when it is. With one pack nothing is refused: the pack
     is not in doubt. With several, a record stamped for another pack than its folder's, or, once the migration ran, not
     stamped at all."""
-    if not paths.several() or not isinstance(data, dict):
+    return refusals()(path, data)
+
+
+def _refused(path: str, data, roots: list, stamped: bool) -> str:
+    if not isinstance(data, dict):
         return ""
-    name, _relative = owner(path)
+    name, _relative = owner(path, roots)
     said = str(data.get(FIELD) or "")
     if not name or said == name:
         return ""
     if said:
         return f"{path} is stamped for the pack {said} and lies in {name}'s records"
-    if os.path.isfile(marker()):
+    if stamped:
         return f"{path} names no pack: cockpit migrate packs --write stamps it"
     return ""

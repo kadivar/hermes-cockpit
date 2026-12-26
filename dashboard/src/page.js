@@ -1,5 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// Several packs may be bound: the screen then names them, its rows say their pack, a pane filters or switches by pack,
+// and every act says which pack it is for. With one pack the page draws and asks as it always did.
+import { readTicket, packsNaming } from "../../desktop/src/lib/detect.js"
+
 const SCREEN = "/api/plugins/cockpit/screen"
 const PUBLISH = "/api/plugins/cockpit/publish"
 const KICKOFF = "/api/plugins/cockpit/kickoff"
@@ -18,17 +22,33 @@ export const PANES = [
   ["chat", "Chat"],
 ]
 
-export const TOOLBAR = ["Inbox", "Board", "Live", "Tickets", "QA evidence", "Platform", "Usage", "Settings"]
-
 const MODES = ["intake", "test", "review", "analyst", "rework", "bumps"]
+const REPOS = "/api/plugins/cockpit/repos"
+const SETTINGS = "/api/plugins/cockpit/settings"
+const KICKOFF_MODES = "/api/plugins/cockpit/kickoff-modes"
+// the panes that show one pack at a time (a board is never merged); the others show every pack and can filter to one
+export const SWITCHED = ["board", "platform", "usage", "settings", "chat"]
 
-export async function loadScreen(fetchJSON) {
-  return fetchJSON(SCREEN)
+const inPack = (url, pack) => (pack ? `${url}?pack=${encodeURIComponent(pack)}` : url)
+
+// the filter of a pane that shows every pack is kept in the page's address, `?pack=`
+const addressed = () => (typeof window === "undefined" || !window.location ? "" : new URLSearchParams(window.location.search).get("pack") || "")
+
+function address(pack) {
+  if (typeof window === "undefined" || !window.history || !window.location) return
+  const url = new URL(window.location.href)
+  if (pack) url.searchParams.set("pack", pack)
+  else url.searchParams.delete("pack")
+  window.history.replaceState(window.history.state, "", url)
 }
 
-export function publishRequest(id) {
+export async function loadScreen(fetchJSON, pack) {
+  return fetchJSON(inPack(SCREEN, pack))
+}
+
+export function publishRequest(id, pack) {
   return {
-    url: PUBLISH,
+    url: inPack(PUBLISH, pack),
     init: {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -37,13 +57,35 @@ export function publishRequest(id) {
   }
 }
 
-export function kickoffRequest(ticket, mode) {
+export function kickoffRequest(ticket, mode, pack) {
   return {
-    url: KICKOFF,
+    url: inPack(KICKOFF, pack),
     init: {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ ticket, mode: mode || "intake" }),
+    },
+  }
+}
+
+// the pack the kickoff form is for: the one picked by hand, else the one whose tracker the ticket is, else the default;
+// "" while the human has to say (no tracker, or several, claim the ticket)
+export function formPack(ticket, picked, preferred, trackers) {
+  if (picked) return picked
+  const read = readTicket(ticket)
+  if (!read.key) return preferred
+  const named = packsNaming(read, trackers)
+  return named.length === 1 ? named[0] : ""
+}
+
+// the default pack is the installation's: saved as that part of the settings, whichever pack the pane shows
+export function defaultPackRequest(name, pack) {
+  return {
+    url: inPack(SETTINGS, pack),
+    init: {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ scope: "installation", default_pack: name }),
     },
   }
 }
@@ -61,6 +103,14 @@ export function createPage(sdk) {
     const [notice, setNotice] = useState("")
     const [ticket, setTicket] = useState("")
     const [mode, setMode] = useState("intake")
+    const [picked, setPicked] = useState(() => ({ inbox: addressed() }))   // the pack each pane was set to
+    const [own, setOwn] = useState({})   // the screens of one pack, as asked for
+    const [chosen, setChosen] = useState("")   // the pack picked by hand on the kickoff form
+    const [trackers, setTrackers] = useState([])
+    const [about, setAbout] = useState(null)   // what GET /settings says of the installation and of the pane's pack
+    const [modes, setModes] = useState({ pack: "", names: MODES })   // what the form's pack offers
+    const [dropped, setDropped] = useState("")   // what a change of pack took out of the form
+    const [wanted, setWanted] = useState("")   // the default pack chosen and not yet saved
 
     useEffect(() => {
       let live = true
@@ -74,18 +124,78 @@ export function createPage(sdk) {
       }
     }, [])
 
+    const unread = (screen && screen.pack_errors) || {}
+    const packs = ((screen && screen.packs) || []).filter((name) => !unread[name])
+    const several = Boolean(screen && screen.packs && screen.packs.length > 1)
+    const preferred = packs.includes(screen && screen.default_pack) ? screen.default_pack : packs[0] || ""
+    const held = packs.includes(picked[pane]) ? picked[pane] : ""
+    const pick = several ? held || (SWITCHED.includes(pane) ? preferred : "") : ""
+    const target = several ? formPack(ticket, chosen, preferred, trackers) : ""
+
+    useEffect(() => {
+      if (!pick || own[pick]) return undefined
+      let live = true
+      loadScreen(fetchJSON, pick).then((data) => {
+        if (live) setOwn((held) => ({ ...held, [pick]: data }))
+      }).catch((err) => {
+        if (live) setError(message(err))
+      })
+      return () => {
+        live = false
+      }
+    }, [pick, own])
+
+    useEffect(() => {
+      if (!several || pane !== "tickets" || trackers.length) return
+      Promise.allSettled(packs.map((name) => fetchJSON(inPack(REPOS, name)))).then((answers) => {
+        setTrackers(packs.map((name, i) => [name, answers[i].value]).filter(([, value]) => value))
+      })
+    }, [several, pane])
+
+    useEffect(() => {
+      if (!several || pane !== "settings" || !pick || (about && about.pack === pick)) return
+      fetchJSON(inPack(SETTINGS, pick)).then((data) => setAbout({ ...data, pack: pick })).catch((err) => setError(message(err)))
+    }, [several, pane, pick, about])
+
+    useEffect(() => {
+      if (!several || pane !== "tickets" || !target || modes.pack === target) return
+      fetchJSON(inPack(KICKOFF_MODES, target)).then((data) => {
+        const added = ((data && data.modes) || []).filter((entry) => entry.owner).map((entry) => entry.mode)
+        const names = [...MODES, ...added.filter((name) => !MODES.includes(name))]
+        setModes({ pack: target, names })
+        if (!names.includes(mode)) {
+          setDropped(`cleared for ${target}: mode ${mode}`)
+          setMode("intake")
+        }
+      }).catch((err) => setError(message(err)))
+    }, [several, pane, target, modes])
+
+    function onDefault() {
+      const request = defaultPackRequest(wanted, pick)
+      setError("")
+      return fetchJSON(request.url, request.init).then(() => {
+        setNotice(`default pack: ${wanted}`)
+        setWanted("")
+        setAbout(null)
+        return refresh()
+      }).catch((err) => {
+        setError(message(err))
+      })
+    }
+
     function refresh() {
       return loadScreen(fetchJSON).then((data) => {
         setScreen(data)
+        setOwn({})
         return data
       })
     }
 
-    function onPublish(id) {
-      const request = publishRequest(id)
+    function onPublish(id, pack) {
+      const request = publishRequest(id, pack)
       setError("")
       return fetchJSON(request.url, request.init).then(() => {
-        setNotice(`published ${id}`)
+        setNotice(pack ? `published ${id} (${pack})` : `published ${id}`)
         return refresh()
       }).catch((err) => {
         setError(message(err))
@@ -93,10 +203,16 @@ export function createPage(sdk) {
     }
 
     function onKickoff() {
-      const request = kickoffRequest(ticket, mode)
+      if (several && !target) {
+        setError(`choose the pack for ${ticket}`)
+        return Promise.resolve()
+      }
+      const request = kickoffRequest(several ? readTicket(ticket).key || ticket : ticket, mode, target)
       setError("")
       return fetchJSON(request.url, request.init).then((row) => {
-        setNotice((row && row.title) || "ok")
+        setNotice((several ? `${target}: ` : "") + ((row && row.title) || "ok"))
+        setChosen("")
+        setDropped("")
         return refresh()
       }).catch((err) => {
         setError(message(err))
@@ -113,23 +229,45 @@ export function createPage(sdk) {
       })
     }
 
+    function choose(name) {
+      setPicked({ ...picked, [pane]: name })
+      if (!SWITCHED.includes(pane)) address(name)
+    }
+
+    // a switched pane opens on the default every time; a filtered one as it was left
+    function open(id) {
+      setPane(id)
+      setChosen("")
+      setDropped("")
+      if (!several) return
+      setPicked(Object.fromEntries(Object.entries(picked).filter(([name]) => !SWITCHED.includes(name))))
+      address(SWITCHED.includes(id) ? "" : picked[id])
+    }
+
+    // a pane of one pack: its own answer, which names no pack, so its rows are told whose they are
+    const shown = pick ? own[pick] : screen
+    const actions = {
+      onPublish, onKickoff, onSetup, ticket, setTicket, mode, setMode, several, pick,
+      packs, target, setChosen, about: about && about.pack === pick ? about : null, wanted, setWanted, onDefault, modes: several ? modes.names : MODES, dropped,
+    }
     const name = screen ? screen.name : "Cockpit"
     const need = screen ? screen.need_you : 0
     return React.createElement("div", { className: "cockpit-page", "data-plugin-root": "cockpit" },
       React.createElement("header", { className: "cockpit-head" },
         React.createElement("h2", null, name),
-        React.createElement(Badge, null, `cockpit · ${need} need you`),
-        React.createElement("span", { className: "cockpit-toolbar" }, TOOLBAR.join(" · ")),
+        React.createElement(Badge, several ? { title: split(screen.inbox) } : null, `cockpit · ${need} need you`),
         screen ? React.createElement("span", null, `gateway ${screen.gateway}`) : null,
       ),
       React.createElement("nav", { className: "cockpit-nav" }, ...PANES.map(([id, label]) => React.createElement(Button, {
         key: id,
-        onClick: () => setPane(id),
+        onClick: () => open(id),
       }, label))),
       React.createElement("div", { className: "cockpit-panel" },
         error ? React.createElement("p", { className: "cockpit-error" }, error) : null,
         notice ? React.createElement("p", null, notice) : null,
-        screen ? drawPane(React, { Button, Input, Select, SelectOption }, screen, pane, { onPublish, onKickoff, onSetup, ticket, setTicket, mode, setMode }) : (error ? null : React.createElement("p", null, "Loading")),
+        ...(several ? Object.entries(unread).map(([pack, reason]) => React.createElement("p", { key: pack, className: "cockpit-error" }, `project ${pack} cannot be read: ${reason}`)) : []),
+        several ? packSelect(React, { Select, SelectOption }, "Pack", pick, SWITCHED.includes(pane) ? packs : ["", ...packs], choose) : null,
+        shown ? drawPane(React, { Button, Input, Select, SelectOption }, shown, pane, actions) : (error ? null : React.createElement("p", null, "Loading")),
       ),
     )
   }
@@ -137,17 +275,32 @@ export function createPage(sdk) {
   return Page
 }
 
+function packSelect(React, ui, label, value, options, onPick) {
+  return React.createElement(ui.Select, { value, "aria-label": label, onChange: (event) => onPick(event.target.value) },
+    ...options.map((name) => React.createElement(ui.SelectOption, { key: name || "all", value: name }, name || (value === "" && label === "Pack for the kickoff" ? "choose the pack" : "All packs"))))
+}
+
+// what the badge's count is made of, per pack
+function split(items) {
+  const by = {}
+  for (const row of items || []) if (row.pack) by[row.pack] = (by[row.pack] || 0) + 1
+  return Object.entries(by).map(([pack, n]) => `${pack}: ${n}`).join(" · ")
+}
+
+const packOf = (row, actions) => (actions.several ? row.pack || actions.pick : "")
+const labelled = (row, actions, line) => (packOf(row, actions) ? `[${packOf(row, actions)}] ${line}` : line)
+
 function drawPane(React, ui, screen, pane, actions) {
   if (pane === "inbox") return inbox(React, ui, screen, actions)
-  if (pane === "outbox") return rows(React, "Outbox", screen.outbox.map(intentLine))
+  if (pane === "outbox") return rows(React, "Outbox", screen.outbox.map((row) => labelled(row, actions, intentLine(row))))
   if (pane === "board") return board(React, screen)
-  if (pane === "live") return rows(React, "Live", screen.live.map((lane) => `${lane.lane} · ${lane.kind} · open ${lane.open}`))
+  if (pane === "live") return rows(React, "Live", screen.live.map((lane) => labelled(lane, actions, `${lane.lane} · ${lane.kind} · open ${lane.open}`)))
   if (pane === "tickets") return tickets(React, ui, screen, actions)
-  if (pane === "qa") return rows(React, "QA evidence", screen.qa)
+  if (pane === "qa") return rows(React, "QA evidence", screen.qa.map((entry) => (typeof entry === "string" ? labelled({}, actions, entry) : labelled(entry, actions, entry.ticket))))
   if (pane === "platform") return platform(React, screen.platform)
   if (pane === "usage") return usage(React, screen)
   if (pane === "settings") return settings(React, ui, screen, actions)
-  return chat(React, screen)
+  return chat(React, screen, actions)
 }
 
 function board(React, screen) {
@@ -177,9 +330,9 @@ function columnOf(status) {
 }
 
 function inbox(React, ui, screen, actions) {
-  const items = screen.inbox.map((row) => React.createElement("li", { key: row.kind + row.id },
-    `${row.kind} · ${row.lane || "watcher"} · ${row.summary || row.id}`,
-    row.kind === "publish" ? React.createElement(ui.Button, { onClick: () => actions.onPublish(row.id) }, "Publish") : null,
+  const items = screen.inbox.map((row) => React.createElement("li", { key: packOf(row, actions) + row.kind + row.id },
+    labelled(row, actions, `${row.kind} · ${row.lane || "watcher"} · ${row.summary || row.id}`),
+    row.kind === "publish" ? React.createElement(ui.Button, { onClick: () => actions.onPublish(row.id, packOf(row, actions)) }, "Publish") : null,
   ))
   return React.createElement("section", null,
     React.createElement("h2", null, "Inbox"),
@@ -188,7 +341,7 @@ function inbox(React, ui, screen, actions) {
 }
 
 function tickets(React, ui, screen, actions) {
-  const lines = screen.tickets.map((row) => `${row.ticket} · ${(row.cards || []).join(" ") || "no card"} · ${row.intents.length} intents · ${row.plan.join(", ") || "no plan"}`)
+  const lines = screen.tickets.map((row) => labelled(row, actions, `${row.ticket} · ${(row.cards || []).join(" ") || "no card"} · ${row.intents.length} intents · ${row.plan.join(", ") || "no plan"}`))
   return React.createElement("section", null,
     React.createElement("h2", null, "Tickets"),
     list(React, lines),
@@ -197,10 +350,12 @@ function tickets(React, ui, screen, actions) {
       placeholder: "TASK-100",
       onChange: (event) => actions.setTicket(event.target.value),
     }),
+    actions.several ? packSelect(React, ui, "Pack for the kickoff", actions.target, actions.target ? actions.packs : ["", ...actions.packs], actions.setChosen) : null,
     React.createElement(ui.Select, {
       value: actions.mode,
       onChange: (event) => actions.setMode(event.target.value),
-    }, ...MODES.map((name) => React.createElement(ui.SelectOption, { key: name, value: name }, name))),
+    }, ...actions.modes.map((name) => React.createElement(ui.SelectOption, { key: name, value: name }, name))),
+    actions.dropped ? React.createElement("p", null, actions.dropped) : null,
     React.createElement(ui.Button, { onClick: actions.onKickoff }, "Kickoff"),
   )
 }
@@ -223,21 +378,29 @@ function usage(React, screen) {
 function settings(React, ui, screen, actions) {
   const seats = screen.settings.seats || {}
   const lines = Object.keys(seats).map((key) => `${key}: ${seats[key]}`)
+  const inst = actions.about && actions.about.installation
+  const caps = Object.entries((actions.about && actions.about.pack_settings && actions.about.pack_settings.seats_max) || {})
   return React.createElement("section", null,
     React.createElement("h2", null, "Settings"),
+    inst && inst.warning ? React.createElement("p", { className: "cockpit-error" }, inst.warning) : null,
+    inst ? React.createElement("h3", null, "Installation (all packs)") : null,
+    inst ? packSelect(React, ui, "Default pack", actions.wanted || inst.default_pack, inst.packs, actions.setWanted) : null,
+    inst ? React.createElement(ui.Button, { onClick: actions.onDefault, disabled: !actions.wanted || actions.wanted === inst.default_pack }, "Save default pack") : null,
     list(React, lines),
+    inst ? React.createElement("h3", null, `Pack ${actions.pick}: the most of those seats it takes`) : null,
+    inst ? list(React, caps.length ? caps.map(([key, most]) => `${key}: at most ${most}`) : ["no cap of its own"]) : null,
     React.createElement("p", null, "Provider and model stay in the pack."),
     React.createElement(ui.Button, { onClick: actions.onSetup }, "Set up"),
   )
 }
 
-function chat(React, screen) {
+function chat(React, screen, actions) {
   const label = screen.chat.display_name || screen.display_name || "Chat"
   const sessions = screen.chat.sessions.length ? screen.chat.sessions : ["own"]
   return React.createElement("section", null,
     React.createElement("h2", null, label),
     React.createElement("p", null, "One session per ticket. Live has Lanes and Coding."),
-    list(React, sessions),
+    list(React, sessions.map((session) => labelled({}, actions, session))),
   )
 }
 

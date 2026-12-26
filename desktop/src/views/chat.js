@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect, useRef, useMemo } from 'react'
-import { useQuery, CTX, h, sub, mono, stroke, btn, ago, post, SandboxedFrame } from '../lib/sdk.js'
+import { useQuery, h, sub, mono, stroke, btn, ago, SandboxedFrame } from '../lib/sdk.js'
+import { InPack, usePack, usePackSwitch, packChip, several } from '../lib/pack.js'
 // the terminal widget, bundled as text and written into the frame's own page: the page fetches nothing at run time
 import xtermLib from '@xterm/xterm/lib/xterm.js' with { type: 'text' }
 import xtermCss from '@xterm/xterm/css/xterm.css' with { type: 'text' }
@@ -17,6 +18,7 @@ function TerminalModal({ ticket, from, card, onClose }) {
   useEffect(() => { window.__cockpitModalOpen = true; return () => { window.__cockpitModalOpen = false } }, [])
   const [id] = useState(() => 'tm' + (++termSeq)); const frame = useRef(null)
   const [state, setState] = useState({ phase: 'opening' }); const [confirmReset, setConfirmReset] = useState(false)
+  const { pack, post, rest } = usePack()
   const off = useRef(0); const ready = useRef(false); const size = useRef(null)   // the frame's last measured cols/rows
   const send = (msg) => { const w = frame.current && frame.current.contentWindow; if (w) w.postMessage(Object.assign({ cockpitTerm: id }, msg), '*') }
   const open = async (reset) => {
@@ -34,7 +36,7 @@ function TerminalModal({ ticket, from, card, onClose }) {
   useEffect(() => {   // frame → page: ready, keystrokes, size
     const onMsg = async (e) => {
       const d = e.data || {}; if (d.cockpitTerm !== id) return
-      if (d.type === 'ready') { ready.current = true; if (state.phase === 'open') { const r = await CTX.rest(`/chat-read?ticket=${encodeURIComponent(ticket)}&offset=0`); off.current = r.offset; send({ type: 'data', b64: r.data || '', clear: true }) } }
+      if (d.type === 'ready') { ready.current = true; if (state.phase === 'open') { const r = await rest(`/chat-read?ticket=${encodeURIComponent(ticket)}&offset=0`); off.current = r.offset; send({ type: 'data', b64: r.data || '', clear: true }) } }
       else if (d.type === 'input') { try { await post('/chat-write', { ticket, data: d.b64 }) } catch (err) { setState((s) => ({ ...s, phase: 'error', error: String(err.message || err) })) } }
       else if (d.type === 'resize') { size.current = { cols: d.cols, rows: d.rows }; try { await post('/chat-resize', { ticket, cols: d.cols, rows: d.rows }) } catch (err) {} }
     }
@@ -46,7 +48,7 @@ function TerminalModal({ ticket, from, card, onClose }) {
     const tick = async () => {
       if (stop) return
       try {
-        const r = await CTX.rest(`/chat-read?ticket=${encodeURIComponent(ticket)}&offset=${off.current}`); if (stop) return
+        const r = await rest(`/chat-read?ticket=${encodeURIComponent(ticket)}&offset=${off.current}`); if (stop) return
         if (r.gone) { setState((s) => ({ ...s, phase: 'ended' })); return }
         if (r.data) { off.current = r.offset; if (ready.current) send({ type: 'data', b64: r.data }) }
         if (!r.alive) { setState((s) => ({ ...s, phase: 'ended' })); return }
@@ -76,6 +78,7 @@ post({ type: 'ready' }); sendSize();
     h('div', { role: 'presentation', onClick: (e) => { e.stopPropagation(); send({ type: 'focus' }) }, className: 'rounded-lg border flex flex-col', style: { borderColor: stroke, background: '#0d1117', width: '96vw', height: '96vh', overflow: 'hidden' } },
       h('div', { className: 'flex items-center gap-2 px-3 py-1.5 text-xs', style: { borderBottom: `1px solid ${stroke}`, background: 'var(--ui-bg-elevated, #1e1e1e)' } },
         h('span', { className: 'font-medium' }, ticket === 'own' ? 'coding tool · yours' : `${ticket} · coding tool`),
+        pack ? packChip(pack) : null,
         st.session ? h('span', { style: mono, title: 'your session for this ticket; it persists until the flow ends' }, st.session.slice(0, 8)) : null,
         st.forked_from ? h('span', { style: sub }, `forked from the run ${st.forked_from.slice(0, 8)}`) : st.cwd ? h('span', { style: { ...mono, ...sub }, title: st.cwd }, st.cwd) : null,
         st.phase === 'open' ? h('span', { style: { color: st.alive ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-warning, #c98a00)' } },
@@ -97,7 +100,8 @@ post({ type: 'ready' }); sendSize();
 function ChatButton({ ticket, from, card, label }) {
   // on every card and ticket: the chat attaches to the best coding tool session by itself (the card's own run, else the ticket's latest run, else a fresh one)
   const [open, setOpen] = useState(false)
-  const q = useQuery({ queryKey: ['cockpit', 'chat-state', ticket, card || ''], queryFn: () => CTX.rest('/chat-state?ticket=' + encodeURIComponent(ticket) + (card ? '&card=' + encodeURIComponent(card) : '')), refetchInterval: 15000, retry: 0, enabled: Boolean(ticket) })
+  const { rest, key } = usePack()
+  const q = useQuery({ queryKey: key('cockpit', 'chat-state', ticket, card || ''), queryFn: () => rest('/chat-state?ticket=' + encodeURIComponent(ticket) + (card ? '&card=' + encodeURIComponent(card) : '')), refetchInterval: 15000, retry: 0, enabled: Boolean(ticket) })
   if (!ticket) return null
   const st = q.data || {}; const best = st.best || {}
   const text = label || (st.exists ? (st.running ? '● Chat' : 'Chat') : 'Chat')
@@ -107,4 +111,17 @@ function ChatButton({ ticket, from, card, label }) {
     open ? h(TerminalModal, { ticket, from, card, onClose: () => setOpen(false) }) : null)
 }
 
-export { ChatButton, TerminalModal }
+// the human's own chat belongs to no row: with several packs the pack is asked for first, and the default is offered anew
+// every time
+function OwnChat(props) {
+  const [asking, setAsking] = useState(false)
+  if (!several()) return h(ChatButton, props)
+  if (!asking) return btn(props.label || 'Chat', () => setAsking(true), { title: 'your own coding tool: choose the pack it works in' })
+  return h(AskPack, { ...props, onClose: () => setAsking(false) })
+}
+function AskPack({ onClose, ...props }) {
+  const [pack, picker] = usePackSwitch()
+  return h('span', { className: 'flex items-center gap-1' }, picker, h(InPack, { pack, key: pack }, h(ChatButton, props)), btn('✕', onClose, { title: 'close the pack choice' }))
+}
+
+export { ChatButton, TerminalModal, OwnChat }

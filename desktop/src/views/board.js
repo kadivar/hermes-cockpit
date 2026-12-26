@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, Pane } from '../lib/sdk.js'
 import { CardView, BlockedCard } from './inbox.js'
+import { InPack, usePack, usePacks, usePackSwitch } from '../lib/pack.js'
 
 // ---------- Board: the kanban as the Cockpit reads it. Same look as the host's Kanban page (apps/desktop/src/plugins/kanban/board.tsx),
 // built with h() on GET /board; a reading board: click a card for its Brief (or the answer form when it is blocked), no drag, no edits ----------
@@ -164,7 +165,8 @@ function CardPane({ card, refresh }) {
 
 function LaneCardPane({ card, refresh }) {
   const blocked = card.status === 'blocked'
-  const cq = useQuery({ queryKey: ['cockpit', 'card-detail', card.id], queryFn: () => CTX.rest('/card-detail?id=' + card.id), enabled: !blocked, refetchInterval: 15000, retry: 0 })
+  const { rest, key } = usePack()
+  const cq = useQuery({ queryKey: key('cockpit', 'card-detail', card.id), queryFn: () => rest('/card-detail?id=' + card.id), enabled: !blocked, refetchInterval: 15000, retry: 0 })
   return h('div', { className: 'flex min-h-0 flex-1 flex-col gap-2 p-3' },
     h('div', { className: 'flex flex-wrap items-center gap-2' }, statusChip(card.status), ticketChip(card.ticket), flowPill(card.flow, card.environment), h('div', { className: 'font-medium text-sm min-w-0' }, bareTitle(card)), laneBadge(card.lane),
       h('div', { className: 'ml-auto flex items-center gap-1.5' }, btn('Open in Kanban', () => host.navigate('/kanban'), { title: 'the host Kanban page: drag, assign, edit' }))),
@@ -177,8 +179,14 @@ function LaneCardPane({ card, refresh }) {
 }
 
 // ---------- the view: filter row (lane chips, text), the lane strip, the pane ----------
+// one kanban per pack, never merged: the switch opens on the default, and another pack is another board from scratch
 function Board() {
-  const q = useQuery({ queryKey: ['cockpit', 'board'], queryFn: () => CTX.rest('/board'), refetchInterval: 5000, retry: 1 })
+  const [pack, picker] = usePackSwitch()
+  return h(InPack, { pack, key: pack || '' }, h(PackBoard, { picker }))
+}
+function PackBoard({ picker }) {
+  const { rest, key } = usePack(); const { settled } = usePacks()
+  const q = useQuery({ queryKey: key('cockpit', 'board'), queryFn: () => rest('/board'), refetchInterval: 5000, retry: 1, enabled: settled })
   const qc = useQueryClient()
   const [lanes, setLanesRaw] = useState(() => { const v = CTX.storage.get('boardLanes', []); return Array.isArray(v) ? v : [] })
   const setLanes = (v) => { setLanesRaw(v); CTX.storage.set('boardLanes', v) }
@@ -198,7 +206,7 @@ function Board() {
   const refresh = () => qc.invalidateQueries({ queryKey: ['cockpit'] })
   const toggleLane = (l) => setLanes(lanes.includes(l) ? lanes.filter((x) => x !== l) : [...lanes, l])
   const laneChip = (l) => { const on = lanes.includes(l); const hue = laneHue(l); return h('button', { key: l, type: 'button', onClick: () => toggleLane(l), className: 'cockpit-kb-chip', style: on ? { color: hue, borderColor: hue, background: `color-mix(in srgb, ${hue} 14%, transparent)` } : { color: 'var(--ui-text-secondary)', borderColor: stroke } }, l) }
-  const filterRow = h('div', { className: 'cockpit-kb-filter' },
+  const filterRow = h('div', { className: 'cockpit-kb-filter' }, ...(picker ? [picker] : []),
     h('span', { className: 'cockpit-kb-total' }, open), h('span', { className: 'text-xs', style: sub }, `open · ${closed} done`), unmatched ? h('span', { className: 'text-xs', style: sub }, `· ${unmatched} other`) : null,
     h('span', { className: 'mx-1', style: sub }, '|'),
     ...allLanes.map(laneChip), lanes.length ? btn('all lanes', () => setLanes([]), { title: 'clear the lane filter' }) : null,

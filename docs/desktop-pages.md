@@ -13,6 +13,25 @@ a source beside it is newer, and `cockpit doctor` names a stale copy.
 The web dashboard is a separate surface: `hermes dashboard`, the **Cockpit** tab. That tab comes from
 `dashboard/manifest.json`, not from the Desktop switch.
 
+## With several packs
+
+With one pack bound, none of this shows and every request is the one above.
+
+- Every row carries its pack's name, and what a row or its pane does is done in that pack. The same ticket key in two
+  packs is two rows.
+- Inbox (the Outbox's rows are under it), Tickets, Live, QA and Usage filter by pack ("All packs" or one), remembered per view. Board, Platform, Vault
+  and the pack part of Settings show one pack at a time and open on the default.
+- A form that creates something (kickoff, your own chat, a vault record, a platform or PR scan, a sweep) says which pack,
+  the default one preselected each time it opens. A pasted ticket key or tracker URL picks the pack whose tracker it is;
+  when no tracker or more than one claims it, the form waits for the choice.
+- Settings has the installation's part (default pack, seats, budget, browser loan, Desktop appearance, update) and each
+  pack's own (worktree pass, `seats.max`, and its notifications and egress list, which are read from the pack file).
+- A pack that cannot be read is one row of its own; the others show as before.
+- A notification leads with `[<pack>]`; a count is over every pack, split per pack in the hover.
+
+The web dashboard's tab does the same with its own, smaller set of panes: its Usage pane shows one pack at a time
+(it has seats and budget, no consumption to split), and a filter is kept in the page's address (`?pack=`).
+
 ## Inbox and Outbox
 
 An intent's pane is its list row plus what leaves (the drafted files, markdown and tracker documents rendered), its

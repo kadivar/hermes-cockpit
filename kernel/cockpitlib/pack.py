@@ -1634,7 +1634,17 @@ def _seats(data) -> None:
         value = seats.get(key)
         if not isinstance(value, int) or value < low or value > high:
             raise PackError(f"seats.{key} out of range")
+    _seats_max(seats.get("max"))
     data.setdefault("slot_provider", "none" if seats["slots"] == 0 else "pack")
+
+
+def _seats_max(most) -> None:
+    """seats.max: the pack's own cap on the machine's seats, per kind; 0 starts none of that kind."""
+    if most is None:
+        return
+    fine = isinstance(most, dict) and not set(most) - {"slots", "intake", "reviewer", "analyst"}
+    if not fine or not all(type(value) is int and 0 <= value <= 8 for value in most.values()):
+        raise PackError("seats.max takes slots, intake, reviewer and analyst, each a whole number from 0 to 8")
 
 
 def _companion_files(folder: str, names) -> list:

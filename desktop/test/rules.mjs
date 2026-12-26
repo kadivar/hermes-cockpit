@@ -70,7 +70,7 @@ const entry = [
   `export { AdvisoryPanel, AdvisoriesTab } from ${JSON.stringify(src('views/advisories.js'))}`,
   `export { perLane } from ${JSON.stringify(src('views/live.js'))}`,
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
-  `export { post, CSS, openWeb, isWeb } from ${JSON.stringify(src('lib/sdk.js'))}`,
+  `export { send as post, CSS, openWeb, isWeb } from ${JSON.stringify(src('lib/sdk.js'))}`,
   `export { escapeHtml, RichMd } from ${JSON.stringify(src('lib/markdown.js'))}`,
   `export { setHostMarkdown } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
   `export { ROW_ACTIONS } from ${JSON.stringify(src('lib/row-actions.js'))}`,

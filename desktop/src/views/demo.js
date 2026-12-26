@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { ChatButton } from './chat.js'
 import { copyBtn, CredRows } from '../lib/secret.js'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, selectBox, post, ago, Section, openIde, openWeb } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, h, sub, mono, stroke, btn, selectBox, ago, Section, openWeb } from '../lib/sdk.js'
+import { usePack } from '../lib/pack.js'
 
 // the demo of a Test run on an environment without a slot (qa/<T>/demo.json with env: <its name>): the record the tester
 // prepared, the steps that are yours, and the test account's login from the vault, shown to you only
@@ -29,7 +30,8 @@ function RemoteDemo({ d }) {
 // the human's open manual session on this ticket: the slot's apps (click opens, copy copies) and a login picker (the pack's
 // default preselected); "Get password" sets one on the slot's own data copy and shows it like the demo card
 export function SessionCard({ ticket }) {
-  const q = useQuery({ queryKey: ['cockpit', 'session-card', ticket], queryFn: () => CTX.rest('/session-card?ticket=' + encodeURIComponent(ticket)), refetchInterval: 20000, retry: 0, enabled: Boolean(ticket) })
+  const { post, rest, key } = usePack()
+  const q = useQuery({ queryKey: key('cockpit', 'session-card', ticket), queryFn: () => rest('/session-card?ticket=' + encodeURIComponent(ticket)), refetchInterval: 20000, retry: 0, enabled: Boolean(ticket) })
   const [pick, setPick] = useState('')
   const [cred, setCred] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -63,12 +65,13 @@ export function SessionCard({ ticket }) {
 // the ticket's slot as a demo: open the apps, log in with the slot's demo account, follow the lanes' deep links
 export function DemoSection({ ticket }) {
   const qc = useQueryClient()
-  const q = useQuery({ queryKey: ['cockpit', 'demo', ticket], queryFn: () => CTX.rest('/demo?ticket=' + encodeURIComponent(ticket)), refetchInterval: 20000, retry: 0, enabled: Boolean(ticket) })
+  const { post, rest, key: packKey } = usePack()
+  const q = useQuery({ queryKey: packKey('cockpit', 'demo', ticket), queryFn: () => rest('/demo?ticket=' + encodeURIComponent(ticket)), refetchInterval: 20000, retry: 0, enabled: Boolean(ticket) })
   const [busy, setBusy] = useState('')
   const d = q.data
   if (ticket && d && d.remote) return h(RemoteDemo, { d })   // an environment without a slot: the test account's login
   if (!ticket || !d || !d.slot) return null
-  const refresh = () => qc.invalidateQueries({ queryKey: ['cockpit', 'demo', ticket] })
+  const refresh = () => qc.invalidateQueries({ queryKey: packKey('cockpit', 'demo', ticket) })
   const open = (url) => openWeb(url)
   const upApps = (d.apps || []).filter((a) => a.up && a.name !== 'API')
   const act = async (key, path, body, msg) => { setBusy(key); try { const r = await post(path, body); host.notify({ kind: 'success', message: msg || (r && r.out) || 'done' }); refresh() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy('') } }
@@ -105,6 +108,7 @@ export const intentCard = (r) => (r && r.card_id && /^t_[0-9a-f]+$/.test(r.card_
 // the one place every pane gets its ticket tools from. Two parts, same position on every pane: `chat` above the Brief
 // (Chat, attached to the best session by itself), `demo` right under it (the Demo card).
 export function TicketTools({ ticket, card, part }) {
+  const { openIde } = usePack()
   if (!ticket) return null
   // every pane of a ticket: the chat, Open IDE (the ticket's worktrees; a ticket without one says so), the ticket
   if (part === 'chat') return h('div', { className: 'flex flex-wrap items-center gap-2' }, h(ChatButton, { ticket, card }),

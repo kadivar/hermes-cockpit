@@ -5,6 +5,7 @@ import { useQuery, CTX, h, sub, mono, stroke, btn, seg, selectBox, ago, thead, t
 import { RichMd } from '../lib/markdown.js'
 import { sortLanes, MODEL_PREFIX } from '../lib/packwords.js'
 import { ChatButton } from './chat.js'
+import { InPack, usePack, usePacks, usePackFilter, usePerPack, scopeOf, ofPack, packChip, underPacks, several } from '../lib/pack.js'
 
 // the time of day of a stamp, on this machine's clock: the backend stamps in UTC (…Z), and cutting the digits out of
 // the string showed UTC, an hour or more off the wall clock. A stamp that names no zone is shown as it is written.
@@ -36,6 +37,7 @@ function TranscriptEntry({ e, showThinking }) {
       : h('div', { className: 'min-w-0' }, h('pre', { className: 'whitespace-pre-wrap text-xs cursor-pointer rounded px-2', style: { ...mono, color: ENTRY_COLOR[e.kind] || 'inherit', margin: 0, background: e.kind === 'tool_result' ? 'rgba(127,127,127,.06)' : 'transparent' }, onClick: () => setOpen(!open), title: long ? 'click to expand / collapse' : '' }, body), meta))
 }
 function Transcript({ path }) {
+  const { rest } = usePack()
   const [err, setErr] = useState('')
   const [entries, setEntries] = useState([]); const [off, setOff] = useState(-1); const [running, setRunning] = useState(false); const [follow, setFollow] = useState(true); const [showThinking, setShowThinking] = useState(false)
   const boxRef = { current: null }
@@ -43,7 +45,7 @@ function Transcript({ path }) {
   useEffect(() => {
     let stop = false; let timer = null
     const tick = async () => {
-      try { const r = await CTX.rest(`/coding-tail?path=${encodeURIComponent(path)}&offset=${off}`); if (stop) return; setErr('')
+      try { const r = await rest(`/coding-tail?path=${encodeURIComponent(path)}&offset=${off}`); if (stop) return; setErr('')
         if (r.entries.length) setEntries((xs) => [...xs, ...r.entries].slice(-2500)); setOff(r.offset); setRunning(r.running)
         timer = setTimeout(tick, r.running ? 2000 : 8000)
       } catch (e) { if (!stop) { setErr(errText(e)); timer = setTimeout(tick, 8000) } }
@@ -60,13 +62,14 @@ function Transcript({ path }) {
       ...entries.map((e, i) => h(TranscriptEntry, { key: i, e, showThinking })), !entries.length ? h('div', { className: 'p-3 text-xs', style: sub }, 'waiting for the first lines') : null))
 }
 function LaneStream({ card }) {
+  const { rest } = usePack()
   const [err, setErr] = useState('')
   const [entries, setEntries] = useState([]); const [last, setLast] = useState(''); const [running, setRunning] = useState(false); const [follow, setFollow] = useState(true)
   const boxRef = { current: null }
   useEffect(() => { setEntries([]); setLast('') }, [card])
   useEffect(() => {
     let stop = false; let timer = null
-    const tick = async () => { try { const r = await CTX.rest(`/lane-stream?card=${encodeURIComponent(card)}&since=${encodeURIComponent(last)}`); if (stop) return; setErr('')
+    const tick = async () => { try { const r = await rest(`/lane-stream?card=${encodeURIComponent(card)}&since=${encodeURIComponent(last)}`); if (stop) return; setErr('')
         if (r.entries.length) { setEntries((xs) => [...xs, ...r.entries].slice(-1500)); setLast(r.last || last) } setRunning(r.running); timer = setTimeout(tick, r.running ? 2500 : 10000) } catch (e) { if (!stop) { setErr(errText(e)); timer = setTimeout(tick, 10000) } } }
     tick(); return () => { stop = true; if (timer) clearTimeout(timer) }
   }, [card, last])
@@ -80,13 +83,14 @@ function LaneStream({ card }) {
       ...entries.map((e, i) => h(TranscriptEntry, { key: i, e, showThinking: false })), !entries.length ? h('div', { className: 'p-3 text-xs', style: sub }, 'no conversation recorded for this card yet') : null))
 }
 function LaneLog({ path }) {
+  const { rest } = usePack()
   const [err, setErr] = useState('')
   const [text, setText] = useState(''); const [off, setOff] = useState(-1); const [running, setRunning] = useState(true); const [follow, setFollow] = useState(true)
   const boxRef = { current: null }
   useEffect(() => { setText(''); setOff(-1); setRunning(true) }, [path])
   useEffect(() => {
     let stop = false; let timer = null
-    const tick = async () => { try { const r = await CTX.rest(`/lane-tail?path=${encodeURIComponent(path)}&offset=${off}`); if (stop) return; setErr(''); if (r.text) setText((t) => (t + r.text).slice(-400000)); setOff(r.offset); setRunning(r.running); timer = setTimeout(tick, r.running ? 2000 : 8000) } catch (e) { if (!stop) { setErr(errText(e)); timer = setTimeout(tick, 8000) } } }
+    const tick = async () => { try { const r = await rest(`/lane-tail?path=${encodeURIComponent(path)}&offset=${off}`); if (stop) return; setErr(''); if (r.text) setText((t) => (t + r.text).slice(-400000)); setOff(r.offset); setRunning(r.running); timer = setTimeout(tick, r.running ? 2000 : 8000) } catch (e) { if (!stop) { setErr(errText(e)); timer = setTimeout(tick, 8000) } } }
     tick(); return () => { stop = true; if (timer) clearTimeout(timer) }
   }, [path, off])
   useEffect(() => { if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight })
@@ -101,13 +105,14 @@ function LaneLog({ path }) {
 // the newest `n` rows of each lane, in order: one busy lane never pushes the others out of the stream (lane_feed.per_lane)
 const perLane = (entries, n) => { const seen = {}; const kept = []; for (let i = entries.length - 1; i >= 0; i--) { const w = entries[i].who || ''; seen[w] = (seen[w] || 0) + 1; if (seen[w] <= n) kept.push(entries[i]) } return kept.reverse() }
 function JobStream({ ticket }) {
+  const { rest } = usePack()
   const [err, setErr] = useState('')
   const [entries, setEntries] = useState([]); const [last, setLast] = useState(''); const [running, setRunning] = useState(false); const [follow, setFollow] = useState(true); const [who, setWho] = useState('all'); const [offered, setOffered] = useState([]); const [seats, setSeats] = useState(null)
   const boxRef = { current: null }
   useEffect(() => { setEntries([]); setLast(''); setOffered([]) }, [ticket])
   useEffect(() => {
     let stop = false; let timer = null
-    const tick = async () => { try { const r = await CTX.rest(`/job-stream?ticket=${encodeURIComponent(ticket)}&since=${encodeURIComponent(last)}`); if (stop) return; setErr('')
+    const tick = async () => { try { const r = await rest(`/job-stream?ticket=${encodeURIComponent(ticket)}&since=${encodeURIComponent(last)}`); if (stop) return; setErr('')
         if (r.entries.length) { setEntries((xs) => perLane([...xs, ...r.entries], r.per_lane || 300)); setLast(r.last || last) } if (r.lanes) setOffered(r.lanes); if (r.lane_order) setSeats(r.lane_order); setRunning(r.running); timer = setTimeout(tick, r.running ? 3000 : 10000) } catch (e) { if (!stop) { setErr(errText(e)); timer = setTimeout(tick, 10000) } } }
     tick(); return () => { stop = true; if (timer) clearTimeout(timer) }
   }, [ticket, last])
@@ -130,34 +135,50 @@ function Live() {
   const [sub2, setSub2] = useState('all'); const [scope, setScope] = useState('pipeline')
   const jobs = useQuery({ queryKey: ['cockpit', 'jobs'], queryFn: () => CTX.rest('/jobs'), refetchInterval: 10000, retry: 1 })
   const lanes = useQuery({ queryKey: ['cockpit', 'lane-runs'], queryFn: () => CTX.rest('/lane-runs'), refetchInterval: 5000, retry: 1, enabled: sub2 === 'hermes' })
-  const cc = useQuery({ queryKey: ['cockpit', 'coding-sessions', scope], queryFn: () => CTX.rest('/coding-sessions?scope=' + scope), refetchInterval: 5000, retry: 1, enabled: sub2 === 'coding' })
+  const [sessions] = usePerPack(['coding-sessions', scope], '/coding-sessions?scope=' + scope, { refetchInterval: 5000, retry: 1, enabled: sub2 === 'coding' })
   const [job, setJob] = useState('all'); const [sel, setSel] = useState(null)
-  const jobList = (jobs.data && jobs.data.jobs) || []; const activeJob = job
+  const { packs, def } = usePacks()
+  const [filter, picker] = usePackFilter('live')
+  const jobList = ofPack((jobs.data && jobs.data.jobs) || [], filter); const activeJob = job
+  // one ticket key may run in two packs, and a stream is one pack's: "all jobs" is all of one pack's
+  const chosen = several() ? jobList.find((j) => scopeOf(j.pack).id(j.ticket) === job) : null
+  const jobPack = several() ? (chosen ? chosen.pack : (/^all@(.+)$/.exec(job) || [])[1] || filter || def) : null
+  const jobTicket = several() ? (chosen ? chosen.ticket : 'all') : activeJob
+  const jobChoices = several()
+    ? [...(filter ? [filter] : packs).map((p) => [`all@${p}`, `all jobs · ${p}`]), ...jobList.map((j) => [scopeOf(j.pack).id(j.ticket), `${j.ticket} · ${j.pack} · ${ago(j.last)} ago`])]
+    : [['all', `all jobs (${jobList.length})`], ...jobList.map((j) => [j.ticket, `${j.ticket} · ${ago(j.last)} ago`])]
   const dot = (on) => h('span', { style: { color: on ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-text-quaternary)' } }, on ? '●' : '○')
   const whenOf = (mtime) => { const n = Number(mtime); if (!Number.isFinite(n) || n <= 0) return ''; const d = new Date(n * 1000); if (Number.isNaN(d.getTime())) return ''; return ago(d.toISOString()) }
   const row = (key, on, who, what, when, item) => trow(LIVE_COLS,
     { key, onClick: () => setSel(sel && sel.path === item.path ? null : item), selected: sel && sel.path === item.path,
     children: [h('div', { key: 'd' }, dot(on)), h('div', { key: 'w', className: 'truncate', style: mono }, who),
-    h('div', { key: 't', className: 'truncate', title: what }, what), h('div', { key: 'a', className: 'text-right truncate', style: sub }, when)] })
+    h('div', { key: 't', className: 'truncate', title: what }, ...(packChip(item.pack) ? [packChip(item.pack), ' ', what] : [what])), h('div', { key: 'a', className: 'text-right truncate', style: sub }, when)] })
   const bar = h('div', { className: 'flex items-center gap-3 px-3 py-1.5 border-b text-xs', style: { borderColor: stroke } },
     h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(sub2, 'all', 'All (one job, every lane)', setSub2), seg(sub2, 'hermes', 'Hermes (lane runs)', setSub2), seg(sub2, 'coding', 'coding tool (transcripts)', setSub2)),
-    sub2 === 'all' ? h('div', { className: 'flex items-center gap-1' }, h('span', { style: sub }, 'job:'), selectBox(activeJob || 'all', setJob, [['all', `all jobs (${jobList.length})`], ...jobList.map((j) => [j.ticket, `${j.ticket} · ${ago(j.last)} ago`])], { style: mono })) : null,
+    sub2 === 'all' ? h('div', { className: 'flex items-center gap-1' }, h('span', { style: sub }, 'job:'), selectBox(several() ? (chosen ? job : `all@${jobPack}`) : activeJob || 'all', setJob, jobChoices, { style: mono })) : null,
     sub2 === 'coding' ? h('div', { className: 'ml-auto flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(scope, 'pipeline', 'pipeline', setScope), seg(scope, 'all', 'all sessions', setScope)) : null)
-  if (sub2 === 'all') return h('div', { className: 'flex min-h-0 flex-1 flex-col' }, bar, jobList.length || activeJob !== 'all' ? h('div', { className: 'min-h-0 flex-1 p-3' }, h(JobStream, { ticket: activeJob })) : h('div', { className: 'p-6 text-center text-xs', style: sub }, 'No job on the board yet. Kick one off from the Inbox.'))
-  const laneRows = (lanes.data && lanes.data.runs) || []; const ccRows = (cc.data && cc.data.sessions) || []
+  const errors = jobs.data && jobs.data.pack_errors
+  if (sub2 === 'all') return underPacks(picker, errors, h('div', { className: 'flex min-h-0 flex-1 flex-col' }, bar, jobList.length || jobTicket !== 'all' ? h('div', { className: 'min-h-0 flex-1 p-3' }, h(InPack, { pack: jobPack, key: jobPack || '' }, h(JobStream, { ticket: jobTicket }))) : h('div', { className: 'p-6 text-center text-xs', style: sub },
+    'No job on the board yet. Kick one off from the Inbox.')))
+  const laneRows = ofPack((lanes.data && lanes.data.runs) || [], filter)
+  // every pack's answer may name the same session (all sessions of this machine): listed once, as no one pack's
+  const ccBy = new Map()
+  for (const [pack, answer] of sessions) for (const s of answer.sessions || []) { const held = ccBy.get(s.path); if (held) held.pack = undefined; else ccBy.set(s.path, pack ? { ...s, pack } : s) }
+  const ccRows = ofPack([...ccBy.values()], filter)
   const list = sub2 === 'hermes'
     ? h('div', { className: 'cockpit-scroll flex min-w-0 flex-col overflow-auto', style: { flex: sel ? '0 0 40%' : '1 1 auto', borderRight: sel ? `1px solid ${stroke}` : 'none' } }, thead(LIVE_COLS, ['', 'lane', 'card (run log)', '>age']),
-        ...laneRows.map((r) => row('l' + (r.card || r.lane || ''), r.running, r.assignee || r.lane || '?', `${r.title || r.card || ''} · ${r.status || ''}`, whenOf(r.mtime), { kind: 'lane', path: r.path || '', card: r.card || '', label: r.title || r.card || '', transcript: r.transcript || '' })), !laneRows.length ? h('div', { className: 'p-3 text-xs', style: sub }, 'no lane runs yet') : null)
+        ...laneRows.map((r) => row(scopeOf(r.pack).id('l' + (r.card || r.lane || '')), r.running, r.assignee || r.lane || '?', `${r.title || r.card || ''} · ${r.status || ''}`, whenOf(r.mtime), { kind: 'lane', pack: r.pack, path: r.path || '', card: r.card || '', label: r.title || r.card || '', transcript: r.transcript || '' })), !laneRows.length ? h('div',
+          { className: 'p-3 text-xs', style: sub }, 'no lane runs yet') : null)
     : h('div', { className: 'cockpit-scroll flex min-w-0 flex-col overflow-auto', style: { flex: sel ? '0 0 40%' : '1 1 auto', borderRight: sel ? `1px solid ${stroke}` : 'none' } }, thead(LIVE_COLS, ['', 'ticket', 'session (first prompt)', '>age']),
-        ...ccRows.flatMap((s) => [row('c' + s.id, s.running, s.ticket || (s.dir || '').split('-').slice(-2).join('-'), (s.prompt || '(no prompt yet)').replace(/\s+/g, ' '), whenOf(s.mtime), { kind: 'coding', path: s.path, label: s.id, ticket: s.ticket || '', session: s.id }),
+        ...ccRows.flatMap((s) => [row('c' + s.id, s.running, s.ticket || (s.dir || '').split('-').slice(-2).join('-'), (s.prompt || '(no prompt yet)').replace(/\s+/g, ' '), whenOf(s.mtime), { kind: 'coding', pack: s.pack, path: s.path, label: s.id, ticket: s.ticket || '', session: s.id }),
           ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: 'a' + a.name,
-            onClick: () => setSel(sel && sel.path === a.path ? null : { kind: 'coding', path: a.path, label: a.name }), selected: sel && sel.path === a.path,
+            onClick: () => setSel(sel && sel.path === a.path ? null : { kind: 'coding', pack: s.pack, path: a.path, label: a.name }), selected: sel && sel.path === a.path,
             children: [h('div', { key: 'd' }, ''), h('div', { key: 'w', style: { ...mono, ...sub } }, '↳ advisor'),
             h('div', { key: 't', className: 'truncate', style: sub }, a.name),
             h('div', { key: 'a', className: 'text-right', style: sub }, whenOf(a.mtime))] }))]),
         !ccRows.length ? h('div', { className: 'p-3 text-xs', style: sub }, scope === 'pipeline' ? 'No coding tool sessions in the worktrees yet (worker runs persist them from now on).' : 'No sessions.') : null)
-  return h('div', { className: 'flex min-h-0 flex-1 flex-col' }, bar, h('div', { className: 'flex min-h-0 flex-1' }, list,
-    sel ? h(Pane, { onClose: () => setSel(null) }, h(LaneDetail, { sel })) : null))
+  return underPacks(picker, errors, h('div', { className: 'flex min-h-0 flex-1 flex-col' }, bar, h('div', { className: 'flex min-h-0 flex-1' }, list,
+    sel ? h(Pane, { onClose: () => setSel(null) }, h(InPack, { pack: sel.pack || def, key: sel.pack || '' }, h(LaneDetail, { sel }))) : null)))
 }
 function LaneDetail({ sel }) {
   // a lane whose coding tool keeps its own transcript (providers.coding.lane_transcript_glob) opens on that session

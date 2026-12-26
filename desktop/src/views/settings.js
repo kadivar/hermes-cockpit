@@ -6,7 +6,8 @@
 // Then the daily pass over stale worktrees (cockpitlib.cleanup, worktree_gc: off by default; Preview and Run now run it by hand).
 // Below them: the plugin against its own repository (cockpitlib.self_update): what is installed, whether the repository is ahead, Update.
 import { useState } from 'react'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, post } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, postShared, selectBox } from '../lib/sdk.js'
+import { InPack, usePack, usePacks, usePackSwitch, underPacks } from '../lib/pack.js'
 import { copyBtn } from '../lib/secret.js'
 
 const SEATS = [['slots', 'Agent slots', 'a worker and a tester per slot (the slot stacks exist for three)'], ['intake', 'Intake seats', 'Dev kickoffs: intake reproduces and proposes'], ['reviewer', 'Reviewer seats', 'Review and Bump'], ['analyst', 'Analyst seats', 'Question']]
@@ -21,7 +22,7 @@ function PluginUpdate() {
   const [busy, setBusy] = useState(''); const [last, setLast] = useState(null)
   const act = async (key, path, title) => {
     setBusy(key)
-    try { const r = await post(path, {}); if (key === 'apply') setLast(r); host.notify({ kind: 'success', title, message: r.out || (r.remote && r.remote.behind ? `${r.remote.behind} commit(s) behind` : 'up to date') }); qc.invalidateQueries({ queryKey: ['cockpit'] }) }
+    try { const r = await postShared(path, {}); if (key === 'apply') setLast(r); host.notify({ kind: 'success', title, message: r.out || (r.remote && r.remote.behind ? `${r.remote.behind} commit(s) behind` : 'up to date') }); qc.invalidateQueries({ queryKey: ['cockpit'] }) }
     catch (e) { host.notifyError(e, title + ' failed') } finally { setBusy('') }
   }
   if (q.error) return box('Plugin update', h('div', { style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error)))
@@ -61,52 +62,96 @@ export function NextLine({ next }) {
     h('div', { style: sub }, steps.map((s) => s.what).join(' → ')))
 }
 
+const field = (value, onValue, props = {}) => h('input', { type: 'number', value: value ?? '', onChange: (e) => onValue(num(e.target.value)), className: 'w-20 rounded border bg-transparent px-1.5 py-0.5 text-right', style: { borderColor: stroke, fontVariantNumeric: 'tabular-nums' }, ...props })
+const row = (label, hint, input) => h('div', { className: 'grid items-center gap-3 py-1', style: { gridTemplateColumns: '11rem 6rem 1fr' } }, h('div', { className: 'font-medium' }, label), input, h('div', { style: sub }, hint))
+const bar = (pct, cap) => h('div', { className: 'h-2 rounded', style: { background: 'rgba(127,127,127,.18)' } }, h('div', { className: 'h-2 rounded', style: { width: Math.min(100, pct) + '%', background: pct >= (cap || 100) ? 'var(--ui-danger, #d33)' : pct >= (cap || 100) * 0.8 ? 'var(--ui-warning, #c98a00)' : 'var(--ui-success, #2a9d5c)' } }))
+const part = (title, extra) => h('div', { className: 'flex items-center gap-2 pt-1 text-sm font-medium' }, title, extra || null)
+const saveButton = (disabled, onClick, label = 'Save') => h('button', { type: 'button', disabled, onClick, className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, label)
+
+// what a pack keeps for itself besides its worktree pass: its share of the machine's seats, and what its file says of
+// notifications and of the fence, shown and not edited here
+function PackShare({ own, caps, setCap }) {
+  const listed = Object.entries(own.egress || {})
+  return [
+    box('This pack\'s share of the machine\'s seats (empty: no cap; 0: the pack starts nothing of that kind)',
+      ...SEATS.map(([k, label]) => row(label, `at most this many of the machine's ${label.toLowerCase()}`, field(caps[k], (v) => setCap(k, v), { min: 0, max: 8, step: 1, 'data-seats-max': k })))),
+    box('Notifications and egress fence (from the pack file)',
+      h('div', { 'data-pack-notify': '1' }, h('span', { style: sub }, 'notifies on: '), (own.notify || []).join(', ') || 'nothing'),
+      ...(listed.length ? listed.map(([key, values]) => h('div', { key }, h('span', { style: sub }, `${key.replace(/_/g, ' ')}: `), h('span', { style: mono }, (values || []).join(', ')))) : [h('div', { key: 'none', style: sub }, 'no egress list of its own')]))]
+}
+
+// with several packs the page is two: what is the installation's, and what is the chosen pack's own
 function Settings() {
-  const q = useQuery({ queryKey: ['cockpit', 'settings'], queryFn: () => CTX.rest('/settings'), refetchInterval: (d) => (d && d.apply && d.apply.running ? 2000 : 20000), retry: 1 })
+  const [pack, picker] = usePackSwitch()
+  return h(InPack, { pack }, h(SettingsBody, { picker }))
+}
+function SettingsBody({ picker }) {
+  const { pack, post, rest, key } = usePack(); const { settled } = usePacks()
+  const q = useQuery({ queryKey: key('cockpit', 'settings'), queryFn: () => rest('/settings'), refetchInterval: (d) => (d && d.apply && d.apply.running ? 2000 : 20000), retry: 1, enabled: settled })
   const qc = useQueryClient(); const [edit, setForm] = useState(null); const [busy, setBusy] = useState(false)   // edit: the unsaved form, null = what is saved
-  const [gcOut, setGcOut] = useState(null)   // the lines of the last Preview / Run now of the worktree pass, this visit
-  if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
-  if (q.isLoading || !q.data) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
+  const [gc, setGc] = useState(null)   // the lines of the last Preview / Run now of the worktree pass, this visit
+  const [held, setHeld] = useState(null)   // several packs: the unsaved part of the chosen pack
+  const [install, setInstall] = useState({})   // several packs: the unsaved default pack and Desktop fixes
+  if (q.error) return underPacks(picker, null, h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error)))
+  if (q.isLoading || !q.data) return underPacks(picker, null, h('div', { className: 'p-3 text-xs', style: sub }, 'loading'))
   const d = q.data; const b = d.budget || {}; const lim = d.limits || {}; const form = edit || d.settings
+  const inst = d.installation; const share = d.pack_settings || {}
+  const own = held && held.pack === pack ? held : null; const gcOut = gc && gc.pack === pack ? gc.lines : null
   const set = (path, v) => { const f = structuredClone(form); const [a, k] = path.split('.'); if (k) f[a][k] = v; else f[a] = v; setForm(f) }
   const act = async (path, body, title) => { setBusy(true); try { const r = await post(path, body); host.notify({ kind: 'success', title, message: r.out }); qc.invalidateQueries({ queryKey: ['cockpit'] }) } catch (e) { host.notifyError(e, title + ' failed') } finally { setBusy(false) } }
-  const field = (path, value, props = {}) => h('input', { type: 'number', value: value ?? '', onChange: (e) => set(path, num(e.target.value)), className: 'w-20 rounded border bg-transparent px-1.5 py-0.5 text-right', style: { borderColor: stroke, fontVariantNumeric: 'tabular-nums' }, ...props })
-  const row = (label, hint, input) => h('div', { className: 'grid items-center gap-3 py-1', style: { gridTemplateColumns: '11rem 6rem 1fr' } }, h('div', { className: 'font-medium' }, label), input, h('div', { style: sub }, hint))
-  const bar = (pct, cap) => h('div', { className: 'h-2 rounded', style: { background: 'rgba(127,127,127,.18)' } }, h('div', { className: 'h-2 rounded', style: { width: Math.min(100, pct) + '%', background: pct >= (cap || 100) ? 'var(--ui-danger, #d33)' : pct >= (cap || 100) * 0.8 ? 'var(--ui-warning, #c98a00)' : 'var(--ui-success, #2a9d5c)' } }))
+  const input = (path, value, props) => field(value, (v) => set(path, v), props)
   const monthPct = b.cap_usd ? (100 * b.month_usd) / b.cap_usd : 0; const w = b.window
-  const dirty = JSON.stringify(form) !== JSON.stringify(d.settings)
-  const g = d.worktree_gc || {}; const gl = g.last || {}; const gcForm = form.worktree_gc || { enabled: false, days: 14 }
-  const gcRun = async (dry) => { setBusy(true); try { const r = await post('/worktree-gc', { dry_run: dry, days: gcForm.days }); setGcOut(r.lines || []); host.notify({ kind: 'success', title: dry ? 'worktree gc preview' : 'worktree gc', message: r.out }); qc.invalidateQueries({ queryKey: ['cockpit'] }) } catch (e) { host.notifyError(e, 'worktree gc failed') } finally { setBusy(false) } }
+  const dirty = JSON.stringify(form) !== JSON.stringify(d.settings) || Object.keys(install).length > 0
+  const gl = (d.worktree_gc || {}).last || {}
+  const gcForm = (inst ? own && own.gc : form.worktree_gc) || d.settings.worktree_gc || { enabled: false, days: 14 }
+  const setGcForm = (k, v) => (inst ? setHeld({ ...(own || { pack }), gc: { ...gcForm, [k]: v } }) : set(`worktree_gc.${k}`, v))
+  const gcRun = async (dry) => { setBusy(true); try { const r = await post('/worktree-gc', { dry_run: dry, days: gcForm.days }); setGc({ pack, lines: r.lines || [] }); host.notify({ kind: 'success', title: dry ? 'worktree gc preview' : 'worktree gc', message: r.out }); qc.invalidateQueries({ queryKey: ['cockpit'] }) } catch (e) { host.notifyError(e,
+    'worktree gc failed') } finally { setBusy(false) } }
+  const worktrees = box('Worktrees (a daily pass removes the ticket folders under wt/ nothing touched for a while; off by default)',
+    row('Remove stale worktrees', 'a folder goes only when nothing under it was touched, no slot or open card holds the ticket, no process runs inside it, every checkout is clean and its commits are on a remote; branches stay',
+      h('input', { type: 'checkbox', checked: Boolean(gcForm.enabled), onChange: (e) => setGcForm('enabled', e.target.checked), className: 'justify-self-start', 'data-worktree-gc': '1' })),
+    row('Untouched for, days', `the age a folder must have before it goes · ${((lim.worktree_gc_days) || [1, 365]).join('–')}`, field(gcForm.days, (v) => setGcForm('days', v), { min: (lim.worktree_gc_days || [1])[0], max: (lim.worktree_gc_days || [1, 365])[1], step: 1 })),
+    h('div', { className: 'flex items-center gap-2 pt-1' },
+      btn('Preview', () => gcRun(true), { disabled: busy, title: 'list what a pass would remove now, with the reason every other folder stays (cockpit worktree gc --dry-run)' }),
+      btn('Run now', () => gcRun(false), { disabled: busy, title: 'one pass now, whatever the switch says (cockpit worktree gc)' }),
+      h('span', { style: sub }, gl.ran_at ? `last pass ${ago(new Date(gl.ran_at * 1000).toISOString())} ago: ${gl.summary || ''}` : 'no automatic pass yet')),
+    gcOut ? h('pre', { className: 'whitespace-pre-wrap pt-1', style: { ...mono, ...sub } }, gcOut.join('\n')) : null)
+  const reset = () => { setForm(null); setInstall({}) }
+  const save = () => act('/settings', inst ? { scope: 'installation', settings: form, ...install } : { settings: form }, 'settings').then(reset)
+  const fixes = install.desktop_overrides || (inst && inst.desktop_overrides) || []
+  const caps = { ...share.seats_max, ...(own && own.caps) }
+  const savePack = () => act('/settings', { scope: 'pack', worktree_gc: gcForm, ...(own && own.caps ? { seats_max: Object.fromEntries(Object.entries(own.caps).map(([k, v]) => [k, v === '' ? null : v])) } : {}) }, 'pack settings').then(() => setHeld(null))
   return h('div', { className: 'flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3 text-xs' },
+    ...(inst && inst.warning ? [h('div', { 'data-default-warning': '1', className: 'rounded border px-3 py-2', style: { borderColor: 'var(--ui-warning, #c98a00)', color: 'var(--ui-warning, #c98a00)' } }, inst.warning)] : []),
     b.over ? h('div', { className: 'rounded border px-3 py-2', style: { borderColor: 'var(--ui-danger, #d33)', color: 'var(--ui-danger, #d33)' } }, `Over budget: no new kickoff starts — ${b.why}`) : null,
+    ...(inst ? [part('Installation (all packs)'),
+      box('Default pack', row('Default pack', 'where a command or a form with no pack named goes',
+        selectBox(install.default_pack || inst.default_pack, (v) => setInstall({ ...install, default_pack: v }), inst.packs.map((p) => [p, p]), { 'aria-label': 'Default pack' })))] : []),
     box('Seats per flow (the capacity pills count them; anything queued is a taken seat)',
-      ...SEATS.map(([k, label, hint]) => row(label, `${hint} · ${(lim[k] || [1, 5]).join('–')}`, field(`seats.${k}`, form.seats[k], { min: (lim[k] || [1])[0], max: (lim[k] || [1, 5])[1], step: 1 })))),
+      ...SEATS.map(([k, label, hint]) => row(label, `${hint} · ${(lim[k] || [1, 5]).join('–')}`, input(`seats.${k}`, form.seats[k], { min: (lim[k] || [1])[0], max: (lim[k] || [1, 5])[1], step: 1 })))),
     box('Budget (stops new kickoffs; the lanes already running finish)',
-      row('Monthly cap, $', `the Hermes stack's list-price estimate this month (the Usage page): ≈$${(b.month_usd || 0).toFixed(2)}${b.cap_usd ? ` of $${b.cap_usd.toFixed(2)}` : ' · 0 = no cap'}`, field('budget.monthly_usd', form.budget.monthly_usd, { min: 0, step: 10 })),
+      row('Monthly cap, $', `the Hermes stack's list-price estimate this month (the Usage page): ≈$${(b.month_usd || 0).toFixed(2)}${b.cap_usd ? ` of $${b.cap_usd.toFixed(2)}` : ' · 0 = no cap'}`, input('budget.monthly_usd', form.budget.monthly_usd, { min: 0, step: 10 })),
       b.cap_usd ? bar(monthPct, 100) : null,
       row('Plan window ceiling, %', w ? `the fullest provider plan window: ${w.name} ${w.used}% used, resets in ${w.resets_in}` : (b.unmetered || []).length && !b.error ? `no plan windows: Hermes reads none for ${b.unmetered.join(', ')} (not metered)` : 'the provider plan windows (hermes usage) could not be read',
-        field('budget.plan_window_max_pct', form.budget.plan_window_max_pct, { min: 1, max: 100, step: 5 })),
+        input('budget.plan_window_max_pct', form.budget.plan_window_max_pct, { min: 1, max: 100, step: 5 })),
       w ? bar(w.used, form.budget.plan_window_max_pct) : null,
       (b.ignored || []).length ? h('div', { style: sub }, `not counted: ${b.ignored.join(', ')} — no Hermes lane runs that model (the lanes run ${(b.families || []).join(', ') || '…'})`) : null),
-    box('External browser', row('Lend it for, hours', 'how long a test kickoff keeps the external browser (your Chrome) when you tick it on the kickoff; only that test uses it, and its failure videos come from cockpit record', field('shared_chrome_hours', form.shared_chrome_hours, { min: 0.25, max: 24, step: 0.5 }))),
-    box('Worktrees (a daily pass removes the ticket folders under wt/ nothing touched for a while; off by default)',
-      row('Remove stale worktrees', 'a folder goes only when nothing under it was touched, no slot or open card holds the ticket, no process runs inside it, every checkout is clean and its commits are on a remote; branches stay',
-        h('input', { type: 'checkbox', checked: Boolean(gcForm.enabled), onChange: (e) => set('worktree_gc.enabled', e.target.checked), className: 'justify-self-start', 'data-worktree-gc': '1' })),
-      row('Untouched for, days', `the age a folder must have before it goes · ${((lim.worktree_gc_days) || [1, 365]).join('–')}`, field('worktree_gc.days', gcForm.days, { min: (lim.worktree_gc_days || [1])[0], max: (lim.worktree_gc_days || [1, 365])[1], step: 1 })),
-      h('div', { className: 'flex items-center gap-2 pt-1' },
-        btn('Preview', () => gcRun(true), { disabled: busy, title: 'list what a pass would remove now, with the reason every other folder stays (cockpit worktree gc --dry-run)' }),
-        btn('Run now', () => gcRun(false), { disabled: busy, title: 'one pass now, whatever the switch says (cockpit worktree gc)' }),
-        h('span', { style: sub }, gl.ran_at ? `last pass ${ago(new Date(gl.ran_at * 1000).toISOString())} ago: ${gl.summary || ''}` : 'no automatic pass yet')),
-      gcOut ? h('pre', { className: 'whitespace-pre-wrap pt-1', style: { ...mono, ...sub } }, gcOut.join('\n')) : null),
+    box('External browser', row('Lend it for, hours', 'how long a test kickoff keeps the external browser (your Chrome) when you tick it on the kickoff; only that test uses it, and its failure videos come from cockpit record', input('shared_chrome_hours', form.shared_chrome_hours, { min: 0.25, max: 24, step: 0.5 }))),
+    ...(inst ? [box('Desktop appearance',
+      ...(inst.desktop_choices || []).map((name) => h('label', { key: name, className: 'flex items-center gap-2' },
+        h('input', { type: 'checkbox', checked: fixes.includes(name), 'data-desktop-fix': name, onChange: (e) => setInstall({ ...install, desktop_overrides: e.target.checked ? [...fixes, name] : fixes.filter((x) => x !== name) }) }), name)))] : [worktrees]),
     h('div', { className: 'flex items-center gap-2' },
-      h('button', { type: 'button', disabled: busy || !dirty, onClick: () => act('/settings', { settings: form }, 'settings').then(() => setForm(null)), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, 'Save'),
-      dirty ? btn('Discard', () => setForm(null)) : null,
+      saveButton(busy || !dirty, save),
+      dirty ? btn('Discard', reset) : null,
       d.missing_lanes && d.missing_lanes.length ? h('span', { className: 'flex items-center gap-2' }, h('span', { style: { color: 'var(--ui-warning, #c98a00)' } }, `no profile yet for ${d.missing_lanes.join(', ')}`),
-        btn(d.apply.running ? 'Applying…' : 'Apply profiles', () => act('/settings-apply', {}, 'cockpit setup apply'), { disabled: busy || d.apply.running, title: 'cockpit setup apply: creates the lanes the seats ask for (about a minute)' })) : null,
+        btn(d.apply.running ? 'Applying…' : 'Apply profiles', () => act('/settings-apply', inst ? { scope: 'installation' } : {}, 'cockpit setup apply'), { disabled: busy || d.apply.running, title: 'cockpit setup apply: creates the lanes the seats ask for (about a minute)' })) : null,
       d.apply.running ? h('span', { style: sub }, 'cockpit setup apply running…') : null),
     d.apply.log ? h('details', null, h('summary', { className: 'cursor-pointer', style: sub }, `last apply${d.apply.rc != null ? ` (exit ${d.apply.rc})` : ''}`), h('pre', { className: 'whitespace-pre-wrap', style: mono }, d.apply.log)) : null,
     h('div', { style: sub }, `Stored in ${d.path || 'hermes/watch/settings.json'}. A seat taken away keeps its profile; nothing gives it cards.`),
-    h(PluginUpdate))
+    h(PluginUpdate),
+    ...(inst ? [part('Pack', picker), worktrees,
+      ...PackShare({ own: share, caps, setCap: (k, v) => setHeld({ ...(own || { pack }), caps: { ...(own && own.caps), [k]: v } }) }),
+      h('div', { className: 'flex items-center gap-2' }, saveButton(busy || !own, savePack, `Save ${pack}`), own ? btn('Discard', () => setHeld(null)) : null)] : []))
 }
 
 export { Settings }

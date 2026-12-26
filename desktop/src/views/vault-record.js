@@ -3,7 +3,8 @@
 
 // the form that creates or changes one record of a vault; the fields it shows come from the record's kind
 import { useState } from 'react'
-import { host, useQueryClient, CTX, h, sub, stroke, ClearableTextarea, btn, post } from '../lib/sdk.js'
+import { host, useQueryClient, h, sub, stroke, ClearableTextarea, btn } from '../lib/sdk.js'
+import { usePack } from '../lib/pack.js'
 import { genPassword } from '../lib/secret.js'
 
 // kind -> [key, label, input kind]: mirrors cockpitlib.vault_book.KINDS; a secret or seed left blank on an edit keeps what is stored
@@ -16,6 +17,7 @@ const NEEDS = { login: ['origin', 'email'], key: ['title'], note: ['title'] }
 
 export function RecordForm({ vault, kinds, record, placed, onDone, onCancel }) {
   const editing = Boolean(record)
+  const { post } = usePack()
   const [kind, setKind] = useState(record ? record.kind : 'login')
   const [f, setF] = useState(() => ({ title: record?.title || '', origin: record?.origin || '', email: record?.email || '', lane: record?.lane || '', tags: (record?.tags || []).join(', '), secret: '', otp: '', notes: '' }))
   const [notesTouched, setNotesTouched] = useState(false)

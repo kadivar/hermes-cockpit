@@ -630,9 +630,12 @@ def capacity():
 
 @router.get("/desktop-overrides")
 def desktop_overrides():
-    """The Desktop fixes the pack opts into (pack.yaml desktop.overrides); the desktop half applies them."""
+    """The Desktop fixes in force (the installation's; one pack's desktop.overrides while it is the only one); the
+    desktop half applies them."""
+    from cockpitlib.settings import desktop_overrides
+
     pack = _guard()
-    return {"overrides": ((pack.get("desktop") or {}).get("overrides")) or []}
+    return {"overrides": desktop_overrides(pack)}
 
 
 @router.get("/settings")
@@ -663,6 +666,12 @@ def settings():
     data["missing_lanes"] = missing_lanes(pack)
     data["apply"] = {"running": False}
     data["budget"] = {**data["budget"], **budget_state(pack)}
+    from cockpitlib.paths import several
+
+    if several():
+        from cockpitlib.settings import pages_view
+
+        data.update(pages_view(pack))
     return data
 
 
@@ -793,6 +802,13 @@ def run_setup():
     return {"ok": True, "name": pack["name"]}
 
 
+def _of_all_packs(row: dict) -> dict:
+    """With several packs, a row that is the installation's and not one pack's: the joined list shows it once."""
+    from cockpitlib.paths import several
+
+    return {**row, "all_packs": True} if several() else row
+
+
 @router.get("/needs-you")
 def needs_you():
     pack = _guard()
@@ -816,7 +832,7 @@ def needs_you():
             }
         )
     if code_row():
-        rows.append(code_row())
+        rows.append(_of_all_packs(code_row()))
     # The host gateway runs every cron and the dispatcher: while it is down nothing above can fail visibly. Only while
     # cockpit is switched on (the human's own stop is no failure).
     from cockpitlib.pack_migration import _gateway_running
@@ -826,16 +842,18 @@ def needs_you():
         down = "the Hermes gateway is down: no cron or lane runs until it is back (hermes gateway start)"
         rows.insert(
             0,
-            {
-                "name": "gateway",
-                "ok": False,
-                "reason": down,
-                "summary": down,
-                "fails": 1,
-                "last_ok": None,
-                "last_error": None,
-                "error": "",
-            },
+            _of_all_packs(
+                {
+                    "name": "gateway",
+                    "ok": False,
+                    "reason": down,
+                    "summary": down,
+                    "fails": 1,
+                    "last_ok": None,
+                    "last_error": None,
+                    "error": "",
+                }
+            ),
         )
     from cockpitlib.inbox import rows as plugin_rows
     from cockpitlib.kanban import open_card_rows
@@ -844,7 +862,12 @@ def needs_you():
 
     pending_update = inbox_row()
     if pending_update:
-        rows.append(pending_update)
+        rows.append(_of_all_packs(pending_update))
+    from cockpitlib.pack_binding import unusable_default
+
+    broken = unusable_default()
+    if broken:
+        rows.append(_of_all_packs({"name": "default-pack", "ok": False, "reason": broken, "summary": broken}))
     from cockpitlib.agent_credentials import settle
     from cockpitlib.answers import rows as answer_rows
     from cockpitlib.pr_watch import merge_ready
