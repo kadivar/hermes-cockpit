@@ -5,7 +5,7 @@ import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, seg, ag
 import { RichMd } from '../lib/markdown.js'
 import { DiffView } from '../lib/diff.js'
 import { AdvisoriesTab } from './advisories.js'
-import { InPack, usePack, usePacks, usePackSwitch, underPacks } from '../lib/pack.js'
+import { PackPage, usePack, usePacks } from '../lib/pack.js'
 
 // ---------- Platform: the map of what the platform does (areas → features, cross-cutting components) and what landed on the base branch per node ----------
 const RANGE_LABEL = { 1: '24 h', 7: '1 week', 14: '2 weeks', 30: '1 month' }
@@ -168,12 +168,9 @@ function NodeDiff({ id, days, base = 'the base branch' }) {
     r.error ? h('div', { className: 'text-xs', style: { color: 'var(--ui-warning, #c98a00)' } }, r.error)
       : (r.commits || []).length || r.diff ? h(DiffView, { data: r }) : h('div', { className: 'text-xs', style: sub }, 'nothing changed under these anchors in the window'))))
 }
-// one pack's map at a time: the switch opens on the default, and another pack is another page from scratch
-function Platform() {
-  const [pack, picker] = usePackSwitch()
-  return h(InPack, { pack, key: pack || '' }, h(PackPlatform, { picker }))
-}
-function PackPlatform({ picker }) {
+// a map is one pack's: with several, the selected one's or one section each
+const Platform = () => h(PackPage, { body: PackPlatform })
+function PackPlatform() {
   const { post, rest, key } = usePack(); const { settled } = usePacks()
   const qc = useQueryClient()
   const [days, setDaysRaw] = useState(() => { try { return Number(CTX.storage.get('platformDays', 1)) || 1 } catch (e) { return 1 } }); const setDays = (v) => { setDaysRaw(v); try { CTX.storage.set('platformDays', v) } catch (e) {} }
@@ -182,8 +179,8 @@ function PackPlatform({ picker }) {
   const [sel, setSel] = useState(null); const [picked, setPicked] = useState(null); const [mode, setMode] = useState('tree'); const [showAll, setShowAll] = useState(false); const [openChange, setOpenChange] = useState(null); const [busy, setBusy] = useState(false)
   useEffect(() => { const k = (e) => { if (e.key === 'Escape' && !window.__cockpitModalOpen && picked) setPicked(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [picked])
   const [collapsed, setCollapsed] = useState(() => { try { return new Set(CTX.storage.get('platformCollapsed', [])) } catch (e) { return new Set() } })
-  if (q.isLoading) return underPacks(picker, null, h('div', { className: 'p-3 text-xs', style: sub }, 'loading'))
-  if (q.error) return underPacks(picker, null, h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error)))
+  if (q.isLoading) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
+  if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
   const d = q.data; const base = d.base || 'the base branch'; const map = d.map && !Array.isArray(d.map) ? d.map : { nodes: [] }; const nodes = map.nodes || []; const byId = Object.fromEntries(nodes.map((n) => [n.id, n])); const counts = d.counts || {}; const inh = (d.inherited && !Array.isArray(d.inherited)) ? d.inherited : {}
   const areas = nodes.filter((n) => n.kind === 'area'); const comps = nodes.filter((n) => n.kind === 'component')
   const refresh = () => qc.invalidateQueries({ queryKey: ['cockpit', 'platform'] })
@@ -244,7 +241,6 @@ function PackPlatform({ picker }) {
   const lastScan = Object.values(d.state || {}).map((s) => s.last_scan).filter(Boolean).sort().pop()
   return h('div', { className: 'flex min-h-0 flex-1 flex-col' },
     h('div', { className: 'flex items-center gap-2 px-3 py-1.5 text-xs', style: { borderBottom: `1px solid ${stroke}` } },
-      ...(picker ? [picker] : []),
       h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(mode, 'tree', 'Map', setMode), seg(mode, 'feed', `Feed · ${unseenN} unread`, setMode), seg(mode, 'advisories', `Advisories · ${((aq.data && aq.data.advisories) || []).filter((a) => a.alert && !a.acknowledged).length} alert(s)`, setMode)),
       h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke }, title: 'window for badges, the feed and each node\'s changes' }, ...[1, 7, 14, 30].map((v) => seg(days, v, RANGE_LABEL[v], setDays))),
       mode === 'feed' ? h('label', { className: 'flex items-center gap-1 cursor-pointer' }, h('input', { type: 'checkbox', checked: showAll, onChange: (e) => setShowAll(e.target.checked) }), 'include skipped') : null,

@@ -9,7 +9,7 @@ import { ReopenForm, ReworkForm } from './outbox.js'
 import { CardView } from './inbox.js'
 import { TicketTools } from './demo.js'
 import { FindPrs } from './find-prs.js'
-import { InPack, usePack, usePackFilter, scopeOf, ofPack, packChip, underPacks } from '../lib/pack.js'
+import { InPack, usePack, useSelected, scopeOf, ofPack, packChip, UnderPacks } from '../lib/pack.js'
 
 // ---------- the ticket's plan on disk (qa/<ticket>/plan.md): approved outline → worker plan → delivered → tested → reviewed ----------
 function PlanView({ path, sections }) {
@@ -121,13 +121,13 @@ function Tickets() {
   const qc = useQueryClient()
   const [selected, setSelected] = useState(null)
   const [showAll, setShowAll] = useState(false)
-  const [filter, picker] = usePackFilter('tickets')
+  const filter = useSelected()
   if (q.isLoading) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
   if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
   const all = ofPack(q.data.tickets || [], filter)
   const rows = showAll ? all : all.filter((t) => t.phase !== 'evidence only')
   const refresh = () => qc.invalidateQueries({ queryKey: ['cockpit'] })
-  return underPacks(picker, q.data.pack_errors, h(SplitList, { cols: TICKET_COLS, labels: ['ticket', 'flow', 'status', 'cards', '>duration', 'worktrees (unpushed↑ dirty✎)', 'slot',
+  return h(UnderPacks, { errors: q.data.pack_errors }, h(SplitList, { cols: TICKET_COLS, labels: ['ticket', 'flow', 'status', 'cards', '>duration', 'worktrees (unpushed↑ dirty✎)', 'slot',
     'outbox · qa', h('label', { className: 'flex items-center justify-end gap-1 cursor-pointer normal-case tracking-normal',
     title: 'tickets that only have evidence folders' }, h('input', { type: 'checkbox', checked: showAll, onChange: (e) => setShowAll(e.target.checked) }),
     'all')],

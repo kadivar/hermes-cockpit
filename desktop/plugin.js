@@ -382,7 +382,7 @@ var sortLanes = (names, seats) => {
 };
 
 // src/views/inbox.js
-import { useState as useState14, useEffect as useEffect8 } from "react";
+import { useState as useState14, useEffect as useEffect8, useRef as useRef3 } from "react";
 
 // src/lib/markdown.js
 import { useState as useState3, useEffect as useEffect2, useMemo } from "react";
@@ -424,10 +424,16 @@ var PACKS = [];
 var several = () => PACKS.length > 1;
 var effective = (pack) => several() && pack ? pack : null;
 var withPack = (path, pack) => pack ? `${path}${path.includes("?") ? "&" : "?"}pack=${encodeURIComponent(pack)}` : path;
+function remembered() {
+  const kept = CTX.storage.get("packs", null);
+  return kept && Array.isArray(kept.packs) ? kept : { packs: [], def: "" };
+}
 function usePacks() {
   const q2 = useList();
-  if (q2.data) PACKS = q2.data.packs || [];
-  const def = several() ? q2.data && q2.data.default_pack || PACKS[0] : null;
+  const known = q2.data ? { packs: q2.data.packs || [], def: q2.data.default_pack || "" } : q2.error ? remembered() : null;
+  if (known) PACKS = known.packs;
+  if (q2.data && JSON.stringify(known) !== JSON.stringify(remembered())) CTX.storage.set("packs", known);
+  const def = several() ? known && known.def || PACKS[0] : null;
   return { several: several(), packs: several() ? PACKS : [], def, errors: several() && q2.data && q2.data.pack_errors || {}, settled: Boolean(q2.data || q2.error) };
 }
 function scopeOf(pack) {
@@ -453,52 +459,67 @@ var packChip = (pack, all) => {
   return h("span", { className: "cockpit-cap shrink-0", style: { borderColor: stroke, color: "var(--ui-text-secondary)" }, title: pack ? `project ${pack}` : "every project" }, pack || "all packs");
 };
 var ofPack = (rows, filter) => filter ? rows.filter((r) => !r || !r.pack || r.pack === filter) : rows;
-function usePackFilter(view) {
+var Selector = createContext({ pack: "", choose: () => {
+} });
+function useSelector() {
   const { several: many, packs } = usePacks();
-  const [chosen, setChosen] = useState2(() => CTX.storage.get(`packFilter.${view}`, ""));
-  const filter = many && packs.includes(chosen) ? chosen : "";
-  const set = (value) => {
+  const [chosen, setChosen] = useState2(() => CTX.storage.get("pack", ""));
+  const pack = many && packs.includes(chosen) ? chosen : "";
+  const choose = (value) => {
     setChosen(value);
-    CTX.storage.set(`packFilter.${view}`, value);
+    CTX.storage.set("pack", value);
   };
-  const picker = many ? selectBox(filter, set, [["", "All packs"], ...packs.map((p) => [p, p])], { "aria-label": "filter by pack", title: "show one project" }) : null;
-  return [filter, picker];
+  const picker = many ? selectBox(pack, choose, [["", "All packs"], ...packs.map((p) => [p, p])], { "aria-label": "Pack of every page", title: "the pack every page shows" }) : null;
+  return { pack, choose, picker };
 }
+var Selected = ({ selector, children }) => jsx2(Selector.Provider, { value: selector, children });
+var useSelected = () => useContext(Selector).pack;
+var useSelect = () => useContext(Selector).choose;
 function usePackSwitch(label = "Pack") {
   const { several: many, packs: bound, def: preferred, errors } = usePacks();
+  const selected = useSelected();
   const [chosen, setChosen] = useState2("");
   const packs = bound.filter((p) => !errors[p]);
-  const def = packs.includes(preferred) ? preferred : packs[0] || preferred;
+  const def = [selected, preferred].find((p) => packs.includes(p)) || packs[0] || preferred;
   const pack = many ? packs.includes(chosen) ? chosen : def : null;
   const picker = many ? h("label", { className: "flex items-center gap-1 text-xs", style: sub }, label, selectBox(pack, setChosen, packs.map((p) => [p, p]), { "aria-label": label })) : null;
   return [pack, picker];
+}
+function PackPage({ body }) {
+  const { several: many, packs, errors } = usePacks();
+  const selected = useSelected();
+  if (!many || selected) return h(InPack, { pack: selected, key: selected }, h(body, {}));
+  return h("div", { className: "flex min-h-0 flex-1 flex-col overflow-auto" }, ...packs.map((pack) => h(
+    "section",
+    { key: pack, "data-pack-section": pack, className: "flex shrink-0 flex-col border-b", style: { borderColor: stroke, ...errors[pack] ? {} : { height: "75vh" } } },
+    h("div", { className: "flex items-center gap-2 px-3 py-1.5 text-sm font-medium" }, pack),
+    errors[pack] ? unreadable(pack, errors[pack]) : h(InPack, { pack }, h(body, {}))
+  )));
 }
 var perPack = async (packs, path) => {
   const answers = await Promise.allSettled(packs.map((p) => CTX.rest(withPack(path, p))));
   return Object.fromEntries(packs.map((p, i) => [p, answers[i].status === "fulfilled" ? answers[i].value : null]).filter(([, v]) => v));
 };
-function underPacks(picker, errors, body) {
-  const unread = Object.entries(several() ? errors || {} : {});
-  if (!picker && !unread.length) return body;
+var unreadable = (pack, reason) => h("span", { key: pack, "data-pack-error": pack, className: "px-3 py-1 text-xs", style: { color: "var(--ui-danger, #d33)" } }, `project ${pack} cannot be read: ${reason}`);
+function UnderPacks({ errors, children }) {
+  const selected = useSelected();
+  const unread = Object.entries(several() ? errors || {} : {}).filter(([pack]) => !selected || pack === selected);
+  if (!unread.length) return children;
   return h(
     "div",
     { className: "flex min-h-0 flex-1 flex-col" },
-    h(
-      "div",
-      { className: "flex flex-wrap items-center gap-2 border-b px-3 py-1 text-xs", style: { borderColor: stroke } },
-      picker,
-      ...unread.map(([pack, reason]) => h("span", { key: pack, "data-pack-error": pack, style: { color: "var(--ui-danger, #d33)" } }, `project ${pack} cannot be read: ${reason}`))
-    ),
-    body
+    h("div", { className: "flex flex-wrap items-center border-b", style: { borderColor: stroke } }, ...unread.map(([pack, reason]) => unreadable(pack, reason))),
+    children
   );
 }
 function useFormPack(text = "") {
   const { several: many, packs, def } = usePacks();
+  const selected = useSelected();
   const [trackers] = usePerPack("trackers", "/repos", { enabled: many, retry: 0 });
   const [picked, setPicked] = useState2("");
   const read = readTicket(text);
   const named = many && read.key ? packsNaming(read, trackers) : null;
-  const detected = !named ? def : named.length === 1 ? named[0] : null;
+  const detected = !named ? selected || def : named.length === 1 ? named[0] : null;
   const pack = !many ? null : packs.includes(picked) ? picked : detected;
   const ask = many && !pack;
   const picker = many ? h(
@@ -1006,10 +1027,10 @@ function Counts({ c, total }) {
 function QaIndex() {
   const q2 = useQuery({ queryKey: ["cockpit", "qa", ""], queryFn: () => CTX.rest("/qa"), refetchInterval: 6e4, retry: 1 });
   const [selected, setSelected] = useState5(null);
-  const [filter, picker] = usePackFilter("qa");
+  const filter = useSelected();
   if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
   if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
-  return underPacks(picker, q2.data.pack_errors, h(SplitList, {
+  return h(UnderPacks, { errors: q2.data.pack_errors }, h(SplitList, {
     cols: QA_COLS,
     labels: [
       "ticket",
@@ -2814,7 +2835,7 @@ var drawable = (actions) => (actions || []).map((action, place) => ({ action, pl
 
 // src/views/settings.js
 import { useState as useState11 } from "react";
-var SEATS = [["slots", "Agent slots", "a worker and a tester per slot (the slot stacks exist for three)"], ["intake", "Intake seats", "Dev kickoffs: intake reproduces and proposes"], ["reviewer", "Reviewer seats", "Review and Bump"], ["analyst", "Analyst seats", "Question"]];
+var SEATS = [["slots", "Agent slots", "a worker and a tester per slot (each needs a slot stack of its pack)"], ["intake", "Intake seats", "Dev kickoffs: intake reproduces and proposes"], ["reviewer", "Reviewer seats", "Review and Bump"], ["analyst", "Analyst seats", "Question"]];
 var num = (v) => v === "" || v == null ? "" : Number(v);
 var box = (title, ...kids) => h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head mb-1" }, title), ...kids);
 function PluginUpdate() {
@@ -2905,12 +2926,12 @@ var row = (label, hint, input) => h("div", { className: "grid items-center gap-3
 var bar = (pct, cap) => h("div", { className: "h-2 rounded", style: { background: "rgba(127,127,127,.18)" } }, h("div", { className: "h-2 rounded", style: { width: Math.min(100, pct) + "%", background: pct >= (cap || 100) ? "var(--ui-danger, #d33)" : pct >= (cap || 100) * 0.8 ? "var(--ui-warning, #c98a00)" : "var(--ui-success, #2a9d5c)" } }));
 var part = (title, extra) => h("div", { className: "flex items-center gap-2 pt-1 text-sm font-medium" }, title, extra || null);
 var saveButton = (disabled, onClick, label = "Save") => h("button", { type: "button", disabled, onClick, className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, label);
-function PackShare({ own, caps, setCap }) {
+function PackShare({ own, caps, totals, setCap }) {
   const listed = Object.entries(own.egress || {});
   return [
     box(
-      "This pack's share of the machine's seats (empty: no cap; 0: the pack starts nothing of that kind)",
-      ...SEATS.map(([k, label]) => row(label, `at most this many of the machine's ${label.toLowerCase()}`, field(caps[k], (v) => setCap(k, v), { min: 0, max: 8, step: 1, "data-seats-max": k })))
+      `Seats of ${own.name} (empty: as many as the machine has; 0: the pack starts nothing of that kind)`,
+      ...SEATS.map(([k, label]) => row(label, `${(own.seats || {})[k] ?? totals[k]} now, of the machine's ${totals[k]}`, field(caps[k], (v) => setCap(k, v), { min: 0, max: 8, step: 1, "data-seats-max": k })))
     ),
     box(
       "Notifications and egress fence (from the pack file)",
@@ -2920,10 +2941,13 @@ function PackShare({ own, caps, setCap }) {
   ];
 }
 function Settings() {
-  const [pack, picker] = usePackSwitch();
-  return h(InPack, { pack }, h(SettingsBody, { picker }));
+  const { def, errors, packs } = usePacks();
+  const selected = useSelected();
+  const readable = [selected, def, ...packs].find((p) => p && !errors[p]) || def;
+  return h(InPack, { pack: selected || readable }, h(SettingsBody, {}));
 }
-function SettingsBody({ picker }) {
+function SettingsBody() {
+  const selected = useSelected();
   const { pack, post, rest, key } = usePack();
   const { settled } = usePacks();
   const q2 = useQuery({ queryKey: key("cockpit", "settings"), queryFn: () => rest("/settings"), refetchInterval: (d2) => d2 && d2.apply && d2.apply.running ? 2e3 : 2e4, retry: 1, enabled: settled });
@@ -2933,8 +2957,8 @@ function SettingsBody({ picker }) {
   const [gc, setGc] = useState11(null);
   const [held, setHeld] = useState11(null);
   const [install, setInstall] = useState11({});
-  if (q2.error) return underPacks(picker, null, h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error)));
-  if (q2.isLoading || !q2.data) return underPacks(picker, null, h("div", { className: "p-3 text-xs", style: sub }, "loading"));
+  if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
+  if (q2.isLoading || !q2.data) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
   const d = q2.data;
   const b = d.budget || {};
   const lim = d.limits || {};
@@ -3024,7 +3048,7 @@ function SettingsBody({ picker }) {
       ))
     ] : [],
     box(
-      "Seats per flow (the capacity pills count them; anything queued is a taken seat)",
+      inst ? "Machine total of seats (what all packs may work at once; each pack has its own number under it)" : "Seats per flow (the capacity pills count them; anything queued is a taken seat)",
       ...SEATS.map(([k, label, hint]) => row(label, `${hint} \xB7 ${(lim[k] || [1, 5]).join("\u2013")}`, input(`seats.${k}`, form.seats[k], { min: (lim[k] || [1])[0], max: (lim[k] || [1, 5])[1], step: 1 })))
     ),
     box(
@@ -3065,10 +3089,11 @@ function SettingsBody({ picker }) {
     d.apply.log ? h("details", null, h("summary", { className: "cursor-pointer", style: sub }, `last apply${d.apply.rc != null ? ` (exit ${d.apply.rc})` : ""}`), h("pre", { className: "whitespace-pre-wrap", style: mono }, d.apply.log)) : null,
     h("div", { style: sub }, `Stored in ${d.path || "hermes/watch/settings.json"}. A seat taken away keeps its profile; nothing gives it cards.`),
     h(PluginUpdate),
-    ...inst ? [
-      part("Pack", picker),
+    ...inst && !selected ? [h("div", { "data-pack-hint": "1", style: sub }, "Choose a pack in the toolbar for its own seats and worktree pass.")] : [],
+    ...inst && selected ? [
+      part(`Pack ${pack}`),
       worktrees,
-      ...PackShare({ own: share, caps, setCap: (k, v) => setHeld({ ...own || { pack }, caps: { ...own && own.caps, [k]: v } }) }),
+      ...PackShare({ own: { ...share, name: pack }, caps, totals: d.settings.seats, setCap: (k, v) => setHeld({ ...own || { pack }, caps: { ...own && own.caps, [k]: v } }) }),
       h("div", { className: "flex items-center gap-2" }, saveButton(busy || !own, savePack, `Save ${pack}`), own ? btn("Discard", () => setHeld(null)) : null)
     ] : []
   );
@@ -3410,11 +3435,11 @@ function Live() {
   const [job, setJob] = useState12("all");
   const [sel, setSel] = useState12(null);
   const { packs, def } = usePacks();
-  const [filter, picker] = usePackFilter("live");
+  const filter = useSelected();
   const jobList = ofPack(jobs.data && jobs.data.jobs || [], filter);
   const activeJob = job;
   const chosen = several() ? jobList.find((j) => scopeOf(j.pack).id(j.ticket) === job) : null;
-  const jobPack = several() ? chosen ? chosen.pack : (/^all@(.+)$/.exec(job) || [])[1] || filter || def : null;
+  const jobPack = several() ? chosen ? chosen.pack : filter || (/^all@(.+)$/.exec(job) || [])[1] || def : null;
   const jobTicket = several() ? chosen ? chosen.ticket : "all" : activeJob;
   const jobChoices = several() ? [...(filter ? [filter] : packs).map((p) => [`all@${p}`, `all jobs \xB7 ${p}`]), ...jobList.map((j) => [scopeOf(j.pack).id(j.ticket), `${j.ticket} \xB7 ${j.pack} \xB7 ${ago(j.last)} ago`])] : [["all", `all jobs (${jobList.length})`], ...jobList.map((j) => [j.ticket, `${j.ticket} \xB7 ${ago(j.last)} ago`])];
   const dot = (on) => h("span", { style: { color: on ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-quaternary)" } }, on ? "\u25CF" : "\u25CB");
@@ -3447,7 +3472,7 @@ function Live() {
     sub2 === "coding" ? h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(scope, "pipeline", "pipeline", setScope), seg(scope, "all", "all sessions", setScope)) : null
   );
   const errors = jobs.data && jobs.data.pack_errors;
-  if (sub2 === "all") return underPacks(picker, errors, h("div", { className: "flex min-h-0 flex-1 flex-col" }, bar2, jobList.length || jobTicket !== "all" ? h("div", { className: "min-h-0 flex-1 p-3" }, h(InPack, { pack: jobPack, key: jobPack || "" }, h(JobStream, { ticket: jobTicket }))) : h(
+  if (sub2 === "all") return h(UnderPacks, { errors }, h("div", { className: "flex min-h-0 flex-1 flex-col" }, bar2, jobList.length || jobTicket !== "all" ? h("div", { className: "min-h-0 flex-1 p-3" }, h(InPack, { pack: jobPack, key: jobPack || "" }, h(JobStream, { ticket: jobTicket }))) : h(
     "div",
     { className: "p-6 text-center text-xs", style: sub },
     "No job on the board yet. Kick one off from the Inbox."
@@ -3490,7 +3515,7 @@ function Live() {
     ]),
     !ccRows.length ? h("div", { className: "p-3 text-xs", style: sub }, scope === "pipeline" ? "No coding tool sessions in the worktrees yet (worker runs persist them from now on)." : "No sessions.") : null
   );
-  return underPacks(picker, errors, h("div", { className: "flex min-h-0 flex-1 flex-col" }, bar2, h(
+  return h(UnderPacks, { errors }, h("div", { className: "flex min-h-0 flex-1 flex-col" }, bar2, h(
     "div",
     { className: "flex min-h-0 flex-1" },
     list,
@@ -4479,10 +4504,29 @@ function PackProblem({ title, reason }) {
     h("div", { style: sub }, "The other projects go on as before. The row leaves once this is fixed.")
   );
 }
+function linkedRow(hash, items, plugins, filter) {
+  const asked = /(?:^|[#&])plugin=([^&]+)/.exec(hash);
+  if (!asked) return {};
+  let want = "";
+  try {
+    want = decodeURIComponent(asked[1]);
+  } catch {
+    want = asked[1];
+  }
+  const [plugin, ...rest] = want.split("/");
+  const id = rest.join("/");
+  const pack = (/(?:^|[#&])pack=([^&]+)/.exec(hash) || [])[1];
+  const is = (row2) => row2.plugin === plugin && row2.id === id && (!pack || !row2.pack || row2.pack === pack);
+  const open = items.find(is);
+  if (open) return { open };
+  const hidden = filter ? plugins.find((row2) => is(row2) && row2.pack && row2.pack !== filter) : null;
+  return hidden ? { pack: hidden.pack } : {};
+}
 function Inbox({ rows: every, refresh, openAll }) {
   const word = useTrackerWord();
   const { packs, errors, def } = usePacks();
-  const [filter, filterPicker] = usePackFilter("inbox");
+  const filter = useSelected();
+  const select = useSelect();
   const rows = ofPack(every, filter);
   const q2 = useQuery({ queryKey: ["cockpit", "needs-you"], queryFn: () => CTX.rest("/needs-you"), refetchInterval: POLL_MS, retry: 1 });
   const bq = useQuery({ queryKey: ["cockpit", "bumps"], queryFn: () => CTX.rest("/bumps"), refetchInterval: POLL_MS * 6, retry: 0 });
@@ -4691,28 +4735,29 @@ function Inbox({ rows: every, refresh, openAll }) {
       lendCard: c
     }));
   }
+  const plugged = q2.data && q2.data.plugins || [];
+  const followed = useRef3("");
   useEffect8(() => {
     if (typeof window === "undefined" || !window.location) return void 0;
     const follow = () => {
-      const asked = /(?:^|[#&])plugin=([^&]+)/.exec(window.location.hash || "");
-      if (!asked) return;
-      let want = "";
-      try {
-        want = decodeURIComponent(asked[1]);
-      } catch {
-        want = asked[1];
+      const hash = window.location.hash || "";
+      if (hash === followed.current) return;
+      const { open: found, pack } = linkedRow(hash, items, plugged, filter);
+      if (pack) select(pack);
+      if (found) {
+        followed.current = hash;
+        setSel(found);
       }
-      const [plugin, ...rest] = want.split("/");
-      const id = rest.join("/");
-      const pack = (/(?:^|[#&])pack=([^&]+)/.exec(window.location.hash || "") || [])[1];
-      const found = items.find((it) => it.plugin === plugin && it.id === id && (!pack || !it.pack || it.pack === pack));
-      if (found) setSel(found);
+    };
+    const again = () => {
+      followed.current = "";
+      follow();
     };
     follow();
     if (!window.addEventListener) return void 0;
-    window.addEventListener("hashchange", follow);
-    return () => window.removeEventListener("hashchange", follow);
-  }, [items.length]);
+    window.addEventListener("hashchange", again);
+    return () => window.removeEventListener("hashchange", again);
+  }, [items.length, plugged.length, filter]);
   const pick = (it) => {
     if (it.href !== void 0 && !it.card && !it.detail) {
       if (it.href) host.navigate(it.href);
@@ -4748,7 +4793,6 @@ function Inbox({ rows: every, refresh, openAll }) {
         tally[what] = (tally[what] || 0) + 1;
         return tally;
       }, {})).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([what, n]) => `${n} ${what}`).join(" \xB7 ") : "nothing for you"),
-      filterPicker,
       h(
         "label",
         { className: "ml-auto flex items-center gap-1.5 cursor-pointer select-none", "data-security-toggle": security ? "on" : "off" },
@@ -5283,13 +5327,13 @@ function Tickets() {
   const qc = useQueryClient();
   const [selected, setSelected] = useState16(null);
   const [showAll, setShowAll] = useState16(false);
-  const [filter, picker] = usePackFilter("tickets");
+  const filter = useSelected();
   if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
   if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
   const all = ofPack(q2.data.tickets || [], filter);
   const rows = showAll ? all : all.filter((t) => t.phase !== "evidence only");
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit"] });
-  return underPacks(picker, q2.data.pack_errors, h(SplitList, {
+  return h(UnderPacks, { errors: q2.data.pack_errors }, h(SplitList, {
     cols: TICKET_COLS,
     labels: [
       "ticket",
@@ -5428,7 +5472,7 @@ function Usage() {
     CTX.storage.set("usageStackOnly", v);
   };
   const scope = stackOnly ? "hermes" : "all";
-  const [of2, picker] = usePackFilter("usage");
+  const of2 = useSelected();
   const q2 = useQuery({ queryKey: ["cockpit", "usage", period, by, scope, ...of2 ? [of2] : []], queryFn: () => CTX.rest(`/usage?period=${period}&by=${by}&scope=${scope}${of2 ? `&of=${encodeURIComponent(of2)}` : ""}`), refetchInterval: 6e4, retry: 1 });
   if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "adding up every session");
   if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
@@ -5490,7 +5534,6 @@ function Usage() {
     h(
       "div",
       { className: "flex items-center gap-3 text-xs" },
-      ...picker ? [picker] : [],
       h("label", { className: "flex items-center gap-1 cursor-pointer" }, h("input", { type: "checkbox", checked: stackOnly, onChange: (e) => setStackOnly(e.target.checked) }), "Hermes stack only"),
       h("span", { style: sub }, stackOnly ? "the numbers below count the lanes, the concierge and the lanes' coding tool runs; your own coding tool sessions are left out" : "the numbers below count everything, your own coding tool sessions included")
     ),
@@ -5813,7 +5856,7 @@ function KeyBar({ state, refresh }) {
     ) : null
   );
 }
-function VaultRail({ vaults, vault, setVault, refresh, picker }) {
+function VaultRail({ vaults, vault, setVault, refresh }) {
   const { post } = usePack();
   const [adding, setAdding] = useState19(false);
   const [name, setName] = useState19("");
@@ -5837,7 +5880,6 @@ function VaultRail({ vaults, vault, setVault, refresh, picker }) {
   return h(
     "div",
     { className: "flex w-52 shrink-0 flex-col gap-1 border-r p-2 text-xs", style: { borderColor: stroke } },
-    ...picker ? [picker] : [],
     h("div", { className: "cockpit-head" }, "Vaults"),
     ...vaults.map((v) => h(
       "div",
@@ -5871,11 +5913,8 @@ function VaultRail({ vaults, vault, setVault, refresh, picker }) {
     ) : null
   );
 }
-function Vault() {
-  const [pack, picker] = usePackSwitch();
-  return h(InPack, { pack, key: pack || "" }, h(PackVault, { picker }));
-}
-function PackVault({ picker }) {
+var Vault = () => h(PackPage, { body: PackVault });
+function PackVault() {
   const { rest, key } = usePack();
   const { settled } = usePacks();
   const qc = useQueryClient();
@@ -5897,8 +5936,8 @@ function PackVault({ picker }) {
   const name = active ? active.name : "";
   const rq = useQuery({ queryKey: key("cockpit", "vault-records", name, query, kind, tag), queryFn: () => rest(`/vault-records?${q({ vault: name, q: query, kind, tag })}`), enabled: Boolean(name), refetchInterval: 2e4, retry: 1 });
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit"] });
-  if (vq.error) return underPacks(picker, null, h("div", { className: "p-3 text-xs", style: { color: DANGER2 } }, String(vq.error.message || vq.error)));
-  if (!vq.data) return underPacks(picker, null, h("div", { className: "p-3 text-xs", style: sub }, "loading"));
+  if (vq.error) return h("div", { className: "p-3 text-xs", style: { color: DANGER2 } }, String(vq.error.message || vq.error));
+  if (!vq.data) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
   const state = vq.data;
   const records = rq.data && rq.data.records || [];
   const tags = rq.data && rq.data.tags || [];
@@ -5912,7 +5951,7 @@ function PackVault({ picker }) {
   return h(
     "div",
     { className: "flex min-h-0 flex-1", "data-vault": "1" },
-    h(VaultRail, { vaults, vault: name, setVault, refresh, picker }),
+    h(VaultRail, { vaults, vault: name, setVault, refresh }),
     h(
       "div",
       { className: "flex min-h-0 min-w-0 flex-1 flex-col" },
@@ -5962,7 +6001,7 @@ function PackVault({ picker }) {
 }
 
 // src/views/platform.js
-import { useState as useState20, useEffect as useEffect10, useMemo as useMemo4, useRef as useRef3 } from "react";
+import { useState as useState20, useEffect as useEffect10, useMemo as useMemo4, useRef as useRef4 } from "react";
 var RANGE_LABEL = { 1: "24 h", 7: "1 week", 14: "2 weeks", 30: "1 month" };
 function changeLabel(c) {
   if (c && typeof c.verdict === "string" && String(c.verdict).trim()) return c.verdict;
@@ -6103,7 +6142,7 @@ function MapGraph({ nodes, byId, counts, inherited, onPick, picked }) {
   const { W, H, pos } = useMemo4(() => layoutMap(nodes), [nodes]);
   const [hover, setHover] = useState20(null);
   const [vb, setVb] = useState20({ x: 0, y: 0, w: W, h: H });
-  const drag = useRef3(null);
+  const drag = useRef4(null);
   const unseen = (id) => ((counts[id] || {}).unseen || 0) + ((inherited[id] || {}).unseen || 0);
   const total = (id) => ((counts[id] || {}).total || 0) + ((inherited[id] || {}).total || 0);
   const edges = [];
@@ -6266,11 +6305,8 @@ function NodeDiff({ id, days, base = "the base branch" }) {
     r.error ? h("div", { className: "text-xs", style: { color: "var(--ui-warning, #c98a00)" } }, r.error) : (r.commits || []).length || r.diff ? h(DiffView, { data: r }) : h("div", { className: "text-xs", style: sub }, "nothing changed under these anchors in the window")
   )));
 }
-function Platform() {
-  const [pack, picker] = usePackSwitch();
-  return h(InPack, { pack, key: pack || "" }, h(PackPlatform, { picker }));
-}
-function PackPlatform({ picker }) {
+var Platform = () => h(PackPage, { body: PackPlatform });
+function PackPlatform() {
   const { post, rest, key } = usePack();
   const { settled } = usePacks();
   const qc = useQueryClient();
@@ -6310,8 +6346,8 @@ function PackPlatform({ picker }) {
       return /* @__PURE__ */ new Set();
     }
   });
-  if (q2.isLoading) return underPacks(picker, null, h("div", { className: "p-3 text-xs", style: sub }, "loading"));
-  if (q2.error) return underPacks(picker, null, h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error)));
+  if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
+  if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
   const d = q2.data;
   const base = d.base || "the base branch";
   const map = d.map && !Array.isArray(d.map) ? d.map : { nodes: [] };
@@ -6484,7 +6520,6 @@ function PackPlatform({ picker }) {
     h(
       "div",
       { className: "flex items-center gap-2 px-3 py-1.5 text-xs", style: { borderBottom: `1px solid ${stroke}` } },
-      ...picker ? [picker] : [],
       h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(mode, "tree", "Map", setMode), seg(mode, "feed", `Feed \xB7 ${unseenN} unread`, setMode), seg(mode, "advisories", `Advisories \xB7 ${(aq.data && aq.data.advisories || []).filter((a) => a.alert && !a.acknowledged).length} alert(s)`, setMode)),
       h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke }, title: "window for badges, the feed and each node's changes" }, ...[1, 7, 14, 30].map((v) => seg(days, v, RANGE_LABEL[v], setDays))),
       mode === "feed" ? h("label", { className: "flex items-center gap-1 cursor-pointer" }, h("input", { type: "checkbox", checked: showAll, onChange: (e) => setShowAll(e.target.checked) }), "include skipped") : null,
@@ -6568,7 +6603,7 @@ function PackPlatform({ picker }) {
 }
 
 // src/views/board.js
-import { useState as useState21, useEffect as useEffect11, useMemo as useMemo5, useRef as useRef4 } from "react";
+import { useState as useState21, useEffect as useEffect11, useMemo as useMemo5, useRef as useRef5 } from "react";
 var TONE = { triage: "var(--ui-text-tertiary)", todo: "var(--ui-text-secondary)", ready: "#60a5fa", claimed: "#34d399", in_progress: "#34d399", running: "#34d399", review: "#fbbf24", blocked: "#f87171", done: "var(--ui-text-tertiary)", archived: "var(--ui-text-quaternary)", cancelled: "var(--ui-text-quaternary)" };
 var tone = (status) => TONE[status] || "var(--ui-text-secondary)";
 var STATUS_LABEL = { in_progress: "in progress" };
@@ -6612,18 +6647,20 @@ function useTick(on) {
     return () => window.clearInterval(id);
   }, [on]);
 }
+var uid = (c) => scopeOf(c.pack).id(c.id);
+var ticketOf2 = (c) => scopeOf(c.pack).id(c.ticket);
 function useLeaving(cards) {
-  const prev = useRef4(/* @__PURE__ */ new Map());
+  const prev = useRef5(/* @__PURE__ */ new Map());
   const [ghosts, setGhosts] = useState21([]);
   useEffect11(() => {
-    const now = new Map(cards.map((c) => [c.id, c]));
-    const gone = [...prev.current.values()].filter((c) => !now.has(c.id));
+    const now = new Map(cards.map((c) => [uid(c), c]));
+    const gone = [...prev.current.values()].filter((c) => !now.has(uid(c)));
     prev.current = now;
     if (!gone.length) return;
-    setGhosts((g) => [...g.filter((x) => !gone.some((c) => c.id === x.id)), ...gone]);
-    window.setTimeout(() => setGhosts((g) => g.filter((x) => !gone.some((c) => c.id === x.id))), 220);
+    setGhosts((g) => [...g.filter((x) => !gone.some((c) => uid(c) === uid(x))), ...gone]);
+    window.setTimeout(() => setGhosts((g) => g.filter((x) => !gone.some((c) => uid(c) === uid(x)))), 220);
   }, [cards]);
-  return ghosts.filter((g) => !cards.some((c) => c.id === g.id));
+  return ghosts.filter((g) => !cards.some((c) => uid(c) === uid(g)));
 }
 var ticketChip = (ticket) => ticket ? h("span", { className: "cockpit-kb-ticket", style: mono }, ticket) : null;
 var ENV = { "test\xB7local": "local", "test\xB7staging": "stg" };
@@ -6655,9 +6692,9 @@ function Card({ c, column, selected, onOpen, leaving }) {
   const last = c.last_comment && firstLine(c.last_comment.text);
   return h(
     "div",
-    { className: "cockpit-kb-card" + (selected ? " sel" : "") + (leaving ? " out" : "") + (column.closed ? " closed" : ""), onClick: () => onOpen(c.id), title: c.title || c.id, style: { "--cockpit-kb-tone": t, borderLeftColor: t } },
+    { className: "cockpit-kb-card" + (selected ? " sel" : "") + (leaving ? " out" : "") + (column.closed ? " closed" : ""), onClick: () => onOpen(uid(c)), title: c.title || c.id, style: { "--cockpit-kb-tone": t, borderLeftColor: t } },
     arc && !selected ? h("span", { "aria-hidden": true, className: "cockpit-kb-arc" + (arc === "stale" ? " stale" : "") }) : null,
-    h("div", { className: "flex items-center gap-1.5 min-w-0" }, ticketChip(c.ticket), flowPill(c.flow, c.environment), column.statuses.length > 1 ? h("span", { className: "cockpit-kb-sub", style: { color: t } }, statusLabel(c.status)) : null, h("span", { className: "ml-auto cockpit-kb-age" }, c.created ? ago(c.created) : "")),
+    h("div", { className: "flex items-center gap-1.5 min-w-0" }, packChip(c.pack), ticketChip(c.ticket), flowPill(c.flow, c.environment), column.statuses.length > 1 ? h("span", { className: "cockpit-kb-sub", style: { color: t } }, statusLabel(c.status)) : null, h("span", { className: "ml-auto cockpit-kb-age" }, c.created ? ago(c.created) : "")),
     h("div", { className: "cockpit-kb-title" }, bareTitle(c)),
     c.status === "blocked" && c.question ? h("div", { className: "cockpit-kb-sum", style: { color: WARN4 } }, c.question) : null,
     c.error ? h("div", { className: "cockpit-kb-line", style: { color: DANGER3 } }, c.error) : null,
@@ -6680,8 +6717,8 @@ function Card({ c, column, selected, onOpen, leaving }) {
 var RECENT_HOURS = 24;
 var splitDone = (cards, activity, now = Date.now(), hours = RECENT_HOURS, live = {}) => {
   const recent = (c) => {
-    if ((live || {})[c.ticket]) return true;
-    const at = ts((activity || {})[c.ticket]);
+    if ((live || {})[ticketOf2(c)]) return true;
+    const at = ts((activity || {})[ticketOf2(c)]);
     return at > 0 && now - at < hours * 36e5;
   };
   return { recent: cards.filter(recent), hidden: cards.filter((c) => !recent(c)) };
@@ -6696,17 +6733,18 @@ var stackByTicket = (cards) => {
       units.push(c);
       continue;
     }
-    if (!byTicket.has(c.ticket)) {
-      const u = { id: "stack:" + c.ticket, stack: true, ticket: c.ticket, cards: [] };
-      byTicket.set(c.ticket, u);
+    const of2 = ticketOf2(c);
+    if (!byTicket.has(of2)) {
+      const u = { id: "stack:" + c.ticket, stack: true, ticket: c.ticket, ...c.pack ? { pack: c.pack } : {}, cards: [] };
+      byTicket.set(of2, u);
       units.push(u);
     }
-    byTicket.get(c.ticket).cards.push(c);
+    byTicket.get(of2).cards.push(c);
   }
   return units;
 };
 function Stack({ s, title, waits, column, selected, onOpen, leaving }) {
-  const holds = s.cards.some((c) => c.id === selected);
+  const holds = s.cards.some((c) => uid(c) === selected);
   const [open, setOpen] = useState21(false);
   const top = s.cards[0];
   const lanes = [...new Set(s.cards.map((c) => c.lane).filter(Boolean))];
@@ -6717,7 +6755,7 @@ function Stack({ s, title, waits, column, selected, onOpen, leaving }) {
     h(
       "div",
       { className: "cockpit-kb-card closed cockpit-kb-stack" + (open || holds ? " open" : ""), onClick: () => setOpen(!open), title: `${s.ticket}: ${title || bareTitle(top)} \xB7 ${s.cards.length} done card${s.cards.length === 1 ? "" : "s"}, newest: ${bareTitle(top)} \u2014 click to ${open ? "fold" : "open"}`, style: { "--cockpit-kb-tone": t, borderLeftColor: t } },
-      h("div", { className: "flex items-center gap-1.5 min-w-0" }, ticketChip(s.ticket), h("span", { className: "cockpit-kb-stackn" }, `${s.cards.length} card${s.cards.length === 1 ? "" : "s"}`), h("span", { className: "ml-auto cockpit-kb-age" }, top.completed ? ago(top.completed) : "")),
+      h("div", { className: "flex items-center gap-1.5 min-w-0" }, packChip(s.pack), ticketChip(s.ticket), h("span", { className: "cockpit-kb-stackn" }, `${s.cards.length} card${s.cards.length === 1 ? "" : "s"}`), h("span", { className: "ml-auto cockpit-kb-age" }, top.completed ? ago(top.completed) : "")),
       h("div", { className: "cockpit-kb-title" }, title || bareTitle(top)),
       waits ? h("div", { className: "cockpit-kb-sub", "data-waits": waits, style: { color: "var(--ui-warning, #c98a00)" } }, waits) : null,
       h(
@@ -6728,10 +6766,10 @@ function Stack({ s, title, waits, column, selected, onOpen, leaving }) {
         h("span", { className: "ml-auto cockpit-kb-age" }, open || holds ? "\u25BE fold" : "\u25B8 open")
       )
     ),
-    open || holds ? h("div", { className: "cockpit-kb-stackbody" }, ...s.cards.map((c) => h(Card, { key: c.id, c, column, selected: c.id === selected, onOpen }))) : null
+    open || holds ? h("div", { className: "cockpit-kb-stackbody" }, ...s.cards.map((c) => h(Card, { key: uid(c), c, column, selected: uid(c) === selected, onOpen }))) : null
   );
 }
-var Unit = ({ u, titles, live, column, selected, onOpen, leaving }) => u.stack ? h(Stack, { s: u, title: (titles || {})[u.ticket], waits: waitsLine((live || {})[u.ticket]), column, selected, onOpen, leaving }) : h(Card, { c: u, column, selected: !leaving && u.id === selected, onOpen, leaving });
+var Unit = ({ u, titles, live, column, selected, onOpen, leaving }) => u.stack ? h(Stack, { s: u, title: (titles || {})[ticketOf2(u)], waits: waitsLine((live || {})[ticketOf2(u)]), column, selected, onOpen, leaving }) : h(Card, { c: u, column, selected: !leaving && uid(u) === selected, onOpen, leaving });
 function Column({ column, cards, activity, titles, live, selected, onOpen, recentHours }) {
   const [showDone, setShowDone] = useState21(false);
   const { recent, hidden } = column.closed ? splitDone(cards, activity, Date.now(), recentHours || RECENT_HOURS, live) : { recent: cards, hidden: NONE };
@@ -6747,8 +6785,8 @@ function Column({ column, cards, activity, titles, live, selected, onOpen, recen
     h(
       "div",
       { className: "cockpit-kb-body" },
-      ...shown.map((u) => h(Unit, { key: u.id, u, titles, live, column, selected, onOpen })),
-      ...ghosts.map((u) => h(Unit, { key: u.id, u, titles, live, column, selected, onOpen, leaving: true })),
+      ...shown.map((u) => h(Unit, { key: uid(u), u, titles, live, column, selected, onOpen })),
+      ...ghosts.map((u) => h(Unit, { key: uid(u), u, titles, live, column, selected, onOpen, leaving: true })),
       !cards.length ? h("div", { className: "cockpit-kb-empty" }, "empty") : null,
       column.closed && hiddenUnits ? h("button", { type: "button", className: "cockpit-kb-more", onClick: () => setShowDone(!showDone) }, showDone ? "hide done" : `show ${hiddenUnits} done`) : null
     )
@@ -6816,13 +6854,37 @@ function LaneCardPane({ card, refresh }) {
   );
 }
 function Board() {
-  const [pack, picker] = usePackSwitch();
-  return h(InPack, { pack, key: pack || "" }, h(PackBoard, { picker }));
+  const selected = useSelected();
+  const { several: many } = usePacks();
+  if (many && !selected) return h(BoardPage, { key: "", useBoard: useMerged });
+  return h(InPack, { pack: selected, key: selected || "one" }, h(BoardPage, { useBoard: useOne }));
 }
-function PackBoard({ picker }) {
+function useOne() {
   const { rest, key } = usePack();
   const { settled } = usePacks();
-  const q2 = useQuery({ queryKey: key("cockpit", "board"), queryFn: () => rest("/board"), refetchInterval: 5e3, retry: 1, enabled: settled });
+  return useQuery({ queryKey: key("cockpit", "board"), queryFn: () => rest("/board"), refetchInterval: 5e3, retry: 1, enabled: settled });
+}
+function useMerged() {
+  const { packs, errors } = usePacks();
+  const q2 = useQuery({ queryKey: ["cockpit", "board", packs.join(",")], queryFn: () => perPack(packs, "/board"), refetchInterval: 15e3, retry: 1 });
+  const data = useMemo5(() => q2.data && merged(q2.data, packs, errors), [q2.data, packs.join(","), JSON.stringify(errors)]);
+  return { ...q2, data };
+}
+function merged(boards, packs, errors = {}) {
+  const read = packs.filter((p) => boards[p]);
+  const named = (field2) => Object.fromEntries(read.flatMap((p) => Object.entries(boards[p][field2] || {}).map(([ticket, v]) => [scopeOf(p).id(ticket), v])));
+  return {
+    cards: read.flatMap((p) => (boards[p].cards || []).map((c) => ({ ...c, pack: p }))),
+    lanes: [...new Set(read.flatMap((p) => boards[p].lanes || []))],
+    ticket_activity: named("ticket_activity"),
+    ticket_titles: named("ticket_titles"),
+    live: named("live"),
+    recent_hours: Math.max(0, ...read.map((p) => boards[p].recent_hours || 0)) || void 0,
+    unread: Object.fromEntries(packs.filter((p) => !boards[p]).map((p) => [p, errors[p] || "its board did not answer"]))
+  };
+}
+function BoardPage({ useBoard }) {
+  const q2 = useBoard();
   const qc = useQueryClient();
   const [lanes, setLanesRaw] = useState21(() => {
     const v = CTX.storage.get("boardLanes", []);
@@ -6837,12 +6899,12 @@ function PackBoard({ picker }) {
   const cards = q2.data && q2.data.cards || [];
   const allLanes = useMemo5(() => [.../* @__PURE__ */ new Set([...q2.data && q2.data.lanes || [], ...lanes])].sort(), [q2.data, lanes]);
   const needle = text.trim().toLowerCase();
-  const keep = (c) => (!lanes.length || lanes.includes(c.lane)) && (!needle || `${c.ticket} ${c.title} ${c.id} ${c.lane} ${c.question || ""} ${c.error || ""}`.toLowerCase().includes(needle));
+  const keep = (c) => (!lanes.length || lanes.includes(c.lane)) && (!needle || `${c.pack || ""} ${c.ticket} ${c.title} ${c.id} ${c.lane} ${c.question || ""} ${c.error || ""}`.toLowerCase().includes(needle));
   const byColumn = useMemo5(() => COLUMNS.map((col) => [col, cards.filter((c) => col.statuses.includes(c.status) && keep(c)).sort((a, b) => col.closed ? ts(b.completed || b.created) - ts(a.completed || a.created) : ts(b.created) - ts(a.created))]), [cards, lanes, needle]);
   const open = byColumn.filter(([col]) => !col.closed).reduce((n, [, cs]) => n + cs.length, 0);
   const closed = byColumn.filter(([col]) => col.closed).reduce((n, [, cs]) => n + cs.length, 0);
   const unmatched = cards.filter((c) => !COLUMNS.some((col) => col.statuses.includes(c.status))).length;
-  const current = selected ? cards.find((c) => c.id === selected) : null;
+  const current = selected ? cards.find((c) => uid(c) === selected) : null;
   useEffect11(() => {
     if (selected && q2.data && !current) setSelected(null);
   }, [selected, q2.data, current]);
@@ -6856,7 +6918,6 @@ function PackBoard({ picker }) {
   const filterRow = h(
     "div",
     { className: "cockpit-kb-filter" },
-    ...picker ? [picker] : [],
     h("span", { className: "cockpit-kb-total" }, open),
     h("span", { className: "text-xs", style: sub }, `open \xB7 ${closed} done`),
     unmatched ? h("span", { className: "text-xs", style: sub }, `\xB7 ${unmatched} other`) : null,
@@ -6866,12 +6927,12 @@ function PackBoard({ picker }) {
     h("input", { value: text, onChange: (e) => setText(e.target.value), placeholder: "filter: ticket, title, lane, question", className: "cockpit-kb-input ml-auto rounded border bg-transparent px-1.5 py-0.5 text-xs", style: { borderColor: stroke } })
   );
   const strip = q2.error && !q2.data ? h("div", { className: "p-3 text-xs", style: { color: DANGER3 } }, String(q2.error.message || q2.error)) : !q2.data ? h("div", { className: "p-6 text-center text-xs", style: sub }, "loading the board") : h("div", { className: "cockpit-kb-lanes" }, ...byColumn.map(([col, cs]) => h(Column, { key: col.id, column: col, cards: cs, activity: q2.data && q2.data.ticket_activity, titles: q2.data && q2.data.ticket_titles, live: q2.data && q2.data.live, recentHours: q2.data && q2.data.recent_hours, selected, onOpen: (id) => setSelected(id === selected ? null : id) })));
-  return h(
+  return h(UnderPacks, { errors: q2.data && q2.data.unread }, h(
     "div",
     { className: "cockpit-kb flex min-h-0 flex-1" },
     h("div", { className: "flex min-w-0 flex-col", style: { flex: current ? "0 0 54%" : "1 1 auto", borderRight: current ? `1px solid ${stroke}` : "none", minHeight: 0 } }, filterRow, strip),
-    current ? h(Pane, { onClose: () => setSelected(null) }, h(CardPane, { key: current.id, card: current, refresh })) : null
-  );
+    current ? h(Pane, { onClose: () => setSelected(null) }, current.pack ? h(InPack, { pack: current.pack, key: uid(current) }, h(CardPane, { card: current, refresh })) : h(CardPane, { key: current.id, card: current, refresh })) : null
+  ));
 }
 
 // src/app.js
@@ -6887,7 +6948,7 @@ function perFlow(flows) {
   return [...by.values()].map((each) => ({ ...each.reduce((a, b) => b.free > a.free ? b : a), why: each.map((f) => `${f.pack}: ${f.free}${f.why ? " \u2014 " + f.why : ""}`).join("\n") }));
 }
 function CapacityPills() {
-  const q2 = useCapacity();
+  const q2 = useCapacity(useSelected());
   const flows = perFlow(q2.data && q2.data.flows || []);
   return h(
     "div",
@@ -7104,7 +7165,7 @@ function GateTools({ refresh }) {
 }
 function OutboxPage({ initialView, openGroups } = {}) {
   const q2 = useList();
-  usePacks();
+  const selector = useSelector();
   const asksInbox = () => {
     try {
       return /(?:^|[#&])plugin=/.test((window.location || {}).hash || "");
@@ -7179,6 +7240,7 @@ function OutboxPage({ initialView, openGroups } = {}) {
     h(
       "div",
       { className: "ml-auto flex items-center gap-1.5" },
+      selector.picker,
       h(CapacityPills, {}),
       btn(kick ? "Close" : "+ Kick off", () => setKick(!kick), { accent: !kick, title: 'a ticket key (or a described issue) \u2192 intake proposes a plan and asks you "go?" here' }),
       h(OwnChat, { ticket: "own", label: "Chat" }),
@@ -7187,7 +7249,7 @@ function OutboxPage({ initialView, openGroups } = {}) {
       view === "inbox" && tools ? h(GateTools, { refresh }) : null
     )
   );
-  return h(
+  return h(Selected, { selector }, h(
     "div",
     { className: "flex h-full flex-col text-sm", "data-selectable-text": "true", "data-plugin-root": "cockpit" },
     toolbar,
@@ -7195,13 +7257,13 @@ function OutboxPage({ initialView, openGroups } = {}) {
     // Hermes's gateway sometimes stops answering for a few seconds (busy starting lane workers): that is not a plugin
     // that is missing, so it reads as a quiet retry over the last data, not as a red setup hint.
     q2.error ? q2.data || /ticket bootstrap|Timed out connecting|ECONNREFUSED|ECONNRESET/i.test(String(q2.error.message || q2.error)) ? h("div", { className: "px-3 py-1 text-[0.6875rem]", "data-reconnecting": "1", style: { color: "var(--ui-text-tertiary)" } }, "Hermes did not answer for a moment \u2014 retrying" + (q2.data ? "; the last data is shown" : "")) : h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, "Backend not reachable: ", String(q2.error.message || q2.error), " \u2014 is cockpit in plugins.enabled (~/.hermes/config.yaml)? cockpit setup apply does that.") : null,
-    view === "usage" ? h(Usage, {}) : view === "vault" ? h(Vault, {}) : view === "settings" ? h(Settings, {}) : view === "platform" ? h(Platform, {}) : view === "live" ? h(Live, {}) : view === "qa" ? h(QaIndex, {}) : view === "board" ? h(Board, {}) : view === "worktrees" ? h(Tickets, {}) : h(Inbox, { rows: allRows, refresh, openAll: openGroups }),
+    view === "usage" ? h(Usage, {}) : view === "vault" ? h(Vault, {}) : view === "settings" ? h(Settings, {}) : view === "platform" ? h(Platform, {}) : view === "live" ? h(Live, { key: selector.pack }) : view === "qa" ? h(QaIndex, { key: selector.pack }) : view === "board" ? h(Board, {}) : view === "worktrees" ? h(Tickets, { key: selector.pack }) : h(Inbox, { rows: allRows, refresh, openAll: openGroups }),
     h(
       "div",
       { className: "border-t px-3 py-1 text-[0.6875rem]", style: { ...sub, borderColor: stroke } },
       "Inbox = your to-do, then the gate under it (in flight \xB7 published \xB7 dropped: the gatekeeper endorses, you publish) \xB7 Live = the bots at work \xB7 Kanban page = the big picture."
     )
-  );
+  ));
 }
 var split = (items) => {
   const by = {};

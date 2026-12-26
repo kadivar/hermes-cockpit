@@ -14,13 +14,13 @@ import { Vault } from './views/vault.js'
 import { Platform } from './views/platform.js'
 import { Board } from './views/board.js'
 import { OwnChat } from './views/chat.js'
-import { InPack, usePacks, usePackSwitch, useFormPack, scopeOf, several, withPack, readTicket } from './lib/pack.js'
+import { InPack, usePacks, usePackSwitch, useFormPack, useSelector, useSelected, Selected, scopeOf, several, withPack, readTicket } from './lib/pack.js'
 
 // an example key for a ticket the tracker does not have yet, in the pack's own project
 const localKey = (project) => `${project || 'KEY'}-LOCAL-7`
 // capacity per flow (cockpitlib.capacity): five tiny pills in the toolbar, Dev · Test · Review · Bump · Question, each the number that can start now — green, amber at the last one, red at zero; hover says why
 const TONE = { ok: 'var(--ui-success, #2a9d5c)', warn: 'var(--ui-warning, #c98a00)', danger: 'var(--ui-danger, #d33)' }
-// with several packs the toolbar asks for all of them and a form for its own
+// with several packs the toolbar asks for the selected one or all of them, and a form for its own
 function useCapacity(pack, options) {
   return useQuery({ queryKey: pack ? ['cockpit', 'capacity', pack] : ['cockpit', 'capacity'], queryFn: () => CTX.rest(withPack('/capacity', pack)), refetchInterval: POLL_MS, retry: 0, ...options })
 }
@@ -32,7 +32,7 @@ function perFlow(flows) {
   return [...by.values()].map((each) => ({ ...each.reduce((a, b) => (b.free > a.free ? b : a)), why: each.map((f) => `${f.pack}: ${f.free}${f.why ? ' — ' + f.why : ''}`).join('\n') }))
 }
 function CapacityPills() {
-  const q = useCapacity(); const flows = perFlow((q.data && q.data.flows) || [])
+  const q = useCapacity(useSelected()); const flows = perFlow((q.data && q.data.flows) || [])
   return h('div', { className: 'flex items-center gap-1' },
     ...flows.map((c) => { const color = TONE[c.tone] || 'var(--ui-text-tertiary)'
       return h('span', { key: c.key, className: 'cockpit-cap', title: c.why, style: { color, borderColor: color, background: `color-mix(in srgb, ${color} 12%, transparent)` } }, `${c.label} ${c.free}`) }))
@@ -149,7 +149,7 @@ function GateTools({ refresh }) {
 
 function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openGroups: tests only; the page keeps reading the stored view
   const q = useList()
-  usePacks()
+  const selector = useSelector()
   // A plugin page can send the reader to one of its own Inbox rows: `/cockpit#plugin=<plugin>/<id>`.
   // The Inbox is a view of this page, not a route of its own, so the page has to be on it before the
   // list can select anything — a link that landed on whatever view was last open selected nothing.
@@ -182,12 +182,13 @@ function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openG
       { className: 'text-xs', style: sub }, 'vaults and the logins, keys and notes they hold; values open only when you ask') : h('div',
       { className: 'text-xs', style: sub }, 'every ticket this machine holds'),
     h('div', { className: 'ml-auto flex items-center gap-1.5' },
+      selector.picker,
       h(CapacityPills, {}),
       btn(kick ? 'Close' : '+ Kick off', () => setKick(!kick), { accent: !kick, title: 'a ticket key (or a described issue) → intake proposes a plan and asks you "go?" here' }),
       h(OwnChat, { ticket: 'own', label: 'Chat' }),   // your own coding tool: the workspace, outside every flow
       view === 'inbox' ? btn(tools ? 'Gate tools ▾' : 'Gate tools ▸', () => setTools(!tools), { title: 'sweep, renumber, rescan' }) : null,
       view === 'inbox' && tools ? h(GateTools, { refresh }) : null))
-  return h('div', { className: 'flex h-full flex-col text-sm', 'data-selectable-text': 'true', 'data-plugin-root': 'cockpit' },
+  return h(Selected, { selector }, h('div', { className: 'flex h-full flex-col text-sm', 'data-selectable-text': 'true', 'data-plugin-root': 'cockpit' },
     toolbar,
     kick ? h(KickoffForm, { onDone: () => setKick(false) }) : null,
     // Hermes's gateway sometimes stops answering for a few seconds (busy starting lane workers): that is not a plugin
@@ -195,9 +196,10 @@ function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openG
     q.error ? (q.data || /ticket bootstrap|Timed out connecting|ECONNREFUSED|ECONNRESET/i.test(String(q.error.message || q.error))
       ? h('div', { className: 'px-3 py-1 text-[0.6875rem]', 'data-reconnecting': '1', style: { color: 'var(--ui-text-tertiary)' } }, 'Hermes did not answer for a moment — retrying' + (q.data ? '; the last data is shown' : ''))
       : h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, 'Backend not reachable: ', String(q.error.message || q.error), ' — is cockpit in plugins.enabled (~/.hermes/config.yaml)? cockpit setup apply does that.')) : null,
-    view === 'usage' ? h(Usage, {}) : view === 'vault' ? h(Vault, {}) : view === 'settings' ? h(Settings, {}) : view === 'platform' ? h(Platform, {}) : view === 'live' ? h(Live, {}) : view === 'qa' ? h(QaIndex, {}) : view === 'board' ? h(Board, {}) : view === 'worktrees' ? h(Tickets, {}) : h(Inbox, { rows: allRows, refresh, openAll: openGroups }),
+    view === 'usage' ? h(Usage, {}) : view === 'vault' ? h(Vault, {}) : view === 'settings' ? h(Settings, {}) : view === 'platform' ? h(Platform, {}) : view === 'live'
+      ? h(Live, { key: selector.pack }) : view === 'qa' ? h(QaIndex, { key: selector.pack }) : view === 'board' ? h(Board, {}) : view === 'worktrees' ? h(Tickets, { key: selector.pack }) : h(Inbox, { rows: allRows, refresh, openAll: openGroups }),
     h('div', { className: 'border-t px-3 py-1 text-[0.6875rem]', style: { ...sub, borderColor: stroke } },
-      'Inbox = your to-do, then the gate under it (in flight · published · dropped: the gatekeeper endorses, you publish) · Live = the bots at work · Kanban page = the big picture.'))
+      'Inbox = your to-do, then the gate under it (in flight · published · dropped: the gatekeeper endorses, you publish) · Live = the bots at work · Kanban page = the big picture.')))
 }
 
 // what a count over several packs is made of, for the hover

@@ -5,7 +5,7 @@ import { useQuery, CTX, h, sub, mono, stroke, btn, seg, selectBox, ago, thead, t
 import { RichMd } from '../lib/markdown.js'
 import { sortLanes, MODEL_PREFIX } from '../lib/packwords.js'
 import { ChatButton } from './chat.js'
-import { InPack, usePack, usePacks, usePackFilter, usePerPack, scopeOf, ofPack, packChip, underPacks, several } from '../lib/pack.js'
+import { InPack, usePack, usePacks, useSelected, usePerPack, scopeOf, ofPack, packChip, UnderPacks, several } from '../lib/pack.js'
 
 // the time of day of a stamp, on this machine's clock: the backend stamps in UTC (…Z), and cutting the digits out of
 // the string showed UTC, an hour or more off the wall clock. A stamp that names no zone is shown as it is written.
@@ -138,11 +138,11 @@ function Live() {
   const [sessions] = usePerPack(['coding-sessions', scope], '/coding-sessions?scope=' + scope, { refetchInterval: 5000, retry: 1, enabled: sub2 === 'coding' })
   const [job, setJob] = useState('all'); const [sel, setSel] = useState(null)
   const { packs, def } = usePacks()
-  const [filter, picker] = usePackFilter('live')
+  const filter = useSelected()
   const jobList = ofPack((jobs.data && jobs.data.jobs) || [], filter); const activeJob = job
   // one ticket key may run in two packs, and a stream is one pack's: "all jobs" is all of one pack's
   const chosen = several() ? jobList.find((j) => scopeOf(j.pack).id(j.ticket) === job) : null
-  const jobPack = several() ? (chosen ? chosen.pack : (/^all@(.+)$/.exec(job) || [])[1] || filter || def) : null
+  const jobPack = several() ? (chosen ? chosen.pack : filter || (/^all@(.+)$/.exec(job) || [])[1] || def) : null
   const jobTicket = several() ? (chosen ? chosen.ticket : 'all') : activeJob
   const jobChoices = several()
     ? [...(filter ? [filter] : packs).map((p) => [`all@${p}`, `all jobs · ${p}`]), ...jobList.map((j) => [scopeOf(j.pack).id(j.ticket), `${j.ticket} · ${j.pack} · ${ago(j.last)} ago`])]
@@ -158,7 +158,7 @@ function Live() {
     sub2 === 'all' ? h('div', { className: 'flex items-center gap-1' }, h('span', { style: sub }, 'job:'), selectBox(several() ? (chosen ? job : `all@${jobPack}`) : activeJob || 'all', setJob, jobChoices, { style: mono })) : null,
     sub2 === 'coding' ? h('div', { className: 'ml-auto flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(scope, 'pipeline', 'pipeline', setScope), seg(scope, 'all', 'all sessions', setScope)) : null)
   const errors = jobs.data && jobs.data.pack_errors
-  if (sub2 === 'all') return underPacks(picker, errors, h('div', { className: 'flex min-h-0 flex-1 flex-col' }, bar, jobList.length || jobTicket !== 'all' ? h('div', { className: 'min-h-0 flex-1 p-3' }, h(InPack, { pack: jobPack, key: jobPack || '' }, h(JobStream, { ticket: jobTicket }))) : h('div', { className: 'p-6 text-center text-xs', style: sub },
+  if (sub2 === 'all') return h(UnderPacks, { errors }, h('div', { className: 'flex min-h-0 flex-1 flex-col' }, bar, jobList.length || jobTicket !== 'all' ? h('div', { className: 'min-h-0 flex-1 p-3' }, h(InPack, { pack: jobPack, key: jobPack || '' }, h(JobStream, { ticket: jobTicket }))) : h('div', { className: 'p-6 text-center text-xs', style: sub },
     'No job on the board yet. Kick one off from the Inbox.')))
   const laneRows = ofPack((lanes.data && lanes.data.runs) || [], filter)
   // every pack's answer may name the same session (all sessions of this machine): listed once, as no one pack's
@@ -177,7 +177,7 @@ function Live() {
             h('div', { key: 't', className: 'truncate', style: sub }, a.name),
             h('div', { key: 'a', className: 'text-right', style: sub }, whenOf(a.mtime))] }))]),
         !ccRows.length ? h('div', { className: 'p-3 text-xs', style: sub }, scope === 'pipeline' ? 'No coding tool sessions in the worktrees yet (worker runs persist them from now on).' : 'No sessions.') : null)
-  return underPacks(picker, errors, h('div', { className: 'flex min-h-0 flex-1 flex-col' }, bar, h('div', { className: 'flex min-h-0 flex-1' }, list,
+  return h(UnderPacks, { errors }, h('div', { className: 'flex min-h-0 flex-1 flex-col' }, bar, h('div', { className: 'flex min-h-0 flex-1' }, list,
     sel ? h(Pane, { onClose: () => setSel(null) }, h(InPack, { pack: sel.pack || def, key: sel.pack || '' }, h(LaneDetail, { sel }))) : null)))
 }
 function LaneDetail({ sel }) {
