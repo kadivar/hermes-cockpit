@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect } from 'react'
 import { useQuery, CTX, h, sub, mono, stroke, btn, ago, trow, SplitList, detailHead } from '../lib/sdk.js'
-import { InPack, usePack, useSelected, scopeOf, ofPack, packChip, UnderPacks } from '../lib/pack.js'
+import { InPack, usePack, useSelected, scopeOf, ofPack, packChip, several, UnderPacks } from '../lib/pack.js'
 import { RichMd } from '../lib/markdown.js'
 import { runNames, evidenceRel } from '../lib/packwords.js'
 
@@ -92,7 +92,8 @@ function Evidence({ ticket }) {
     !d.runs.length ? h('div', { className: 'text-xs', style: sub }, 'No test runs yet.') : null,
     d.review.length ? h('div', { className: 'text-xs flex flex-wrap gap-1 items-center' }, h('span', { style: sub }, 'review files:'), ...d.review.map((f) => h('button', { key: f.rel, type: 'button', onClick: () => setFile(f), className: 'rounded border px-1 text-[0.6875rem]', style: { borderColor: stroke } }, f.rel))) : null)
 }
-const QA_COLS = '6rem 3.5rem 4.5rem 6.5rem 1fr 4rem'
+// as on Tickets: the ticket has the most room, the pack a column with several bound; the counts never get less than their slots
+const qaCols = (packs) => `minmax(9rem,1.3fr) ${packs ? '6.5rem ' : ''}3.5rem 4.5rem 6.5rem minmax(15rem,1fr) 4rem`
 // pass / fail / partial / total in fixed slots, tabular digits, zeros dimmed — so the column reads as a table
 function Counts({ c, total }) {
   const cell = (n, glyph, color) => h('div', { className: 'text-right whitespace-nowrap', style: { color: n ? color : 'var(--ui-text-quaternary)', fontVariantNumeric: 'tabular-nums' } }, n ? `${n} ${glyph}` : '–')
@@ -106,16 +107,19 @@ function QaIndex() {
   const filter = useSelected()
   if (q.isLoading) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
   if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
-  return h(UnderPacks, { errors: q.data.pack_errors }, h(SplitList, { cols: QA_COLS, labels: ['ticket', '>runs', 'last run', 'date',
+  const cols = qaCols(several())
+  return h(UnderPacks, { errors: q.data.pack_errors }, h(SplitList, { cols, labels: ['ticket', ...(several() ? ['pack'] : []), '>runs', 'last run', 'date',
     h('div', { className: 'grid gap-x-3', style: { gridTemplateColumns: '3rem 3rem 3rem 3.5rem' } }, h('div', { className: 'text-right' }, 'pass'),
     h('div', { className: 'text-right' }, 'fail'), h('div', { className: 'text-right' }, 'partial'), h('div', { className: 'text-right' }, 'total')),
     '>age'], rows: ofPack(q.data.tickets, filter), selected, onSelect: setSelected, empty: 'No test runs under qa/.',
-    renderRow: (t) => { const id = scopeOf(t.pack).id(t.ticket); const on = Boolean(selected) && selected.id === id; const chip = packChip(t.pack)
-      return trow(QA_COLS, { key: id, onClick: () => setSelected(on ? null : { id, ticket: t.ticket, pack: t.pack }), selected: on, children: [
-      h('div', { key: 't', className: 'font-medium truncate' }, ...(chip ? [chip, ' '] : []), (t.ticket || '').toUpperCase()), h('div', { key: 'r', className: 'text-right', style: mono }, t.runs || 0), h('div', { key: 'l', style: mono }, (t.last_run || '').replace('test_run_', '#')), h('div', { key: 'd', className: 'truncate', style: sub, title: t.date_detail || t.date }, t.date || '–'),
+    renderRow: (t) => { const id = scopeOf(t.pack).id(t.ticket); const on = Boolean(selected) && selected.id === id
+      return trow(cols, { key: id, onClick: () => setSelected(on ? null : { id, ticket: t.ticket, pack: t.pack }), selected: on, children: [
+      h('div', { key: 't', className: 'font-medium truncate' }, (t.ticket || '').toUpperCase()),
+      ...(several() ? [h('div', { key: 'pk', className: 'truncate' }, packChip(t.pack))] : []),
+      h('div', { key: 'r', className: 'text-right', style: mono }, t.runs || 0), h('div', { key: 'l', style: mono }, (t.last_run || '').replace('test_run_', '#')), h('div', { key: 'd', className: 'truncate', style: sub, title: t.date_detail || t.date }, t.date || '–'),
       h('div', { key: 's' }, h(Counts, { c: t.counts || {}, total: t.scenarios })),
       h('div', { key: 'a', className: 'text-right truncate', style: sub }, t.mtime ? ago(new Date(t.mtime * 1000).toISOString()) : '')] }) },
     detail: selected ? h(InPack, { pack: selected.pack, key: selected.pack || '' }, h('div', { className: 'flex flex-col gap-3 p-3' }, detailHead(selected.ticket.toUpperCase(), null, 'test runs and evidence'), h(Evidence, { ticket: selected.ticket }))) : null }))
 }
 
-export { Evidence, Run, Viewer, QaIndex, Counts, mediaUrl, fmtSize, verdictMark, QA_COLS }
+export { Evidence, Run, Viewer, QaIndex, Counts, mediaUrl, fmtSize, verdictMark }
