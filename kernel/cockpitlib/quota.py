@@ -30,7 +30,8 @@ import os
 import re
 import time
 
-from .store import dump_json, read_db
+from .paths import installation, machine_places
+from .store import dump_json, locked_file, read_db
 
 DEFAULT_HOLD = 30 * 60
 CAP = 7 * 86400
@@ -87,24 +88,100 @@ _AT = re.compile(
 )
 
 
-def _watch(name: str) -> str:
-    from .paths import watch_dir
+# The holds record: what says a provider is held is the machine's; the cards, the provider's words from a worker's log
+# and what waits on this pack's board stay in the pack's folder, which holds the whole record.
+SHARED_HOLD = ("since", "until", "last")
+NOTES = ("cards", "said")
 
-    return os.path.join(watch_dir(), name)
 
-
-def _load(name: str) -> dict:
+def _read(path: str) -> dict:
     try:
-        data = json.load(open(_watch(name), encoding="utf-8"))
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
 
 
-def _save(name: str, data: dict) -> None:
-    path = _watch(name)
+def _write(path: str, data: dict) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     dump_json(path, data)
+
+
+def _own_path(name: str) -> str:
+    from .paths import watch_dir
+
+    return os.path.join(watch_dir(), name)
+
+
+def _shared(record: dict) -> dict:
+    """The part of a holds record every pack may read."""
+    holds = {
+        provider: {key: hold[key] for key in SHARED_HOLD if key in hold}
+        for provider, hold in (record.get("holds") or {}).items()
+        if isinstance(hold, dict)
+    }
+    return {"holds": holds, "cleared": record.get("cleared") or {}}
+
+
+def _shared_bytes(data: bytes) -> bytes:
+    try:
+        record = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        record = {}
+    return json.dumps(_shared(record if isinstance(record, dict) else {})).encode("utf-8")
+
+
+def _load(name: str) -> dict:
+    """A record of the machine; of the holds, with this pack's own notes and cards beside it."""
+    if name != HOLDS_FILE:
+        return _read(installation(name))
+    shared = _read(installation(name, of=_shared_bytes))
+    own = _read(_own_path(name))
+    noted = own.get("holds") or {}
+    holds = {
+        provider: {
+            **{key: (noted.get(provider) or {}).get(key) for key in NOTES if key in (noted.get(provider) or {})},
+            **hold,
+        }
+        for provider, hold in (shared.get("holds") or {}).items()
+        if isinstance(hold, dict)
+    }
+    found = {key: own[key] for key in own if key not in ("holds", "cleared")}
+    return {**found, "holds": holds, "cleared": shared.get("cleared") or {}}
+
+
+def _later(kept: dict, mine: dict) -> dict:
+    """When each provider's hold was last ended, the later of the two records."""
+    ended = dict(kept)
+    for provider, moment in mine.items():
+        ended[provider] = max(float(ended.get(provider) or 0), float(moment or 0))
+    return ended
+
+
+def _merged(kept: dict, mine: dict) -> dict:
+    """The holds to keep when another pack's pass may have written meanwhile: the later of each, and none that was
+    ended since its last wall."""
+    cleared = _later(kept.get("cleared") or {}, mine.get("cleared") or {})
+    holds: dict = {}
+    for record in (kept.get("holds") or {}, mine.get("holds") or {}):
+        for provider, hold in record.items():
+            if not isinstance(hold, dict) or float(hold.get("last") or 0) <= float(cleared.get(provider, -1)):
+                continue
+            if float(hold.get("until") or 0) >= float((holds.get(provider) or {}).get("until") or 0):
+                holds[provider] = hold
+    return _shared({"holds": holds, "cleared": cleared})
+
+
+def _save(name: str, data: dict) -> None:
+    if name != HOLDS_FILE:
+        for path in machine_places(name):
+            _write(path, data)
+        return
+    _write(_own_path(name), data)
+    path = installation(name, of=_shared_bytes)
+    with locked_file(path):
+        _write(path, _merged(_read(path), data))
 
 
 def when(epoch) -> str:
@@ -152,6 +229,12 @@ def _stale(window: dict, moment: float) -> dict:
 
 
 def with_last_good(reads: dict, moment: float) -> list:
+    """One pack's read at a time changes the machine's record of the last good readings."""
+    with locked_file(installation(GOOD_FILE)):
+        return _with_last_good(reads, moment)
+
+
+def _with_last_good(reads: dict, moment: float) -> list:
     """reads: {provider: {"windows": [...], "error": ""}} from one read of the usage readers. Returns every window to
     show: the fresh ones, and for a provider (or a window) the read could not answer, its last good reading marked
     stale, as long as that window has not reset since. Keeps each provider's last good reading and since when it fails."""

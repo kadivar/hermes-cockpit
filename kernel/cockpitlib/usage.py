@@ -2,12 +2,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Token totals from each seat's state.db. An empty database is a zero, not an error."""
 
+import errno
 import os
 import re
 import sqlite3
 import time
 
-from .paths import hermes_home
+from .ids import Lane
+from .paths import hermes_home, installation, several
+from .seat_names import bare
 from .store import dump_json, read_db
 
 
@@ -316,6 +319,14 @@ def _resets_in(stamp, moment: float) -> str:
     return f"{int(left // 86400)}d"
 
 
+def _of(mine: list, windows: list, error, unmetered) -> dict:
+    """A read as one pack sees it: the windows of the providers its own seats use."""
+    if several():
+        windows = [window for window in windows if window.get("provider") in mine]
+        unmetered = [name for name in unmetered or [] if name in mine]
+    return {"windows": windows, "error": error or "", "unmetered": unmetered or []}
+
+
 def plan_windows(pack, now=None, fresh=False) -> dict:
     """{windows: [{provider, name, used, resets_at, resets_in, scope}], error, unmetered}: each provider's plan windows from
     Hermes's read-only usage readers, kept for five minutes. A reader that cannot answer is an error, not a zero: its
@@ -327,28 +338,21 @@ def plan_windows(pack, now=None, fresh=False) -> dict:
     import json
 
     from .errors import CockpitError
-    from .paths import watch_dir
 
     moment = time.time() if now is None else now
-    wanted = sorted(providers_in_use(pack))
-    path = os.path.join(watch_dir(pack), "plan-windows.json")
+    mine = sorted(providers_in_use(pack))
+    path = installation("plan-windows.json")
     try:
         kept = json.load(open(path, encoding="utf-8"))
     except (OSError, ValueError):
         kept = {}
-    if (
-        not fresh
-        and isinstance(kept, dict)
-        and kept.get("providers") == wanted
-        and 0 <= moment - float(kept.get("at") or 0) < WINDOWS_FRESH
-    ):
+    kept = kept if isinstance(kept, dict) else {}
+    # packs of one machine share the read: it covers every provider any of them asked for
+    wanted = sorted({*mine, *(kept.get("providers") or [])}) if several() else mine
+    if not fresh and kept.get("providers") == wanted and 0 <= moment - float(kept.get("at") or 0) < WINDOWS_FRESH:
         from .quota import aged
 
-        return {
-            "windows": aged(kept.get("windows") or [], moment),
-            "error": kept.get("error") or "",
-            "unmetered": kept.get("unmetered") or [],
-        }
+        return _of(mine, aged(kept.get("windows") or [], moment), kept.get("error"), kept.get("unmetered"))
     errors, unmetered = [], []
     reads = {}  # provider -> what this read answered for it: its windows, or why it could not
     if wanted:
@@ -397,9 +401,19 @@ def plan_windows(pack, now=None, fresh=False) -> dict:
 
     windows = with_last_good(reads, moment)
     record = {"at": moment, "providers": wanted, "windows": windows, "error": "; ".join(errors), "unmetered": unmetered}
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    dump_json(path, record)
-    return {"windows": windows, "error": record["error"], "unmetered": unmetered}
+    _keep(record)
+    return _of(mine, windows, record["error"], unmetered)
+
+
+def _keep(record: dict) -> None:
+    """Keep the read for the next ten minutes. A lane held to its pack reads the machine's folder and writes none."""
+    try:
+        path = installation("plan-windows.json")  # a cache: no older cockpit needs this one
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        dump_json(path, record)
+    except OSError as exc:
+        if exc.errno not in (errno.EROFS, errno.EACCES, errno.EPERM):
+            raise
 
 
 # ---------- the Usage page: every seat session and the coding tool's transcripts, by lane / ticket / day / model ----------
@@ -484,17 +498,24 @@ def _seconds(row: dict) -> float:
     return max(0.0, end - start) if start and end else 0.0
 
 
+def _who(path: str) -> tuple:
+    """(the lane of a session database, {"pack": name} where its seat carries one, so usage says whose it was)."""
+    name = "default" if os.path.dirname(path) == hermes_home() else os.path.basename(os.path.dirname(path))
+    lane = bare(name)
+    return lane, {"pack": Lane.parse(name).pack} if lane != name else {}
+
+
 def seat_rows() -> list:
     """One row per seat session: who is the seat (default for the root home), the ticket from the title."""
-    home = hermes_home()
     rows = []
     for path in _databases():
-        who = "default" if os.path.dirname(path) == home else os.path.basename(os.path.dirname(path))
+        who, of = _who(path)
         for row in _session_rows(path):
             rows.append(
                 {
                     "src": "hermes",
                     "who": who,
+                    **of,
                     "ticket": _ticket_in(row.get("title") or ""),
                     "title": (row.get("title") or "")[:80],
                     "model": row.get("model") or "",

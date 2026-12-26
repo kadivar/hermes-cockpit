@@ -314,3 +314,17 @@ def test_an_installation_with_no_workspace_rolls_back_to_a_named_commit_with_a_n
     assert "nothing to roll back to" in capsys.readouterr().err
     assert main(["update", "rollback", "--to", made["first"], "--no-restart"]) == 0 and _head(made) == made["first"]
     assert capsys.readouterr().err.startswith("# pre-flight skipped: no workspace is bound")
+
+
+def test_seats_that_carry_their_pack_are_renamed_back_before_an_older_cockpit_is_taken(env, made, capsys):
+    from cockpitlib import seat_names
+
+    made["commit"]()
+    assert main(["update", "apply", "--no-restart"]) == 0
+    head = _head(made)
+    seat_names.set_form(True)
+    capsys.readouterr()
+    assert main(["update", "rollback", "--to", made["first"], "--no-restart"]) != 0
+    assert "cockpit migrate seats --back --write" in capsys.readouterr().err and _head(made) == head
+    seat_names.set_form(False)
+    assert main(["update", "rollback", "--to", made["first"], "--no-restart"]) == 0 and _head(made) == made["first"]

@@ -35,6 +35,24 @@ Two packs may share a parent folder and a forge; their worktrees and volumes the
 `volumes/<name>`. They may not share a workspace, a worktree or volumes folder, a board, a local clone, or a slot's port
 or folder: `cockpit pack check` reads every bound pack and names each clash.
 
+Before a second pack is bound, the records say which pack they are of. `cockpit migrate packs` counts the ones that do
+not; `cockpit migrate packs --write` keeps a copy of each under `~/.hermes/cockpit/stamp-backups/`, writes the binding in
+the form above, stamps them and counts again. Run `cockpit setup` first and stop Hermes's gateway: a lane that names no
+pack would write more of them. It can be run again, and `pack add` runs it for the pack being added.
+
+Both packs have a `worker-1`, so adding the second pack first renames the seats that are there to `<lane>_<pack>`, in
+Hermes and on new cards; everything cockpit shows stays the lane's own name, and cards already finished keep the old one.
+It is refused while the gateway runs, a card is open or a process works as a seat; a step that fails puts every seat
+back. `cockpit pack add` says what it will rename, `cockpit migrate seats --write` does the rename by itself, and
+`cockpit migrate seats --back --write` takes the suffix off again once one pack is left. The files the seats had are
+kept under `~/.hermes/backups/profiles/`.
+
+What the machine has once is kept once, under `~/.hermes/cockpit/installation/`: the seat and slot totals, the monthly
+budget and plan percentage, the shared-browser hours, the quota reads, the provider holds and the plugin's update record.
+The first use copies what was there, and while one pack is bound both places are written, so a rollback finds current
+values. A card running or a slot held in one pack counts against the totals of all. Worktree clean-up stays each pack's
+own setting.
+
 ## What setup does
 
 `setup` creates every seat, the board, and the gateway. It registers each watcher as a Hermes cron job

@@ -12,6 +12,7 @@ import sqlite3
 import threading
 
 from .paths import hermes_home
+from .seat_names import seat, suffixed
 from .store import dump_json, locked_file, read_db
 
 # `scheduled`: Hermes parks a card that waits on time (cockpitlib.quota at a provider's ceiling); it is not finished
@@ -257,7 +258,7 @@ def board_rows(path: str) -> tuple:
         stat = os.stat(path)
     except OSError:
         return set(), []
-    shape = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    shape = (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size, suffixed())
     with _READS_LOCK:
         kept = _READS.get(path)
         try:
@@ -687,6 +688,9 @@ class BoardWrites:
         self.ops = []
 
     def _add(self, op: str, **fields) -> None:
+        for key in ("assignee", "profile"):  # a card names the seat as Hermes knows it
+            if fields.get(key):
+                fields[key] = seat(str(fields[key]))
         self.ops.append({"op": op, **{key: value for key, value in fields.items() if value is not None}})
 
     def block(self, card: str, reason: str, kind=None, guard: bool = False) -> None:
@@ -797,7 +801,7 @@ def place_card(
         raise ValueError(f"a new card is ready or blocked, not {status}")
     if pack is not None and kind:
         skills = card_skills(pack, kind, repos, base=skills or ())
-    op = {"op": "create", "title": title, "assignee": lane, "created_by": "cockpit"}
+    op = {"op": "create", "title": title, "assignee": seat(lane), "created_by": "cockpit"}
     if status == "blocked" and reason:
         op["block"] = {"reason": reason, "kind": block_kind(reason)}
     if status == "blocked" and not reason:

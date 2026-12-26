@@ -14,6 +14,7 @@ import subprocess
 
 from .errors import CockpitError
 from .paths import qa_of
+from .seat_names import seat
 from .store import append_line, log, write_text
 
 TIMEOUT = 900
@@ -93,7 +94,7 @@ def _run(pack, query_file: str, report_file: str, checkpoint: str, ticket: str) 
     """(reply, error) from the advisor command."""
     argv = config(pack).get("command") or DEFAULT_COMMAND
     values = {
-        "profile": _seat(pack),
+        "profile": seat(_seat(pack)),
         "query_file": query_file,
         "checkpoint": checkpoint,
         "ticket": ticket,

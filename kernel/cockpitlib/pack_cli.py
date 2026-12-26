@@ -87,6 +87,8 @@ def _add(words, values, switches) -> int:
         raise CockpitError(f"{workspace}: no such workspace folder")
     entries, wrong = pack_binding.plan_add(name, workspace, values.get("--pack", ""), values.get("--root", ""))
     print(f"plan: bind the pack {name} at {entries[name]['workspace']}; packs after: {', '.join(entries)}")
+    if len(entries) > 1:
+        _say_the_renames()
     locked = paths.second_pack_refusal() if len(entries) > 1 else ""
     for line in wrong:
         print(f"cockpit: {line}", file=sys.stderr)
@@ -100,9 +102,30 @@ def _add(words, values, switches) -> int:
     from .outbox import human_gate
 
     human_gate("packs")
+    if len(entries) > 1:
+        from .pack_stamp import before_another_pack
+
+        before_another_pack(entries)
     kept = pack_binding.write(entries, _default_name(entries))
     print(f"bound {name}" + (f"; the binding that was there is kept as {kept}" if kept else ""))
     return 0
+
+
+def _say_the_renames() -> None:
+    """What adding a second pack does to the seats that are there, and what stands in its way."""
+    from .pack import load
+    from .seat_names import suffixed
+    from .seat_rename import blockers, plan
+
+    if suffixed():
+        return
+    with paths.use_pack(paths.default_pack()):
+        pack = load(paths.pack_path())
+        renames, wrong = plan(pack, True), blockers(pack, True)
+    if renames:
+        print("plan: rename the seats " + ", ".join(f"{old} to {new}" for old, new, _lane in renames))
+    for line in wrong:
+        print(f"before it can be written: {line}")
 
 
 def _default(words, _values, switches) -> int:

@@ -4,7 +4,7 @@
 
 
 def compute(
-    free_slots, open_cards, seats, budget_over=False, budget_why="", test_needs_slot=True, tests_blocked=""
+    free_slots, open_cards, seats, budget_over=False, budget_why="", test_needs_slot=True, tests_blocked="", taken=None
 ) -> dict:
     """open_cards maps lane name to a count. seats is the pack seats mapping. `test` is a test that needs no slot of
     this machine (a staging test, when the pack says so), `test_local` one on a slot; `tests_blocked` stops both."""
@@ -18,10 +18,11 @@ def compute(
             "why": budget_why or "over budget",
             "test_why": "",
         }
-    intake_left = _kind_free("intake", seats["intake"], open_cards)
-    review_left = _kind_free("reviewer", seats["reviewer"], open_cards)
-    analyst_left = _kind_free("analyst", seats["analyst"], open_cards)
-    testers = _kind_free("tester", seats["slots"], open_cards)
+    used = taken or {}  # seats the other packs of this installation hold: the totals are the machine's
+    intake_left = _kind_free("intake", seats["intake"], open_cards, used.get("intake", 0))
+    review_left = _kind_free("reviewer", seats["reviewer"], open_cards, used.get("reviewer", 0))
+    analyst_left = _kind_free("analyst", seats["analyst"], open_cards, used.get("analyst", 0))
+    testers = _kind_free("tester", seats["slots"], open_cards, used.get("tester", 0))
     if seats["slots"] == 0:
         dev = intake_left
         local = 0
@@ -42,7 +43,7 @@ def compute(
     }
 
 
-def _kind_free(kind, count, open_cards) -> int:
+def _kind_free(kind, count, open_cards, elsewhere: int = 0) -> int:
     used = 0
     names = (
         [kind] + [f"{kind}-{index}" for index in range(2, count + 1)]
@@ -54,7 +55,7 @@ def _kind_free(kind, count, open_cards) -> int:
     for name in names:
         if open_cards.get(name, 0) > 0:
             used += 1
-    return max(0, count - used)
+    return max(0, count - used - elsewhere)
 
 
 def refusal(mode: str, caps: dict) -> str:
@@ -77,17 +78,20 @@ def refusal_for(needed: str, caps: dict) -> str:
 
 def caps_for(pack, seats, free: int, open_cards: dict) -> dict:
     """compute() with the pack's budget, its capacity rules and the last vault audit."""
+    from .kanban import OPEN
+    from .machine import taken_elsewhere
     from .settings import budget_state
 
+    statuses: tuple = OPEN
     budget = budget_state(pack)
     rules = (pack or {}).get("capacity") or {}
     if rules.get("waiting_holds_seat") is False:
         # The pack's choice: a card blocked on the human's answer does no work, so it does not keep another card from
         # starting. It runs again once answered, whatever the seats say then.
-        from .kanban import OPEN
         from .kanban import open_cards as counted
 
-        open_cards = counted(pack["board"], tuple(status for status in OPEN if status != "blocked"))
+        statuses = tuple(status for status in OPEN if status != "blocked")
+        open_cards = counted(pack["board"], statuses)
     blocked = ""
     if rules.get("audit_blocks_tests"):
         blocked = audit_finding()
@@ -99,6 +103,7 @@ def caps_for(pack, seats, free: int, open_cards: dict) -> dict:
         budget["why"],
         test_needs_slot=rules.get("test_needs_slot", True),
         tests_blocked=blocked,
+        taken=taken_elsewhere(statuses),
     )
 
 

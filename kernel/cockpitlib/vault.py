@@ -8,13 +8,17 @@ cockpitlib.key_seal): the recipient file then names the key by its hash, and eac
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
+from contextlib import nullcontext
 
 from . import key_seal
 from .errors import CockpitError
-from .paths import hermes_home
+from .ids import Lane
+from .paths import current_pack, hermes_home, packs, use_pack
+from .seat_names import seat, suffixed
 from .store import write_bytes, write_text
 
 
@@ -22,12 +26,27 @@ def vault_dir() -> str:
     return os.path.join(hermes_home(), "vault")
 
 
+def records_dir() -> str:
+    """Where the acting pack's own logins are: the vault's folder, or `packs/<pack>` below it once the seats carry their
+    pack's name. The key that seals them is the machine's, so it stays in the vault's folder."""
+    if not suffixed():
+        return vault_dir()
+    return os.path.join(vault_dir(), "packs", current_pack())
+
+
+def _record_dirs() -> list:
+    """Every folder that holds records: the vault's own and each pack's."""
+    folder = os.path.join(vault_dir(), "packs")
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    return [vault_dir(), *[os.path.join(folder, name) for name in names]]
+
+
 def _recipient_path() -> str:
     return os.path.join(vault_dir(), "recipient")
 
 
 def _blob_path() -> str:
-    return os.path.join(vault_dir(), "cockpit-vault.json.gpg")
+    return os.path.join(records_dir(), "cockpit-vault.json.gpg")
 
 
 def _hermes_key() -> str:
@@ -43,7 +62,7 @@ def _hermes_enc() -> str:
 
 
 def _index_path() -> str:
-    return os.path.join(vault_dir(), "index.json")
+    return os.path.join(records_dir(), "index.json")
 
 
 def _safe_scope(name: str) -> str:
@@ -67,20 +86,22 @@ def _scope_for(privileged: bool) -> str:
 
 def _entry_dir(scope: str = "") -> str:
     chosen = scope or _scope_for(False)
-    return os.path.join(vault_dir(), "scopes", chosen, "entries")
+    return os.path.join(records_dir(), "scopes", chosen, "entries")
 
 
-def _entry_dirs() -> list:
+def _entry_dirs(everything: bool = False) -> list:
+    """The record folders of the acting pack; with `everything`, of every pack (sealing and scrubbing take all)."""
     folders = []
-    scopes = os.path.join(vault_dir(), "scopes")
-    if os.path.isdir(scopes):
-        for name in sorted(os.listdir(scopes)):
-            folder = os.path.join(scopes, name, "entries")
-            if os.path.isdir(folder):
-                folders.append(folder)
-    legacy = os.path.join(vault_dir(), "entries")
-    if os.path.isdir(legacy):
-        folders.append(legacy)
+    for base in _record_dirs() if everything else [records_dir()]:
+        scopes = os.path.join(base, "scopes")
+        if os.path.isdir(scopes):
+            for name in sorted(os.listdir(scopes)):
+                folder = os.path.join(scopes, name, "entries")
+                if os.path.isdir(folder):
+                    folders.append(folder)
+        legacy = os.path.join(base, "entries")
+        if os.path.isdir(legacy):
+            folders.append(legacy)
     return folders
 
 
@@ -230,8 +251,8 @@ def _wrap_key(fingerprint: str) -> bool:
     return True
 
 
-def _entry_paths(scope: str = "") -> list:
-    folders = [_entry_dir(scope)] if scope else _entry_dirs()
+def _entry_paths(scope: str = "", everything: bool = False) -> list:
+    folders = [_entry_dir(scope)] if scope else _entry_dirs(everything)
     paths = []
     for folder in folders:
         if not os.path.isdir(folder):
@@ -243,7 +264,7 @@ def _entry_paths(scope: str = "") -> list:
 def _vault_material() -> bool:
     if os.path.isfile(_hermes_key()) or os.path.isfile(_hermes_enc()) or os.path.isfile(_blob_path()):
         return True
-    return bool(_entry_paths())
+    return bool(_entry_paths(everything=True))
 
 
 def needs_seal() -> bool:
@@ -258,7 +279,7 @@ def needs_seal() -> bool:
 
 
 def _reseal_entries(fingerprint: str) -> None:
-    for path in _entry_paths():
+    for path in _entry_paths(everything=True):
         _encrypt(fingerprint, _decrypt(path), path)
 
 
@@ -276,8 +297,9 @@ def _init_key_sealed(fingerprint: str) -> str:
 
 
 def _sealed_paths() -> list:
-    """Every sealed file of cockpit's own: the older single store, the wrapped Hermes key and each record."""
-    return [path for path in (_blob_path(), _wrapped_key()) if os.path.isfile(path)] + _entry_paths()
+    """Every sealed file of cockpit's own: the older single stores, the wrapped Hermes key and each pack's records."""
+    single = [os.path.join(base, "cockpit-vault.json.gpg") for base in _record_dirs()]
+    return [path for path in (*single, _wrapped_key()) if os.path.isfile(path)] + _entry_paths(everything=True)
 
 
 def _contents(path: str) -> bytes:
@@ -319,10 +341,13 @@ def _backup_recipient(stamp: str) -> str:
 
 
 def _keep_a_matching_copy(target: str) -> None:
-    """The newest backup is what `vault restore` takes: after a move it has to be sealed the way the vault now is."""
-    names = _backups()
-    if not names or _backup_recipient(names[-1]) != target:
-        backup_vault(KEEP_EVERY_COPY)
+    """The newest backup is what `vault restore` takes: after a move it has to be sealed the way the vault now is, for
+    every pack whose records the move sealed again."""
+    for name in packs() if suffixed() else [None]:
+        with use_pack(name) if name else nullcontext():
+            names = _backups()
+            if not names or _backup_recipient(names[-1]) != target:
+                backup_vault(KEEP_EVERY_COPY)
 
 
 def rekey_to_key(pack=None) -> str:
@@ -383,8 +408,9 @@ def init_vault(fingerprint: str = "") -> str:
     if current == chosen and os.path.isfile(_blob_path()) and not key_needs_wrap():
         return f"vault already sealed to {chosen}"
     changed = bool(current and current != chosen)
-    if changed and os.path.isfile(_blob_path()):
-        _encrypt(chosen, _decrypt())
+    for blob in [os.path.join(base, "cockpit-vault.json.gpg") for base in _record_dirs()] if changed else []:
+        if os.path.isfile(blob):
+            _encrypt(chosen, _decrypt(blob), blob)
     if changed:
         _reseal_entries(chosen)
     created = not os.path.isfile(_blob_path())
@@ -455,7 +481,8 @@ def _remember(origin: str, email: str, two_factor: bool = False, lane: str = "")
                 for row in loaded
                 if isinstance(row, dict) and not (row.get("origin") == origin and row.get("email") == email)
             ]
-    rows.append({"origin": origin, "email": email, "two_factor": bool(two_factor), "lane": lane or ""})
+    named = {"pack": current_pack()} if suffixed() else {}
+    rows.append({"origin": origin, "email": email, "two_factor": bool(two_factor), "lane": lane or "", **named})
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.write(fd, json.dumps(rows).encode())
@@ -488,7 +515,7 @@ def _forget(origin: str, email: str) -> None:
 
 def _custom_scopes() -> bool:
     """The human made a vault of their own (the Vault page): its records are not the lanes' logins."""
-    folder = os.path.join(vault_dir(), "scopes")
+    folder = os.path.join(records_dir(), "scopes")
     built = {_scope_for(False), _scope_for(True)}
     return os.path.isdir(folder) and any(name not in built for name in os.listdir(folder))
 
@@ -498,7 +525,7 @@ def _builtin_items() -> list:
     if not _custom_scopes():
         return _items()
     built = {_scope_for(False), _scope_for(True)}
-    legacy = os.path.join(vault_dir(), "entries")
+    legacy = os.path.join(records_dir(), "entries")
     keep = [
         path
         for path in _entry_paths()
@@ -682,6 +709,30 @@ def scrub_result(text: str) -> str:
     return scrub(text or "")
 
 
+def copy_login(origin: str, email: str, to: str) -> str:
+    """Copy one login from the acting pack's vault into another pack's: asked for by name, never by itself."""
+    from .fence import refuse_outside
+
+    refuse_outside()
+    if not suffixed() or to == current_pack() or to not in packs():
+        raise CockpitError(f"vault copy takes another bound pack; known: {', '.join(packs())}")
+    item = _previous(origin, email)
+    if not item:
+        raise CockpitError(f"no login {origin} {email} in the vault of {current_pack()}")
+    from .pack import load
+    from .paths import pack_path
+    from .vault_book import Record, VaultBook, now
+
+    with use_pack(to):
+        book = VaultBook(pack=load(pack_path()))
+        scope = _scope_for(bool(item.get("privileged")))
+        there = _previous(origin, email, scope)
+        kept = {"id": there["id"]} if there and there.get("id") else {}
+        record = Record.from_entry({**(there or {}), **item, **kept}, scope, now())
+        owners = book.put(scope, record, loaded=there is not None)
+    return f"copied to {to}" + (f", placed on {', '.join(owners)}" if owners else "")
+
+
 def lane_logins(lane: str, origin: str, pack=None) -> list:
     """The logins in this lane's own Hermes store for this origin. Another lane's logins are not there."""
     from .fence import refuse_outside
@@ -848,7 +899,9 @@ def login_metadata(lane: str = "") -> list:
 
 
 def _backup_root() -> str:
-    return os.path.join(hermes_home(), "backups", "vault")
+    """The copies of the acting pack: one folder per pack once the records are each pack's own."""
+    root = os.path.join(hermes_home(), "backups", "vault")
+    return os.path.join(root, current_pack()) if suffixed() else root
 
 
 _KEY_RESTORE_NOTE = (
@@ -863,6 +916,10 @@ def _restore_note(recipient: str) -> str:
     return _KEY_RESTORE_NOTE if key_seal.is_key(recipient) else _RESTORE_NOTE
 
 
+STAMP = re.compile(r"\d{8}T\d{6}Z-\d+$")
+_SHARED_FILES = ("recipient", "vault.key.gpg", "vault.json.enc", "scrub.index")
+# What of the vault's folder is one pack's: the rest is the machine's key material.
+RECORDS = ("scopes", "entries", "index.json", "cockpit-vault.json.gpg", "audit.log")
 _BACKUP_FILES = ("recipient", "vault.key.gpg", "vault.json.enc", "cockpit-vault.json.gpg", "index.json", "scrub.index")
 
 _RESTORE_NOTE = (
@@ -886,13 +943,16 @@ def _backups() -> list:
     root = _backup_root()
     if not os.path.isdir(root):
         return []
-    return sorted(
-        name for name in os.listdir(root) if not name.startswith(".") and os.path.isdir(os.path.join(root, name))
-    )
+    return sorted(name for name in os.listdir(root) if STAMP.match(name) and os.path.isdir(os.path.join(root, name)))
+
+
+def _backup_home(name: str) -> str:
+    """The folder a file of a backup belongs to: the key material is the machine's, the records are the pack's."""
+    return vault_dir() if name in _SHARED_FILES else records_dir()
 
 
 def _has_something_to_copy() -> bool:
-    files = any(os.path.isfile(os.path.join(vault_dir(), name)) for name in _BACKUP_FILES)
+    files = any(os.path.isfile(os.path.join(_backup_home(name), name)) for name in _BACKUP_FILES)
     return bool(files or _entry_paths() or _seat_stores())
 
 
@@ -907,15 +967,13 @@ def _require_the_key(recipient: str) -> None:
 def _copy_into(dest: str, fingerprint: str) -> int:
     copied = []
     for name in _BACKUP_FILES:
-        source = os.path.join(vault_dir(), name)
+        source = os.path.join(_backup_home(name), name)
         if os.path.isfile(source):
             _copy_file(source, os.path.join(dest, name))
             copied.append(name)
     if _entry_paths():
-        for path in _entry_paths():
-            _copy_file(path, os.path.join(dest, os.path.relpath(path, vault_dir())))
-        for path in _book_files():
-            _copy_file(path, os.path.join(dest, os.path.relpath(path, vault_dir())))
+        for path in [*_entry_paths(), *_book_files()]:
+            _copy_file(path, os.path.join(dest, os.path.relpath(path, records_dir())))
         copied.append("entries")
     if _back_up_seats(fingerprint, dest):
         copied.append("seats")
@@ -950,7 +1008,7 @@ def backup_vault(keep: int = 4) -> str:
 def _book_files() -> list:
     """The plaintext index of each vault and the audit log: metadata only, they travel with the sealed entries."""
     found = [os.path.join(os.path.dirname(folder), "index.json") for folder in _entry_dirs()]
-    found.append(os.path.join(vault_dir(), "audit.log"))
+    found.append(os.path.join(records_dir(), "audit.log"))
     return [path for path in found if os.path.isfile(path)]
 
 
@@ -959,10 +1017,11 @@ def _seat_stores() -> list:
     folder = os.path.join(hermes_home(), "profiles")
     if not os.path.isdir(folder):
         return []
+    others = set(packs()) - {current_pack()} if suffixed() else set()
     return [
         (name, os.path.join(folder, name, "vault"))
         for name in sorted(os.listdir(folder))
-        if os.path.isfile(os.path.join(folder, name, "vault", "vault.json.enc"))
+        if os.path.isfile(os.path.join(folder, name, "vault", "vault.json.enc")) and Lane.parse(name).pack not in others
     ]
 
 
@@ -984,7 +1043,7 @@ def _restore_seats(source: str) -> bool:
     if not os.path.isdir(folder):
         return unwrapped
     for lane in sorted(os.listdir(folder)):
-        store = os.path.join(hermes_home(), "profiles", lane, "vault")
+        store = os.path.join(hermes_home(), "profiles", seat(lane), "vault")  # a backup from before a rename too
         _copy_file(os.path.join(folder, lane, "vault.json.enc"), os.path.join(store, "vault.json.enc"))
         wrapped = os.path.join(folder, lane, "vault.key.gpg")
         if not os.path.isfile(wrapped):
@@ -1003,7 +1062,7 @@ def _restore_seats(source: str) -> bool:
 
 
 def _restore_tree(source: str) -> None:
-    os.makedirs(vault_dir(), mode=0o700, exist_ok=True)
+    os.makedirs(records_dir(), mode=0o700, exist_ok=True)
     for dirpath, dirnames, filenames in os.walk(source):
         if dirpath == source and "seats" in dirnames:
             dirnames.remove("seats")
@@ -1011,7 +1070,11 @@ def _restore_tree(source: str) -> None:
             if name in ("RESTORE.txt", "vault.key"):
                 continue
             src = os.path.join(dirpath, name)
-            _copy_file(src, os.path.join(vault_dir(), os.path.relpath(src, source)))
+            part = os.path.relpath(src, source)
+            target = os.path.join(_backup_home(part), part)
+            # one pack's older copy puts back its own records; the key material and the masking index are every pack's
+            if not (suffixed() and part in _SHARED_FILES and os.path.isfile(target)):
+                _copy_file(src, target)
 
 
 def _refuse_another_seal(names: list) -> None:
@@ -1104,3 +1167,59 @@ def import_logins(text: str, pack=None) -> dict:
         )
         imported += 1
     return {"imported": imported, "kept": kept}
+
+
+def every_item() -> list:
+    """Every pack's records, for output scrubbing: a secret of one pack is masked in the other's lanes too."""
+    if not suffixed():
+        return _items()
+    if not sealed_to():
+        raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
+    rows: list = []
+    paths = _entry_paths(everything=True)
+    with key_seal.primed(paths):
+        for path in [*paths, *[os.path.join(base, "cockpit-vault.json.gpg") for base in _record_dirs()]]:
+            if not os.path.isfile(path):
+                continue
+            try:
+                data = json.loads(_decrypt(path).decode("utf-8") or "null")
+            except json.JSONDecodeError as exc:
+                raise CockpitError("vault is unreadable") from exc
+            rows.extend(data if isinstance(data, list) else [data] if isinstance(data, dict) else [])
+    return rows
+
+
+def _record_moves(pack: str, into_pack: bool) -> list:
+    """(where it is, where it goes) for a pack's records and backups."""
+    own = os.path.join(vault_dir(), "packs", pack)
+    moves = [(os.path.join(vault_dir(), name), os.path.join(own, name)) for name in RECORDS]
+    root = os.path.join(hermes_home(), "backups", "vault")
+    mine = os.path.join(root, pack)
+    source = root if into_pack else mine
+    stamps = [name for name in os.listdir(source) if STAMP.match(name)] if os.path.isdir(source) else []
+    moves += [(os.path.join(root, name), os.path.join(mine, name)) for name in sorted(stamps)]
+    return moves if into_pack else [(there, here) for here, there in moves]
+
+
+def move_records(pack: str, into_pack: bool) -> list:
+    """Move a pack's records and backups into its own folder, or back out. All or none: returns what was moved, for
+    move_back."""
+    moved: list = []
+    try:
+        for source, target in _record_moves(pack, into_pack):
+            if not os.path.lexists(source):
+                continue
+            if os.path.lexists(target):
+                raise CockpitError(f"the vault cannot be moved: {target} is in the way")
+            os.makedirs(os.path.dirname(target), mode=0o700, exist_ok=True)
+            os.rename(source, target)
+            moved.append((source, target))
+    except (OSError, CockpitError):
+        move_back(moved)
+        raise
+    return moved
+
+
+def move_back(moved: list) -> None:
+    for source, target in reversed(moved):
+        os.rename(target, source)

@@ -264,12 +264,11 @@ class MaxPlanSource(PlanPaceSource):
                 read_at = min(read_at, float(window.get("read_at") or now))
         if not mine:
             import json
-            import os
 
-            from .paths import watch_dir
+            from .paths import installation
 
             try:
-                kept = json.load(open(os.path.join(watch_dir(pack), "plan-windows.json"), encoding="utf-8"))
+                kept = json.load(open(installation("plan-windows.json"), encoding="utf-8"))
                 read_at = float(kept.get("at") or now)
             except (OSError, ValueError, TypeError, AttributeError):
                 read_at = now

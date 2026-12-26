@@ -537,6 +537,8 @@ CHECKS = {
     ),
     "seat.env-lane": _c(E, RERENDER, security=True),
     "seat.env-browser-home": _c(E, RERENDER, security=True),
+    "records.no-pack": _c(W, "run cockpit migrate packs --write", born=True),
+    "packs.identity": _c(W, "name agent_credentials.forge_command and git_config in that pack", born=True),
     "seat.memory-full": _c(
         W,
         "shorten {home}/profiles/{subject}/memories/MEMORY.md under 600 characters, or divide its notes with a line holding §",
@@ -941,8 +943,7 @@ def _collect(pack, online: bool) -> tuple:
         add("egress.pattern-invalid", line, line.split(": ", 1)[0])
     for line in text_for_list_problems(pack):
         add("pack.text-for-list", line, line.split(" is one text ", 1)[0])
-    config = os.path.join(hermes_home(), "config.yaml")
-    text = open(config, encoding="utf-8").read() if os.path.isfile(config) else ""
+    text = _file_text(os.path.join(hermes_home(), "config.yaml"))
     if "auto_decompose: false" not in text:
         add("hermes.auto-decompose", "auto_decompose is not false")
     if "review_dispatch: false" not in text:
@@ -951,13 +952,9 @@ def _collect(pack, online: bool) -> tuple:
     if not os.path.isfile(board):
         add("board.metadata", "board metadata missing", pack["board"])
     hook = os.path.join(plugin_root(), "hooks", "egress.py")
-    homes = [hermes_home()]
-    for names in seats_from(pack).values():
-        for lane in names:
-            homes.append(profile_dir(lane))
+    homes = [hermes_home(), *(profile_dir(lane) for names in seats_from(pack).values() for lane in names)]
     for home in homes:
-        allow = os.path.join(home, "shell-hooks-allowlist.json")
-        listed = open(allow, encoding="utf-8").read() if os.path.isfile(allow) else ""
+        listed = _file_text(os.path.join(home, "shell-hooks-allowlist.json"))
         if hook not in listed:
             add("egress.hook-allowlisted", "egress hook not allowlisted", home)
             break
@@ -1110,9 +1107,56 @@ def _collect(pack, online: bool) -> tuple:
     labels_problem = finding_labels_problem(pack)
     if labels_problem:
         add("pack.finding-labels", f"finding_labels {labels_problem}", "finding_labels")
+    for check_id, line in _several_pack_problems():
+        add(check_id, line)
     if hermes["note"]:
         add("hermes.note", hermes["note"])
     return found, hermes
+
+
+def _several_pack_problems() -> list:
+    """[(check, message)] about an installation of several packs: records, seats and logins that name none, and a pack
+    with no forge sign-in of its own."""
+    from .pack_stamp import missing
+    from .paths import several
+    from .seat_names import suffixed
+    from .vault import vault_dir
+
+    found = missing()
+    lines = [f"{len(found)} records name no pack, the first {found[0]}"] if found else []
+    if several() and not suffixed():
+        lines.append("several packs share the seats: cockpit migrate seats --write")
+    if suffixed() and os.path.isdir(os.path.join(vault_dir(), "scopes")):
+        lines.append("vault items that name no pack are in the vault's own folder: move them to one pack's")
+    return [("records.no-pack", line) for line in lines] + [("packs.identity", line) for line in _identity_problems()]
+
+
+def _identity_problems() -> list:
+    """Two packs on one forge host where one signs in as whoever this machine is: its lanes would act as that account."""
+    from .errors import CockpitError
+    from .pack import load
+    from .paths import pack_path, packs, several, use_pack
+
+    if os.environ.get("COCKPIT_LANE") or not several():
+        return []
+    hosts: dict = {}
+    for name in packs():
+        try:
+            with use_pack(name):
+                pack = load(pack_path())
+        except (CockpitError, OSError):
+            continue  # a pack that does not load is named by its own pack check
+        forge = pack.get("forge") or {}
+        if forge.get("kind") != "local":
+            own = bool((pack.get("agent_credentials") or {}).get("forge_command"))
+            hosts.setdefault(forge.get("host") or "github.com", []).append((name, own))
+    return [
+        f"{name} shares {host} with another pack and names no agent_credentials.forge_command of its own"
+        for host, found in hosts.items()
+        if len(found) > 1
+        for name, own in found
+        if not own
+    ]
 
 
 def _seat_state_problems(pack, kind: str, lane: str, folder: str) -> list:

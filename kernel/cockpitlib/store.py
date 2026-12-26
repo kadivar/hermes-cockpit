@@ -135,14 +135,23 @@ def write_existing_text(path, text: str, encoding="utf-8") -> bool:
     return True
 
 
+def _stamp(path, data) -> None:
+    """A record of a stamped type says which pack it is of (record_table)."""
+    from .record_table import stamp
+
+    stamp(path, data)
+
+
 def dump_json(path, data, mode=None, exclusive: bool = False, **dumps) -> None:
     """The file holds exactly what json.dump(data, handle, **dumps) writes, whole or not at all."""
+    _stamp(path, data)
     write_bytes(path, json.dumps(data, **dumps).encode("utf-8"), mode, exclusive)
 
 
 def write_json(path, data) -> bytes:
     """A record in the kernel's own form (two spaces, sorted keys, a final newline), whole or not at all. A new one is
     private to its owner, as it always was. The bytes written."""
+    _stamp(path, data)
     payload = (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8")
     write_bytes(path, payload, 0o600)
     return payload
@@ -373,6 +382,17 @@ def refuse_claimed(ticket: str, name: str) -> None:
         )
 
 
+def _bare_lanes(connection) -> None:
+    """Once the seats carry their pack's name, a board read here shows the lanes' own (cockpitlib.seat_names)."""
+    from .seat_names import read_bare, suffixed
+
+    if suffixed():
+        try:
+            read_bare(connection)
+        except Exception:  # noqa: BLE001 - a board that cannot be opened says so at the first query, as before
+            connection.rollback()
+
+
 def read_db(path, timeout=None, shared=False):
     """A connection to one of Hermes's databases (a board's kanban.db, a seat's state.db) that can only read: opened
     read-only, waiting out a writer for `timeout` seconds (sqlite's own five when none is given), and told not to
@@ -386,6 +406,8 @@ def read_db(path, timeout=None, shared=False):
         **({} if timeout is None else {"timeout": timeout}),
         **({"check_same_thread": False} if shared else {}),
     )
+    if os.path.basename(str(path)) == "kanban.db":
+        _bare_lanes(connection)
     try:
         connection.execute("PRAGMA query_only = ON")
     except Exception:  # noqa: BLE001, S110 - a belt over mode=ro: a build or a stand-in without it reads all the same

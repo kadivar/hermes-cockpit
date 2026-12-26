@@ -161,14 +161,12 @@ def _files(pack) -> dict:
 def _overlay() -> dict:
     """What a Settings save put over the pack, read as settings.load reads it; nothing where no workspace is bound."""
     from .errors import CockpitError
-    from .settings import _overlay_path
+    from .settings import overlay
 
     try:
-        with open(_overlay_path(), encoding="utf-8") as handle:
-            data = json.load(handle)
-    except (CockpitError, OSError, ValueError):
+        return overlay()
+    except CockpitError:
         return {}
-    return data if isinstance(data, dict) else {}
 
 
 def _settings(pack, rows) -> None:

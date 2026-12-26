@@ -27,6 +27,7 @@ import time
 import urllib.request
 
 from .errors import CockpitError
+from .seat_names import bare
 from .store import append_line, dump_json
 
 FPS = 8
@@ -408,7 +409,7 @@ def _profiles() -> list:
 
     folder = os.path.join(hermes_home(), "profiles")
     names = os.listdir(folder) if os.path.isdir(folder) else []
-    return sorted(names, key=len, reverse=True)
+    return sorted({bare(name) for name in names}, key=len, reverse=True)
 
 
 def _workspace() -> str:

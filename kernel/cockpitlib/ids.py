@@ -20,20 +20,33 @@ def segment(name, what: str = "name") -> str:
 
 
 class Lane(str):
-    """A lane's name, `<role>-<slot>` for a seat that has slots, else the role. Any text parses."""
+    """A lane's name, `<role>-<slot>` for a seat that has slots, else the role; a seat's name outside cockpit may end
+    in `_<pack>` (no role, slot or pack name has an underscore). Any text parses."""
 
     @classmethod
     def parse(cls, text: str) -> "Lane":
         return cls(text)
 
     @property
+    def bare(self) -> "Lane":
+        """The name without the pack."""
+        head, sep, tail = self.rpartition("_")
+        return Lane(head) if sep and head and tail else self
+
+    @property
+    def pack(self) -> str:
+        """The pack after the last underscore, or ""."""
+        head, sep, tail = self.rpartition("_")
+        return tail if sep and head else ""
+
+    @property
     def role(self) -> str:
-        return self.split("-", 1)[0]
+        return self.bare.split("-", 1)[0]
 
     @property
     def slot(self) -> int:
         """The number after the first dash, or 0."""
-        number = self.partition("-")[2]
+        number = self.bare.partition("-")[2]
         return int(number) if number.isdecimal() else 0
 
 

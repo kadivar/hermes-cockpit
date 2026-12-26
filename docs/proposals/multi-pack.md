@@ -88,18 +88,19 @@ installation part and a per-pack part, with the default pack in the first. With 
 One command, run once, a dry run first:
 
 1. The binding becomes `packs: {<name>: ...}` with `default` set. The name is the pack's own.
-2. Every existing record is stamped with its `pack`. The write is preceded by a backup and followed by a count per record
-   type, equal to the dry run's.
+2. Cockpit's own records (intents, Inbox rows, halt markers and other objects with their own fields) are stamped with
+   their `pack`. A map keyed by ticket, a log and what a lane writes under `qa/` get their pack from their folder, and
+   cards from their board. The write is preceded by a copy of each file it changes and followed by a second count.
 3. Vault items without a pack get that pack, explicitly.
 4. Installation settings are seeded from the pack.
 
-Once it has run, the kernel refuses a record without a stamp. Until then an installation with one pack works as before, so
-an update alone never locks anyone out; binding a second pack needs the migration first.
+With two or more packs bound, the kernel then refuses a record without a stamp. With one pack the pack is not in doubt:
+doctor reports a missing stamp and work goes on, so an update alone never locks anyone out. Binding a second pack needs
+the migration first.
 
-The command may be run again: it stamps only what has no stamp. So going back is putting the old binding file back and
-leaving the stamps, and a record made meanwhile is stamped by the next run. Restoring the backup is for a failed write,
-since it loses what was recorded after it. The change that adds the stamp shows that the version before it reads a
-stamped record.
+The command may be run again: it stamps only what has no stamp. Going back to an older cockpit needs the one-pack
+binding, which `cockpit update rollback` writes while one pack is bound; the stamps stay, and an older cockpit reads
+them. Restoring the copy is for a failed write, since it loses what was recorded after it.
 
 ## What this needs first, and what it does not
 
@@ -121,7 +122,7 @@ Needed: the value types in `cockpitlib.ids`, and these small changes, each made 
 
 ## Decisions
 
-1. No silent default pack, and every existing record stamped once; the refusal starts after that.
+1. No silent default pack, and cockpit's own records stamped once; the refusal starts after that.
 2. The binding stays in `~/.hermes/cockpit.yaml`.
 3. `<lane>_<pack>` for profiles and assignees, only with two or more packs.
 4. The scopes in the table above, with a fence between packs.

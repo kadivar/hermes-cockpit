@@ -246,9 +246,9 @@ def _usage(data) -> None:
 
 
 def _forget_cache() -> None:
-    from cockpitlib.paths import watch_dir
+    from cockpitlib.paths import installation
 
-    path = os.path.join(watch_dir(), "plan-windows.json")
+    path = installation("plan-windows.json")
     if os.path.exists(path):
         os.remove(path)
 

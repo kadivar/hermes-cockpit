@@ -10,6 +10,7 @@ import re
 
 from .errors import CockpitError, Conflict, UsageError
 from .paths import outbox, outbox_of
+from .record_table import refusal
 from .store import claim, locked, log, read_json, refuse_claimed, unclaim, write_bytes, write_json
 
 TYPES = [
@@ -246,6 +247,9 @@ def load(iid: str):
     data = _read(path_of(iid))
     if data is None:
         raise FileNotFoundError(f"no intent {iid}")
+    reason = refusal(path_of(iid), data)
+    if reason:
+        raise CockpitError(reason)
     return data
 
 
@@ -337,8 +341,9 @@ def all_intents(ticket=None):
             continue
         for filename in sorted(os.listdir(folder)):
             if is_intent_file(filename):
-                record = _read(os.path.join(folder, filename))
-                if record is not None:
+                path = os.path.join(folder, filename)
+                record = _read(path)
+                if record is not None and not refusal(path, record):
                     found.append(record)
     return found
 

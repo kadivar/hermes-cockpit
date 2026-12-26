@@ -443,6 +443,101 @@ def watch_dir(pack=None) -> str:
     return os.path.join(records(pack), "watch")
 
 
+def installation(name: str, of=None) -> str:
+    """A file of what the packs share of this machine (totals, budget, quota, holds, the plugin's update): in one folder
+    beside the binding. The first use copies what the default pack kept and leaves that file where it was; `of` cuts
+    out of the copy what is one pack's own. While one pack is bound, an older cockpit may have written the pack's file
+    since (a rollback): the newer of the two is the one in force."""
+    path = os.path.join(hermes_home(), "cockpit", "installation", name)
+    old = _where_it_was(name)
+    if not old or not _newer(old, path):
+        return path
+    return path if _adopt(old, path, of) else old
+
+
+def machine_places(name: str) -> list:
+    """Where a file of the machine is written: the folder beside the binding and, while one pack is bound, first the
+    place an older cockpit reads, so a rollback finds what is in force."""
+    places = [os.path.join(hermes_home(), "cockpit", "installation", name)]
+    if not several():
+        try:
+            places.insert(0, os.path.join(watch_dir(), name))
+        except (CockpitError, NeedMigrate, OSError):
+            pass  # no workspace to keep it in
+    return places
+
+
+def hand_back() -> None:
+    """Write what the machine holds into the pack's own files, where a cockpit from before this folder reads it: the
+    values written while two packs were bound are nowhere else."""
+    from .store import write_bytes
+
+    try:
+        pack_watch = watch_dir(default_pack())
+    except (CockpitError, NeedMigrate):
+        return  # no workspace bound: there is no file of a pack to write
+    for name in (
+        "frozen-seats.json",
+        "plan-windows.json",
+        "plan-windows-good.json",
+        "plugin-update.json",
+        "settings.json",
+    ):
+        kept = os.path.join(hermes_home(), "cockpit", "installation", name)
+        old = os.path.join(pack_watch, name)
+        if not os.path.isfile(kept):
+            continue
+        with open(kept, "rb") as handle:
+            data = handle.read()
+        if name == "settings.json" and os.path.isfile(old):
+            data = _over_record(old, data)
+        os.makedirs(os.path.dirname(old), exist_ok=True)
+        write_bytes(old, data, 0o600)
+
+
+def _over_record(old: str, data: bytes) -> bytes:
+    """A pack's Settings record with the machine's values over its own."""
+    import json
+
+    try:
+        with open(old, encoding="utf-8") as handle:
+            own = json.load(handle)
+        return json.dumps({**own, **json.loads(data.decode("utf-8"))}).encode("utf-8")
+    except (OSError, ValueError, TypeError):
+        return data
+
+
+def _where_it_was(name: str) -> str:
+    """The default pack's file of this name from before the machine had its own folder; "" for none."""
+    try:
+        old = os.path.join(watch_dir(default_pack()), name)
+    except Exception:  # noqa: BLE001 - a pack that cannot be read has no file to copy, and stops nothing here
+        return ""
+    return old if os.path.isfile(old) else ""
+
+
+def _newer(old: str, path: str) -> bool:
+    try:
+        kept = os.stat(path).st_mtime_ns
+    except OSError:
+        return True
+    return not several() and os.stat(old).st_mtime_ns > kept
+
+
+def _adopt(old: str, path: str, of=None) -> bool:
+    """Copy it. False where this process may not write: a lane held to its pack reads the old file."""
+    from .store import write_bytes
+
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(old, "rb") as handle:
+            data = handle.read()
+        write_bytes(path, of(data) if of else data, 0o600)
+    except OSError:
+        return False
+    return True
+
+
 def platform_dir(pack=None) -> str:
     return os.path.join(records(pack), "platform")
 

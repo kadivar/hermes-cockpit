@@ -448,7 +448,7 @@ def test_a_marker_at_the_records_own_level_is_still_read(world):
         halt.refuse("")
     halt.write("TASK-100", "one")
     assert (
-        halt.halted("TASK-100") == {"note": "one"}
+        halt.halted("TASK-100") == {"note": "one", "pack": "acme"}
         and halt.clear("TASK-100")
         and halt.halted("") == {"note": "all stop"}
     )

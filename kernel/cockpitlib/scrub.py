@@ -83,9 +83,10 @@ def _seat_sources(salt: str) -> list:
 
 
 def _gpg_mtime() -> float:
-    from .vault import _blob_path, _entry_paths
+    from .vault import _blob_path, _entry_paths, _record_dirs
 
-    paths = [_blob_path(), *_entry_paths()]
+    single = [os.path.join(base, "cockpit-vault.json.gpg") for base in _record_dirs()]
+    paths = [_blob_path(), *single, *_entry_paths(everything=True)]
     return max((os.path.getmtime(path) for path in paths if os.path.isfile(path)), default=0.0)
 
 
@@ -95,13 +96,13 @@ def _gpg_source(salt: str, previous: dict, learned=(), wrote: bool = False) -> d
     only way a value enters that vault). `wrote`: cockpit itself just wrote the vault and `learned` is all it added (an
     init's empty vault adds nothing). A change nobody taught it marks the source locked."""
     from .errors import CockpitError
-    from .vault import _items, sealed_to
+    from .vault import every_item, sealed_to
 
     mtime = _gpg_mtime()
     if not sealed_to() or not mtime:
         return {"source": "gpg", "mtime": mtime, "entries": [], "locked": False}
     try:
-        items = _items()
+        items = every_item()
     except CockpitError:
         kept = dict(previous or {"entries": []})
         fresh = [_entry(salt, value) for value in learned if len(str(value or "")) >= MIN_LEN]

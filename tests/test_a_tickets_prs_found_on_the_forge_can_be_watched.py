@@ -120,9 +120,8 @@ def test_an_added_pr_is_what_the_watch_then_follows(bare, pack_file, tmp_path, m
     done = add_ticket_prs(pack, ticket, [{"repo": "api", "number": "7", "url": "local://x/api/pull/7"}])
     assert done["added"] == [["api", 7]] and (ticket, "api", 7) in watched()
     record = json.load(open(record_path(ticket, "api", 7), encoding="utf-8"))
-    assert record == {"ticket": ticket, "repo": "api", "number": 7, "url": "local://x/api/pull/7", "state": "open"}, (
-        "no role: the watch's next pass decides author or reviewer"
-    )
+    kept = {"ticket": ticket, "repo": "api", "number": 7, "url": "local://x/api/pull/7", "state": "open"}
+    assert record == {**kept, "pack": pack["name"]}, "no role: the watch's next pass decides author or reviewer"
     again = add_ticket_prs(pack, ticket, [{"repo": "api", "number": 7}])
     assert again["added"] == [] and again["kept"] == [["api", 7]]
     assert json.load(open(record_path(ticket, "api", 7), encoding="utf-8")) == record

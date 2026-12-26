@@ -266,6 +266,8 @@ Example:
 cockpit migrate discover
 ```
 
+Options: `--back`, `--write`.
+
 ## slot
 
 Usage:
@@ -407,7 +409,7 @@ Example:
 cockpit vault init --key <fingerprint>
 ```
 
-Options: `--fix`, `--force`, `--key`, `--lane`, `--title`, `--to-keyring-key`.
+Options: `--fix`, `--force`, `--key`, `--lane`, `--title`, `--to`, `--to-keyring-key`.
 
 ## session
 

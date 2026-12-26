@@ -150,7 +150,7 @@ def test_a_lock_that_cannot_be_asked_for_is_an_error_and_not_a_wait(bare, monkey
 def test_an_intent_that_changed_underneath_is_not_written_over(bare):
     save(_intent())
     mine, theirs = load(IID), load(IID)
-    assert isinstance(mine, Intent) and mine == _intent() and "seen" not in json.dumps(mine)
+    assert isinstance(mine, Intent) and mine == {**_intent(), "pack": "acme"} and "seen" not in json.dumps(mine)
     theirs["status"] = "held"
     save(theirs)
     mine["status"] = "endorsed"
@@ -184,7 +184,7 @@ def test_a_number_is_taken_by_an_empty_file_no_reader_takes_for_an_intent(bare):
     save(_intent())
     release_seq(TICKET, "001", "infra-note")  # a written intent is never taken away
     assert (
-        load(IID) == _intent()
+        load(IID) == {**_intent(), "pack": "acme"}
         and next_seq(TICKET) == "002"
         and oct(os.stat(intents.path_of(IID)).st_mode & 0o777) == "0o600"
     )

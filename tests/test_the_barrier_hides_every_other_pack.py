@@ -112,3 +112,48 @@ def test_a_pack_never_read_stops_every_lane(two_packs, env):
         handle.write("\nnot_a_key: [\n")
     with pytest.raises(Exception):  # noqa: B017, PT011 - whatever the pack loader says, no command is built
         barrier.command("acme")
+
+
+def _secret_file(path: str, text: str) -> str:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.chmod(path, 0o600)
+    return path
+
+
+def _sign_in(two_packs, name: str, lines: str) -> None:
+    with open(two_packs[name]["pack"], "a", encoding="utf-8") as handle:
+        handle.write("\n" + lines)
+
+
+def test_a_lane_reaches_no_file_or_variable_the_other_pack_signs_in_with(lane, two_packs, tmp_path, monkeypatch):
+    person = tmp_path / "person"
+    monkeypatch.setenv("HOME", str(person))
+    env_file = _secret_file(str(person / "secrets" / "bravo.env"), "FORGE_PASS=bravo-file-secret\n")
+    key = _secret_file(str(person / "keys" / "bravo_key"), "bravo-key-secret\n")
+    gh = _secret_file(str(person / ".config" / "gh" / "hosts.yml"), "machine-gh-secret\n")
+    netrc = _secret_file(str(person / ".netrc"), "machine-netrc-secret\n")
+    seat = f"seat_config:\n  _common:\n    env_files: [{env_file}]\n"
+    _sign_in(
+        two_packs, "bravo", f"agent_credentials:\n  git_config:\n    - [credential.helper, 'store --file {key}']\n"
+    )
+    with open(two_packs["bravo"]["pack"], encoding="utf-8") as handle:
+        text = handle.read()
+    text = text.replace("\n  _common:\n", f"\n  _common:\n    env_files: [{env_file}]\n", 1)
+    assert env_file in text, seat
+    with open(two_packs["bravo"]["pack"], "w", encoding="utf-8") as handle:
+        handle.write(text)
+    for variable in ("FORGE_PASS", "GH_TOKEN", "NORTH_TICKETS_KEY"):
+        monkeypatch.setenv(variable, f"inherited-{variable}")
+    script = f"cat {env_file} {key} {gh} {netrc} 2>&1; env"
+    said = lane(script, "acme")[1]
+    for secret in ("bravo-file-secret", "bravo-key-secret", "inherited-FORGE_PASS", "inherited-NORTH_TICKETS_KEY"):
+        assert secret not in said, secret
+    # acme signs in as whoever this machine is until it names a sign-in of its own
+    assert "machine-gh-secret" in said and "inherited-GH_TOKEN" in said
+    own = lane(script, "bravo")[1]
+    assert "bravo-file-secret" in own and "bravo-key-secret" in own and "machine-netrc-secret" not in own
+    _sign_in(two_packs, "acme", "agent_credentials:\n  forge_command: [env]\n")
+    said = lane(script, "acme")[1]
+    assert "machine-gh-secret" not in said and "inherited-GH_TOKEN" not in said
