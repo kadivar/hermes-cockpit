@@ -89,9 +89,9 @@ def _slot_count(pack: dict) -> int:
     """The slots in force: the Settings page's number where it was raised over the pack's."""
     declared = int(pack["seats"]["slots"])  # a required key: pack.load has refused a pack without it
     try:
-        from .settings import load
+        from .settings import pack_seats
 
-        return max(declared, int(load(pack)["seats"]["slots"]))
+        return max(declared, int(pack_seats(pack)["slots"]))
     except (CockpitError, OSError, KeyError, ValueError):
         return declared
 

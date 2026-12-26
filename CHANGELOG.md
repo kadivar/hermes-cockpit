@@ -12,17 +12,19 @@ Before 1.0, a pack key may change; each change is listed here with what to write
   manage them; `~/.hermes/cockpit.yaml` may name several under `packs:` with a `default:`. Two packs may not share a
   workspace, a worktree or volumes folder, a board, a local clone, or a slot's port or folder; `cockpit pack check` names
   each clash. See docs/operations/multiple-packs.md.
-- With several packs, a lane that names a file, a folder to work in, a search or a session of another pack is refused,
-  and a card goes only to a seat of its own pack. This keeps packs from mixing by mistake; it is not a security boundary
+- With several packs, a lane that names a file, a folder to work in, a search or a session of another pack, or starts
+  Hermes as another pack's seat, is refused, and a card goes only to a seat of its own pack. This keeps packs from mixing by mistake; it is not a security boundary
   between them.
 - **Experimental, off by default: a barrier for a pack** (`cockpit pack add --barrier`, `cockpit pack barrier NAME on`).
   Its lanes then run inside bubblewrap, which hides the other packs from them. It needs Linux and a Hermes with host
   sandboxes, such a lane runs no background command and sends no files, and it is not a security boundary.
   `barrier.containers` and `barrier.reach` in `pack.yaml` name what those lanes may reach.
 - The packs share the seat and slot totals, monthly budget, plan percentage, shared-browser hours, quota reads and
-  provider holds, kept under `~/.hermes/cockpit/installation/`. A pack caps its share with `seats.max`.
+  provider holds, kept under `~/.hermes/cockpit/installation/`. A pack has seats and slots of its own up
+  to its `seats.max`, so a machine total of 4 can be 3 in one pack and 1 in another.
 - With several packs, every command takes `--pack NAME` after its words and every dashboard request names its pack. The
-  web and Desktop pages label each row with its pack, filter or switch by pack, and ask which pack on forms. A request
+  web and Desktop pages label each row with its pack and ask which pack on forms. One selector in the Desktop's toolbar
+  names the pack every page shows, or all of them. A request
   that needs a pack and names none is refused.
 - With several packs, Settings saves the installation's part apart from each pack's own, every message starts with its
   pack, and `cockpit setup`, `cockpit doctor` and the check before an update cover each pack when none is named.

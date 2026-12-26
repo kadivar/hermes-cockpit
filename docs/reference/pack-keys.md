@@ -47,10 +47,10 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 | `seats.reviewer` | int | required; 1 to 8 |  | How many reviewer seats there are. | `1` |
 | `seats.analyst` | int | required; 1 to 8 |  | How many analyst seats there are. | `1` |
 | `seats.max` | map |  |  | With several packs, the most of the machine's seats this pack takes, per kind; 0 starts none of that kind. | `{"intake": 1, "slots": 1}` |
-| `seats.max.slots` | int | 0 to 8 |  | The most slots this pack holds at once. | `1` |
-| `seats.max.intake` | int | 0 to 8 |  | The most intake seats this pack works at once. | `1` |
-| `seats.max.reviewer` | int | 0 to 8 |  | The most reviewer seats this pack works at once. | `1` |
-| `seats.max.analyst` | int | 0 to 8 |  | The most analyst seats this pack works at once. | `1` |
+| `seats.max.slots` | int | 0 to 8 |  | The slots this pack has: it holds and makes seats for no more. | `1` |
+| `seats.max.intake` | int | 0 to 8 |  | The intake seats this pack has. | `1` |
+| `seats.max.reviewer` | int | 0 to 8 |  | The reviewer seats this pack has. | `1` |
+| `seats.max.analyst` | int | 0 to 8 |  | The analyst seats this pack has. | `1` |
 
 ### budget
 

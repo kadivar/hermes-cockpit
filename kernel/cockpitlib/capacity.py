@@ -90,8 +90,9 @@ def caps_for(pack, seats, free: int, open_cards: dict) -> dict:
     """compute() with the pack's budget, its capacity rules and the last vault audit."""
     from .kanban import OPEN
     from .machine import taken_elsewhere
-    from .settings import budget_state, seat_caps
+    from .settings import budget_state, seat_caps, without_slots
 
+    seats = without_slots(pack, seats)
     statuses: tuple = OPEN
     budget = budget_state(pack)
     rules = (pack or {}).get("capacity") or {}

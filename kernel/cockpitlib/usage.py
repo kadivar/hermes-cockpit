@@ -270,12 +270,12 @@ def providers_on_key(pack) -> set:
     reader measures) says nothing about them: the dollar cap is their budget. A provider with any seat on the plan, or
     with no seat set up yet, keeps its windows."""
     from .lanes import profile_dir, seats_from
-    from .settings import load
+    from .settings import pack_seats
 
     providers = (pack or {}).get("providers") or {}
     roles = (pack or {}).get("roles") or {}
     shaped = dict(pack)
-    shaped["seats"] = load(pack)["seats"]
+    shaped["seats"] = pack_seats(pack)
     homes = {}
     for kind, lanes in seats_from(shaped).items():
         entry = providers.get(roles.get(kind))

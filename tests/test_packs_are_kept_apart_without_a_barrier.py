@@ -160,6 +160,31 @@ def test_a_lane_searches_no_history_and_gives_no_card_to_a_seat_of_another_pack(
     assert _hook(three[own], "session_search", {"profile": f"reviewer_{own}"})[0] == 0
 
 
+def test_a_lane_starts_no_hermes_as_a_seat_of_another_pack(three):
+    ways = (
+        ("terminal", "command", "hermes -p {seat} chat -q hi"),
+        ("terminal", "command", "cd /tmp && hermes chat --profile {seat} -q hi"),
+        ("terminal", "command", "hermes --profile={seat} chat"),
+        ("terminal", "command", 'hermes -p "{seat}" cron list'),
+        ("terminal", "command", "echo hi | {seat} chat -Q"),
+        ("terminal", "command", "X=1 ~/.local/bin/{seat} chat"),
+        ("execute_code", "code", 'import subprocess\nsubprocess.run(["hermes", "-p", "{seat}", "chat"])'),
+    )
+    for tool, key, text in ways:
+        code, said = _hook(three["acme"], tool, {key: text.format(seat="reviewer_bravo")})
+        assert code == 2 and "seat of the pack bravo" in said, (text, said)
+        code, said = _hook(three["acme"], tool, {key: text.format(seat="reviewer_acme")})
+        assert "seat of the pack" not in said, (text, said)
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["grep -rn worker-1_bravo notes.md", "mkdir -p reviewer_bravo", "hermes -p someone_bravo --version", "echo a_b"],
+)
+def test_a_command_that_only_mentions_such_a_name_runs(three, command):
+    assert _hook(three["acme"], "terminal", {"command": command})[0] == 0
+
+
 def test_a_lane_that_names_no_pack_is_refused(three):
     _say(three["acme"]["home"], ".env", "COCKPIT_LANE=worker-1\n")
     assert _hook(three["acme"], "terminal", {"command": "ls"})[0] == 2

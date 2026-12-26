@@ -234,7 +234,7 @@ def start(
     from .kanban import card_title, open_cards, open_twin, place_card
     from .lanes import free_lane
     from .registry import kickoff_modes
-    from .settings import load as load_settings
+    from .settings import seats_in_force
     from .slots import free_slots
 
     if policy not in ("kickoff", "release"):
@@ -293,7 +293,7 @@ def start(
 
         if intake_waiting(pack, ticket):
             raise Conflict("intake is waiting for go")
-    seats = seats or load_settings(pack)["seats"]
+    seats = seats_in_force(pack, seats)
     if _slot_worked(pack, ticket, seats["slots"], steps, policy, entry):
         raise Conflict("no free dev seat")  # the refusal the supervisor retries next tick
     from .capacity import caps_for

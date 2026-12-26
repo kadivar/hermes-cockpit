@@ -106,11 +106,28 @@ def within_caps(free: list, pack) -> list:
 
 
 def slots_left(free: list, count: int) -> list:
-    """Of this pack's free slots, those the machine has room for: its total counts the slots the other packs hold."""
+    """Of this pack's free slots 1 to `count`, those it may take: none above its own number (seats.max),
+    and no more than the machine has room for, whose total counts the slots the other packs hold."""
     if not paths.several():
         return free
-    elsewhere = sum(_of(name, lambda: _held(count)) or 0 for name in _others())
-    return free[: max(0, count - elsewhere - (count - len(free)))]
+    own, total = _own_slots(count)
+    elsewhere = sum(_of(name, lambda: _held(total)) or 0 for name in _others())
+    return [slot for slot in free if slot <= own][: max(0, total - _held(total) - elsewhere)]
+
+
+def _own_slots(count: int) -> tuple:
+    """(the acting pack's slots, the machine's), never fewer of the machine's than the `count` that was asked about: a
+    caller may name its pack's number or the machine's."""
+    from .pack import load
+    from .settings import load as saved
+    from .settings import seat_caps, without_slots
+
+    try:
+        pack = load(paths.pack_path())
+        own = without_slots(pack, {"slots": seat_caps(pack).get("slots", count)})["slots"]
+        return own, max(count, int(saved(pack)["seats"]["slots"]))
+    except (CockpitError, OSError):
+        return count, count
 
 
 def refuse_foreign(pack) -> str:

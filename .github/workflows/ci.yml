@@ -89,3 +89,19 @@ jobs:
           name: check-result-${{ matrix.os }}-${{ matrix.python }}
           path: check-result.json
           if-no-files-found: ignore
+  # the gateway loads the routes with its own web framework, which is not the newest: what only the newer one accepts
+  # passes the job above and fails on a user's machine
+  gateway-web:
+    name: web tests on the gateway's framework
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: pip install --require-hashes -r requirements-test.lock && pip install --no-deps -e .
+      - run: pip install --no-deps --require-hashes -r requirements-gateway.lock
+      - run: python -m venv .venv --system-site-packages
+      - run: grep -rlE 'TestClient|_client\b' --include='test_*.py' tests | xargs .venv/bin/python -m pytest -q -n auto
