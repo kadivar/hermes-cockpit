@@ -22,7 +22,7 @@
   },
   "dashboard/cockpit/routes/pages.py::mount": {
    "complexity": 1,
-   "lines": 1698
+   "lines": 1697
   },
   "dashboard/cockpit/routes/pages.py::mount.demo": {
    "complexity": 31,
@@ -289,7 +289,7 @@
    "lines": 83
   },
   "kernel/cockpitlib/egress.py::check": {
-   "complexity": 20,
+   "complexity": 19,
    "lines": 25
   },
   "kernel/cockpitlib/egress.py::check_bound": {
@@ -341,8 +341,8 @@
    "lines": 36
   },
   "kernel/cockpitlib/git_push.py::push": {
-   "complexity": 23,
-   "lines": 64
+   "complexity": 20,
+   "lines": 53
   },
   "kernel/cockpitlib/helpers.py::_helper": {
    "complexity": 25,
@@ -421,7 +421,7 @@
    "lines": 27
   },
   "kernel/cockpitlib/kickoff.py::start": {
-   "complexity": 72,
+   "complexity": 71,
    "lines": 229
   },
   "kernel/cockpitlib/lane_feed.py::job_stream": {
@@ -537,8 +537,8 @@
    "lines": 54
   },
   "kernel/cockpitlib/pack.py::_repo_setup": {
-   "complexity": 33,
-   "lines": 47
+   "complexity": 31,
+   "lines": 43
   },
   "kernel/cockpitlib/pack.py::_seat_config": {
    "complexity": 20,
@@ -649,8 +649,8 @@
    "lines": 54
   },
   "kernel/cockpitlib/publish.py::_refuse": {
-   "complexity": 19,
-   "lines": 51
+   "complexity": 18,
+   "lines": 47
   },
   "kernel/cockpitlib/publish.py::_review_labels": {
    "complexity": 23,
@@ -733,11 +733,11 @@
    "lines": 35
   },
   "kernel/cockpitlib/scaffold.py::detect": {
-   "complexity": 23,
-   "lines": 90
+   "complexity": 22,
+   "lines": 88
   },
   "kernel/cockpitlib/scaffold.py::files_for": {
-   "complexity": 24,
+   "complexity": 23,
    "lines": 125
   },
   "kernel/cockpitlib/scaffold.py::plan": {
@@ -755,10 +755,6 @@
   "kernel/cockpitlib/sequence.py::_own_push": {
    "complexity": 17,
    "lines": 23
-  },
-  "kernel/cockpitlib/setup.py::_ensure_plugin": {
-   "complexity": 19,
-   "lines": 45
   },
   "kernel/cockpitlib/setup.py::_merge_kanban": {
    "complexity": 21,

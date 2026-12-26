@@ -16,7 +16,8 @@ class NeedMigrate(CockpitError):
 
     def __init__(self):
         super().__init__(
-            'no workspace is bound: run "cockpit init" (replacing an older pipeline: skill cockpit-migrate)'
+            'no workspace is bound: run "cockpit init", or for a pack that is written already '
+            '"cockpit pack add NAME --workspace DIR --write" (replacing an older pipeline: skill cockpit-migrate)'
         )
 
 

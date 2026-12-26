@@ -96,6 +96,22 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 - **Apply patch commits with the pack's git settings.** It tried to sign with the person's own key from the service that
   runs cockpit, and the commit was refused where that key is not available to it. `agent_credentials.git_config` now
   applies to this commit as it does to cockpit's other ones.
+- **`cockpit setup` keeps a Hermes config it can read.** With `plugins.enabled` written as a bracketed list it added a line
+  under it, and Hermes could no longer read the file. A form it cannot edit is now refused, and the file is left alone.
+- **A failed `after_add` is not forgotten.** Running `cockpit worktree add` again handed out the half-prepared checkout as if
+  it were ready; it now prepares it again. A program that is missing is one line, and `{pack}` is filled in.
+- **`bin/cockpit` runs on the plugin's own `.venv`** when `python3` has no PyYAML, as the quickstart says. With no `.venv` it
+  prints the two commands that make one.
+- **`cockpit init` reads a project better.** A repo's base is its origin's main or master before the branch you are on, its
+  name is the one on the code host, its own `scripts/check` or `make check` is offered as its gate, and the pack has the
+  checkpoints the starter's `implement` skill asks. `--here` makes a repository the workspace. After `--no-bind` it prints
+  the command that binds the pack.
+- `cockpit <command> --help` prints what the command does and its options, and `cockpit gate` inside a ticket's checkout
+  runs that repo's gates.
+- `cockpit pack check` warns about a script the pack names and does not have, and a base branch the clone does not know. A
+  `ticket_pattern` that takes only your own project's keys is accepted.
+- A push that the repo's own hook refuses says what the hook printed.
+- The descriptions of `sacred` and `infra_paths` say what they match: neither protects a file from the file tools.
 
 ### Added
 

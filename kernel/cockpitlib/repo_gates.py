@@ -206,6 +206,18 @@ def _repos(pack, repo_name: str) -> list:
     return repos
 
 
+def standing_in(folder: str) -> tuple:
+    """(ticket, repo) of the checkout a person ran the command in, each empty elsewhere or when the caller already works
+    on a ticket."""
+    from .paths import wt
+    from .skill_log import current_ticket
+
+    parts = os.path.relpath(os.path.realpath(folder), os.path.realpath(wt())).split(os.sep)
+    if len(parts) < 2 or parts[0] == os.pardir or current_ticket():
+        return "", ""
+    return parts[0], parts[1]
+
+
 def run_gates(pack, repo_name: str = "", record_baseline: bool = False, run_id: str = "", ticket: str = "") -> tuple:
     """Run every gate of the ticket's repos (or the one named). (exit code, lines). The ticket is the one given, else
     the caller's card's; each gate runs with COCKPIT_TICKET set to it."""

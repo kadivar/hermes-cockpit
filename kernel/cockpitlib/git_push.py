@@ -17,6 +17,7 @@ from .agent_credentials import git_env
 from .errors import CockpitError
 
 REMOTE = "origin"
+HOOK_LINES = 4  # how much of a refused push's own output its receipt keeps
 FIXUP = re.compile(r"^(fixup|squash|amend)! ")
 
 
@@ -307,6 +308,15 @@ def rebase_proof(folder: str, payload: dict) -> str:
     return f"rebase of {len(new_ids)} commit(s) from {before[:9]} to {after[:9]}; patches identical{note}"
 
 
+def refusal(text: str) -> str:
+    """Why a push failed: what the remote said, else the last lines of what git and the repo's own hooks printed."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    said = [line[7:].strip() for line in lines if line.startswith("remote:") and line[7:].strip()]
+    # a hook's own words come before git's last line, which only says that the push failed
+    ours = [line for line in lines if not line.startswith(("remote:", "To "))]
+    return "; ".join(said) or " · ".join(ours[-HOOK_LINES:])[:400] or "the remote said no"
+
+
 def push(pack, intent: dict, dry_run: bool = False) -> str:
     """Send the branch from the repo's main checkout and read the remote back."""
     payload = intent["payload"]
@@ -355,10 +365,7 @@ def push(pack, intent: dict, dry_run: bool = False) -> str:
         return f"would push ({how}): {REMOTE} {argv[-1]}"
     done = subprocess.run(argv, capture_output=True, text=True, check=False, env=git_env(pack))
     if done.returncode != 0:
-        text = (done.stderr or done.stdout or "").strip()
-        said = [line[7:].strip() for line in text.splitlines() if line.startswith("remote:") and line[7:].strip()]
-        detail = "; ".join(said) or (text.splitlines()[-1] if text else "the remote said no")
-        raise CockpitError(f"push refused: {detail}")
+        raise CockpitError(f"push refused: {refusal(done.stderr or done.stdout or '')}")
     after = remote_tip(repo, target)
     if after != head:
         raise CockpitError(f"read-back: {REMOTE}/{target} is {after[:10] or 'absent'} after the push, not {head[:10]}")

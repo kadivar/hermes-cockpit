@@ -40,7 +40,8 @@ From your workspace folder (the one that holds, or sits beside, your repositorie
 `init` asks nothing. It prints what it detected (the workspace, each repo with its base branch and the test commands
 its files suggest, the provider and model of your Hermes home, a coding tool on your `PATH`), then the files it would
 write and the command that writes them. Without `--write` it writes nothing. A folder that is itself a git repository
-is taken as a repo of the workspace, and the workspace becomes its sibling `<folder>-workspace`.
+is taken as a repo of the workspace, and the workspace becomes its sibling `<folder>-workspace`; `--here` makes that
+folder the workspace instead, for a repository that holds your workspace's own files.
 
 It never guesses what production is, so that answer is always yours: `--no-production` when the project has none, or
 one `--production-host REGEX` per production hostname (`--production-host 'app\.example\.test'`). The other answers
@@ -88,12 +89,21 @@ pipeline starts from [operations/migrating.md](operations/migrating.md) instead.
 ~/.hermes/plugins/cockpit/bin/cockpit setup
 ```
 
-It creates every seat as a Hermes profile, the board, the scheduled jobs and the gateway, records the egress hook on each
+It creates every seat as a Hermes profile, the board and the scheduled jobs, records the egress hook on each
 home's allowlist, and links the program as `~/.hermes/bin/cockpit`. It is safe to run again, and you run it again after a
 seat change.
 
 Expected: a line about the vault (`vault init pending` when this machine has no GPG public key to seal with), then
 `setup ok`. Setup ends with doctor's checks: an error is printed and setup exits 1; a warning is printed and setup goes on.
+
+Then start Hermes's gateway, which starts the cards and runs the scheduled jobs; without it nothing moves:
+
+```sh
+hermes gateway start
+hermes gateway status
+```
+
+`cockpit status` is not that answer: it prints the word `cockpit up` or `cockpit down` last wrote.
 
 ## 5. Read doctor (5 minutes)
 

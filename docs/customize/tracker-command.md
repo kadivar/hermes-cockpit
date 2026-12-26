@@ -23,6 +23,10 @@ kept as files, no account needed), or `github-issues` (the issues of the code ho
 [its recipe](tracker-github-issues.md)). Naming `tracker.command` alone makes the kind `command`; `kind: command`
 without a command is refused. `{pack}` is the pack's folder.
 
+**Jira has two kinds.** `connector` uses Hermes's hosted connector and keeps no token in cockpit: sign it in once with
+`hermes connectors connect jira`. `cockpit init --tracker jira` writes this one. `jira` talks to Jira's REST API itself,
+with an address and an API token from the two environment variables `tracker.auth_env` names.
+
 A ticket's link is `<tracker.url>/browse/<key>` unless you give `tracker.browse_url`, a template with `{key}` (or
 `{number}`, the number the key ends with) and, where they go, `{url}` and `{project}`:
 `browse_url: "{url}/issues/{key}"`.

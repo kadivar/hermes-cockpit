@@ -1032,8 +1032,74 @@ def _ensure_resume(text) -> str:
     return merged
 
 
+def _enabled_as_items(lines: list) -> list:
+    """The config's lines with a `plugins.enabled` written in brackets (or as null) as one item a line, the rest as it was:
+    a line added under a bracketed list makes the file one that Hermes cannot read."""
+    import yaml
+
+    for kind, start, end in _top_level_spans(lines):
+        if kind != "plugins":
+            continue
+        for index in range(start + 1, end):
+            value = lines[index].partition(":")[2].strip()
+            if not lines[index].startswith("  enabled:") or not value or value.startswith("#"):
+                continue
+            for last in range(index, end):  # a list in brackets may run over several lines
+                try:
+                    items = yaml.safe_load("\n".join([value, *lines[index + 1 : last + 1]]))
+                except yaml.YAMLError:
+                    continue
+                if items is None or isinstance(items, list):
+                    written = [f"    - {yaml.safe_dump(item).splitlines()[0]}" for item in items or []]
+                    return [*lines[:index], "  enabled:", *written, *lines[last + 1 :]]
+                break
+    return lines
+
+
 def _ensure_plugin(text, name="cockpit") -> str:
-    lines = text.splitlines()
+    """The config with `name` under plugins.enabled, edited as text. A file it cannot edit so is left as it is."""
+    merged = _with_plugin(text, name)
+    if _parses(text) and not _parses(merged):
+        raise CockpitError(
+            f"the Hermes config writes `plugins` in a form setup cannot edit: add {name} to plugins.enabled"
+        )
+    return merged
+
+
+def _parses(text: str) -> bool:
+    import yaml
+
+    try:
+        yaml.safe_load(text)
+    except yaml.YAMLError:
+        return False
+    return True
+
+
+def _add_item(block: list, enabled_at: int, name: str) -> None:
+    """`name` after the last item of the list that starts under block[enabled_at], unless it is there."""
+    has = False
+    insert_at = enabled_at + 1
+    # A YAML dump writes the items at the key's own indent ("  - x"); a hand-written file often indents them.
+    item = "    - "
+    for index in range(enabled_at + 1, len(block)):
+        line = block[index]
+        if not line.strip() or line.strip().startswith("#"):
+            insert_at = index + 1
+            continue
+        if line.startswith("    - ") or line.startswith("  - "):
+            item = line[: line.index("-") + 2]
+            insert_at = index + 1
+            if line.strip() == f"- {name}":
+                has = True
+            continue
+        break
+    if not has:
+        block.insert(insert_at, f"{item}{name}")
+
+
+def _with_plugin(text, name) -> str:
+    lines = _enabled_as_items(text.splitlines())
     spans = [span for span in _top_level_spans(lines) if span[0] == "plugins"]
     if not spans:
         if text and not text.endswith("\n"):
@@ -1054,24 +1120,7 @@ def _ensure_plugin(text, name="cockpit") -> str:
         if not merged.endswith("\n"):
             merged += "\n"
         return merged
-    has = False
-    insert_at = enabled_at + 1
-    # A YAML dump writes the items at the key's own indent ("  - x"); a hand-written file often indents them.
-    item = "    - "
-    for index in range(enabled_at + 1, len(block)):
-        line = block[index]
-        if not line.strip() or line.strip().startswith("#"):
-            insert_at = index + 1
-            continue
-        if line.startswith("    - ") or line.startswith("  - "):
-            item = line[: line.index("-") + 2]
-            insert_at = index + 1
-            if line.strip() == f"- {name}":
-                has = True
-            continue
-        break
-    if not has:
-        block.insert(insert_at, f"{item}{name}")
+    _add_item(block, enabled_at, name)
     lines[start:end] = block
     merged = "\n".join(lines)
     if not merged.endswith("\n"):

@@ -99,7 +99,7 @@
           ]
         },
         "args": {
-          "description": "Arguments the coding tool is started with.",
+          "description": "Arguments a seat's coding tool is started with, handed on as a variable its wrapper reads; a tool with no such wrapper takes them in the seat's soul or in providers.coding.command.",
           "type": [
             "array",
             "null"

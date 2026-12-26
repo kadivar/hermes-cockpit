@@ -20,12 +20,14 @@ def _run_on_the_plugin_venv():
         pass
     root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
     venv = os.path.join(root, ".venv", "bin", "python")
-    if (
-        os.path.exists(venv)
-        and os.path.realpath(sys.executable) != os.path.realpath(venv)
-        and not os.environ.get("COCKPIT_NO_VENV")
-    ):
+    # by the folder, not the program: a venv's python is a link to the one that made it, so the two resolve to one file
+    inside = os.path.realpath(sys.prefix) == os.path.realpath(os.path.join(root, ".venv"))
+    if os.path.exists(venv) and not inside and not os.environ.get("COCKPIT_NO_VENV"):
         os.execv(venv, [venv, os.path.realpath(__file__), *sys.argv[1:]])  # noqa: S606 - this script again under the checkout's interpreter: a fixed argv, no shell
+    sys.exit(
+        f"cockpit: {sys.executable} cannot run it: it needs Python 3.11 or later with PyYAML. Give the plugin its own:\n"
+        f"  cd {root} && python3 -m venv .venv && .venv/bin/pip install -e ."
+    )
 
 
 _run_on_the_plugin_venv()
