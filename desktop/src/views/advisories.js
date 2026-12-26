@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState } from 'react'
 import { clockOf } from './live.js'
-import { host, CTX, h, sub, mono, stroke, ClearableTextarea, btn, ago, post, detailHead, openWeb } from '../lib/sdk.js'
+import { host, CTX, h, sub, mono, stroke, ClearableTextarea, btn, ago, detailHead, openWeb } from '../lib/sdk.js'
+import { usePack, packChip } from '../lib/pack.js'
 
 // the stack advisory watch (cockpit advisories scan, on the pack's schedule): one advisory = what a source says about a
 // component the stack runs. The Inbox row, the Inbox's Advisories group and the Platform tab share these; AdvisoryPanel is
@@ -26,8 +27,9 @@ const bumpPill = (p) => h('button', { key: `${p.repo}#${p.number}`, type: 'butto
 
 // one line of the Advisories group or the Platform tab: severity, exploited, status, id and title, the production hits, the bump pills, ack, age
 function AdvisoryRow({ a, selected, onClick }) {
-  const color = severityColor(a)
+  const color = severityColor(a); const chip = packChip(a.pack)
   return h('div', { onClick, 'data-advisory': a.id, className: 'flex items-center gap-2 px-3 py-0.5 border-b text-xs cursor-pointer', style: { borderColor: stroke, background: selected ? 'rgba(56,139,253,.10)' : undefined } },
+    ...(chip ? [chip] : []),
     h('span', { className: 'rounded px-1 text-[0.6875rem] font-medium whitespace-nowrap', style: { border: `1px solid ${color}`, color } }, a.severity || 'unknown'),
     a.exploited ? h('span', { title: 'exploited in the wild' }, '⚡') : null,
     h('span', { className: 'whitespace-nowrap', style: sub }, a.status || 'candidate'),
@@ -41,6 +43,7 @@ function AdvisoryRow({ a, selected, onClick }) {
 function AdvisoryPanel({ a, onDone }) {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const { post } = usePack()
   const act = async (path, body, msg) => { if (busy) return; setBusy(true); try { const r = await post(path, body); host.notify({ kind: 'success', title: msg, message: r.out }); onDone() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy(false) } }
   const color = severityColor(a); const hits = a.hits || []
   const head = `${a.severity || 'unknown'}${a.cvss != null ? ' · cvss ' + a.cvss : ''}${a.exploited ? ' · exploited in the wild' : ''}${a.trust === 'low' ? ' · low trust' : ''}${a.last_seen ? ' · seen ' + ago(a.last_seen) + ' ago' : ''}`

@@ -4,7 +4,15 @@
 
 
 def compute(
-    free_slots, open_cards, seats, budget_over=False, budget_why="", test_needs_slot=True, tests_blocked="", taken=None
+    free_slots,
+    open_cards,
+    seats,
+    budget_over=False,
+    budget_why="",
+    test_needs_slot=True,
+    tests_blocked="",
+    taken=None,
+    most=None,
 ) -> dict:
     """open_cards maps lane name to a count. seats is the pack seats mapping. `test` is a test that needs no slot of
     this machine (a staging test, when the pack says so), `test_local` one on a slot; `tests_blocked` stops both."""
@@ -19,10 +27,11 @@ def compute(
             "test_why": "",
         }
     used = taken or {}  # seats the other packs of this installation hold: the totals are the machine's
-    intake_left = _kind_free("intake", seats["intake"], open_cards, used.get("intake", 0))
-    review_left = _kind_free("reviewer", seats["reviewer"], open_cards, used.get("reviewer", 0))
-    analyst_left = _kind_free("analyst", seats["analyst"], open_cards, used.get("analyst", 0))
-    testers = _kind_free("tester", seats["slots"], open_cards, used.get("tester", 0))
+    own = most or {}  # the pack's own cap (seats.max), never above what the machine has
+    intake_left = _kind_free("intake", seats["intake"], open_cards, used.get("intake", 0), own.get("intake"))
+    review_left = _kind_free("reviewer", seats["reviewer"], open_cards, used.get("reviewer", 0), own.get("reviewer"))
+    analyst_left = _kind_free("analyst", seats["analyst"], open_cards, used.get("analyst", 0), own.get("analyst"))
+    testers = _kind_free("tester", seats["slots"], open_cards, used.get("tester", 0), own.get("slots"))
     if seats["slots"] == 0:
         dev = intake_left
         local = 0
@@ -43,7 +52,7 @@ def compute(
     }
 
 
-def _kind_free(kind, count, open_cards, elsewhere: int = 0) -> int:
+def _kind_free(kind, count, open_cards, elsewhere: int = 0, most=None) -> int:
     used = 0
     names = (
         [kind] + [f"{kind}-{index}" for index in range(2, count + 1)]
@@ -55,7 +64,8 @@ def _kind_free(kind, count, open_cards, elsewhere: int = 0) -> int:
     for name in names:
         if open_cards.get(name, 0) > 0:
             used += 1
-    return max(0, count - used - elsewhere)
+    free = max(0, count - used - elsewhere)
+    return free if most is None else min(free, max(0, most - used))
 
 
 def refusal(mode: str, caps: dict) -> str:
@@ -80,7 +90,7 @@ def caps_for(pack, seats, free: int, open_cards: dict) -> dict:
     """compute() with the pack's budget, its capacity rules and the last vault audit."""
     from .kanban import OPEN
     from .machine import taken_elsewhere
-    from .settings import budget_state
+    from .settings import budget_state, seat_caps
 
     statuses: tuple = OPEN
     budget = budget_state(pack)
@@ -95,6 +105,11 @@ def caps_for(pack, seats, free: int, open_cards: dict) -> dict:
     blocked = ""
     if rules.get("audit_blocks_tests"):
         blocked = audit_finding()
+    most = seat_caps(pack)
+    if "slots" in most:
+        from .machine import held_here
+
+        free = min(free, max(0, most["slots"] - held_here(seats["slots"])))
     return compute(
         free,
         open_cards,
@@ -104,6 +119,7 @@ def caps_for(pack, seats, free: int, open_cards: dict) -> dict:
         test_needs_slot=rules.get("test_needs_slot", True),
         tests_blocked=blocked,
         taken=taken_elsewhere(statuses),
+        most=most,
     )
 
 

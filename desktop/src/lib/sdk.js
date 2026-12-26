@@ -143,11 +143,13 @@ const ago = (iso) => { if (!iso) return ''; const s = Math.max(0, (Date.now() - 
 // one is in flight and for a moment after it returns — a double click or a lagging view must never dispatch twice.
 const REPEATABLE = new Set(['/chat-open', '/chat-write', '/chat-resize', '/chat-end', '/open-file', '/open-ide', '/fetch', '/platform-seen', '/pr-seen', '/sweep', '/digest', '/pr-scan', '/platform-scan', '/verify', '/ack', '/bumps-dismiss', '/ci-dismiss', '/vault-reveal'])
 const inflight = new Map(); const COOLDOWN_MS = 2000
-const post = (path, body) => {
-  if (REPEATABLE.has(path)) return CTX.rest(path, { method: 'POST', body })
-  const key = path + JSON.stringify(body ?? {})
+// `pack` names the project a request is for (lib/pack.js, which the views post through); none with one pack bound
+const send = (path, body, pack) => {
+  const url = pack ? `${path}?pack=${encodeURIComponent(pack)}` : path
+  if (REPEATABLE.has(path)) return CTX.rest(url, { method: 'POST', body })
+  const key = url + JSON.stringify(body ?? {})
   if (inflight.has(key)) return Promise.reject(new Error(`${path.slice(1)}: already running — wait for it to finish`))
-  const p = CTX.rest(path, { method: 'POST', body }); inflight.set(key, p)
+  const p = CTX.rest(url, { method: 'POST', body }); inflight.set(key, p)
   p.then(() => setTimeout(() => inflight.delete(key), COOLDOWN_MS), () => inflight.delete(key))
   return p
 }
@@ -155,8 +157,10 @@ const post = (path, body) => {
 // file:, a script or an app's own scheme would open or run something on this machine
 const isWeb = (url) => { try { const u = new URL(String(url == null ? '' : url)); return (u.protocol === 'http:' || u.protocol === 'https:') && Boolean(u.host) } catch (e) { return false } }
 const openWeb = (url) => { if (!isWeb(url)) return false; CTX.os.openExternal(String(url)); return true }
-const openIde = async (body) => { try { const r = await post('/open-ide', body); host.notify({ kind: 'info', message: r.out || 'IDE opened' }) } catch (e) { host.notifyError(e, 'open IDE failed') } }
-const openFile = async (path) => { try { await post('/open-file', { path }); } catch (e) { host.notifyError(e, 'open file failed') } }
+// a route that is the installation's own, and no one pack's
+const postShared = (path, body) => send(path, body, null)
+const openIdeIn = async (body, pack) => { try { const r = await send('/open-ide', body, pack); host.notify({ kind: 'info', message: r.out || 'IDE opened' }) } catch (e) { host.notifyError(e, 'open IDE failed') } }
+const openFileIn = async (path, pack) => { try { await send('/open-file', { path }, pack); } catch (e) { host.notifyError(e, 'open file failed') } }
 // one button per PR of a ticket: repo #n, with its state at a glance (👍 approved · n new · merged)
 const prButtons = (prs) => (prs || []).length ? h('span', { className: 'flex flex-wrap items-center gap-1' }, ...prs.map((p) =>
   h('button', { key: p.repo + p.number, type: 'button', onClick: (e) => { e.stopPropagation(); haptic('tap'); openWeb(p.url) }, title: `${p.title || ''}\n${p.url}`,
@@ -214,7 +218,7 @@ function setCTX(ctx) { CTX = ctx }
 // a namespace read, not a named import: a host without the export still loads the page
 const hostMarkdown = () => HostSDK.MessageTextContent
 export { hostMarkdown, host, haptic, useQuery, useQueryClient, ROUTES_AREA, SIDEBAR_NAV_AREA, SandboxedFrame, jsx }
-export { CTX, setCTX, KEY, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, selectBox, seg, CSS, ago, toMs, fmtDur, post, openIde, openFile, openWeb, isWeb, prButtons, prList, useList, thead, trow, closeBtn, Pane, SplitList, detailHead, tabs, BriefGrid, Section }
+export { CTX, setCTX, KEY, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, selectBox, seg, CSS, ago, toMs, fmtDur, send, postShared, openIdeIn, openFileIn, openWeb, isWeb, prButtons, prList, useList, thead, trow, closeBtn, Pane, SplitList, detailHead, tabs, BriefGrid, Section }
 
 // who checks and who endorsed: the lane, never a model name (the record keeps the model for the history)
 export const gateOf = () => 'gatekeeper'

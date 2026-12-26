@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect } from 'react'
-import { useQuery, CTX, h, sub, mono, stroke, btn, ago, openFile, trow, SplitList, detailHead } from '../lib/sdk.js'
+import { useQuery, CTX, h, sub, mono, stroke, btn, ago, trow, SplitList, detailHead } from '../lib/sdk.js'
+import { InPack, usePack, usePackFilter, scopeOf, ofPack, packChip, underPacks } from '../lib/pack.js'
 import { RichMd } from '../lib/markdown.js'
 import { runNames, evidenceRel } from '../lib/packwords.js'
 
@@ -9,17 +10,20 @@ import { runNames, evidenceRel } from '../lib/packwords.js'
 const fmtSize = (n) => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n > 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' B'
 const verdictMark = (v) => v === 'pass' ? { t: '✅ pass', c: 'var(--ui-success, #2a9d5c)' } : v === 'fail' ? { t: '❌ fail', c: 'var(--ui-danger, #d33)' } : v === 'warn' ? { t: '⚠ partial', c: 'var(--ui-warning, #c98a00)' } : { t: v, c: 'var(--ui-text-tertiary)' }
 const blobCache = new Map()
-async function mediaUrl(path) {
-  if (blobCache.has(path)) return blobCache.get(path)
-  const f = await CTX.rest('/qa-file?path=' + encodeURIComponent(path))
+// `scope` is the pack of the pane that shows the file (lib/pack.js)
+async function mediaUrl(path, scope = scopeOf(null)) {
+  const held = scope.id(path)
+  if (blobCache.has(held)) return blobCache.get(held)
+  const f = await scope.rest('/qa-file?path=' + encodeURIComponent(path))
   if (f.kind !== 'media') return f
   const bin = atob(f.b64); const arr = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i)
   const url = URL.createObjectURL(new Blob([arr], { type: f.mime })); const v = { kind: 'media', url, mime: f.mime, size: f.size }
-  blobCache.set(path, v); return v
+  blobCache.set(held, v); return v
 }
 function Viewer({ file, onClose }) {
   const [data, setData] = useState(null); const [err, setErr] = useState(null)
-  useEffect(() => { setData(null); setErr(null); mediaUrl(file.path).then(setData).catch((e) => setErr(String(e.message || e))) }, [file.path])
+  const scope = usePack(); const { openFile } = scope
+  useEffect(() => { setData(null); setErr(null); mediaUrl(file.path, scope).then(setData).catch((e) => setErr(String(e.message || e))) }, [file.path, scope.pack])
   const body = err ? h('div', { className: 'text-xs', style: { color: 'var(--ui-danger, #d33)' } }, err)
     : !data ? h('div', { className: 'text-xs', style: sub }, 'loading')
     : data.kind === 'media' && data.mime.startsWith('image/') ? h('img', { src: data.url, style: { maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain', border: `1px solid ${stroke}`, borderRadius: 4 } })
@@ -34,6 +38,7 @@ function Viewer({ file, onClose }) {
 }
 function Run({ run, ticket, onView, selected, names }) {
   const [open, setOpen] = useState(true)
+  const { openFile } = usePack()
   const named = runNames(names)
   const r = run.results; const byRel = Object.fromEntries(run.files.map((f) => [f.rel, f]))
   const resolve = (rel) => { const k = evidenceRel(rel, named.evidence)
@@ -72,7 +77,8 @@ function Run({ run, ticket, onView, selected, names }) {
       r ? Object.entries(r.sections).map(([k, html]) => h('details', { key: k, className: 'text-xs' }, h('summary', { className: 'cursor-pointer', style: sub }, k), h(RichMd, { className: 'pl-2', html: html }))) : null) : null)
 }
 function Evidence({ ticket }) {
-  const q = useQuery({ queryKey: ['cockpit', 'qa', ticket], queryFn: () => CTX.rest('/qa?ticket=' + encodeURIComponent(ticket)), refetchInterval: 30000, retry: 1 })
+  const { rest, key } = usePack()
+  const q = useQuery({ queryKey: key('cockpit', 'qa', ticket), queryFn: () => rest('/qa?ticket=' + encodeURIComponent(ticket)), refetchInterval: 30000, retry: 1 })
   const [file, setFile] = useState(null)
   if (q.isLoading) return h('div', { className: 'p-2 text-xs', style: sub }, 'loading evidence')
   if (q.error) return h('div', { className: 'p-2 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
@@ -97,17 +103,19 @@ function Counts({ c, total }) {
 function QaIndex() {
   const q = useQuery({ queryKey: ['cockpit', 'qa', ''], queryFn: () => CTX.rest('/qa'), refetchInterval: 60000, retry: 1 })
   const [selected, setSelected] = useState(null)
+  const [filter, picker] = usePackFilter('qa')
   if (q.isLoading) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
   if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
-  return h(SplitList, { cols: QA_COLS, labels: ['ticket', '>runs', 'last run', 'date',
+  return underPacks(picker, q.data.pack_errors, h(SplitList, { cols: QA_COLS, labels: ['ticket', '>runs', 'last run', 'date',
     h('div', { className: 'grid gap-x-3', style: { gridTemplateColumns: '3rem 3rem 3rem 3.5rem' } }, h('div', { className: 'text-right' }, 'pass'),
     h('div', { className: 'text-right' }, 'fail'), h('div', { className: 'text-right' }, 'partial'), h('div', { className: 'text-right' }, 'total')),
-    '>age'], rows: q.data.tickets, selected, onSelect: setSelected, empty: 'No test runs under qa/.',
-    renderRow: (t) => trow(QA_COLS, { key: t.ticket, onClick: () => setSelected(selected === t.ticket ? null : t.ticket), selected: selected === t.ticket, children: [
-      h('div', { key: 't', className: 'font-medium truncate' }, (t.ticket || '').toUpperCase()), h('div', { key: 'r', className: 'text-right', style: mono }, t.runs || 0), h('div', { key: 'l', style: mono }, (t.last_run || '').replace('test_run_', '#')), h('div', { key: 'd', className: 'truncate', style: sub, title: t.date_detail || t.date }, t.date || '–'),
+    '>age'], rows: ofPack(q.data.tickets, filter), selected, onSelect: setSelected, empty: 'No test runs under qa/.',
+    renderRow: (t) => { const id = scopeOf(t.pack).id(t.ticket); const on = Boolean(selected) && selected.id === id; const chip = packChip(t.pack)
+      return trow(QA_COLS, { key: id, onClick: () => setSelected(on ? null : { id, ticket: t.ticket, pack: t.pack }), selected: on, children: [
+      h('div', { key: 't', className: 'font-medium truncate' }, ...(chip ? [chip, ' '] : []), (t.ticket || '').toUpperCase()), h('div', { key: 'r', className: 'text-right', style: mono }, t.runs || 0), h('div', { key: 'l', style: mono }, (t.last_run || '').replace('test_run_', '#')), h('div', { key: 'd', className: 'truncate', style: sub, title: t.date_detail || t.date }, t.date || '–'),
       h('div', { key: 's' }, h(Counts, { c: t.counts || {}, total: t.scenarios })),
-      h('div', { key: 'a', className: 'text-right truncate', style: sub }, t.mtime ? ago(new Date(t.mtime * 1000).toISOString()) : '')] }),
-    detail: selected ? h('div', { className: 'flex flex-col gap-3 p-3' }, detailHead(selected.toUpperCase(), null, 'test runs and evidence'), h(Evidence, { ticket: selected })) : null })
+      h('div', { key: 'a', className: 'text-right truncate', style: sub }, t.mtime ? ago(new Date(t.mtime * 1000).toISOString()) : '')] }) },
+    detail: selected ? h(InPack, { pack: selected.pack, key: selected.pack || '' }, h('div', { className: 'flex flex-col gap-3 p-3' }, detailHead(selected.ticket.toUpperCase(), null, 'test runs and evidence'), h(Evidence, { ticket: selected.ticket }))) : null }))
 }
 
 export { Evidence, Run, Viewer, QaIndex, Counts, mediaUrl, fmtSize, verdictMark, QA_COLS }

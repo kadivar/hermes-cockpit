@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, seg, ago, post, closeBtn, Pane, detailHead, BriefGrid, Section, openWeb } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, seg, ago, closeBtn, Pane, detailHead, BriefGrid, Section, openWeb } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { DiffView } from '../lib/diff.js'
 import { AdvisoriesTab } from './advisories.js'
+import { InPack, usePack, usePacks, usePackSwitch, underPacks } from '../lib/pack.js'
 
 // ---------- Platform: the map of what the platform does (areas → features, cross-cutting components) and what landed on the base branch per node ----------
 const RANGE_LABEL = { 1: '24 h', 7: '1 week', 14: '2 weeks', 30: '1 month' }
@@ -21,7 +22,8 @@ const STATUS_MARK = { explained: ['● changed a user flow', 'var(--ui-accent)']
 function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
   useEffect(() => { window.__cockpitModalOpen = true; return () => { window.__cockpitModalOpen = false } }, [])
   const qc = useQueryClient()
-  const q = useQuery({ queryKey: ['cockpit', 'platform-change', repo, number], queryFn: () => CTX.rest(`/platform-change?repo=${encodeURIComponent(repo)}&number=${number}`), retry: 0 })
+  const { post, rest, key } = usePack()
+  const q = useQuery({ queryKey: key('cockpit', 'platform-change', repo, number), queryFn: () => rest(`/platform-change?repo=${encodeURIComponent(repo)}&number=${number}`), retry: 0 })
   const c = q.data
   const verdictText = c && typeof c.verdict === 'string' ? c.verdict : ''
   const [text, setText] = useState(verdictText)
@@ -156,7 +158,8 @@ function AnchorsCard({ node, root, days, base = 'the base branch' }) {
       : h(NodeDiff, { id: node.id, days, base }))
 }
 function NodeDiff({ id, days, base = 'the base branch' }) {
-  const q = useQuery({ queryKey: ['cockpit', 'platform-node-diff', id, days], queryFn: () => CTX.rest(`/platform-node-diff?id=${encodeURIComponent(id)}&days=${days}`), staleTime: 300000, retry: 0 })
+  const { rest, key } = usePack()
+  const q = useQuery({ queryKey: key('cockpit', 'platform-node-diff', id, days), queryFn: () => rest(`/platform-node-diff?id=${encodeURIComponent(id)}&days=${days}`), staleTime: 300000, retry: 0 })
   if (q.isLoading) return h('div', { className: 'text-xs', style: sub }, `fetching origin/${base} and reading the diff under the anchors…`)
   if (q.error) return h('div', { className: 'text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
   const repos = (q.data && q.data.repos) || []
@@ -165,16 +168,22 @@ function NodeDiff({ id, days, base = 'the base branch' }) {
     r.error ? h('div', { className: 'text-xs', style: { color: 'var(--ui-warning, #c98a00)' } }, r.error)
       : (r.commits || []).length || r.diff ? h(DiffView, { data: r }) : h('div', { className: 'text-xs', style: sub }, 'nothing changed under these anchors in the window'))))
 }
+// one pack's map at a time: the switch opens on the default, and another pack is another page from scratch
 function Platform() {
+  const [pack, picker] = usePackSwitch()
+  return h(InPack, { pack, key: pack || '' }, h(PackPlatform, { picker }))
+}
+function PackPlatform({ picker }) {
+  const { post, rest, key } = usePack(); const { settled } = usePacks()
   const qc = useQueryClient()
   const [days, setDaysRaw] = useState(() => { try { return Number(CTX.storage.get('platformDays', 1)) || 1 } catch (e) { return 1 } }); const setDays = (v) => { setDaysRaw(v); try { CTX.storage.set('platformDays', v) } catch (e) {} }
-  const q = useQuery({ queryKey: ['cockpit', 'platform', days], queryFn: () => CTX.rest('/platform?days=' + days), refetchInterval: 30000, retry: 1 })
-  const aq = useQuery({ queryKey: ['cockpit', 'advisories'], queryFn: () => CTX.rest('/advisories'), refetchInterval: 180000, retry: 0 })
+  const q = useQuery({ queryKey: key('cockpit', 'platform', days), queryFn: () => rest('/platform?days=' + days), refetchInterval: 30000, retry: 1, enabled: settled })
+  const aq = useQuery({ queryKey: key('cockpit', 'advisories'), queryFn: () => rest('/advisories'), refetchInterval: 180000, retry: 0, enabled: settled })
   const [sel, setSel] = useState(null); const [picked, setPicked] = useState(null); const [mode, setMode] = useState('tree'); const [showAll, setShowAll] = useState(false); const [openChange, setOpenChange] = useState(null); const [busy, setBusy] = useState(false)
   useEffect(() => { const k = (e) => { if (e.key === 'Escape' && !window.__cockpitModalOpen && picked) setPicked(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [picked])
   const [collapsed, setCollapsed] = useState(() => { try { return new Set(CTX.storage.get('platformCollapsed', [])) } catch (e) { return new Set() } })
-  if (q.isLoading) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
-  if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
+  if (q.isLoading) return underPacks(picker, null, h('div', { className: 'p-3 text-xs', style: sub }, 'loading'))
+  if (q.error) return underPacks(picker, null, h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error)))
   const d = q.data; const base = d.base || 'the base branch'; const map = d.map && !Array.isArray(d.map) ? d.map : { nodes: [] }; const nodes = map.nodes || []; const byId = Object.fromEntries(nodes.map((n) => [n.id, n])); const counts = d.counts || {}; const inh = (d.inherited && !Array.isArray(d.inherited)) ? d.inherited : {}
   const areas = nodes.filter((n) => n.kind === 'area'); const comps = nodes.filter((n) => n.kind === 'component')
   const refresh = () => qc.invalidateQueries({ queryKey: ['cockpit', 'platform'] })
@@ -235,6 +244,7 @@ function Platform() {
   const lastScan = Object.values(d.state || {}).map((s) => s.last_scan).filter(Boolean).sort().pop()
   return h('div', { className: 'flex min-h-0 flex-1 flex-col' },
     h('div', { className: 'flex items-center gap-2 px-3 py-1.5 text-xs', style: { borderBottom: `1px solid ${stroke}` } },
+      ...(picker ? [picker] : []),
       h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(mode, 'tree', 'Map', setMode), seg(mode, 'feed', `Feed · ${unseenN} unread`, setMode), seg(mode, 'advisories', `Advisories · ${((aq.data && aq.data.advisories) || []).filter((a) => a.alert && !a.acknowledged).length} alert(s)`, setMode)),
       h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke }, title: 'window for badges, the feed and each node\'s changes' }, ...[1, 7, 14, 30].map((v) => seg(days, v, RANGE_LABEL[v], setDays))),
       mode === 'feed' ? h('label', { className: 'flex items-center gap-1 cursor-pointer' }, h('input', { type: 'checkbox', checked: showAll, onChange: (e) => setShowAll(e.target.checked) }), 'include skipped') : null,

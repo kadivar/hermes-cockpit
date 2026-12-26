@@ -56,18 +56,29 @@ def _held(count: int) -> int:
     return sum(1 for slot in range(1, count + 1) if read_owner(slot) != "free" or claimed_recently(slot))
 
 
+def held_here(count: int) -> int:
+    """How many of the slots 1 to count the acting pack holds."""
+    return _held(count)
+
+
 def reserve(slot: int, pack=None) -> None:
-    """Take a slot of this pack against the machine's total, so that two packs never take its last one at once."""
+    """Take a slot of this pack against the machine's total, so that two packs never take its last one at once, and
+    against the pack's own cap (seats.max)."""
     if not paths.several():
         return
     from .pack import load
     from .settings import load as saved
+    from .settings import seat_caps
     from .slots import claim
     from .store import locked_file
 
-    total = int(saved(pack or load(paths.pack_path()))["seats"]["slots"])
+    pack = pack or load(paths.pack_path())
+    total = int(saved(pack)["seats"]["slots"])
+    most = seat_caps(pack).get("slots")
     with locked_file(paths.installation("slots.json")):
         here = _held(total) - _holds(slot, total)
+        if most is not None and here >= most:
+            raise CockpitError(f"this pack may hold {most} of the machine's slots (seats.max), and it does")
         if here + sum(_of(name, lambda: _held(total)) or 0 for name in _others()) >= total:
             raise CockpitError(f"no slot of this machine is free: its {total} are held")
         claim(slot)

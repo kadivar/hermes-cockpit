@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect } from 'react'
-import { host, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, toMs, post, openFile, openIde, trow, SplitList, detailHead, BriefGrid, Section, prButtons, prList, openWeb } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, toMs, trow, SplitList, detailHead, BriefGrid, Section, prButtons, prList, openWeb } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { hintsOf, trackerWord } from '../lib/packwords.js'
 import { DiffView, DiffPanel } from '../lib/diff.js'
@@ -14,6 +14,7 @@ import { NextLine } from './settings.js'
 import { endorserOf } from '../lib/sdk.js'
 import { DecidePanel } from './decide.js'
 import { AdvisoryPanel, AdvisoryRow, advisoryWhat, severityColor, alertable } from './advisories.js'
+import { InPack, usePack, usePacks, usePackFilter, usePerPack, useRepos, scopeOf, ofPack, packChip } from '../lib/pack.js'
 
 // ---------- needs you: blocked cards (answer here), final acks, CI failures, PR comments ----------
 // media and text files of an evidence folder: a button each, the viewer inline under them
@@ -25,6 +26,7 @@ function FileButtons({ files }) {
   return h('div', { className: 'flex flex-col gap-1' }, h('div', { className: 'flex flex-wrap gap-1' }, ...media.map(fileBtn), ...rest.map(fileBtn)), file ? h(Viewer, { file, onClose: () => setFile(null) }) : null)
 }
 function CardView({ c }) {
+  const { openIde, openFile } = usePack()
   const a = c.attachments || { docs: [], dirs: [], files: [], brief: null }
   const docs = a.docs || []
   const dirs = a.dirs || []
@@ -59,6 +61,7 @@ const credentialAsk = (q) => {
 
 // the masked form: the login goes into the tester lanes' Hermes vaults (model-blind autofill), never onto the board
 function CredentialsForm({ c, ask, refresh }) {
+  const { post } = usePack()
   const [email, setEmail] = useState(ask.email); const [pw, setPw] = useState(''); const [key, setKey] = useState(''); const [busy, setBusy] = useState(false)
   const twoFactor = /^2FA\b/i.test(ask.why || '')   // the lane met a code step: the authenticator key is what it needs
   const ok = Boolean(email.trim() && pw)
@@ -83,6 +86,7 @@ function CredentialsForm({ c, ask, refresh }) {
 
 // one of the pack's own approvals (pack.yaml asks): Approve runs the pack's command as you and resumes the card; Deny answers it
 function PackAskForm({ c, refresh }) {
+  const { post } = usePack()
   const ask = c.pack_ask; const [busy, setBusy] = useState(false); const [reason, setReason] = useState('')
   const act = async (fn, done) => { if (busy) return; setBusy(true); try { const r = await fn(); host.notify({ kind: 'success', title: `${c.ticket || c.id}: ${done}`, message: r.out }); refresh() } catch (e) { host.notifyError(e, `${ask.name} failed`) } finally { setBusy(false) } }
   return h('div', { className: 'mt-2 flex flex-col gap-2 rounded-md border px-3 py-2 text-xs', style: { borderColor: 'var(--ui-warning, #c98a00)', background: 'rgba(201,138,0,.07)' } },
@@ -105,7 +109,8 @@ const SEND_BACK_GRACE_S = 120
 const ROW_TONE = { info: 'var(--ui-accent)', ok: 'var(--ui-success, #2a9d5c)', warn: 'var(--ui-warning, #c98a00)', danger: 'var(--ui-danger, #d33)' }   // a plugin's Inbox row (cockpitlib.inbox TONES)
 function BlockedCard({ c, refresh }) {
   const [text, setText] = useState(''); const [busy, setBusy] = useState(false)
-  const cq = useQuery({ queryKey: ['cockpit', 'card-detail', c.id], queryFn: () => CTX.rest('/card-detail?id=' + c.id), retry: 0 })
+  const { post, rest, key } = usePack()
+  const cq = useQuery({ queryKey: key('cockpit', 'card-detail', c.id), queryFn: () => rest('/card-detail?id=' + c.id), retry: 0 })
   const send = async (t) => {
     const msg = (t || text).trim(); if (!msg || busy) return; setBusy(true)
     try { const r = await post('/answer', { id: c.id, text: msg }); host.notify({ kind: 'success', title: `${c.ticket || c.id} answered`, message: r.out }); setText(''); refresh() }
@@ -153,8 +158,9 @@ function BlockedCard({ c, refresh }) {
 function PrDiffPanel({ ticket, pr }) {
   // same two-level look as the outbox Diff tab: a bordered mode toggle, then the diff view
   const [mode, setMode] = useState('since')
+  const { rest, key } = usePack()
   const qs = `ticket=${encodeURIComponent(ticket)}&repo=${encodeURIComponent(pr.repo)}&number=${pr.number}&mode=${mode}`
-  const q = useQuery({ queryKey: ['cockpit', 'pr-diff', qs], queryFn: () => CTX.rest('/pr-diff?' + qs), staleTime: 60000, retry: 0 })
+  const q = useQuery({ queryKey: key('cockpit', 'pr-diff', qs), queryFn: () => rest('/pr-diff?' + qs), staleTime: 60000, retry: 0 })
   const sr = pr.since_review || {}
   const toggle = h('div', { className: 'flex items-center gap-1 self-start rounded border p-0.5', style: { borderColor: stroke } },
     seg(mode, 'since', `since your review (what the author pushed${sr.commits ? `, ${sr.commits} commit(s)` : ''})`, setMode),
@@ -168,10 +174,11 @@ function PrDiffPanel({ ticket, pr }) {
 }
 // the pages' help texts in the pack's words: the /repos route's hints (the query the kickoff form already makes)
 // the tracker's name for a row or a pane that names it: the same query's tracker_kind
-const useTrackerWord = () => trackerWord((useQuery({ queryKey: ['cockpit', 'repos'], queryFn: () => CTX.rest('/repos'), refetchInterval: POLL_MS * 6, retry: 0 }).data || {}).tracker_kind)
-const useHints = () => hintsOf((useQuery({ queryKey: ['cockpit', 'repos'], queryFn: () => CTX.rest('/repos'), refetchInterval: POLL_MS * 6, retry: 0 }).data || {}).hints)
+const useTrackerWord = () => trackerWord((useRepos().data || {}).tracker_kind)
+const useHints = () => hintsOf((useRepos().data || {}).hints)
 function ReReviewPanel({ ticket, pr, onDone }) {
   const hints = useHints()
+  const { post } = usePack()
   const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); const [tab, setTab] = useState('review')
   useEffect(() => { setTab('review') }, [ticket, pr.repo, pr.number])
   const mt = pr.my_threads || {}; const sr = pr.since_review || {}
@@ -213,9 +220,11 @@ function afterShort(after) {
 function groupByPr(items) {
   const groups = new Map(); const out = []
   for (const it of items) {
-    const k = it.row ? prKey(it.row) : ''
-    if (!k) { out.push(it); continue }
-    if (!groups.has(k)) { const g = { pr: k, ticket: it.ticket, members: [] }; groups.set(k, g); out.push(g) }
+    const pr = it.row ? prKey(it.row) : ''
+    if (!pr) { out.push(it); continue }
+    const scope = scopeOf(it.pack)
+    const k = scope.id(pr)
+    if (!groups.has(k)) { const g = { pr, pack: scope.pack, ticket: it.ticket, members: [] }; groups.set(k, g); out.push(g) }
     groups.get(k).members.push(it)
   }
   return out.map((g) => {
@@ -224,12 +233,13 @@ function groupByPr(items) {
     const m = g.members; const lead = m.find((x) => x.color !== GOOD) || m[0]
     const counts = m.reduce((a, x) => ({ ...a, [x.row.type]: (a[x.row.type] || 0) + 1 }), {})
     const types = Object.entries(counts).map(([t, n]) => (n > 1 ? `${n} ${t}` : t)).join(', ')
-    return { key: 'g' + g.ticket + g.pr, icon: lead.icon, ticket: g.ticket, what: `${g.pr} — ${m.length} items (${types}) — ${lead.what.split(' — ').slice(1).join(' — ')}`,
+    return { key: scopeOf(g.pack).id('g' + g.ticket + g.pr), ...(g.pack ? { pack: g.pack } : {}), icon: lead.icon, ticket: g.ticket, what: `${g.pr} — ${m.length} items (${types}) — ${lead.what.split(' — ').slice(1).join(' — ')}`,
       action: [...new Set(m.flatMap((x) => x.action.split(' / ')))].join(' / '), ts: m.map((x) => x.ts || '').sort().pop(), color: lead.color, group: { pr: g.pr, members: m } }
   })
 }
 // the items of one PR in publish order (cockpitlib.intents.ORDER, sent as row.order); "Publish all" sends the ready ones in turn
 function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
+  const { post } = usePack()
   const [busy, setBusy] = useState(false); const [ask, setAsk] = useState(false); const [rework, setRework] = useState(false)
   const members = [...g.members].sort((a, b) => (a.row.order ?? 99) - (b.row.order ?? 99))
   const ready = members.filter((x) => x.action === 'publish' && x.row.status === 'endorsed' && !x.row.stale_head)
@@ -276,11 +286,12 @@ const GROUPS = [['flight', 'In flight', 'at the gate or in the pipeline: the gat
 // the row of an Inbox item: the Outbox's columns — the type (and its skills mark, PR, CI when an intent is behind it), the action as the status
 function itemRow(it, selected, onClick, compact) {
   const r = it.row || (it.group && it.group.members[0].row) || null
+  const chip = packChip(it.pack, it.all)
   const kind = it.group ? it.group.members.map((x) => x.row.type).filter((v, k, a) => a.indexOf(v) === k).join(' + ') : it.card ? `card · ${it.card.assignee}` : it.rereview ? 'pr-review' : it.watcher ? 'watcher' : it.bumps ? 'dependency' : r ? r.type : ''
   return trow(compact ? COMPACT_COLS : OUTBOX_COLS, { key: it.key, onClick, selected, children: pickCells([
     h('div', { key: 't', className: 'truncate font-medium' }, it.ticket),
     r && !it.group ? typeCell(r) : h('div', { key: 'ty', className: 'whitespace-nowrap overflow-hidden font-medium', style: { color: r ? typeColor(r.type) : it.color } }, kind),
-    h('div', { key: 'tg', className: 'truncate', title: it.what }, it.what),
+    h('div', { key: 'tg', className: 'truncate', title: it.what }, ...(chip ? [chip, ' ', it.what] : [it.what])),
     h('div', { key: 'r', style: { color: riskColor(r && r.risk) } }, r && r.risk ? r.risk : '–'),
     h('div', { key: 's', className: 'truncate font-medium', style: { color: it.color }, title: it.icon + ' ' + it.action }, `${it.icon} ${it.action}`),
     prCell(r), ciCell(r),
@@ -289,6 +300,7 @@ function itemRow(it, selected, onClick, compact) {
 // the open dependency-bot PRs cockpit bumps found: pick the batch, Start runs the organize-bumps skill on a reviewer card; Dismiss hides a PR until its head moves
 function BumpsPanel({ repo, prs, onDone, release }) {
   const hints = useHints()
+  const { post } = usePack()
   const [chosen, setChosen] = useState(prs.map((p) => p.number)); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false)
   const act = async (path, body, msg) => { setBusy(true); try { const r = await post(path, body); host.notify({ kind: 'success', title: msg, message: r.out }); onDone() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy(false) } }
   return h('div', { className: 'flex flex-col gap-3 p-3 text-xs' },
@@ -309,6 +321,7 @@ function BumpsPanel({ repo, prs, onDone, release }) {
 }
 // the day's standup note: the cron's draft, editable; Update drafts again from the records, Confirm sends it (the human's act)
 function StandupPanel({ d, onDone }) {
+  const { post } = usePack()
   const [text, setText] = useState(d.note || d.draft || ''); const [busy, setBusy] = useState(false)
   useEffect(() => { setText(d.note || d.draft || '') }, [d.day, d.drafted_at, d.note, d.draft])
   const act = async (path, body, msg) => { setBusy(true); try { const r = await post(path, body); host.notify({ kind: 'success', title: msg, message: r.out }); onDone() } catch (e) { host.notifyError(e, 'standup failed') } finally { setBusy(false) } }
@@ -325,6 +338,7 @@ function StandupPanel({ d, onDone }) {
 }
 // a gate's refusal nobody resolved (cockpitlib.refusals): the reason, the card that ended with it, Send back to its lane or Dismiss
 function RefusalPanel({ r, onDone }) {
+  const { post } = usePack()
   const [note, setNote] = useState(''); const [busy, setBusy] = useState(false)
   const act = async (path, msg) => { setBusy(true); try { const x = await post(path, { key: r.key, note }); host.notify({ kind: 'success', title: msg, message: x.out }); onDone() } catch (e) { host.notifyError(e, msg + ' failed') } finally { setBusy(false) } }
   return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
@@ -343,6 +357,7 @@ function RefusalPanel({ r, onDone }) {
 // card: the blocked card that asked, when the board row is known (its ❓ row is folded into this one); openCard opens that
 // card's own pane, for an answer that is neither approve nor deny
 function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
+  const { post } = usePack()
   const [busy, setBusy] = useState(false)
   const act = async (path) => {
     if (busy) return
@@ -372,6 +387,7 @@ const TICKET_KEY = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/
 // a tracker comment that arrived, or was edited, while the ticket's "done, confirm?" row waited (cockpitlib.tracker_watch):
 // one-time information with a Dismiss; nothing follows from it
 function TrackerNotePanel({ n, onDone }) {
+  const { post } = usePack()
   const [busy, setBusy] = useState(false)
   const word = useTrackerWord(); const place = word === 'Jira' ? 'Jira' : 'tracker'
   const dismiss = async () => {
@@ -390,6 +406,7 @@ function TrackerNotePanel({ n, onDone }) {
       h('button', { type: 'button', disabled: busy, onClick: dismiss, className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Dismiss')))
 }
 function AnswerPanel({ a, onDone }) {
+  const { post, openFile } = usePack()
   const [busy, setBusy] = useState(false); const [ask, setAsk] = useState(a.followup_text || ''); const [edit, setEdit] = useState(false); const [kickTicket, setKickTicket] = useState(a.ticket || '')
   const qc = useQueryClient()
   const refs = a.references || []; const paths = refs.map((f) => f.rel || f.path); const prompt = a.reopen_prompt || a.summary || ''
@@ -425,14 +442,26 @@ function AnswerPanel({ a, onDone }) {
       h(ClearableTextarea, { value: ask, onChange: (e) => setAsk(e.target.value), rows: 4, className: 'w-full rounded border bg-transparent px-2 py-1 text-xs', style: { borderColor: stroke, resize: 'vertical' } }),
       h('div', { className: 'flex items-center gap-2' }, primary('Ask for a patch plan', () => act(() => post('/answer-followup', { card: a.card, prompt: ask }), 'follow-up asked'), { disabled: !ask.trim(), title: 'a new card of the same lane with the references; its answer comes back here as a row of its own' }))))
 }
-function Inbox({ rows, refresh, openAll }) {
+// an item of one pack: its pack, and a key no other pack's item has
+const of = (row, item) => { const scope = scopeOf(row.pack); return scope.pack ? { ...item, pack: scope.pack, key: scope.id(item.key) } : item }
+function PackProblem({ title, reason }) {
+  return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
+    detailHead(title, { text: 'needs you', color: 'var(--ui-danger, #d33)' }, ''),
+    h('div', { className: 'whitespace-pre-wrap' }, reason),
+    h('div', { style: sub }, 'The other projects go on as before. The row leaves once this is fixed.'))
+}
+function Inbox({ rows: every, refresh, openAll }) {
   const word = useTrackerWord()
+  const { packs, errors, def } = usePacks()
+  const [filter, filterPicker] = usePackFilter('inbox')
+  const rows = ofPack(every, filter)
   const q = useQuery({ queryKey: ['cockpit', 'needs-you'], queryFn: () => CTX.rest('/needs-you'), refetchInterval: POLL_MS, retry: 1 })
   const bq = useQuery({ queryKey: ['cockpit', 'bumps'], queryFn: () => CTX.rest('/bumps'), refetchInterval: POLL_MS * 6, retry: 0 })
   const rfq = useQuery({ queryKey: ['cockpit', 'refusals'], queryFn: () => CTX.rest('/refusals'), refetchInterval: POLL_MS * 2, retry: 0 })
   const aq = useQuery({ queryKey: ['cockpit', 'advisories'], queryFn: () => CTX.rest('/advisories'), refetchInterval: POLL_MS * 6, retry: 0 })
-  const stq = useQuery({ queryKey: ['cockpit', 'standup'], queryFn: () => CTX.rest('/standup'), refetchInterval: POLL_MS * 6, retry: 0 })
-  const sq = useQuery({ queryKey: ['cockpit', 'sweep-state'], queryFn: () => CTX.rest('/sweep-state'), refetchInterval: POLL_MS, retry: 1 }); const sweep = sq.data
+  const [standups, stq] = usePerPack('standup', '/standup', { refetchInterval: POLL_MS * 6, retry: 0 })
+  const [sweeps] = usePerPack('sweep-state', '/sweep-state', { refetchInterval: POLL_MS, retry: 1 })
+  const sweeping = sweeps.some(([, s]) => s.running); const queued = sweeps.some(([, s]) => s.requested)
   const [sel, setSel] = useState(null)
   const [open, setOpenRaw] = useState(() => (openAll ? { flight: true, advisories: true, published: true, dropped: true } : CTX.storage.get('groups1', {})))
   const setOpen = (g, v) => { const n = { ...open, [g]: v }; setOpenRaw(n); CTX.storage.set('groups1', n) }
@@ -440,21 +469,22 @@ function Inbox({ rows, refresh, openAll }) {
   // security advisories are noisy: their rows and their group show only while the box at the top is ticked (kept per viewer)
   const [security, setSecurityRaw] = useState(() => Boolean(CTX.storage.get('showSecurity', false)))
   const setSecurity = (v) => { setSecurityRaw(v); CTX.storage.set('showSecurity', v) }
-  const alerts = ((aq.data && aq.data.advisories) || []).filter(alertable)
-  const cards = (q.data && q.data.cards) || []
+  const alerts = ofPack((aq.data && aq.data.advisories) || [], filter).filter(alertable)
+  const cards = ofPack((q.data && q.data.cards) || [], filter)
   const items = []
   // a card blocked on a privileged-login request is one row, the 🔑 one below (approve or deny): its ❓ row said the same
   // thing a second time, and the human who only wanted to lend the login had two rows for one decision
-  const privileged = (q.data && q.data.privileged) || []
-  const lendAsked = new Set(privileged.map((p) => p.card).filter(Boolean))
-  for (const c of cards.filter((x) => (x.status === 'blocked' || x.status === 'triage') && !x.waits_publish && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id,
+  const privileged = ofPack((q.data && q.data.privileged) || [], filter)
+  const lendAsked = new Set(privileged.filter((p) => p.card).map((p) => scopeOf(p.pack).id(p.card)))
+  for (const c of cards.filter((x) => (x.status === 'blocked' || x.status === 'triage') && !x.waits_publish && !lendAsked.has(scopeOf(x.pack).id(x.id)) && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push(of(c, { key: 'b' + c.id,
     icon: '❓', ticket: c.ticket || '', what: `${c.assignee}${c.status === 'triage' ? ' (asked twice)' : ''} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, ' ').slice(0, 140)}`,
     action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer',
-    ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
+    ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c }))
   // a finished question card: the answer and its files, until you use them (reopen, rework, kick off) or dismiss the row
-  for (const a of (q.data && q.data.answers) || []) items.push({ key: 'ans' + a.card, icon: '💡', ticket: a.ticket || '', what: `${a.lane || a.mode || 'the analyst'} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(', ') || a.title || '').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'use answer', ts: a.completed || null, color: 'var(--ui-accent)', answer: a })
+  for (const a of ofPack((q.data && q.data.answers) || [], filter)) items.push(of(a, { key: 'ans' + a.card, icon: '💡', ticket: a.ticket || '', what: `${a.lane || a.mode || 'the analyst'} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(', ') || a.title || '').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'use answer', ts: a.completed || null,
+    color: 'var(--ui-accent)', answer: a }))
   // a tracker comment added or edited while a ticket's done row waits: read and dismiss
-  for (const n of (q.data && q.data.tracker_notes) || []) items.push({ key: 'tn' + n.id, icon: '💬', ticket: n.ticket || '', what: `${word} comment ${n.kind === 'edited' ? 'edited' : 'added'} by ${n.author || 'someone'} while the done row waits: ${(n.text || '').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'read', ts: n.at || null, color: 'var(--ui-accent)', note: n })
+  for (const n of ofPack((q.data && q.data.tracker_notes) || [], filter)) items.push(of(n, { key: 'tn' + n.id, icon: '💬', ticket: n.ticket || '', what: `${word} comment ${n.kind === 'edited' ? 'edited' : 'added'} by ${n.author || 'someone'} while the done row waits: ${(n.text || '').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'read', ts: n.at || null, color: 'var(--ui-accent)', note: n }))
   const seenPr = new Set(); const seenCi = new Set()
   for (const r of rows) {
     // step 1 of a chain publishes with the intent that follows it: one row for the pair, unless step 1 itself waits for you
@@ -463,7 +493,8 @@ function Inbox({ rows, refresh, openAll }) {
     if (r.chain && r.chain.followed_by && !stepOneNeedsYou) continue
     // both steps endorsed: the second one's Publish sends both, so step 1 is no row of its own. It stays a row when the
     // second one is not offered itself (a later stage, a head that moved): then step 1 is what can leave.
-    const second = r.chain && r.chain.pair ? rows.find((x) => x.id === r.chain.pair) : null
+    const second = r.chain && r.chain.pair ? rows.find((x) => x.id === r.chain.pair && x.pack === r.pack) : null
+    const own = scopeOf(r.pack).id
     if (second && second.status === 'endorsed' && !second.waits && !second.stale_head && !stepOneNeedsYou) continue
     const stepReady = !(r.chain && r.chain.role === 'content') || r.chain.step1_status === 'endorsed' || String(r.chain.step1_status).startsWith('published')
     const reasons = []
@@ -482,82 +513,95 @@ function Inbox({ rows, refresh, openAll }) {
     if (r.status === 'held' && !(r.hold && r.hold.waits === 'lane') && heldInTurn) reasons.push({ icon: '⏸', text: r.hold && r.hold.ask ? `the gatekeeper asks: ${r.hold.ask.slice(0, 160)}` : `held by the gatekeeper: ${(r.hold && r.hold.reason || '').slice(0, 120)}`, action: r.hold && r.hold.ask ? 'decide' : 'resolve hold', ts: r.hold && r.hold.time, color: 'var(--ui-warning, #c98a00)' })
     // a pending intent is the gatekeeper's work, not yours: it sits under "In flight" and arrives here once endorsed or held
     // PR comments and CI belong to the PR, not to each intent: report them once per PR / sha
-    if (r.ci && r.ci.state === 'failed' && !r.ci.handled && !r.ci.analysing && !seenCi.has(r.ticket + r.ci.sha)) { seenCi.add(r.ticket + r.ci.sha); reasons.push({ icon: '✗', text: `CI failed on ${r.ci.branch} @ ${r.ci.sha}: ${r.ci.summary} — no analyst card could be created; dismiss or diagnose by hand`, action: 'diagnose', ts: r.ci.last_check, color: 'var(--ui-danger, #d33)' }) }
+    if (r.ci && r.ci.state === 'failed' && !r.ci.handled && !r.ci.analysing && !seenCi.has(own(r.ticket + r.ci.sha))) { seenCi.add(own(r.ticket + r.ci.sha)); reasons.push({ icon: '✗', text: `CI failed on ${r.ci.branch} @ ${r.ci.sha}: ${r.ci.summary} — no analyst card could be created; dismiss or diagnose by hand`, action: 'diagnose', ts: r.ci.last_check, color: 'var(--ui-danger, #d33)' }) }
     const reviewer = r.pr && r.pr.role === 'reviewer'
-    if (r.pr && !reviewer && !r.pr.merged && r.pr.approvals && r.pr.approvals.length && !seenPr.has('appr' + r.ticket + r.pr.number)) { seenPr.add('appr' + r.ticket + r.pr.number); reasons.push({ icon: '👍',
+    if (r.pr && !reviewer && !r.pr.merged && r.pr.approvals && r.pr.approvals.length && !seenPr.has(own('appr' + r.ticket + r.pr.number))) { seenPr.add(own('appr' + r.ticket + r.pr.number)); reasons.push({ icon: '👍',
       text: `PR #${r.pr.number} approved by ${r.pr.approvals.map((a) => a.author).join(', ')} — merge when you are ready; the final ack follows the merge`,
       action: 'merge', ts: r.pr.approvals[r.pr.approvals.length - 1].at, color: 'var(--ui-success, #2a9d5c)' }) }
-    if (r.pr && r.pr.new_count && !seenPr.has(r.ticket + r.pr.number)) { seenPr.add(r.ticket + r.pr.number)
+    if (r.pr && r.pr.new_count && !seenPr.has(own(r.ticket + r.pr.number))) { seenPr.add(own(r.ticket + r.pr.number))
       if (reviewer) { /* feeds the standing review-in-progress item; no separate row */ }
       else reasons.push({ icon: '💬', text: `${r.pr.new_count} new PR comment(s) on #${r.pr.number} since the pipeline's pass`, action: 'treat comments', ts: r.pr.new[0] && r.pr.new[0].at, color: 'var(--ui-warning, #c98a00)' }) }
     if (!reasons.length) continue
     const first = reasons[0]
-    items.push({ key: 'i' + r.id, icon: reasons.map((x) => x.icon).join(''), ticket: r.ticket,
+    items.push(of(r, { key: 'i' + r.id, icon: reasons.map((x) => x.icon).join(''), ticket: r.ticket,
       what: `${r.target}${r.payload && r.payload.rebase_only ? ' ⟳ REBASE ONLY' : r.payload && r.payload.after ? ' → after ' + afterShort(r.payload.after) : ''} — ` + reasons.map((x) => x.text).join(' · '),
       action: reasons.map((x) => x.action).join(' / '), ts: reasons.map((x) => x.ts || '').sort().pop(), color: first.color, intent: r.id, row: r,
-      decide: reasons.some((x) => x.action === 'decide') ? r : null })
+      decide: reasons.some((x) => x.action === 'decide') ? r : null }))
   }
   const doneFirst = (it) => (/confirm done/.test(it.action || '') ? 0 : 1)   // the final ack always sits on top
   items.splice(0, items.length, ...groupByPr(items))   // one row per PR
   items.sort((a, b) => doneFirst(a) - doneFirst(b) || (b.ts || '').localeCompare(a.ts || ''))
   const running = cards.filter((c) => ['in_progress', 'running', 'claimed', 'review'].includes(c.status))
   // PRs you review that are still open and not approved by you stay in the Inbox as a standing item with a re-review door
-  const seenRr = new Set(); const openCards = new Set(cards.map((c) => c.id))   // needs-you lists only cards still open
+  const seenRr = new Set(); const openCards = new Set(cards.map((c) => scopeOf(c.pack).id(c.id)))   // needs-you lists only cards still open
   for (const r of rows) for (const p of (r.halted ? [] : r.prs || [])) {   // a halted ticket's review is not in progress: its standing row goes with the halt
-    if (p.role !== 'reviewer' || p.merged || p.state !== 'open' || p.my_review_state === 'APPROVED' || seenRr.has(r.ticket + p.number)) continue
-    if (p.rereview && openCards.has(p.rereview.card)) { seenRr.add(r.ticket + p.number); continue }   // re-review running: its result comes back as a review intent
-    if (rows.some((x) => x.ticket === r.ticket && x.type === 'pr-review-submit' && OPEN.has(x.status) && x.payload && String(x.payload.number) === String(p.number))) { seenRr.add(r.ticket + p.number); continue }   // a review of yours for this PR is waiting at the gate: that row is the action
-    seenRr.add(r.ticket + p.number)
+    const own = scopeOf(r.pack).id
+    if (p.role !== 'reviewer' || p.merged || p.state !== 'open' || p.my_review_state === 'APPROVED' || seenRr.has(own(r.ticket + p.number))) continue
+    if (p.rereview && openCards.has(own(p.rereview.card))) { seenRr.add(own(r.ticket + p.number)); continue }   // re-review running: its result comes back as a review intent
+    if (rows.some((x) => x.ticket === r.ticket && x.pack === r.pack && x.type === 'pr-review-submit' && OPEN.has(x.status) && x.payload && String(x.payload.number) === String(p.number))) { seenRr.add(own(r.ticket + p.number)); continue }   // a review of yours for this PR is waiting at the gate: that row is the action
+    seenRr.add(own(r.ticket + p.number))
     const mt = p.my_threads || {}; const sr = p.since_review || {}
     const quiet = p.last_activity ? (Date.now() - toMs(p.last_activity)) / 60000 : null
     const ready = p.rereview_ready !== undefined ? Boolean(p.rereview_ready) : p.re_requested || (mt.total && mt.resolved === mt.total) || (quiet != null && quiet > 120 && (mt.replied || sr.commits))   // cockpit watch-pr.rereview_ready, the one rule; older states: the same rule here
     if (!ready && !(mt.replied || sr.commits || p.re_requested)) continue   // nothing moved since your review: nothing to look at yet
-    items.push({ key: 'rr' + r.ticket + p.number, icon: '🔎', ticket: r.ticket,
+    items.push(of(r, { key: 'rr' + r.ticket + p.number, icon: '🔎', ticket: r.ticket,
       what: `review in progress: ${p.repo} #${p.number} by ${r.pr && r.pr.author || 'the author'} — ${mt.resolved || 0}/${mt.total || 0} of your threads resolved, ${mt.replied || 0} replied${
         sr.commits ? `, ${sr.commits} commit(s) since your review` : ', nothing pushed since'}${
         p.last_activity ? ` · last activity ${ago(p.last_activity)} ago` : ''}${
         p.re_requested ? ' · AUTHOR RE-REQUESTED YOUR REVIEW' : ''}${
         ready ? '' : ' · the author is still on it: the re-review starts by itself after two quiet hours'}`,
-      action: 're-review', ts: p.last_activity || null, color: ready ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)', rereview: { ticket: r.ticket, pr: p } })
+      action: 're-review', ts: p.last_activity || null, color: ready ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)', rereview: { ticket: r.ticket, pr: p } }))
   }
-  for (const r of (rfq.data && rfq.data.refusals) || []) items.push({ key: 'rf' + r.key, icon: '⛔', ticket: r.ticket, what: `${r.type} refused for ${r.ticket} and nothing fixed it: ${r.reason}`, action: 'refused', ts: r.time, color: 'var(--ui-danger, #d33)', refusal: r })
-  const su = stq.data || {}
-  if (su.day && su.status === 'draft') items.push({ key: 'standup' + su.day, icon: '📝', ticket: 'standup', what: `standup note for ${su.day}: ${su.items} item(s) since ${(su.since || '').replace('T', ' ').slice(5, 16)} — review, then Confirm sends it`, action: 'confirm standup', ts: su.drafted_at, color: 'var(--ui-accent)', standup: su })
-  for (const [repo, prs] of Object.entries((bq.data && bq.data.repos) || {})) { if (!prs || !prs.length) continue; items.push({ key: 'bumps' + repo, icon: '📦', ticket: 'bumps', what: `${repo}: ${prs.length} open bump PR(s) — ${prs.map((p) => `#${p.number} ${p.title}`).join(' · ')}`, action: 'start bumps', ts: bq.data.time, color: 'var(--ui-accent)', bumps: { repo, prs } }) }
-  for (const [repo, prs] of Object.entries((bq.data && bq.data.started) || {})) { if (!prs || !prs.length) continue; items.push({ key: 'bumpheld' + repo, icon: '📦', ticket: 'bumps', what: `${repo}: ${prs.length} bump PR(s) in progress — release returns them to the candidates`, action: 'release bumps', ts: bq.data.time, color: 'var(--ui-accent)', bumps: { repo, prs, release: true } }) }
+  for (const r of ofPack((rfq.data && rfq.data.refusals) || [], filter)) items.push(of(r, { key: 'rf' + r.key, icon: '⛔', ticket: r.ticket, what: `${r.type} refused for ${r.ticket} and nothing fixed it: ${r.reason}`, action: 'refused', ts: r.time, color: 'var(--ui-danger, #d33)', refusal: r }))
+  for (const [pack, su] of standups) if (su.day && su.status === 'draft' && (!filter || !pack || pack === filter)) items.push(of({ pack }, { key: 'standup' + su.day, icon: '📝', ticket: 'standup', what: `standup note for ${su.day}: ${su.items} item(s) since ${(su.since || '').replace('T', ' ').slice(5, 16)} — review, then Confirm sends it`, action: 'confirm standup',
+    ts: su.drafted_at, color: 'var(--ui-accent)', standup: su }))
+  // bumps, by repo: with several packs a repo's name is read off its pull requests, which say their pack too
+  const bumps = (table, release) => Object.entries(table || {}).filter(([, prs]) => prs && prs.length && (!filter || !prs[0].pack || prs[0].pack === filter)).map(([name, prs]) => {
+    const scope = scopeOf(prs[0].pack); const repo = scope.pack ? prs[0].repo : name
+    return of(prs[0], release
+      ? { key: 'bumpheld' + repo, icon: '📦', ticket: 'bumps', what: `${repo}: ${prs.length} bump PR(s) in progress — release returns them to the candidates`, action: 'release bumps', ts: bq.data.time, color: 'var(--ui-accent)', bumps: { repo, prs, release: true } }
+      : { key: 'bumps' + repo, icon: '📦', ticket: 'bumps', what: `${repo}: ${prs.length} open bump PR(s) — ${prs.map((p) => `#${p.number} ${p.title}`).join(' · ')}`, action: 'start bumps', ts: bq.data.time, color: 'var(--ui-accent)', bumps: { repo, prs } })
+  })
+  items.push(...bumps(bq.data && bq.data.repos, false), ...bumps(bq.data && bq.data.started, true))
   // the row says why in plain words (cockpitlib.health reads the run's output); the pane keeps the raw output behind a fold
   // a stack advisory the watch alerts on: an acknowledged one never comes back here; the Platform tab keeps it
-  for (const a of security ? alerts : []) items.push({ key: 'adv' + a.id, icon: '🛡', ticket: 'platform', what: advisoryWhat(a), action: 'advisory', ts: a.last_seen, color: severityColor(a), advisory: a })
+  for (const a of security ? alerts : []) items.push(of(a, { key: 'adv' + a.id, icon: '🛡', ticket: 'platform', what: advisoryWhat(a), action: 'advisory', ts: a.last_seen, color: severityColor(a), advisory: a }))
   // a plugin's PR it is done with (a release that reached handoff): merge it when you are ready, as its approved PR
   // says; its tickets' ticket-done ack follows the merge
-  for (const m of ((q.data && q.data.merge_ready) || [])) items.push({ key: `merge:${m.repo}#${m.number}`, icon: '👍', ticket: m.tickets[0] || 'platform',
+  for (const m of ofPack((q.data && q.data.merge_ready) || [], filter)) items.push(of(m, { key: `merge:${m.repo}#${m.number}`, icon: '👍', ticket: m.tickets[0] || 'platform',
     what: `${m.repo.split('.')[0]} #${m.number} is ready to merge (${m.tickets.join(', ')}) — merge when you are ready; the final ack follows the merge`,
-    action: 'merge', ts: '', color: 'var(--ui-success, #2a9d5c)', merge: m })
-  for (const w of ((q.data && q.data.watchers) || []).filter((w) => !w.ok)) items.push(w.update
+    action: 'merge', ts: '', color: 'var(--ui-success, #2a9d5c)', merge: m }))
+  for (const w of ofPack((q.data && q.data.watchers) || [], filter).filter((w) => !w.ok)) items.push(of(w, { ...(w.name === 'default-pack'
+    ? { key: 'w' + w.name, icon: '⚠', ticket: 'platform', what: w.reason, action: 'choose a default', ts: '', color: 'var(--ui-danger, #d33)', problem: { title: 'default project', reason: w.reason } }
+    : w.update
     ? { key: 'w' + w.name, icon: '⬆', ticket: 'platform', what: w.reason, action: 'update', ts: '', color: 'var(--ui-accent)', watcher: w }
     : w.restart
     ? { key: 'w' + w.name, icon: '↻', ticket: 'platform', what: w.reason, action: 'restart needed', ts: w.last_error || w.last_ok, color: 'var(--ui-accent)', watcher: w }
-    : { key: 'w' + w.name, icon: '⚠', ticket: 'platform', what: `watcher ${w.name}: ${w.reason || 'is not running properly'} — ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + ' ago' : 'never'}`, action: 'fix watcher', ts: w.last_error || w.last_ok, color: 'var(--ui-danger, #d33)', watcher: w })
+    : { key: 'w' + w.name, icon: '⚠', ticket: 'platform', what: `watcher ${w.name}: ${w.reason || 'is not running properly'} — ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + ' ago' : 'never'}`, action: 'fix watcher', ts: w.last_error || w.last_ok, color: 'var(--ui-danger, #d33)', watcher: w }), ...(w.all_packs ? { all: true } : {}) }))
+  // a pack that could not be read is one row of its own; the others' rows are all there
+  const unread = { ...errors, ...((q.data && q.data.pack_errors) || {}) }
+  for (const pack of Object.keys(unread).filter((p) => packs.includes(p))) items.push(of({ pack }, { key: 'unread', icon: '⚠', ticket: 'platform', what: `this project cannot be read: ${unread[pack]}`, action: 'fix project', ts: '', color: 'var(--ui-danger, #d33)', problem: { title: `project ${pack}`, reason: unread[pack] } }))
   // the gate behind your rows: what is in flight, what left, what was dropped — the Outbox, under the to-do, collapsed
-  const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => x.row.id) : it.intent ? [it.intent] : []))
+  const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => scopeOf(x.row.pack).id(x.row.id)) : it.intent ? [scopeOf(it.pack).id(it.intent)] : []))
+  const mine = (r) => yours.has(scopeOf(r.pack).id(r.id))
   const digestOrder = (a, b) => (a.type === 'ticket-done' ? 0 : 1) - (b.type === 'ticket-done' ? 0 : 1) || (a.digest_no || 999) - (b.digest_no || 999) || a.id.localeCompare(b.id)
   const leftAt = (r) => (r.receipt && r.receipt.time) || r.created_at || ''
-  const flight = rows.filter((r) => !yours.has(r.id) && stillOpen(r)).sort(digestOrder)
-  const published = rows.filter((r) => !yours.has(r.id) && !stillOpen(r) && r.status !== 'dropped').sort((a, b) => leftAt(b).localeCompare(leftAt(a)))   // a row of yours is only yours: never twice
+  const flight = rows.filter((r) => !mine(r) && stillOpen(r)).sort(digestOrder)
+  const published = rows.filter((r) => !mine(r) && !stillOpen(r) && r.status !== 'dropped').sort((a, b) => leftAt(b).localeCompare(leftAt(a)))   // a row of yours is only yours: never twice
   const needle = search.trim().toLowerCase()
   const shown = needle ? published.filter((r) => `${r.ticket} ${r.type} ${r.target} ${r.id}`.toLowerCase().includes(needle)) : published.filter((r) => Date.now() - new Date(leftAt(r)).getTime() < DAY)
-  const dropped = rows.filter((r) => !yours.has(r.id) && r.status === 'dropped').sort((a, b) => leftAt(b).localeCompare(leftAt(a)))
-  const advs = (aq.data && aq.data.advisories) || []
+  const dropped = rows.filter((r) => !mine(r) && r.status === 'dropped').sort((a, b) => leftAt(b).localeCompare(leftAt(a)))
+  const advs = ofPack((aq.data && aq.data.advisories) || [], filter)
   const groupRows = { flight, advisories: advs, published: shown, dropped }; const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today · ${published.length} in all`, dropped: dropped.length }
-  const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: 'o' + id, intent: id })   // the detail opens; no group opens for it
-  for (const p of (q.data && q.data.plugins) || []) items.push({ key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what,
+  const openIntent = (id, pack) => setSel(sel && sel.intent === id && sel.pack === (pack || undefined) ? null : of({ pack }, { key: 'o' + id, intent: id }))   // the detail opens; no group opens for it
+  for (const p of ofPack((q.data && q.data.plugins) || [], filter)) items.push(of(p, { key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what,
     action: p.action_label || (p.detail ? 'read' : 'open'), ts: p.at ? new Date(p.at * 1000).toISOString() : null,
     color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '', detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || '',
-    orphan: Boolean(p.orphan) })
+    orphan: Boolean(p.orphan) }))
   for (const p of privileged) {
-    const c = cards.find((x) => x.id === p.card) || null
-    items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: (c && c.ticket) || p.card || 'login', what: `${c ? c.assignee + ' asks: ' : ''}${(p.reason || 'privileged login').replace(/\s+/g, ' ').slice(0, 140)}`, action: p.unavailable ? `no login for ${p.environment || 'this environment'}` : 'approve or deny',
-      ts: c && c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', privileged: p, lendCard: c })
+    const c = cards.find((x) => x.id === p.card && x.pack === p.pack) || null
+    items.push(of(p, { key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: (c && c.ticket) || p.card || 'login', what: `${c ? c.assignee + ' asks: ' : ''}${(p.reason || 'privileged login').replace(/\s+/g, ' ').slice(0, 140)}`, action: p.unavailable ? `no login for ${p.environment || 'this environment'}` : 'approve or deny',
+      ts: c && c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', privileged: p, lendCard: c }))
   }
   // A plugin row carrying a `detail` opens a pane here instead of navigating away. A row without one
   // keeps the old path exactly, so a plugin that never sets it — or an install without that plugin —
@@ -574,7 +618,8 @@ function Inbox({ rows, refresh, openAll }) {
       try { want = decodeURIComponent(asked[1]) } catch { want = asked[1] }
       const [plugin, ...rest] = want.split('/')
       const id = rest.join('/')
-      const found = items.find((it) => it.plugin === plugin && it.id === id)
+      const pack = (/(?:^|[#&])pack=([^&]+)/.exec(window.location.hash || '') || [])[1]
+      const found = items.find((it) => it.plugin === plugin && it.id === id && (!pack || !it.pack || it.pack === pack))
       if (found) setSel(found)
     }
     follow()
@@ -586,46 +631,47 @@ function Inbox({ rows, refresh, openAll }) {
   // says, and Dismiss when its plugin is gone), so no row is a dead end
   const pick = (it) => { if (it.href !== undefined && !it.card && !it.detail) { if (it.href) host.navigate(it.href); else if (it.plugin) setSel(sel && sel.key === it.key ? null : it); return } // every row that carries its own pane opens it; only an intent's row opens the intent (a merge row has none, and opening
   // "the intent" for it showed an empty pane)
-  if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory || it.answer || it.note || it.merge) setSel(sel && sel.key === it.key ? null : it); else if (it.intent) openIntent(it.intent) }
+  if (it.problem || it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory || it.answer || it.note || it.merge) setSel(sel && sel.key === it.key ? null : it); else if (it.intent) openIntent(it.intent, it.pack) }
   const header = (k, title, hint) => h('div', { key: 'h' + k, onClick: () => setOpen(k, !open[k]), className: 'cockpit-group flex items-center gap-2 px-3 py-1 border-b text-xs cursor-pointer select-none', style: { borderColor: stroke, background: 'rgba(127,127,127,.06)' } },
     h('span', { style: sub }, open[k] ? '▾' : '▸'), h('span', { className: 'font-medium' }, `${title} · ${counts[k]}`), hint ? h('span', { className: 'truncate', style: sub }, hint) : null,
     k === 'published' && open[k] ? h('input', { value: search, onClick: (e) => e.stopPropagation(), onChange: (e) => setSearch(e.target.value), placeholder: 'search all published: ticket, type, target', className: 'ml-auto w-64 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke } }) : null)
   // the gate sits at the bottom of the list, a gap under your rows: three collapsed groups, their rows only while open
   const compact = Boolean(sel)
-  const pickAdvisory = (a) => { const it = { key: 'adv' + a.id, advisory: a }; setSel(sel && sel.key === it.key ? null : it) }
+  const pickAdvisory = (a) => { const it = of(a, { key: 'adv' + a.id, advisory: a }); setSel(sel && sel.key === it.key ? null : it) }
   const gate = GROUPS.filter(([k]) => security || k !== 'advisories').flatMap(([k, title, hint]) => [header(k, title, hint), ...(open[k] ? (k === 'advisories'
-    ? groupRows[k].map((a) => h(AdvisoryRow, { key: 'adv' + a.id, a, selected: sel && sel.key === 'adv' + a.id, onClick: () => pickAdvisory(a) }))
-    : groupRows[k].map((r) => h(Row, { key: 'o' + r.id, r, selected: sel && sel.intent === r.id, onSelect: openIntent, compact }))) : [])])
+    ? groupRows[k].map((a) => h(AdvisoryRow, { key: scopeOf(a.pack).id('adv' + a.id), a, selected: sel && sel.key === scopeOf(a.pack).id('adv' + a.id), onClick: () => pickAdvisory(a) }))
+    : groupRows[k].map((r) => h(Row, { key: scopeOf(r.pack).id('o' + r.id), r, selected: sel && sel.intent === r.id && sel.pack === (scopeOf(r.pack).pack || undefined), onSelect: (id) => openIntent(id, r.pack), compact }))) : [])])
   return h('div', { className: 'flex min-h-0 flex-1 flex-col' },
     // one line over your rows: how many and what they ask (the first action of each row), then the security box
     h('div', { className: 'flex items-center gap-3 px-3 py-1 text-xs border-b', 'data-inbox-summary': items.length, style: { ...sub, borderColor: stroke } },
       h('span', null, items.length ? `${items.length} for you: ` + Object.entries(items.reduce((tally, it) => { const what = String(it.action || 'look').split(' / ')[0]; tally[what] = (tally[what] || 0) + 1; return tally }, {}))
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([what, n]) => `${n} ${what}`).join(' · ') : 'nothing for you'),
+      filterPicker,
       h('label', { className: 'ml-auto flex items-center gap-1.5 cursor-pointer select-none', 'data-security-toggle': security ? 'on' : 'off' },
         h('input', { type: 'checkbox', checked: security, onChange: (e) => setSecurity(e.target.checked) }),
         `Show security advisories${alerts.length ? ` (${alerts.length} alert${alerts.length === 1 ? '' : 's'})` : ''}`)),
-    running.length || (sweep && (sweep.running || sweep.requested)) ? h('div',
+    running.length || sweeping || queued ? h('div',
       { className: 'px-3 py-1 text-xs border-b', style: { ...sub, borderColor: stroke } },
       'working now: ' + [...running.map((c) => `${c.ticket || ''} ${c.assignee} (${c.status.replace('_', ' ')})`),
-      ...(sweep && sweep.running ? ['gatekeeper sweep (endorsing)'] : sweep && sweep.requested ? ['gatekeeper sweep queued'] : [])].join(' · ')) : null,
+      ...(sweeping ? ['gatekeeper sweep (endorsing)'] : queued ? ['gatekeeper sweep queued'] : [])].join(' · ')) : null,
     h(SplitList, { cols: compact ? COMPACT_COLS : OUTBOX_COLS, labels: compact ? LABELS.compact : LABELS.full, rows: items, selected: sel, onSelect: pick, onClose: () => setSel(null), empty: 'Nothing for you. The lanes are either working or idle.', detailWidth: '46%', footer: gate,
       renderRow: (it) => itemRow(it, sel && sel.key === it.key, () => pick(it), compact),
-      detail: sel && sel.group ? h(PrGroupPanel, { g: sel.group, ticket: sel.ticket, goOutbox: openIntent, onDone: () => { refresh(); setSel(null) } })
-        : sel && sel.decide ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 overflow-auto p-3' }, detailHead(`${sel.decide.ticket} · ${sel.decide.type}`, { text: 'held · your decision', color: 'var(--ui-warning, #c98a00)' }, sel.decide.id),
-          h(DecidePanel, { r: sel.decide, onDone: () => { refresh(); setSel(null) } }), h(TicketTools, { ticket: sel.decide.ticket, card: intentCard(sel.decide), part: 'demo' }), h('div', null, btn('Open the intent', () => openIntent(sel.decide.id), { title: 'the full intent: Brief, what leaves, the gatekeeper check, diffs' })))
-        : sel && sel.bumps ? h(BumpsPanel, { repo: sel.bumps.repo, prs: sel.bumps.prs, release: sel.bumps.release, onDone: () => { refresh(); setSel(null) } })
-        : sel && sel.refusal ? h(RefusalPanel, { r: sel.refusal, onDone: () => { rfq.refetch && rfq.refetch(); refresh(); setSel(null) } })
-        : sel && sel.standup ? h(StandupPanel, { d: sel.standup, onDone: () => { stq.refetch && stq.refetch(); refresh(); setSel(null) } })
-        : sel && sel.rereview ? h(ReReviewPanel, { ticket: sel.rereview.ticket, pr: sel.rereview.pr, onDone: () => { refresh(); setSel(null) } })
-        : sel && sel.watcher ? (sel.watcher.update ? h(UpdatePanel, { w: sel.watcher }) : h(WatcherPanel, { w: sel.watcher }))
-        : sel && sel.merge ? h(MergePanel, { m: sel.merge })
-        : sel && sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => { aq.refetch && aq.refetch(); refresh(); setSel(null) } })
-        : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, card: sel.lendCard || null, openCard: sel.lendCard ? () => setSel({ key: 'b' + sel.lendCard.id, card: sel.lendCard }) : null, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
-        : sel && sel.answer ? h(AnswerPanel, { a: sel.answer, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
-        : sel && sel.note ? h(TrackerNotePanel, { n: sel.note, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
-        : sel && sel.card ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3' }, detailHead(sel.card.title, { text: 'blocked · needs your answer', color: 'var(--ui-warning, #c98a00)' }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => { refresh(); setSel(null) } }))
-        : sel && (sel.detail || sel.plugin) ? h(PluginPanel, { row: sel, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
-        : sel && sel.intent ? h(Detail, { id: sel.intent }) : null }))
+      detail: sel ? h(InPack, { pack: sel.pack || def, key: sel.pack || '' }, sel.problem ? h(PackProblem, sel.problem) : sel.group ? h(PrGroupPanel, { g: sel.group, ticket: sel.ticket, goOutbox: (id) => openIntent(id, sel.pack), onDone: () => { refresh(); setSel(null) } })
+        : sel.decide ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 overflow-auto p-3' }, detailHead(`${sel.decide.ticket} · ${sel.decide.type}`, { text: 'held · your decision', color: 'var(--ui-warning, #c98a00)' }, sel.decide.id),
+          h(DecidePanel, { r: sel.decide, onDone: () => { refresh(); setSel(null) } }), h(TicketTools, { ticket: sel.decide.ticket, card: intentCard(sel.decide), part: 'demo' }), h('div', null, btn('Open the intent', () => openIntent(sel.decide.id, sel.pack), { title: 'the full intent: Brief, what leaves, the gatekeeper check, diffs' })))
+        : sel.bumps ? h(BumpsPanel, { key: sel.key, repo: sel.bumps.repo, prs: sel.bumps.prs, release: sel.bumps.release, onDone: () => { refresh(); setSel(null) } })
+        : sel.refusal ? h(RefusalPanel, { r: sel.refusal, onDone: () => { rfq.refetch && rfq.refetch(); refresh(); setSel(null) } })
+        : sel.standup ? h(StandupPanel, { d: sel.standup, onDone: () => { stq.refetch && stq.refetch(); refresh(); setSel(null) } })
+        : sel.rereview ? h(ReReviewPanel, { ticket: sel.rereview.ticket, pr: sel.rereview.pr, onDone: () => { refresh(); setSel(null) } })
+        : sel.watcher ? (sel.watcher.update ? h(UpdatePanel, { w: sel.watcher }) : h(WatcherPanel, { w: sel.watcher }))
+        : sel.merge ? h(MergePanel, { m: sel.merge })
+        : sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => { aq.refetch && aq.refetch(); refresh(); setSel(null) } })
+        : sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, card: sel.lendCard || null, openCard: sel.lendCard ? () => setSel(of(sel.lendCard, { key: 'b' + sel.lendCard.id, card: sel.lendCard })) : null, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
+        : sel.answer ? h(AnswerPanel, { a: sel.answer, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
+        : sel.note ? h(TrackerNotePanel, { n: sel.note, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
+        : sel.card ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3' }, detailHead(sel.card.title, { text: 'blocked · needs your answer', color: 'var(--ui-warning, #c98a00)' }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => { refresh(); setSel(null) } }))
+        : (sel.detail || sel.plugin) ? h(PluginPanel, { row: sel, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
+        : sel.intent ? h(Detail, { id: sel.intent }) : null) : null }))
 }
 
 // a PR ready to merge: where it is, which tickets it carries, and what follows the merge
@@ -649,6 +695,7 @@ function MergePanel({ m }) {
 // Open IDE are cockpit's own doors on the row's ticket, the same ones every other pane gets.
 // A row with no detail never reaches this panel.
 function PluginPanel({ row, initialDone = {}, onDone = null }) {   // initialDone: tests only
+  const { post, id: scoped } = usePack()
   const d = row.detail || {}
   const fields = (d.fields || []).filter((f) => f && f.label)
   // Which buttons have been pressed, per row: React reuses this component when the selection moves
@@ -659,15 +706,15 @@ function PluginPanel({ row, initialDone = {}, onDone = null }) {   // initialDon
   // Pressed is what the server says, not only what this pane remembers: a press still waiting for the plugin
   // (`row.queued`) and one the plugin has taken (`detail.pressed`) stay pressed however often the pane is drawn
   // again — closed and reopened, the Inbox polled — or a second press would run the same thing twice.
-  const pressed = [...new Set([...(done[row.id] || []), ...(row.queued || []), ...(d.pressed || [])])]
+  const pressed = [...new Set([...(done[scoped(row.id)] || []), ...(row.queued || []), ...(d.pressed || [])])]
   const actions = drawable(d.actions)
   const act = async (a, i) => {
-    const key = `${row.id}:${i}`
+    const key = scoped(`${row.id}:${i}`)
     if (busy === key) return
     setBusy(key)
     try {
       const r = await post('/plugin-act', { plugin: row.plugin, id: row.id, index: i })
-      setDone((was) => ({ ...was, [row.id]: [...(was[row.id] || []), i] }))
+      setDone((was) => ({ ...was, [scoped(row.id)]: [...(was[scoped(row.id)] || []), i] }))
       // a row cockpit wrote itself is applied at once, and the answer says what came of it (`applied`, `out`)
       if (r.applied) { if (r.ok === false) host.notifyError(new Error(r.out || 'refused'), a.label); else host.notify({ kind: 'success', title: a.label, message: r.out || 'done' }); if (onDone) onDone(); return }
       host.notify({ kind: 'info', title: a.label, message: r.already ? `already queued for ${row.plugin}` : `queued for ${row.plugin} — it applies on the next pass` })
@@ -692,7 +739,7 @@ function PluginPanel({ row, initialDone = {}, onDone = null }) {   // initialDon
       ...actions.map(({ action: a, place: i, kind }, shown) => h('span', { key: i, title: a.hint || '', 'data-act': kind === 'act' ? String(i) : undefined,
         'data-act-queued': pressed.includes(i) ? String(i) : undefined },
         pressed.includes(i) ? h('span', { style: sub }, `${a.label} · queued`)
-          : busy === `${row.id}:${i}` ? h('span', { style: sub }, `${a.label} · sending`)
+          : busy === scoped(`${row.id}:${i}`) ? h('span', { style: sub }, `${a.label} · sending`)
             : btn(a.label, () => ROW_ACTIONS[kind](a, { send: () => act(a, i) }),
               { accent: shown === 0, danger: Boolean(a.danger) })))) : null,
     d.footer ? h('div', { style: sub }, d.footer) : null,
@@ -703,6 +750,7 @@ function PluginPanel({ row, initialDone = {}, onDone = null }) {   // initialDon
 }
 
 function UpdatePanel({ w }) {
+  const { post } = usePack()
   // a newer cockpit in its repository: the same update the Settings page runs (fast-forward, refresh, gateway restart)
   const [busy, setBusy] = useState(false); const [last, setLast] = useState(null)
   const apply = async () => {
@@ -720,6 +768,7 @@ function UpdatePanel({ w }) {
     last ? h(NextLine, { next: last.next }) : null)   // the line left to the human, resolved for this machine
 }
 function WatcherPanel({ w }) {
+  const { post } = usePack()
   const [running, setRunning] = useState(false)   // one run at a time from here; the server refuses a second too
   const run = async () => {
     if (running) return

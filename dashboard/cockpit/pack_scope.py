@@ -20,12 +20,14 @@ SOURCES = (ROW, FORM, AGGREGATE, NONE)
 # A query naming one thing: the same key names another thing in another pack, so a list route asked with one needs a pack.
 ONE_THING = ("ticket",)
 
-# How each list route's answers, one per pack, become one. "rows": lists joined, each item saying its pack; "count":
-# numbers added up; "maps": tables joined, a key both have written `<pack>/<key>`; "first": the whole answer of the first
-# pack that has this key filled. Every other key is the installation's and comes from the default pack's answer.
+# How each list route's answers, one per pack, become one. "rows": lists joined, each item saying its pack; an item that
+# is every pack's (`all_packs`) is taken once. "count": numbers added up; "maps": tables joined, a key both have written
+# `<pack>/<key>`; "lists": the same for a table of lists, each item saying its pack and the key it was under; "named":
+# rows that are bare names, made into items so each says its pack; "first": the whole answer of the first pack that has
+# this key filled. Every other key is the installation's and comes from the default pack's answer.
 JOINED = {
     "/advisories": {"rows": ("advisories", "notified"), "maps": ("sources",)},
-    "/bumps": {"maps": ("repos", "started")},
+    "/bumps": {"lists": ("repos", "started")},
     "/capacity": {"rows": ("flows", "environments")},
     "/jobs": {"rows": ("jobs",)},
     "/lane-runs": {"rows": ("runs",)},
@@ -36,7 +38,11 @@ JOINED = {
     "/plugin-pages": {"rows": ("pages",)},
     "/qa": {"rows": ("tickets",)},
     "/refusals": {"rows": ("refusals",)},
-    "/screen": {"rows": ("inbox", "outbox", "board_cards", "live", "tickets", "qa"), "count": ("need_you",)},
+    "/screen": {
+        "rows": ("inbox", "outbox", "board_cards", "live", "tickets", "qa"),
+        "named": ("qa",),
+        "count": ("need_you",),
+    },
     "/shared-chrome": {"first": ("ticket",)},
     "/slots": {"rows": ("slots",)},
     "/tickets": {"rows": ("tickets",)},
@@ -54,6 +60,37 @@ def _added(total, value):
     return (total or 0) + (value or 0)
 
 
+def _rows(answers: dict, key: str, named: bool) -> list:
+    """The pack's lists under `key` as one. A row that is every pack's is each pack's answer alike: taken once."""
+    out, once = [], set()
+    for name, answer in answers.items():
+        for item in answer.get(key) or []:
+            item = {"ticket": item} if named else item
+            if not (isinstance(item, dict) and item.get("all_packs")):
+                out += _tagged([item], name)
+            elif item.get("name") not in once:
+                once.add(item.get("name"))
+                out.append(item)
+    return out
+
+
+def _table(answers: dict, key: str, entry_of) -> dict:
+    """The packs' tables under `key` as one; `entry_of(pack, key, value)` says what each value becomes."""
+    table: dict = {}
+    for name, answer in answers.items():
+        for entry, value in (answer.get(key) or {}).items():
+            table[f"{name}/{entry}" if entry in table else entry] = entry_of(name, entry, value)
+    return table
+
+
+def _tagged_value(name: str, _entry: str, value):
+    return {**value, "pack": name} if isinstance(value, dict) else value
+
+
+def _tagged_list(name: str, entry: str, value) -> list:
+    return [{**item, "pack": name, "repo": entry} for item in value or []]
+
+
 def joined(rule: dict, answers: dict, default: str) -> dict:
     """One answer from {pack: its answer}, by the route's rule."""
     out = dict(answers.get(default) or next(iter(answers.values()), {}))
@@ -61,19 +98,15 @@ def joined(rule: dict, answers: dict, default: str) -> dict:
         name = next((name for name, answer in answers.items() if answer.get(key)), "")
         out = {**answers[name], "pack": name} if name else out
     for key in [key for key in rule.get("rows", ()) if key in out]:
-        out[key] = [item for name, answer in answers.items() for item in _tagged(answer.get(key) or [], name)]
+        out[key] = _rows(answers, key, key in rule.get("named", ()))
     for key in [key for key in rule.get("count", ()) if key in out]:
         total = None
         for answer in answers.values():
             total = _added(total, answer.get(key))
         out[key] = total
-    for key in [key for key in rule.get("maps", ()) if key in out]:
-        table = {}
-        for name, answer in answers.items():
-            for entry, value in (answer.get(key) or {}).items():
-                value = {**value, "pack": name} if isinstance(value, dict) else value
-                table[f"{name}/{entry}" if entry in table else entry] = value
-        out[key] = table
+    for kind, entry_of in (("maps", _tagged_value), ("lists", _tagged_list)):
+        for key in [key for key in rule.get(kind, ()) if key in out]:
+            out[key] = _table(answers, key, entry_of)
     return out
 
 

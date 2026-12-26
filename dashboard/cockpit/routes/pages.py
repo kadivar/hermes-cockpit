@@ -1725,7 +1725,7 @@ def mount(router):
         from cockpitlib.settings import save
 
         record = _act(lambda: save(pack, body or {}))
-        return {"ok": True, "seats": record["seats"], "saved": True, "out": "saved"}
+        return {"ok": True, "seats": record.get("seats"), "saved": True, "out": "saved"}
 
     @router.post("/worktree-gc")
     def worktree_gc(body: dict = None):
@@ -1740,11 +1740,11 @@ def mount(router):
         return result
 
     @router.post("/settings-apply")
-    def settings_apply():
+    def settings_apply(body: dict | None = None):
         pack = _guard()
-        from cockpitlib.settings import ensure_seat_profiles
+        from cockpitlib.settings import apply_seats
 
-        created = _act(lambda: ensure_seat_profiles(pack))
+        created = _act(lambda: apply_seats(pack, str((body or {}).get("scope") or "")))
         return {"ok": True, "out": "setup ok", "name": pack["name"], "created": created}
 
     @router.post("/card-archive")
@@ -2054,7 +2054,7 @@ def mount(router):
         return {"ok": True, "repo": body.get("repo"), "out": "started", "slot": number, "runtime": started}
 
     @router.get("/usage")
-    def usage(period: str = "week", by: str = "who", scope: str = "hermes"):
+    def usage(period: str = "week", by: str = "who", scope: str = "hermes", of: str = ""):
         """Tokens and cost of every seat session and the coding tool's transcripts: the period totals, the period's
         groups by lane / ticket / day / model, the recent sessions, the plan windows and the budget."""
         pack = _guard()
@@ -2062,7 +2062,7 @@ def mount(router):
         from cockpitlib.usage import report
 
         try:
-            gathered = report(pack, period, by, scope)
+            gathered = report(pack, period, by, scope, of=of)
         except CockpitError as exc:
             raise HTTPException(400, str(exc)) from exc
         budget = {**load(pack)["budget"], **budget_state(pack)}

@@ -67,6 +67,7 @@ A warning is printed as `warning: …` and fails doctor only under `--strict`.
 | `egress.unknown-key` |  | `egress.yaml: unknown key <key><f' (did you mean {close[0]}?)' if close else ''>: no kernel code reads it` | `rename that key in <pack>/egress.yaml to the key it was meant to be, or take it out` |
 | `pack.text-for-list` |  | `<key> is one text where a list is expected: it is read letter by letter, each letter as an entry` | `` write <subject> as a list in <pack>: one entry per line, each after `- ` `` |
 | `records.no-pack` |  | `<line>` | `run cockpit migrate packs --write` |
+| `packs.settings` |  | `<line>` | `remove the key from the pack file, or choose a default pack that loads` |
 | `packs.identity` |  | `<line>` | `name agent_credentials.forge_command and git_config in that pack` |
 | `seat.of-removed-pack` |  | `<seat> is a seat of a pack that is not bound` | `once nothing is needed from it: hermes profile delete <subject>` |
 | `seat.memory-full` |  | `<lane> MEMORY.md not writable` | `shorten <Hermes home>/profiles/<subject>/memories/MEMORY.md under 600 characters, or divide its notes with a line holding §` |

@@ -18,6 +18,9 @@ cockpit outbox show <intent id>
 cockpit outbox verify <intent id>
 ```
 
+With several projects bound, `cockpit outbox new` needs `--pack <name>` unless the session already carries one, and is
+refused with the list of packs without it. When the person names no project, ask which one; do not pick the default.
+
 A missing or misshapen flag exits 2 and prints an example of the right form. Drafts you name with `--body-file`,
 `--threads-file` or `--patch-comments` are copied beside the intent, so edit the draft and `amend` when it changes.
 Attachments (`--attach`, repeatable) stay where they are and must live under the workspace.

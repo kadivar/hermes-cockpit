@@ -6,14 +6,14 @@ import json
 import os
 
 from .errors import CockpitError
-from .paths import installation, machine_places, watch_dir
+from .paths import installation, machine_places, several, watch_dir
 from .store import dump_json, locked_file
 
 
 def _base(pack) -> dict:
     budget = pack.get("budget") or {}
     return {
-        "seats": dict(pack["seats"]),
+        "seats": {key: value for key, value in pack["seats"].items() if key != "max"},
         "budget": {
             "monthly_usd": float(budget.get("monthly_usd") or 0),
             "plan_window_max_pct": int(budget.get("plan_window_max_pct") or 90),
@@ -46,6 +46,23 @@ def _flag(value) -> bool:
 # What the machine has once, whatever the number of packs: these come from the installation's record, the rest of a
 # Settings save from the pack's own.
 SHARED = ("seats", "budget", "shared_chrome_hours")
+KINDS = ("slots", "intake", "reviewer", "analyst")
+
+
+def seat_caps(pack) -> dict:
+    """What this pack may take of the machine's seats, {kind: most}: its seats.max, a Settings save over it (where a
+    kind saved as null has no cap)."""
+    given = ((pack or {}).get("seats") or {}).get("max") or {}
+    saved = _record(_overlay_path()).get("seats_max") or {}
+    return {kind: int(most) for kind, most in {**given, **saved}.items() if kind in KINDS and most is not None}
+
+
+def desktop_overrides(pack) -> list:
+    """The Desktop fixes in force. They are the installation's: with several packs no pack file says them, and while one
+    pack is bound its file is the installation's."""
+    if not several():
+        return (pack.get("desktop") or {}).get("overrides") or []
+    return _record(installation("settings.json")).get("desktop_overrides") or []
 
 
 def _overlay_path() -> str:
@@ -74,6 +91,7 @@ def seed_installation(pack) -> None:
     path = installation("settings.json")
     with locked_file(path):
         record = {key: load(pack)[key] for key in SHARED}
+        record["desktop_overrides"] = (pack.get("desktop") or {}).get("overrides") or []
         os.makedirs(os.path.dirname(path), exist_ok=True)
         dump_json(path, {**_record(path), **record})
 
@@ -97,51 +115,107 @@ def _over(data: dict, overlay: dict) -> dict:
 
 
 def save(pack, body) -> dict:
-    """Persist seats, budget, and the browser-loan duration. The pack file stays the source a migrate wrote."""
-    with locked_file(installation("settings.json")):
-        return _save(pack, body)
-
-
-def _save(pack, body) -> dict:
-    current = load(pack)
-    nested = body.get("settings") if isinstance(body, dict) else None
+    """Persist seats, budget, and the browser-loan duration. The pack file stays the source a migrate wrote. With several
+    packs the page says which part it saves: `scope` installation (the machine's totals, the budget, the default pack,
+    the Desktop fixes) or pack (what is this pack's own)."""
+    body = body if isinstance(body, dict) else {}
+    nested = body.get("settings")
     if isinstance(nested, dict):
         body = {**body, **nested}
-    seats = body.get("seats") if isinstance(body.get("seats"), dict) else current["seats"]
-    budget = body.get("budget") if isinstance(body.get("budget"), dict) else current["budget"]
-    gc = body.get("worktree_gc") if isinstance(body.get("worktree_gc"), dict) else current["worktree_gc"]
+    scope = str(body.get("scope") or "")
+    if scope not in ("", "installation", "pack"):
+        raise CockpitError("scope installation|pack")
+    with locked_file(installation("settings.json")):
+        if scope == "pack":
+            return _save_pack(pack, body)
+        return _save(pack, body, scope)
+
+
+def _given(body, key: str, current: dict) -> dict:
+    value = body.get(key)
+    return value if isinstance(value, dict) else current[key]
+
+
+def _record_of(current: dict, body: dict) -> dict:
+    """The values a save writes: what the body names over what is in force, each checked."""
+    seats = _given(body, "seats", current)
+    budget = _given(body, "budget", current)
     try:
         record = {
-            "seats": {
-                "slots": int(seats.get("slots", current["seats"]["slots"])),
-                "intake": int(seats.get("intake", current["seats"]["intake"])),
-                "reviewer": int(seats.get("reviewer", current["seats"]["reviewer"])),
-                "analyst": int(seats.get("analyst", current["seats"]["analyst"])),
-            },
+            "seats": {kind: int(seats.get(kind, current["seats"][kind])) for kind in KINDS},
             "budget": {
                 "monthly_usd": float(budget.get("monthly_usd", current["budget"]["monthly_usd"])),
                 "plan_window_max_pct": int(budget.get("plan_window_max_pct", current["budget"]["plan_window_max_pct"])),
             },
             "shared_chrome_hours": int(body.get("shared_chrome_hours", current["shared_chrome_hours"])),
-            "worktree_gc": {
-                "enabled": _flag(gc.get("enabled", current["worktree_gc"]["enabled"])),
-                "days": int(gc.get("days", current["worktree_gc"]["days"])),
-            },
+            "worktree_gc": _worktree_gc_of(current, body),
         }
     except (TypeError, ValueError) as exc:
         raise CockpitError("settings must be numbers") from exc
+    return record
+
+
+def _worktree_gc_of(current: dict, body: dict) -> dict:
     from .cleanup import DAYS_RANGE
 
-    if not DAYS_RANGE[0] <= record["worktree_gc"]["days"] <= DAYS_RANGE[1]:
+    gc = _given(body, "worktree_gc", current)
+    try:
+        found = {
+            "enabled": _flag(gc.get("enabled", current["worktree_gc"]["enabled"])),
+            "days": int(gc.get("days", current["worktree_gc"]["days"])),
+        }
+    except (TypeError, ValueError) as exc:
+        raise CockpitError("settings must be numbers") from exc
+    if not DAYS_RANGE[0] <= found["days"] <= DAYS_RANGE[1]:
         raise CockpitError(f"worktree_gc.days is a whole number of days from {DAYS_RANGE[0]} to {DAYS_RANGE[1]}")
-    for path, kept in (
-        (_overlay_path(), record),
-        (installation("settings.json"), {key: record[key] for key in SHARED}),
-    ):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        dump_json(path, kept)
+    return found
+
+
+def _save(pack, body, scope: str) -> dict:
+    current = load(pack)
+    record = _record_of(current, body)
+    shared = {**_record(installation("settings.json")), **{key: record[key] for key in SHARED}}
+    if scope == "installation":
+        shared.update(_installation_extras(body))
+    else:
+        os.makedirs(os.path.dirname(_overlay_path()), exist_ok=True)
+        dump_json(_overlay_path(), {**_record(_overlay_path()), **record})
+    os.makedirs(os.path.dirname(installation("settings.json")), exist_ok=True)
+    dump_json(installation("settings.json"), shared)
     _freeze(current, record)
     return record
+
+
+def _installation_extras(body: dict) -> dict:
+    """The parts of an installation save beside the shared numbers: the default pack, changed where the command changes
+    it, and the Desktop fixes. Both are checked before anything is written."""
+    from .pack import DESKTOP_OVERRIDES
+    from .pack_cli import set_default
+
+    extras = {}
+    if "desktop_overrides" in body:
+        wanted = body["desktop_overrides"]
+        if not isinstance(wanted, list) or any(name not in DESKTOP_OVERRIDES for name in wanted):
+            raise CockpitError(f"desktop overrides are {', '.join(sorted(DESKTOP_OVERRIDES))}")
+        extras["desktop_overrides"] = wanted
+    if body.get("default_pack"):
+        set_default(str(body["default_pack"]))
+    return extras
+
+
+def _save_pack(pack, body: dict) -> dict:
+    """One pack's own settings: the daily worktree pass and its cap on the machine's seats."""
+    most = body.get("seats_max", {})
+    fine = isinstance(most, dict) and not set(most) - set(KINDS)
+    if not fine or not all(value is None or (type(value) is int and 0 <= value <= 8) for value in most.values()):
+        raise CockpitError("a pack's cap is per kind a whole number from 0 to 8, or null for none")
+    kept = _record(_overlay_path())
+    kept["worktree_gc"] = _worktree_gc_of(load(pack), body)
+    if most:
+        kept["seats_max"] = {**(kept.get("seats_max") or {}), **most}
+    os.makedirs(os.path.dirname(_overlay_path()), exist_ok=True)
+    dump_json(_overlay_path(), kept)
+    return {"worktree_gc": kept["worktree_gc"], "seats_max": seat_caps(pack)}
 
 
 def frozen_path() -> str:
@@ -252,6 +326,45 @@ def ensure_seat_profiles(pack) -> list:
             _seat_plugin(lane, shaped, kind)
             created.append(lane)
     return created
+
+
+def apply_seats(pack, scope: str = "") -> list:
+    """Create the seat profiles the saved counts add: this pack's, or every pack's after an installation save."""
+    if scope != "installation" or not several():
+        return ensure_seat_profiles(pack)
+    from . import paths
+    from .pack import load as load_pack
+
+    created: list = []
+    for name in paths.packs():
+        with paths.use_pack(name):
+            created += [lane for lane in ensure_seat_profiles(load_pack(paths.pack_path())) if lane not in created]
+    return created
+
+
+def pages_view(pack) -> dict:
+    """With several packs, what Settings shows beside the values: the installation's part and this pack's own."""
+    from . import paths
+    from .pack import DESKTOP_OVERRIDES
+    from .pack_binding import unusable_default
+
+    egress = pack.get("egress") or {}
+    shown = ("production_hosts", "local_domains", "mcp_allow", "deny_tools")
+    return {
+        "installation": {
+            "default_pack": paths.default_pack(),
+            "packs": paths.packs(),
+            "warning": unusable_default(),
+            "desktop_overrides": desktop_overrides(pack),
+            "desktop_choices": list(DESKTOP_OVERRIDES),
+        },
+        "pack_settings": {
+            "name": paths.current_pack(),
+            "seats_max": seat_caps(pack),
+            "notify": sorted(pack.get("notify") or {}),
+            "egress": {key: egress[key] for key in shown if egress.get(key)},
+        },
+    }
 
 
 def over_budget(spent: float, cap: float, windows: list, max_pct: int, providers_in_use: set) -> str:

@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState } from 'react'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, post } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, h, sub, mono, stroke, btn } from '../lib/sdk.js'
+import { usePack, packChip } from '../lib/pack.js'
 
 // ---------- a ticket's Find PRs (the pack's forge.find_ticket_prs) ----------
 // The open PRs of the forge's organisation that name the ticket in a title or a branch, someone else's included. Each is
@@ -23,8 +24,9 @@ function Candidate({ p, picked, setPicked }) {
 export function FindPrs({ ticket, initialOpen = false }) {
   const [open, setOpen] = useState(initialOpen); const [picked, setPicked] = useState({}); const [busy, setBusy] = useState(false)
   const qc = useQueryClient()
-  const on = useQuery({ queryKey: ['cockpit', 'ticket-prs-on', ticket], queryFn: () => CTX.rest(prsUrl(ticket, false)), retry: 0 })
-  const found = useQuery({ queryKey: ['cockpit', 'ticket-prs', ticket], queryFn: () => CTX.rest(prsUrl(ticket, true)), enabled: open && findPrsOn(on.data), retry: 0 })
+  const { pack, post, rest, key } = usePack()
+  const on = useQuery({ queryKey: key('cockpit', 'ticket-prs-on', ticket), queryFn: () => rest(prsUrl(ticket, false)), retry: 0 })
+  const found = useQuery({ queryKey: key('cockpit', 'ticket-prs', ticket), queryFn: () => rest(prsUrl(ticket, true)), enabled: open && findPrsOn(on.data), retry: 0 })
   if (!findPrsOn(on.data)) return null
   const prs = (found.data && found.data.prs) || []
   const chosen = pickedPrs(prs, picked)
@@ -33,7 +35,7 @@ export function FindPrs({ ticket, initialOpen = false }) {
     try { const r = await post('/ticket-prs-add', { ticket, prs: chosen }); host.notify({ kind: 'success', title: 'PRs watched', message: `${(r.added || []).length} added, ${(r.kept || []).length} already watched` }); setPicked({}); qc.invalidateQueries({ queryKey: ['cockpit'] }) } catch (e) { host.notifyError(e, 'watching the PRs failed') } finally { setBusy(false) }
   }
   return h('div', { className: 'flex flex-col gap-1 text-xs' },
-    h('div', null, btn('Find PRs', () => setOpen(!open), { title: 'the open PRs of the organisation whose title or branch names this ticket, to watch' })),
+    h('div', null, btn('Find PRs', () => setOpen(!open), { title: 'the open PRs of the organisation whose title or branch names this ticket, to watch' }), ...(pack ? [' ', packChip(pack)] : [])),
     open ? h('div', { className: 'flex flex-col gap-1 rounded border p-2', style: { borderColor: stroke } },
       found.isLoading ? h('div', { style: sub }, 'asking the forge') : null,
       found.error ? h('div', { style: { color: 'var(--ui-danger, #d33)' } }, String(found.error.message || found.error)) : null,

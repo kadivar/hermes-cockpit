@@ -8,8 +8,9 @@ import re
 import sqlite3
 import time
 
+from .errors import CockpitError
 from .ids import Lane
-from .paths import hermes_home, installation, several
+from .paths import hermes_home, installation, packs, several, use_pack
 from .seat_names import bare
 from .store import dump_json, read_db
 
@@ -431,7 +432,7 @@ PRICES = (
 CODING_WHO = "coding tool (lanes)"
 PERIODS = ("today", "week", "month", "all")
 GROUPINGS = ("who", "ticket", "day", "model")
-_TRANSCRIPTS = {"key": None, "rows": []}
+_TRANSCRIPTS: dict = {"key": None, "rows": []}
 
 
 def _ticket_in(text: str) -> str:
@@ -551,8 +552,9 @@ def transcript_rows() -> list:
     sub_pattern = os.path.join(os.path.dirname(pattern), "*", "subagents", os.path.basename(pattern))
     paths += sorted(glob.glob(sub_pattern))
     key = tuple((path, os.path.getmtime(path)) for path in paths if os.path.isfile(path))
-    if _TRANSCRIPTS["key"] == key:
-        return _TRANSCRIPTS["rows"]
+    cache = _TRANSCRIPTS.setdefault(pattern, {}) if several() else _TRANSCRIPTS  # each pack's glob keeps its own
+    if cache.get("key") == key:
+        return cache["rows"]
     rows = []
     for path in paths:
         if not os.path.isfile(path):
@@ -634,13 +636,30 @@ def transcript_rows() -> list:
                     "session": name,
                 }
             )
-    _TRANSCRIPTS["key"] = key
-    _TRANSCRIPTS["rows"] = rows
+    cache.update(key=key, rows=rows)
+    return rows
+
+
+def _packs_transcripts() -> list:
+    """With several packs, each one's transcripts, saying whose; a session two packs' globs name is counted once."""
+    if not several():
+        return transcript_rows()
+    rows: list = []
+    seen: set = set()
+    for name in packs():
+        try:
+            with use_pack(name):
+                found = transcript_rows()
+        except (CockpitError, OSError):  # a pack that does not load has its own finding
+            continue
+        new = [row for row in found if (row["session"], row["epoch"], row["ticket"]) not in seen]
+        seen.update((row["session"], row["epoch"], row["ticket"]) for row in new)
+        rows += [{**row, "pack": name} for row in new]
     return rows
 
 
 def usage_rows() -> list:
-    rows = seat_rows() + transcript_rows()
+    rows = seat_rows() + _packs_transcripts()
     return [
         row for row in rows if row["input"] or row["output"] or row["cache_read"] or row["cache_write"] or row["cost"]
     ]
@@ -710,12 +729,15 @@ def _iso(epoch: float) -> str:
     return datetime.datetime.fromtimestamp(epoch, datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ") if epoch else ""
 
 
-def report(pack, period: str = "week", by: str = "who", scope: str = "hermes", now=None) -> dict:
+def _by_pack(rows: list) -> list:
+    """One total per pack, "" for the seats every pack shares."""
+    return _aggregate(rows, lambda row: row.get("pack") or "(shared)")
+
+
+def report(pack, period: str = "week", by: str = "who", scope: str = "hermes", now=None, of: str = "") -> dict:
     """What the Usage page shows: the period totals, the groups of the period by lane / ticket / day / model, the
     recent sessions, the split (everything here went through the stack: outside use is not read)."""
     import datetime
-
-    from .errors import CockpitError
 
     if period not in PERIODS:
         raise CockpitError("period today|week|month|all")
@@ -725,6 +747,9 @@ def report(pack, period: str = "week", by: str = "who", scope: str = "hermes", n
         raise CockpitError("scope hermes|all")
     rows = usage_rows()
     windows = periods(now)
+    by_pack = _by_pack([row for row in rows if row["epoch"] >= windows[period]]) if several() else []
+    if of:  # one pack's consumption; the windows, the budget and the providers below are the installation's
+        rows = [row for row in rows if row.get("pack") == of]
     selected = [row for row in rows if row["epoch"] >= windows[period]]
     key_of = {
         "who": lambda row: row["who"],
@@ -773,6 +798,7 @@ def report(pack, period: str = "week", by: str = "who", scope: str = "hermes", n
     }
     recent = sorted(selected, key=lambda row: -row["epoch"])[:40]
     return {
+        **({"by_pack": by_pack, "of": of} if several() else {}),
         "period": period,
         "by": by,
         "scope": scope,

@@ -12,6 +12,7 @@ import re
 import subprocess
 import time
 
+from .paths import current_pack, several
 from .store import dump_json
 
 EVENT = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -60,6 +61,8 @@ def run(pack, event: str, body: str, key: str = "", **fields) -> tuple:
         for name, value in values.items():
             part = part.replace("{" + name + "}", value)
         filled.append(part)
+    if several():  # one person reads every pack's messages: each says whose it is
+        body = f"[{current_pack()}] {body}"
     env = {**os.environ, "COCKPIT_EVENT": event, "COCKPIT_EVENT_KEY": key}
     try:
         done = subprocess.run(filled, input=body, capture_output=True, text=True, check=False, env=env, timeout=TIMEOUT)

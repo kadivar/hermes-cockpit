@@ -11,7 +11,7 @@ from .doctor import report as doctor_report
 from .doctor import report_every_pack
 from .errors import CockpitError, NeedMigrate
 from .pack import check_repos, load
-from .paths import asked, each_pack, pack_path, qa_of, several, use_pack, workspace
+from .paths import asked, current_pack, each_pack, pack_path, qa_of, several, use_pack, workspace
 from .setup import gateway_down, gateway_status, gateway_up
 from .setup import setup as do_setup
 
@@ -140,6 +140,26 @@ def parse_command(argv) -> str:
     return argv[0]
 
 
+# The verbs that make something that stays: each says which pack took it.
+CREATES = {
+    ("outbox", "new"),
+    ("flow", "decompose"),
+    ("flow", "reopen"),
+    ("vault", "add"),
+    ("vault", "human-add"),
+    ("vault", "import"),
+    ("worktree", "add"),
+}
+
+
+def _handled(handler, argv: list) -> int:
+    code = handler(argv[1:])
+    if code == 0 and tuple(argv[:2]) in CREATES:  # a person with several projects sees where it landed
+        with contextlib.suppress(NeedMigrate):
+            print(f"pack: {current_pack()}", file=sys.stderr)
+    return code
+
+
 def _unknown_flag(name, argv) -> str:
     allowed = FLAGS.get(name, set())
     for token in argv:
@@ -193,7 +213,7 @@ def main(argv=None) -> int:
             at_terminal()
         ):  # a person at a terminal may be asked for the vault key; a cron or a lane never
             with use_pack(named) if named else contextlib.nullcontext():
-                return handler(argv[1:])
+                return _handled(handler, argv)
     except NeedMigrate as exc:
         print(f"cockpit: {exc}", file=sys.stderr)
         return exc.exit_code

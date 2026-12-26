@@ -27,6 +27,8 @@ const lookup = (queryKey, queryFn) => {
 export function useQuery({ queryKey, queryFn, enabled = true }) {
   calls.queries.push(queryKey)
   if (!enabled) return { data: undefined, isLoading: false, error: null }
+  // packs.mjs records every request: the query's own function runs even where a fixture answers for it
+  if (globalThis.__cockpitRunQueries && queryFn) { try { const p = queryFn(); if (p && typeof p.catch === 'function') p.catch(() => {}) } catch { /* the request is recorded either way */ } }
   return { data: lookup(queryKey, queryFn), isLoading: false, error: null }
 }
 export const useQueryClient = () => ({ invalidateQueries: () => {} })

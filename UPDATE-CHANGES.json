@@ -20,6 +20,7 @@
   "privileged.logins[].origin",
   "repos.yaml:repos[].pr_checks",
   "repos.yaml:repos[].pr_checks_reason",
+  "seats.max",
   "standup",
   "standup_hour",
   "testflow.banners",

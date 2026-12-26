@@ -9,6 +9,12 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 - On Hermes 1.1 `setup` and `doctor` no longer fail on the version: the live hook probe reads a shell hook's block where 1.1 keeps its parser.
 - `cockpit init` with a workspace already bound adds the new one as another pack (`--name` names it); doctor says what two packs may not share; docs/operations/multiple-packs.md.
+- With several packs a long list of records no longer looks up where each pack keeps them once per record.
+- With several packs the dashboard page also sets the default pack, and the Desktop pages are described in the docs.
+- With several packs the web dashboard page labels rows with their pack, filters or switches by pack, and publishes and kicks off in the pack named.
+- With several packs the Desktop pages label every row with its pack, filter or switch by pack, act in the pack of the row, ask which pack on forms, and split Settings into installation and pack parts.
+- `cockpit outbox new`, `flow`, `vault add` and `worktree add` say which pack took what they made; the outbox and cockpit-ops skills ask which project is meant when several are bound.
+- With several packs, Settings saves the installation's part (default pack, budget, machine totals, Desktop fixes) apart from each pack's own; a pack caps its share with `seats.max`, `cockpit doctor` names a pack file key the installation decides, a default pack that cannot be read is an Inbox row, and every message starts with its pack.
 - With several packs, a joined list names every bound pack and the default one, also when one of them could not answer.
 - Adding a second pack writes the seats that were there again, behind the barrier; without it every call of their
   lanes was refused.

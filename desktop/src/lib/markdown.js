@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect, useMemo } from 'react'
-import { SandboxedFrame, hostMarkdown, h, sub, mono, stroke, btn, useQuery, CTX, POLL_MS } from './sdk.js'
+import { SandboxedFrame, hostMarkdown, h, sub, mono, stroke, btn } from './sdk.js'
+import { useRepos } from './pack.js'
 
 // the pack's desktop.mermaid_url (via /repos): null while the route has not answered, '' when the pack names none
-const useMermaidUrl = () => { const q = useQuery({ queryKey: ['cockpit', 'repos'], queryFn: () => CTX.rest('/repos'), refetchInterval: POLL_MS * 6, retry: 0 }); return q.data ? q.data.mermaid_url || '' : q.error ? '' : null }
+const useMermaidUrl = () => { const q = useRepos(); return q.data ? q.data.mermaid_url || '' : q.error ? '' : null }
 const mermaidPage = (url, id, source, pad, size) => `<!doctype html><html><head><meta charset="utf-8"><style>:root{color-scheme:dark}html,body{margin:0;padding:${pad}px;background:transparent;color:#ddd;font:${size}px -apple-system,system-ui,sans-serif}` +
   `.mermaid{display:flex;justify-content:center}svg{max-width:100%;height:auto}pre{white-space:pre-wrap}</style></head><body><pre class="mermaid">${source.replace(/</g, '&lt;')}</pre>
 <script type="module">

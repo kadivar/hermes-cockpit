@@ -9,7 +9,7 @@ import shutil
 
 import pytest
 
-from cockpitlib import halt, intents, lane_feed, paths, seat_names
+from cockpitlib import halt, intents, lane_feed, paths, record_table, seat_names
 from cockpitlib.errors import CockpitError
 
 NAMES = ("acme", "bravo")
@@ -37,6 +37,17 @@ def test_an_intent_and_a_halt_are_one_packs(both, own, other):
         assert intents.all_intents() == [] and halt.halted("ABC-7") is None
         with pytest.raises(FileNotFoundError):
             intents.load(IID)
+
+
+def test_a_list_finds_where_the_packs_keep_records_once_for_all_its_rows(both, monkeypatch):
+    with paths.use_pack("acme"):
+        for number in range(1, 6):
+            iid = f"ABC-{number}/001-ticket-done"
+            os.makedirs(os.path.dirname(intents.path_of(iid)), exist_ok=True)
+            intents.save({**INTENT, "id": iid, "ticket": f"ABC-{number}"})
+        looked, real = [], record_table.record_roots
+        monkeypatch.setattr(record_table, "record_roots", lambda: looked.append(1) or real())
+        assert len(intents.all_intents()) == 5 and len(looked) == 1
 
 
 def test_a_record_carried_into_the_other_packs_folder_is_refused(both):

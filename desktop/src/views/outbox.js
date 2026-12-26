@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect } from 'react'
-import { host, haptic, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, post, openIde, openFile, trow, Section, prButtons, openWeb } from '../lib/sdk.js'
+import { host, haptic, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, trow, Section, prButtons, openWeb } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { DiffPanel } from '../lib/diff.js'
 import { Evidence } from './qa.js'
@@ -9,6 +9,7 @@ import { TicketTools, intentCard } from './demo.js'
 import { copyBtn } from '../lib/secret.js'
 import { gateOf, endorserOf } from '../lib/sdk.js'
 import { DecidePanel } from './decide.js'
+import { usePack, scopeOf, packChip, several } from '../lib/pack.js'
 
 // a stage of a sequence (payload.waits_for): endorsed, but offered only once the stage before it is out
 const waitsText = (w) => w.id === 'CI' ? `CI ${w.status}` : `${String(w.id).split('/').pop()} (${w.status})`
@@ -36,7 +37,8 @@ const rebaseBadge = (r) => r.type === 'push-branch' && r.payload && r.payload.re
   '⟳ rebase + change' + (r.chain && r.chain.step1_status !== 'endorsed' && !String(r.chain.step1_status).startsWith('published') ? ' · step 1 ' + r.chain.step1_status : '')) : null)
 const riskColor = (risk) => ({ low: 'var(--ui-success, #2a9d5c)', medium: 'var(--ui-warning, #c98a00)', high: 'var(--ui-danger, #d33)' }[risk] || 'var(--ui-text-tertiary)')
 const publishLine = (r) => `cockpit publish --id ${r.id}`
-const uploadFiles = async (ticket, fileList, setFiles) => {
+// `post` is the scope's own (lib/pack.js): the file lands with the pack of the row or form it is attached to
+const uploadFiles = async (post, ticket, fileList, setFiles) => {
   for (const f of Array.from(fileList || [])) {
     try {
       const b64 = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = rej; r.readAsDataURL(f) })
@@ -46,16 +48,18 @@ const uploadFiles = async (ticket, fileList, setFiles) => {
   }
 }
 function Attach({ ticket, files, setFiles }) {
+  const { post } = usePack()
   return h('div', { className: 'flex flex-wrap items-center gap-1 text-xs' },
     h('label', { className: 'rounded border px-2 py-0.5 cursor-pointer', style: { borderColor: stroke, color: 'var(--ui-text-secondary)' } }, '📎 Attach files',
-      h('input', { type: 'file', multiple: true, style: { display: 'none' }, onChange: (e) => { uploadFiles(ticket, e.target.files, setFiles); e.target.value = '' } })),
+      h('input', { type: 'file', multiple: true, style: { display: 'none' }, onChange: (e) => { uploadFiles(post, ticket, e.target.files, setFiles); e.target.value = '' } })),
     h('span', { style: sub }, files.length ? '' : 'screenshots, recordings, logs — or paste an image into the text box'),
     ...files.map((f) => h('span', { key: f.path, className: 'rounded border px-1', style: { borderColor: stroke }, title: f.path }, f.name, ' ', h('button', { type: 'button', onClick: () => setFiles(files.filter((x) => x.path !== f.path)), style: sub, 'aria-label': `remove ${f.name}` }, '✕'))))
 }
-const onPasteImages = (ticket, setFiles) => (e) => { const items = Array.from(e.clipboardData?.items || []).filter((i) => i.kind === 'file'); if (items.length) { e.preventDefault(); uploadFiles(ticket, items.map((i) => i.getAsFile()), setFiles) } }
+const onPasteImages = (post, ticket, setFiles) => (e) => { const items = Array.from(e.clipboardData?.items || []).filter((i) => i.kind === 'file'); if (items.length) { e.preventDefault(); uploadFiles(post, ticket, items.map((i) => i.getAsFile()), setFiles) } }
 // what you found missing on a delivered PR: straight to the worker on the branch (tester and reviewer behind it); the push updates the PR
 // repos: every repo of the ticket; delivered: the ones with an open PR or commits of their own (a worktree made for reproduction is neither)
 function ReworkForm({ ticket, repos, delivered, onDone }) {
+  const { post } = usePack()
   const can = delivered || repos
   const [prompt, setPrompt] = useState(''); const [chosen, setChosen] = useState(can); const [busy, setBusy] = useState(false)
   const qc = useQueryClient()
@@ -78,6 +82,7 @@ function ReworkForm({ ticket, repos, delivered, onDone }) {
 }
 // initial: an answer row's "edit first" opens it prefilled ({ prompt, files, from_answer }); the ticket-done row opens it empty
 function ReopenForm({ ticket, onDone, title, initial }) {
+  const { post } = usePack()
   const [prompt, setPrompt] = useState((initial && initial.prompt) || ''); const [files, setFiles] = useState((initial && initial.files) || []); const [busy, setBusy] = useState(false)
   const qc = useQueryClient()
   const go = async () => {
@@ -88,7 +93,7 @@ function ReopenForm({ ticket, onDone, title, initial }) {
   return h('div', { className: 'flex flex-col gap-2 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-accent)' } },
     h('div', { className: 'font-medium' }, `Reopen ${ticket} with new details`),
     h('div', { style: sub }, 'What is wrong or what should happen now. Intake reads the existing evidence and receipts, reproduces, proposes a plan on a card and waits for your go. Nothing starts before that.'),
-    h(ClearableTextarea, { value: prompt, onChange: (e) => setPrompt(e.target.value), rows: 5, autoFocus: true, placeholder: 'e.g. After the release the divider is still white on page 2 when the page background is an image. Steps: <how to see it>. Expected: <what should happen>', onPaste: onPasteImages(ticket, setFiles),
+    h(ClearableTextarea, { value: prompt, onChange: (e) => setPrompt(e.target.value), rows: 5, autoFocus: true, placeholder: 'e.g. After the release the divider is still white on page 2 when the page background is an image. Steps: <how to see it>. Expected: <what should happen>', onPaste: onPasteImages(post, ticket, setFiles),
       className: 'rounded border bg-transparent px-1.5 py-1', style: { borderColor: stroke } }),
     h(Attach, { ticket, files, setFiles }),
     h('div', { className: 'flex gap-1.5' }, h('button', { type: 'button', disabled: busy || !prompt.trim(), onClick: go, className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Reopen → intake proposes, I confirm'), btn('Cancel', () => onDone && onDone())))
@@ -100,6 +105,7 @@ const ciMark = (ci) => !ci ? null : ci.state === 'none' ? { t: 'no CI', c: 'var(
 
 // ---------- PR watch box (cockpit watch-pr state for the PR behind an intent) ----------
 function PrBox({ pr, ticket, repo, refresh }) {
+  const { post } = usePack()
   const [busy, setBusy] = useState(false)
   const treat = async () => {
     setBusy(true)
@@ -137,6 +143,7 @@ function PrBox({ pr, ticket, repo, refresh }) {
 const proposedEvent = (r) => String((r.payload && r.payload.event) || (r.review && r.review.proposed_event) || '').toUpperCase()
 const overrideAtSha = (r) => r.ci_override && r.payload && r.ci_override.sha === (r.payload.sha || '') ? r.ci_override : null
 function CiOverride({ r, onDone }) {
+  const { post } = usePack()
   const [open, setOpen] = useState(false); const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false)
   if (!r.ci_override_allowed || !OPEN.has(r.status) || proposedEvent(r) !== 'APPROVE') return null
   const given = overrideAtSha(r)
@@ -162,6 +169,7 @@ function DespiteCi({ r, busy, open, setOpen, reason, setReason, publish }) {
 
 // ---------- stage 2 of a review: the human confirms the verdict and the summary, then it is submitted ----------
 function SubmitReviewForm({ r, busy, setBusy, onDone }) {
+  const { post } = usePack()
   const [event, setEvent] = useState((r.review && r.review.proposed_event) || (r.payload && r.payload.event) || 'COMMENT')
   const [summary, setSummary] = useState((r.file_contents && r.file_contents.body_file) || '')
   const [despite, setDespite] = useState(false); const [reason, setReason] = useState('')
@@ -211,7 +219,7 @@ function Row({ r, selected, onSelect, compact }) {
   return trow(compact ? COMPACT_COLS : OUTBOX_COLS, { key: r.id, onClick: () => onSelect(r.id), selected, title: r.payload && r.payload.rebase_only ? 'rebase only' : undefined, children: pickCells([
     h('div', { key: 't', className: 'truncate font-medium' }, r.ticket),
     typeCell(r),
-    h('div', { key: 'tg', className: 'truncate', title: r.summary }, r.target),
+    h('div', { key: 'tg', className: 'truncate', title: r.summary }, ...(several() && r.pack ? [packChip(r.pack), ' ', r.target] : [r.target])),
     h('div', { key: 'r', style: { color: riskColor(r.risk) } }, r.risk),
     h('div', { key: 's', className: 'truncate', style: { color: m.color } }, m.text),
     prCell(r), ciCell(r),
@@ -233,14 +241,15 @@ function LeavesBody({ html, source, path }) {
 
 function Detail({ id }) {
   const qc = useQueryClient()
-  const q = useQuery({ queryKey: ['cockpit', 'intent', id], queryFn: () => CTX.rest('/intent?id=' + encodeURIComponent(id)), refetchInterval: POLL_MS, retry: 1 })
+  const { pack, post, rest, key, openIde, openFile } = usePack()
+  const q = useQuery({ queryKey: key('cockpit', 'intent', id), queryFn: () => rest('/intent?id=' + encodeURIComponent(id)), refetchInterval: POLL_MS, retry: 1 })
   const [tab, setTab] = useState('intent')
   const [ask, setAsk] = useState(null); const [toWorker, setToWorker] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [files, setFiles] = useState([])
-  useEffect(() => { setAsk(null); setReason(''); setTab('intent') }, [id])
-  useEffect(() => { setFiles([]) }, [id, ask])
+  useEffect(() => { setAsk(null); setReason(''); setTab('intent') }, [id, pack])
+  useEffect(() => { setFiles([]) }, [id, pack, ask])
   if (q.isLoading) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
   if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
   const r = q.data; const p = r.payload || {}; const m = statusMark(r)
@@ -364,7 +373,7 @@ function Detail({ id }) {
     ask && ask !== 'publish' && ask !== 'apply' ? h('div', { className: 'flex items-center gap-2 rounded border p-2 text-xs', style: { borderColor: stroke } },
       h('span', null, ask === 'hold' ? 'Hold — why?' : ask === 'return' ? `Send back to ${r.created_by || 'the lane'} — what should change?` : 'Drop this intent (the lane keeps its work; nothing is deleted). Note:'),
       ask === 'return'
-        ? h('div', { className: 'flex min-w-0 flex-1 flex-col gap-1' }, h(ClearableTextarea, { value: reason, onChange: (e) => setReason(e.target.value), autoFocus: true, rows: 3, placeholder: 'e.g. make the comment more concise: two sentences, no restating the diff', onPaste: onPasteImages(r.ticket, setFiles),
+        ? h('div', { className: 'flex min-w-0 flex-1 flex-col gap-1' }, h(ClearableTextarea, { value: reason, onChange: (e) => setReason(e.target.value), autoFocus: true, rows: 3, placeholder: 'e.g. make the comment more concise: two sentences, no restating the diff', onPaste: onPasteImages(post, r.ticket, setFiles),
             className: 'min-w-0 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke },
               onKeyDown: (e) => { if (e.key === 'Escape') setAsk(null); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && reason.trim()) act('/return',
               { id: r.id, instruction: reason, evidence: files.map((f) => f.path), ...(toWorker ? { assignee: 'worker' } : {}) }) } }),
