@@ -9,7 +9,7 @@ import { ReopenForm, ReworkForm } from './outbox.js'
 import { CardView } from './inbox.js'
 import { TicketTools } from './demo.js'
 import { FindPrs } from './find-prs.js'
-import { InPack, usePack, useSelected, scopeOf, ofPack, packChip, UnderPacks } from '../lib/pack.js'
+import { InPack, usePack, useSelected, scopeOf, ofPack, packChip, several, UnderPacks } from '../lib/pack.js'
 
 // ---------- the ticket's plan on disk (qa/<ticket>/plan.md): approved outline → worker plan → delivered → tested → reviewed ----------
 function PlanView({ path, sections }) {
@@ -29,7 +29,8 @@ function PlanView({ path, sections }) {
 }
 
 // ---------- tickets view: everything this machine holds per ticket; archive/delete are LOCAL ONLY ----------
-const TICKET_COLS = '9rem 6rem 8rem 5rem 5.5rem 1fr 4rem 7rem 4rem'
+// the ticket and its worktrees share what the other columns leave; the pack has a column with several bound
+const ticketCols = (packs) => `minmax(9rem,1.3fr) ${packs ? '6.5rem ' : ''}6rem 8rem 5rem 5.5rem minmax(0,1fr) 4rem 7rem 4rem`
 const phaseColor = (p) => p === 'blocked' ? 'var(--ui-danger, #d33)' : p === 'running' || p === 'in review' ? 'var(--ui-accent)' : p === 'at the gate' ? 'var(--ui-success, #2a9d5c)' : p === 'manual session' ? 'var(--ui-warning, #c98a00)' : p.startsWith('done (unpushed') ? 'var(--ui-warning, #c98a00)' : 'var(--ui-text-tertiary)'
 function TicketDetail({ ticket, refresh }) {
   const { post, rest, key, openIde, openFile } = usePack()
@@ -127,22 +128,24 @@ function Tickets() {
   const all = ofPack(q.data.tickets || [], filter)
   const rows = showAll ? all : all.filter((t) => t.phase !== 'evidence only')
   const refresh = () => qc.invalidateQueries({ queryKey: ['cockpit'] })
-  return h(UnderPacks, { errors: q.data.pack_errors }, h(SplitList, { cols: TICKET_COLS, labels: ['ticket', 'flow', 'status', 'cards', '>duration', 'worktrees (unpushed↑ dirty✎)', 'slot',
+  const cols = ticketCols(several())
+  return h(UnderPacks, { errors: q.data.pack_errors }, h(SplitList, { cols, labels: ['ticket', ...(several() ? ['pack'] : []), 'flow', 'status', 'cards', '>duration', 'worktrees (unpushed↑ dirty✎)', 'slot',
     'outbox · qa', h('label', { className: 'flex items-center justify-end gap-1 cursor-pointer normal-case tracking-normal',
     title: 'tickets that only have evidence folders' }, h('input', { type: 'checkbox', checked: showAll, onChange: (e) => setShowAll(e.target.checked) }),
     'all')],
     rows, selected, onSelect: setSelected, empty: 'No tickets in flight on this machine.',
     renderRow: (t) => { const ic = t.intents || {}; const cc = t.cards || {}
-      const id = scopeOf(t.pack).id(t.ticket); const on = Boolean(selected) && selected.id === id; const chip = packChip(t.pack)
-      return trow(TICKET_COLS, { key: id, onClick: () => setSelected(on ? null : { id, ticket: t.ticket, pack: t.pack }), selected: on, children: [
-        h('div', { key: 't', className: 'font-medium truncate', title: t.summary || '' }, ...(chip ? [chip, ' '] : []), t.ticket, t.summary ? h('span', { className: 'font-normal', style: sub }, ' ' + t.summary) : null),
+      const id = scopeOf(t.pack).id(t.ticket); const on = Boolean(selected) && selected.id === id
+      return trow(cols, { key: id, onClick: () => setSelected(on ? null : { id, ticket: t.ticket, pack: t.pack }), selected: on, children: [
+        h('div', { key: 't', className: 'font-medium truncate', title: t.summary || '' }, t.ticket, t.summary ? h('span', { className: 'font-normal', style: sub }, ' ' + t.summary) : null),
+        ...(several() ? [h('div', { key: 'pk', className: 'truncate' }, packChip(t.pack))] : []),
         h('div', { key: 'f', className: 'truncate', style: sub, title: (t.flows || []).length > 1 ? 'flows, in order: ' + t.flows.join(' → ') : 'the flow the ticket came from' }, t.flow ? t.flow + ((t.flows || []).length > 1 ? ` +${t.flows.length - 1}` : '') : '–'),
         h('div', { key: 'p', className: 'truncate', style: { color: phaseColor(t.phase) } }, t.phase),
         h('div', { key: 'c', title: Object.entries(cc).map(([k, v]) => `${k}: ${v}`).join(', ') }, t.cards_total ? `${t.cards_open}/${t.cards_total}` + (cc.blocked ? ' ⚠' : '') : '–'),
         h('div', { key: 'd', className: 'text-right', style: { fontVariantNumeric: 'tabular-nums',
           color: t.cards_open ? 'var(--ui-accent)' : undefined }, title: t.started ? `${t.cards_open ? 'running' : 'ran'} since ${t.started.replace('T', ' ').slice(0, 16)}${t.ended ? ' until ' + t.ended.replace('T', ' ').slice(0, 16) : ''} · the lanes' run time ${fmtDur(t.run_s)}` : 'no card yet' },
           t.started ? fmtDur(t.duration_s) : '–'),
-        h('div', { key: 'w', className: 'truncate' }, (t.worktrees || []).length ? (t.worktrees || []).map((w) => h('span',
+        h('div', { key: 'w', className: 'truncate', title: (t.worktrees || []).map((w) => `${w.repo} ${w.unpushed}↑${w.dirty ? ` ${w.dirty}✎` : ''}`).join('\n') }, (t.worktrees || []).length ? (t.worktrees || []).map((w) => h('span',
           { key: w.repo, className: 'mr-2' }, h('span', { style: mono }, w.repo),
           h('span', { style: { color: w.unpushed ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)' } }, ` ${w.unpushed}↑`),
           w.dirty ? h('span', { style: { color: 'var(--ui-warning, #c98a00)' } }, ` ${w.dirty}✎`) : null)) : h('span', { style: sub }, '–')),
@@ -152,4 +155,4 @@ function Tickets() {
     detail: selected ? h(InPack, { pack: selected.pack, key: selected.pack || '' }, h(TicketDetail, { ticket: selected.ticket, refresh })) : null }))
 }
 
-export { Tickets, TicketDetail, PlanView, phaseColor, TICKET_COLS }
+export { Tickets, TicketDetail, PlanView, phaseColor }

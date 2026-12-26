@@ -69,7 +69,7 @@ var btn = (label, onClick, extra = {}) => h("button", {
   style: { borderColor: extra.accent ? "var(--ui-accent)" : stroke, color: extra.danger ? "var(--ui-danger, #d33)" : extra.accent ? "var(--ui-accent)" : "var(--ui-text-secondary)", ...extra.style || {} },
   title: extra.title || ""
 }, label);
-var selectBox = (value, onChange, options, extra = {}) => h("select", { value, onChange: (e) => onChange(e.target.value), className: "cockpit-input", ...extra }, ...options.map(([v, l]) => h("option", { key: v, value: v }, l)));
+var selectBox = (value, onChange, options, extra = {}) => h("select", { value, onChange: (e) => onChange(e.target.value), className: "cockpit-input", ...extra }, ...options.map(([v, l, off]) => h("option", { key: v, value: v, ...off ? { disabled: true, title: off } : {} }, l)));
 var seg = (active, id, label, set) => h("button", {
   type: "button",
   onClick: () => set(id),
@@ -482,16 +482,17 @@ var packChip = (pack, all) => {
 var ofPack = (rows, filter) => filter ? rows.filter((r) => !r || !r.pack || r.pack === filter) : rows;
 var Selector = createContext({ pack: "", choose: () => {
 } });
-function useSelector() {
-  const { several: many, packs, def } = usePacks();
+function useSelector(onePack = false) {
+  const { several: many, packs, def, errors } = usePacks();
   const [chosen, setChosen] = useState2(() => CTX.storage.get("pack", ""));
-  const pack = many && packs.includes(chosen) ? chosen : "";
+  const named = many && packs.includes(chosen) ? chosen : "";
+  const pack = named || (many && onePack ? [def, ...packs].find((p) => !errors[p]) || def : "");
   const choose = (value) => {
     setChosen(value);
     CTX.storage.set("pack", value);
     announce(value, def);
   };
-  const picker = many ? selectBox(pack, choose, [["", "All packs"], ...packs.map((p) => [p, p])], { "aria-label": "Pack of every page", title: "the pack every page shows" }) : null;
+  const picker = many ? selectBox(pack, choose, [["", "All packs", onePack ? "this page shows one pack at a time" : ""], ...packs.map((p) => [p, p])], { "aria-label": "Pack of every page", title: "the pack every page shows" }) : null;
   return { pack, choose, picker };
 }
 var Selected = ({ selector, children }) => jsx2(Selector.Provider, { value: selector, children });
@@ -508,15 +509,9 @@ function usePackSwitch(label = "Pack") {
   return [pack, picker];
 }
 function PackPage({ body }) {
-  const { several: many, packs, errors } = usePacks();
+  const { errors } = usePacks();
   const selected = useSelected();
-  if (!many || selected) return h(InPack, { pack: selected, key: selected }, h(body, {}));
-  return h("div", { className: "flex min-h-0 flex-1 flex-col overflow-auto" }, ...packs.map((pack) => h(
-    "section",
-    { key: pack, "data-pack-section": pack, className: "flex shrink-0 flex-col border-b", style: { borderColor: stroke, ...errors[pack] ? {} : { height: "75vh" } } },
-    h("div", { className: "flex items-center gap-2 px-3 py-1.5 text-sm font-medium" }, pack),
-    errors[pack] ? unreadable(pack, errors[pack]) : h(InPack, { pack }, h(body, {}))
-  )));
+  return errors[selected] ? unreadable(selected, errors[selected]) : h(InPack, { pack: selected, key: selected }, h(body, {}));
 }
 var perPack = async (packs, path) => {
   const answers = await Promise.allSettled(packs.map((p) => CTX.rest(withPack(path, p))));
@@ -5243,7 +5238,7 @@ function PlanView({ path, sections }) {
     h(RichMd, { className: "rounded border px-3 py-1", style: { borderColor: stroke }, html: q2.data.html || "<pre>" + escapeHtml(q2.data.text || "") + "</pre>" })
   );
 }
-var TICKET_COLS = "9rem 6rem 8rem 5rem 5.5rem 1fr 4rem 7rem 4rem";
+var ticketCols = (packs) => `minmax(9rem,1.3fr) ${packs ? "6.5rem " : ""}6rem 8rem 5rem 5.5rem minmax(0,1fr) 4rem 7rem 4rem`;
 var phaseColor = (p) => p === "blocked" ? "var(--ui-danger, #d33)" : p === "running" || p === "in review" ? "var(--ui-accent)" : p === "at the gate" ? "var(--ui-success, #2a9d5c)" : p === "manual session" ? "var(--ui-warning, #c98a00)" : p.startsWith("done (unpushed") ? "var(--ui-warning, #c98a00)" : "var(--ui-text-tertiary)";
 function TicketDetail({ ticket, refresh }) {
   const { post, rest, key, openIde, openFile } = usePack();
@@ -5429,10 +5424,12 @@ function Tickets() {
   const all = ofPack(q2.data.tickets || [], filter);
   const rows = showAll ? all : all.filter((t) => t.phase !== "evidence only");
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit"] });
+  const cols = ticketCols(several());
   return h(UnderPacks, { errors: q2.data.pack_errors }, h(SplitList, {
-    cols: TICKET_COLS,
+    cols,
     labels: [
       "ticket",
+      ...several() ? ["pack"] : [],
       "flow",
       "status",
       "cards",
@@ -5459,9 +5456,9 @@ function Tickets() {
       const cc = t.cards || {};
       const id = scopeOf(t.pack).id(t.ticket);
       const on = Boolean(selected) && selected.id === id;
-      const chip = packChip(t.pack);
-      return trow(TICKET_COLS, { key: id, onClick: () => setSelected(on ? null : { id, ticket: t.ticket, pack: t.pack }), selected: on, children: [
-        h("div", { key: "t", className: "font-medium truncate", title: t.summary || "" }, ...chip ? [chip, " "] : [], t.ticket, t.summary ? h("span", { className: "font-normal", style: sub }, " " + t.summary) : null),
+      return trow(cols, { key: id, onClick: () => setSelected(on ? null : { id, ticket: t.ticket, pack: t.pack }), selected: on, children: [
+        h("div", { key: "t", className: "font-medium truncate", title: t.summary || "" }, t.ticket, t.summary ? h("span", { className: "font-normal", style: sub }, " " + t.summary) : null),
+        ...several() ? [h("div", { key: "pk", className: "truncate" }, packChip(t.pack))] : [],
         h("div", { key: "f", className: "truncate", style: sub, title: (t.flows || []).length > 1 ? "flows, in order: " + t.flows.join(" \u2192 ") : "the flow the ticket came from" }, t.flow ? t.flow + ((t.flows || []).length > 1 ? ` +${t.flows.length - 1}` : "") : "\u2013"),
         h("div", { key: "p", className: "truncate", style: { color: phaseColor(t.phase) } }, t.phase),
         h("div", { key: "c", title: Object.entries(cc).map(([k, v]) => `${k}: ${v}`).join(", ") }, t.cards_total ? `${t.cards_open}/${t.cards_total}` + (cc.blocked ? " \u26A0" : "") : "\u2013"),
@@ -5473,7 +5470,7 @@ function Tickets() {
           }, title: t.started ? `${t.cards_open ? "running" : "ran"} since ${t.started.replace("T", " ").slice(0, 16)}${t.ended ? " until " + t.ended.replace("T", " ").slice(0, 16) : ""} \xB7 the lanes' run time ${fmtDur(t.run_s)}` : "no card yet" },
           t.started ? fmtDur(t.duration_s) : "\u2013"
         ),
-        h("div", { key: "w", className: "truncate" }, (t.worktrees || []).length ? (t.worktrees || []).map((w) => h(
+        h("div", { key: "w", className: "truncate", title: (t.worktrees || []).map((w) => `${w.repo} ${w.unpushed}\u2191${w.dirty ? ` ${w.dirty}\u270E` : ""}`).join("\n") }, (t.worktrees || []).length ? (t.worktrees || []).map((w) => h(
           "span",
           { key: w.repo, className: "mr-2" },
           h("span", { style: mono }, w.repo),
@@ -7252,9 +7249,9 @@ function GateTools({ refresh }) {
     }, { title: "cockpit watch-pr scan now (the cron does it every 5 min)" })
   );
 }
+var ONE_PACK = ["platform", "vault"];
 function OutboxPage({ initialView, openGroups } = {}) {
   const q2 = useList();
-  const selector = useSelector();
   const asksInbox = () => {
     try {
       return /(?:^|[#&])plugin=/.test((window.location || {}).hash || "");
@@ -7271,6 +7268,7 @@ function OutboxPage({ initialView, openGroups } = {}) {
     setViewRaw(v);
     CTX.storage.set("view3", v);
   };
+  const selector = useSelector(ONE_PACK.includes(view));
   const [kick, setKick] = useState22(false);
   const [tools, setTools] = useState22(false);
   useEffect12(() => {

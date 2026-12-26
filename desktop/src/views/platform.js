@@ -168,7 +168,7 @@ function NodeDiff({ id, days, base = 'the base branch' }) {
     r.error ? h('div', { className: 'text-xs', style: { color: 'var(--ui-warning, #c98a00)' } }, r.error)
       : (r.commits || []).length || r.diff ? h(DiffView, { data: r }) : h('div', { className: 'text-xs', style: sub }, 'nothing changed under these anchors in the window'))))
 }
-// a map is one pack's: with several, the selected one's or one section each
+// a map is one pack's: with several, the one the selector shows
 const Platform = () => h(PackPage, { body: PackPlatform })
 function PackPlatform() {
   const { post, rest, key } = usePack(); const { settled } = usePacks()

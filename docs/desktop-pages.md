@@ -20,8 +20,9 @@ With one pack bound, none of this shows and every request is the one above.
 - Every row carries its pack's name, and what a row or its pane does is done in that pack. The same ticket key in two
   packs is two rows.
 - The toolbar has one pack selector, "All packs" or a pack, remembered, and every page follows it. With all of them the
-  lists and the Board show every pack's rows, Platform and Vault have a part per pack, and Settings shows what the
-  installation decides. With one, each page shows that pack, Settings adds the pack's own part, and the seat pills count
+  lists and the Board show every pack's rows, and Settings shows what the installation decides. Platform and Vault are
+  about one pack at a time: there "All packs" is greyed, and the default pack is shown in its place until you choose one
+  or go to another page. With one, each page shows that pack, Settings adds the pack's own part, and the seat pills count
   that pack's seats; with all, a pill is the most any one pack can start, each named in the hover.
 - A form that creates something (kickoff, your own chat, a vault record, a platform or PR scan, a sweep) says which pack,
   the selected one, or else the default, preselected each time it opens, and keeps a choice of its own. A pasted ticket key or tracker URL picks the pack whose tracker it is;
