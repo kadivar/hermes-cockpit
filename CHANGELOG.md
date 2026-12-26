@@ -61,6 +61,8 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Fixed
 
+- With several packs bound, the pages' lists answer again when the host runs a FastAPI that mounts each route under its
+  full path; they were refused with "no pack given".
 - A pull request with 30 or more reviews, or a pending review with 30 or more comments, is read in full.
 - **A breakdown card never names another ticket's slot.** A slot number asked for in a breakdown went onto the cards
   as it was, held or not, so a lane could work against another ticket's stack. A held or unknown number is now `auto`,
