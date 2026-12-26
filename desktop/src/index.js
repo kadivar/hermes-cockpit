@@ -7,6 +7,7 @@
 import { ROUTES_AREA, SIDEBAR_NAV_AREA, jsx, setCTX, CSS } from './lib/sdk.js'
 import { OutboxPage, Chip } from './app.js'
 import { startOverrides } from './lib/overrides.js'
+import { announceKept } from './lib/pack.js'
 
 export default {
   id: 'cockpit',
@@ -16,6 +17,7 @@ export default {
     setCTX(ctx)
     const style = document.createElement('style'); style.setAttribute('data-plugin', 'cockpit'); style.textContent = CSS; document.head.appendChild(style)
     ctx.onDispose(() => style.remove())
+    ctx.onDispose(announceKept())
     ctx.registerMany([
       { id: 'page', area: ROUTES_AREA, data: { path: '/cockpit' }, render: () => jsx(OutboxPage, {}) },
       { id: 'nav', area: SIDEBAR_NAV_AREA, order: 61, data: { path: '/cockpit', label: 'Cockpit', codicon: 'dashboard' } },

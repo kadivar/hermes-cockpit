@@ -428,12 +428,33 @@ function remembered() {
   const kept = CTX.storage.get("packs", null);
   return kept && Array.isArray(kept.packs) ? kept : { packs: [], def: "" };
 }
+function announce(chosen, def) {
+  const root = typeof document === "undefined" ? null : document.documentElement;
+  if (!root || !root.dataset) return;
+  const now = { cockpitPack: several() && PACKS.includes(chosen) ? chosen : "", cockpitDefaultPack: def || "" };
+  if (Object.entries(now).every(([k, v]) => root.dataset[k] === v)) return;
+  Object.assign(root.dataset, now);
+  if (typeof window !== "undefined" && window.dispatchEvent && typeof Event === "function") window.dispatchEvent(new Event("cockpit:pack"));
+}
+function announceKept() {
+  const kept = remembered();
+  if (!PACKS.length) PACKS = kept.packs;
+  announce(CTX.storage.get("pack", ""), several() ? kept.def || PACKS[0] : "");
+  return () => {
+    const root = document.documentElement;
+    if (root && root.dataset) {
+      delete root.dataset.cockpitPack;
+      delete root.dataset.cockpitDefaultPack;
+    }
+  };
+}
 function usePacks() {
   const q2 = useList();
   const known = q2.data ? { packs: q2.data.packs || [], def: q2.data.default_pack || "" } : q2.error ? remembered() : null;
   if (known) PACKS = known.packs;
   if (q2.data && JSON.stringify(known) !== JSON.stringify(remembered())) CTX.storage.set("packs", known);
   const def = several() ? known && known.def || PACKS[0] : null;
+  announce(CTX.storage.get("pack", ""), def);
   return { several: several(), packs: several() ? PACKS : [], def, errors: several() && q2.data && q2.data.pack_errors || {}, settled: Boolean(q2.data || q2.error) };
 }
 function scopeOf(pack) {
@@ -462,12 +483,13 @@ var ofPack = (rows, filter) => filter ? rows.filter((r) => !r || !r.pack || r.pa
 var Selector = createContext({ pack: "", choose: () => {
 } });
 function useSelector() {
-  const { several: many, packs } = usePacks();
+  const { several: many, packs, def } = usePacks();
   const [chosen, setChosen] = useState2(() => CTX.storage.get("pack", ""));
   const pack = many && packs.includes(chosen) ? chosen : "";
   const choose = (value) => {
     setChosen(value);
     CTX.storage.set("pack", value);
+    announce(value, def);
   };
   const picker = many ? selectBox(pack, choose, [["", "All packs"], ...packs.map((p) => [p, p])], { "aria-label": "Pack of every page", title: "the pack every page shows" }) : null;
   return { pack, choose, picker };
@@ -2940,6 +2962,56 @@ function PackShare({ own, caps, totals, setCap }) {
     )
   ];
 }
+function PluginMatrix() {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState11(false);
+  const [ask, setAsk] = useState11(null);
+  const q2 = useQuery({ queryKey: ["cockpit", "plugin-switches"], queryFn: () => CTX.rest("/plugin-switches"), refetchInterval: 6e4, retry: 1 });
+  const { packs = [], plugins = [], unread = {} } = q2.data || {};
+  const flip = async (plugin, pack, on) => {
+    setBusy(true);
+    setAsk(null);
+    try {
+      const r = await scopeOf(pack).post("/plugin-switch", { plugin, on });
+      host.notify({ kind: "success", title: "plugins", message: r.out });
+    } catch (e) {
+      host.notifyError(e, `${plugin}: not changed`);
+    } finally {
+      setBusy(false);
+      qc.invalidateQueries({ queryKey: ["cockpit"] });
+    }
+  };
+  const press = (plugin, pack, cell) => cell.on && cell.tickets.length ? setAsk({ plugin, pack, tickets: cell.tickets }) : flip(plugin, pack, !cell.on);
+  const cellOf = (row2, pack) => {
+    const cell = row2.packs[pack];
+    if (!cell) return h("span", { key: pack, style: sub, title: unread[pack] || "" }, "\u2013");
+    const why = cell.on ? "" : cell.why;
+    return h(
+      "label",
+      { key: pack, className: "flex items-center gap-1.5", title: why || (cell.tickets.length ? `works on ${cell.tickets.join(", ")}` : "") },
+      h("input", { type: "checkbox", checked: cell.on, disabled: busy || Boolean(why), "data-plugin-switch": `${row2.plugin}/${pack}`, "aria-label": `${row2.plugin} for ${pack}`, onChange: () => press(row2.plugin, pack, cell) }),
+      why ? h("span", { style: sub }, why) : cell.tickets.length ? h("span", { style: sub }, `${cell.tickets.length} ticket(s)`) : null
+    );
+  };
+  return box(
+    "Plugins (which pack each one works for)",
+    q2.error ? h("div", { style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error)) : !plugins.length ? h("div", { style: sub }, q2.data ? "No plugin beside cockpit reads a pack." : "loading") : h(
+      "div",
+      { className: "grid items-center gap-x-4 gap-y-1.5", style: { gridTemplateColumns: `11rem repeat(${packs.length}, minmax(6rem, 1fr))` } },
+      h("span", { style: sub }, "plugin"),
+      ...packs.map((p) => h("span", { key: p, className: "font-medium" }, p)),
+      ...plugins.flatMap((row2) => [h("span", { key: `${row2.plugin}/`, className: "font-medium" }, row2.plugin), ...packs.map((p) => cellOf(row2, p))])
+    ),
+    ask ? h(
+      "div",
+      { "data-plugin-off-ask": "1", className: "flex flex-wrap items-center gap-2 rounded border px-2 py-1", style: { borderColor: "var(--ui-warning, #c98a00)" } },
+      h("span", null, `${ask.plugin} works on ${ask.tickets.join(", ")} in ${ask.pack}. Switched off, nothing moves them on: cards that run finish, and cockpit follows the tickets itself within the hour.`),
+      btn("Switch it off", () => flip(ask.plugin, ask.pack, false), { danger: true }),
+      btn("Keep it on", () => setAsk(null))
+    ) : null,
+    h("div", { style: sub }, "A plugin that is on without settings in the pack file works by its own defaults.")
+  );
+}
 function Settings() {
   const { def, errors, packs } = usePacks();
   const selected = useSelected();
@@ -3088,6 +3160,7 @@ function SettingsBody() {
     ),
     d.apply.log ? h("details", null, h("summary", { className: "cursor-pointer", style: sub }, `last apply${d.apply.rc != null ? ` (exit ${d.apply.rc})` : ""}`), h("pre", { className: "whitespace-pre-wrap", style: mono }, d.apply.log)) : null,
     h("div", { style: sub }, `Stored in ${d.path || "hermes/watch/settings.json"}. A seat taken away keeps its profile; nothing gives it cards.`),
+    h(PluginMatrix),
     h(PluginUpdate),
     ...inst && !selected ? [h("div", { "data-pack-hint": "1", style: sub }, "Choose a pack in the toolbar for its own seats and worktree pass.")] : [],
     ...inst && selected ? [
@@ -4099,12 +4172,20 @@ function groupByPr(items) {
     };
   });
 }
-function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
+function foldInto(rows, items) {
+  const found = /* @__PURE__ */ new Map();
+  for (const row2 of rows.filter((r) => r.intents && r.intents.length)) {
+    const mine = items.filter((it) => it.row && it.action === "publish" && (it.pack || void 0) === (row2.pack || void 0) && row2.intents.includes(it.row.id));
+    found.set(row2, mine);
+    for (const it of mine) items.splice(items.indexOf(it), 1);
+  }
+  return found;
+}
+var inOrder = (members, ids = []) => [...members].sort((a, b) => ids.indexOf(a.row.id) - ids.indexOf(b.row.id) || (a.row.order ?? 99) - (b.row.order ?? 99));
+function PublishList({ members, goOutbox, onDone, empty }) {
   const { post } = usePack();
   const [busy, setBusy] = useState14(false);
   const [ask, setAsk] = useState14(false);
-  const [rework, setRework] = useState14(false);
-  const members = [...g.members].sort((a, b) => (a.row.order ?? 99) - (b.row.order ?? 99));
   const ready = members.filter((x) => x.action === "publish" && x.row.status === "endorsed" && !x.row.stale_head);
   const publishAll = async () => {
     setBusy(true);
@@ -4126,11 +4207,7 @@ function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
   };
   return h(
     "div",
-    { className: "cockpit-prgroup flex h-full min-h-0 flex-col gap-2 overflow-auto p-3" },
-    detailHead(`${ticket} \xB7 ${g.pr}`, { text: `${members.length} items on this PR`, color: "var(--ui-accent)" }, ""),
-    h(TicketTools, { ticket, part: "chat" }),
-    h("div", { className: "flex items-center gap-2" }, btn(rework ? "Close" : "Rework", () => setRework(!rework), { title: "something is missing on this PR: tell the worker; tester and reviewer follow, the push updates the PR" })),
-    rework ? h(ReworkForm, { ticket, repos: [String(g.pr).split("#")[0]], onDone: () => setRework(false) }) : null,
+    { className: "flex flex-col gap-2", "data-publish-list": String(ready.length) },
     ...members.map((x) => h(
       "div",
       { key: x.key, className: "rounded border px-2.5 py-1.5 text-xs flex flex-col gap-1", style: { borderColor: stroke } },
@@ -4154,7 +4231,20 @@ function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
       h("div", { className: "font-medium" }, `Publish ${ready.length} item(s) in this order: ${ready.map((x) => x.row.id).join(" \u2192 ")}?`),
       h("div", { style: sub }, "Each runs cockpit publish as you, one after the other; it stops at the first refusal. The sha is re-checked before anything leaves."),
       h("div", { className: "flex items-center gap-1.5" }, h("button", { type: "button", disabled: busy, onClick: publishAll, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: GOOD, color: "#fff" } }, busy ? "working" : "Publish now"), btn("Cancel", () => setAsk(false)))
-    ) : h("div", null, h("button", { type: "button", onClick: () => setAsk(true), className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: GOOD, color: "#fff" } }, `\u2713 Publish ${ready.length} in order (${ready.map((x) => x.row.type).join(" \u2192 ")})`)) : h("div", { style: sub }, "Nothing on this PR is ready to publish yet: open an item for its own action."),
+    ) : h("div", null, h("button", { type: "button", onClick: () => setAsk(true), className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: GOOD, color: "#fff" } }, `\u2713 Publish ${ready.length} in order (${ready.map((x) => x.row.type).join(" \u2192 ")})`)) : h("div", { style: sub }, empty)
+  );
+}
+function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
+  const members = inOrder(g.members);
+  const [rework, setRework] = useState14(false);
+  return h(
+    "div",
+    { className: "cockpit-prgroup flex h-full min-h-0 flex-col gap-2 overflow-auto p-3" },
+    detailHead(`${ticket} \xB7 ${g.pr}`, { text: `${members.length} items on this PR`, color: "var(--ui-accent)" }, ""),
+    h(TicketTools, { ticket, part: "chat" }),
+    h("div", { className: "flex items-center gap-2" }, btn(rework ? "Close" : "Rework", () => setRework(!rework), { title: "something is missing on this PR: tell the worker; tester and reviewer follow, the push updates the PR" })),
+    rework ? h(ReworkForm, { ticket, repos: [String(g.pr).split("#")[0]], onDone: () => setRework(false) }) : null,
+    h(PublishList, { members, goOutbox, onDone, empty: "Nothing on this PR is ready to publish yet: open an item for its own action." }),
     h(TicketTools, { ticket, part: "demo" })
   );
 }
@@ -4629,6 +4719,7 @@ function Inbox({ rows: every, refresh, openAll }) {
     }));
   }
   const doneFirst = (it) => /confirm done/.test(it.action || "") ? 0 : 1;
+  const folded = foldInto(ofPack(q2.data && q2.data.plugins || [], filter), items);
   items.splice(0, items.length, ...groupByPr(items));
   items.sort((a, b) => doneFirst(a) - doneFirst(b) || (b.ts || "").localeCompare(a.ts || ""));
   const running = cards.filter((c) => ["in_progress", "running", "claimed", "review"].includes(c.status));
@@ -4694,6 +4785,7 @@ function Inbox({ rows: every, refresh, openAll }) {
   const unread = { ...errors, ...q2.data && q2.data.pack_errors || {} };
   for (const pack of Object.keys(unread).filter((p) => packs.includes(p))) items.push(of({ pack }, { key: "unread", icon: "\u26A0", ticket: "platform", what: `this project cannot be read: ${unread[pack]}`, action: "fix project", ts: "", color: "var(--ui-danger, #d33)", problem: { title: `project ${pack}`, reason: unread[pack] } }));
   const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => scopeOf(x.row.pack).id(x.row.id)) : it.intent ? [scopeOf(it.pack).id(it.intent)] : []));
+  for (const it of [...folded.values()].flat()) yours.add(scopeOf(it.pack).id(it.intent));
   const mine = (r) => yours.has(scopeOf(r.pack).id(r.id));
   const digestOrder = (a, b) => (a.type === "ticket-done" ? 0 : 1) - (b.type === "ticket-done" ? 0 : 1) || (a.digest_no || 999) - (b.digest_no || 999) || a.id.localeCompare(b.id);
   const leftAt = (r) => r.receipt && r.receipt.time || r.created_at || "";
@@ -4719,7 +4811,8 @@ function Inbox({ rows: every, refresh, openAll }) {
     plugin: p.plugin,
     id: p.id,
     pticket: p.ticket || "",
-    orphan: Boolean(p.orphan)
+    orphan: Boolean(p.orphan),
+    ...p.intents ? { intents: p.intents, members: folded.get(p) || [] } : {}
   }));
   for (const p of privileged) {
     const c = cards.find((x) => x.id === p.card && x.pack === p.pack) || null;
@@ -4865,7 +4958,7 @@ function Inbox({ rows: every, refresh, openAll }) {
       } }) : sel.card ? h("div", { className: "flex h-full min-h-0 flex-col gap-2 p-3" }, detailHead(sel.card.title, { text: "blocked \xB7 needs your answer", color: "var(--ui-warning, #c98a00)" }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => {
         refresh();
         setSel(null);
-      } })) : sel.detail || sel.plugin ? h(PluginPanel, { row: sel, onDone: () => {
+      } })) : sel.detail || sel.plugin ? h(PluginPanel, { row: { ...sel, ...items.find((it) => it.key === sel.key) || {} }, goOutbox: (id) => openIntent(id, sel.pack), onDone: () => {
         q2.refetch && q2.refetch();
         refresh();
         setSel(null);
@@ -4890,7 +4983,8 @@ function MergePanel({ m }) {
     h("div", { style: sub }, "Merge it on the forge when you are ready. The row leaves once the watch sees it merged; each of its tickets then gets its ticket-done row for your ack.")
   );
 }
-function PluginPanel({ row: row2, initialDone = {}, onDone = null }) {
+function PluginPanel({ row: row2, initialDone = {}, onDone = null, goOutbox = () => {
+} }) {
   const { post, id: scoped } = usePack();
   const d = row2.detail || {};
   const fields = (d.fields || []).filter((f) => f && f.label);
@@ -4935,6 +5029,8 @@ function PluginPanel({ row: row2, initialDone = {}, onDone = null }) {
     // a plugin writes its brief and what it said in markdown; the backend renders them (brief_html, said_html)
     d.brief ? d.brief_html ? h(RichMd, { html: d.brief_html }) : h("div", null, d.brief) : null,
     fields.length ? h(BriefGrid, { fields }) : null,
+    row2.intents ? h(PublishList, { members: inOrder(row2.members || [], row2.intents), goOutbox, onDone: onDone || (() => {
+    }), empty: "No draft of this row waits for you to publish." }) : null,
     // what came of the last press, written by the plugin on the row the button is on: a request it
     // refused has to be readable here, or pressing again is the only way to find out it was refused
     d.said ? h(
@@ -6961,23 +7057,16 @@ function CapacityPills() {
 }
 function PluginPages() {
   const q2 = useQuery({ queryKey: ["cockpit", "plugin-pages"], queryFn: () => CTX.rest("/plugin-pages"), refetchInterval: POLL_MS * 30, retry: 0 });
-  const pages = q2.data && q2.data.pages || [];
+  const pages = [...new Map((q2.data && q2.data.pages || []).map((page) => [page.plugin, page])).values()];
   if (!pages.length) return null;
-  const link = (page) => {
-    const scope = scopeOf(page.pack);
-    return { id: scope.id(page.plugin), label: scope.pack ? `${page.label} \xB7 ${scope.pack}` : page.label, path: scope.url(page.path) };
-  };
   return h(
     "span",
     { className: "flex items-stretch self-stretch gap-1" },
-    ...pages.map((page) => {
-      const to = link(page);
-      return h(
-        "span",
-        { key: to.id, className: "flex", "data-cockpit-link": page.plugin },
-        btn(`${to.label} \u2197`, () => host.navigate(to.path), { title: `${to.label} (${to.path})` })
-      );
-    })
+    ...pages.map((page) => h(
+      "span",
+      { key: page.plugin, className: "flex", "data-cockpit-link": page.plugin },
+      btn(`${page.label} \u2197`, () => host.navigate(page.path), { title: `${page.label} (${page.path})` })
+    ))
   );
 }
 var capFree = (flows, mode, slotted) => {
@@ -7386,6 +7475,7 @@ var index_default = {
     style.textContent = CSS;
     document.head.appendChild(style);
     ctx.onDispose(() => style.remove());
+    ctx.onDispose(announceKept());
     ctx.registerMany([
       { id: "page", area: ROUTES_AREA, data: { path: "/cockpit" }, render: () => jsx(OutboxPage, {}) },
       { id: "nav", area: SIDEBAR_NAV_AREA, order: 61, data: { path: "/cockpit", label: "Cockpit", codicon: "dashboard" } },

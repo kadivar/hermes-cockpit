@@ -220,6 +220,30 @@ start_card(mode: str, ticket: str, body: str = '', policy: str = 'kickoff', pack
 
 Start a card for a kickoff mode with the Kick off page's own checks: halt, twin, capacity, the lane the pack picks, a slot, the tester's slot, the browser loan. policy="release" records the go instead of asking for it. max_runtime_seconds: Hermes ends and re-queues the card's run past this many seconds (0: no limit, as before); it is carried by the one card a mode starts, not by the per-repo rework cards a repo list makes. repos: the repos this one card works in, recorded on it (its own PRs and its repos' skills). Each is a repos.yaml name, or a short name that resolves to one (_resolve_repos); one that resolves to none or to several is refused with CockpitError and no card starts. They never fan the card out: a rework still starts one card, with its time limit; a bumps card stays keyed by its repo. Given repos, the result carries the resolved names as `repos`. Empty (the default): the card records no repos and the result is as before.
 
+## ticket_checkout
+
+```python
+ticket_checkout(ticket: str, repo: str, pack=None) -> dict
+```
+
+A ticket's own checkout of one repo: {repo, path, base, branch, commit, clean}. path is '' while the ticket has none; base is the branch the repo's work starts from. repo is named as for start_card.
+
+## ticket_drafts
+
+```python
+ticket_drafts(ticket: str, pack=None) -> list
+```
+
+A ticket's outbox items in the order they publish: {id, type, status, repo, branch, base, commit, summary, created_by}.
+
+## ticket_gate
+
+```python
+ticket_gate(ticket: str, repo: str, pack=None) -> dict
+```
+
+The last run of a repo's gates for a ticket: {gates, status, commit, clean, code, failures, new, log}. gates is whether the repo declares any; status is '' for never run, running, done, stopped, or ended (it died); commit and clean say what it ran on; new names the failures the ticket's baseline does not know.
+
 ## ticket_owner
 
 ```python

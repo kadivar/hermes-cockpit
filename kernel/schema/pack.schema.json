@@ -929,13 +929,17 @@
         "description": "One plugin's block, as its cockpit_pack.py validate returns it.",
         "properties": {
           "card_kinds": {
-            "description": "Card kinds the plugin owns, each {title (with {ticket}), flow, role}."
+            "description": "Card kinds the plugin owns, each {title (with {ticket}), flow, role, skills_of (a skills.yaml kickoff list to borrow)}."
           },
           "kickoff_modes": {
             "description": "Kickoff modes the plugin adds, each {lane_kind, capacity_bucket, title_kind, preflight, text, label}."
           },
           "page": {
             "description": "The plugin's own page, as {label, path}: cockpit offers a link to it."
+          },
+          "ticket_keys": {
+            "description": "The pattern, from ^ to $, of the ticket keys the plugin makes itself; taken beside ticket_pattern.",
+            "type": "string"
           }
         }
       }

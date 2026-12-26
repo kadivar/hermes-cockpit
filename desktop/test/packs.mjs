@@ -39,9 +39,9 @@ const from = (file, names) => `export { ${names} } from ${JSON.stringify(src(fil
 const entry = [
   from('index.js', 'default as plugin'),
   from('app.js', 'OutboxPage, KickoffForm, Chip'),
-  from('lib/pack.js', 'InPack, Selected, readTicket, packsNaming'),
+  from('lib/pack.js', 'announce, InPack, Selected, readTicket, packsNaming'),
   from('views/outbox.js', 'Detail, CiOverride, SubmitReviewForm, ReworkForm, ReopenForm'),
-  from('views/inbox.js', 'Inbox, BlockedCard, ReReviewPanel, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, PrivilegedPanel, linkedRow'),
+  from('views/inbox.js', 'Inbox, BlockedCard, ReReviewPanel, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, foldInto, AnswerPanel, TrackerNotePanel, MergePanel, PrivilegedPanel, linkedRow'),
   from('views/tickets.js', 'Tickets, TicketDetail'),
   from('views/find-prs.js', 'FindPrs'),
   from('views/qa.js', 'QaIndex, Evidence'),
@@ -316,6 +316,56 @@ await test('a form opens on the selected pack and keeps a choice of its own', as
   assert.ok(asked.some(([, p]) => p === '/kickoff-modes?pack=bravo'), 'the form is bravo\'s')
   const alone = renderToString(inside('', createElement(m.KickoffForm, { onDone: nothing })))
   assert.match(alone, /<option value="acme" selected="">acme/)
+})
+
+const box = (over = {}) => ({ on: false, chosen: null, can: true, why: '', tickets: [], ...over })
+await test('Settings has a box per plugin and pack, and one that cannot run says why', async () => {
+  twoPacks()
+  FX['plugin-switches'] = { packs: PACKS, unread: {}, plugins: [
+    { plugin: 'tides', packs: { acme: box({ on: true, tickets: ['TASK-1'] }), bravo: box() } },
+    { plugin: 'made-up', packs: { acme: box(), bravo: box({ can: false, why: 'it needs a harbour' }) } }] }
+  const html = view('settings')
+  for (const plugin of ['tides', 'made-up']) for (const pack of PACKS) assert.match(html, new RegExp(`data-plugin-switch="${plugin}/${pack}"`))
+  const input = (name) => html.match(/<input[^>]*>/g).find((x) => x.includes(`data-plugin-switch="${name}"`))
+  assert.match(input('tides/acme'), /checked/); assert.doesNotMatch(input('tides/bravo'), /checked|disabled/)
+  assert.match(input('made-up/bravo'), /disabled/); assert.match(html, /it needs a harbour/)
+  onePack(); FX['plugin-switches'] = { packs: ['acme'], unread: {}, plugins: [{ plugin: 'tides', packs: { acme: box() } }] }
+  assert.match(view('settings'), /data-plugin-switch="tides\/acme"/, 'the matrix is there with one pack too')
+})
+
+await test('one button per plugin however many packs run it, with no pack in its address', () => {
+  twoPacks()
+  FX['plugin-pages'] = { pages: PACKS.map((pack) => ({ plugin: 'tides', label: 'Tides', path: '/tides', pack })) }
+  const html = view('inbox')
+  assert.equal(count(html, 'data-cockpit-link="tides"'), 1)
+  assert.match(html, /title="Tides \(\/tides\)"/)
+})
+
+await test('the selected and the default pack are said on the document, and each change is sent once', () => {
+  const sent = []; const root = { dataset: {} }
+  globalThis.document.documentElement = root; globalThis.window.dispatchEvent = (e) => sent.push(e.type)
+  try {
+    twoPacks(); STORED.pack = ''
+    view('inbox'); view('inbox')
+    assert.deepEqual(root.dataset, { cockpitPack: '', cockpitDefaultPack: 'acme' })
+    assert.deepEqual(sent, ['cockpit:pack'])
+    m.announce('bravo', 'acme'); m.announce('bravo', 'acme')
+    assert.equal(root.dataset.cockpitPack, 'bravo'); assert.equal(sent.length, 2)
+    m.announce('gone', 'acme')
+    assert.equal(root.dataset.cockpitPack, '', 'a pack that is not bound is no selection')
+  } finally { delete globalThis.document.documentElement; delete globalThis.window.dispatchEvent }
+})
+
+await test('the drafts a plugin row names fold into it, its own pack only, and a question stays a row', () => {
+  const it = (id, pack, action = 'publish') => ({ key: `${pack}${id}`, pack, action, intent: id, row: { id, pack, status: 'endorsed', type: 'push-branch' }, what: 'push — x' })
+  const row = { plugin: 'tides', id: 'r', pack: 'acme', intents: ['T/2', 'T/1', 'T/3'] }
+  const items = [it('T/1', 'acme'), it('T/2', 'acme'), it('T/1', 'bravo'), it('T/3', 'acme', 'decide'), it('T/9', 'acme')]
+  const mine = m.foldInto([row], items).get(row)
+  assert.deepEqual(items.map((x) => x.key), ['bravoT/1', 'acmeT/3', 'acmeT/9'])
+  const html = renderToString(createElement(m.PluginPanel, { row: { ...row, detail: { title: 'run' }, members: mine }, goOutbox: nothing }))
+  assert.match(html, /data-publish-list="2"/); assert.match(html, /Publish 2 in order/)
+  assert.ok(html.indexOf('T/2') < html.indexOf('T/1'), 'in the order the plugin gave')
+  assert.match(renderToString(createElement(m.PluginPanel, { row: { ...row, detail: {}, members: [] } })), /No draft of this row waits/)
 })
 
 await test('one pack: nothing of it shows', async () => {

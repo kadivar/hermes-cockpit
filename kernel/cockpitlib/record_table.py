@@ -93,6 +93,7 @@ WRITERS = {
     "owners.own_prs": "plugin-prs",
     "pack_stamp.apply": INSTALL,
     "pages._write": FOLDER,
+    "plugin_switch.switch": FOLDER,
     "quota._write": FOLDER,
     "record._write_json": FOLDER,
     "record.accepted": FOLDER,

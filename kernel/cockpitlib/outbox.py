@@ -20,6 +20,7 @@ from .intents import (
     save,
 )
 from .local_refs import find_local_refs
+from .pack import ticket_keys
 from .paths import outbox_of, qa_of
 from .refusals import record
 from .store import append_line, copy_file, log, write_text
@@ -437,7 +438,7 @@ def _supersede_reviews(pack, intent) -> list:
 
 def create(pack, ticket, kind, card, summary, payload, created_by="human", risk="", evidence=()) -> dict:
     """A new intent, checked and probed. A refusal is recorded for the Inbox."""
-    check_ticket(ticket, (pack or {}).get("ticket_pattern"))
+    check_ticket(ticket, ticket_keys(pack))
     from .halt import refuse
 
     refuse(ticket)
@@ -1069,7 +1070,9 @@ def refuse_skill_gap(pack, intent) -> None:
 
 def extra_skills(pack, mode: str, names, carried=()) -> list:
     """Skills beyond the mode's kickoff list and the ones the card carries. The router may add one of these."""
-    kickoff = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
+    from .registry import mode_skills
+
+    kickoff = mode_skills(pack, mode)
     base = {str(item) for item in [*kickoff, *carried]}
     extras = []
     for name in names or []:

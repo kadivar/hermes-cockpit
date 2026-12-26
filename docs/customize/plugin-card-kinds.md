@@ -23,8 +23,8 @@ plugins:
     retention_days: 30                                     # the plugin's own setting
 ```
 
-`plugins.<name>`: the name is lowercase (`[a-z0-9][a-z0-9_-]*`) and not `cockpit`. `card_kinds`, `kickoff_modes` and
-`page` are cockpit's; everything else in the block is the plugin's. An `extra_plugins` entry is exactly
+`plugins.<name>`: the name is lowercase (`[a-z0-9][a-z0-9_-]*`) and not `cockpit`. `card_kinds`, `kickoff_modes`, `page`
+and `ticket_keys` are cockpit's; everything else in the block is the plugin's. An `extra_plugins` entry is exactly
 `{name, path, where}`: `path` holds a `plugin.yaml`, and `where` is `root`, `seats` or a list of seat kinds.
 
 ## The script contract
@@ -39,10 +39,13 @@ def validate(block: dict, pack_dir: str) -> dict:
     """The block the plugin will use. Raise with the reason to refuse the pack."""
 ```
 
-It receives the block without cockpit's three keys and returns the block to keep. Any exception refuses the pack as
+It receives the block without cockpit's four keys and returns the block to keep. Any exception refuses the pack as
 `plugins.<name>: <reason>`. A plugin that is not installed loads unchecked, and doctor says so.
+An optional `complete(block, pack, pack_dir)` fills a block in, so that a box in Settings is enough to turn the plugin on
+([plugins.md](../plugins.md#its-box-in-settings)).
 
-**A card kind** is `{title, flow, role}`: the title names `{ticket}`; the role is the seat kind. A plugin cannot
+**A card kind** is `{title, flow, role, skills_of}`: the title names `{ticket}`; the role is the seat kind; `skills_of`
+(optional) names the `skills.yaml` `kickoff` list its cards borrow. A plugin cannot
 redefine one of cockpit's own kinds or modes (`card kind <name> is cockpit's own`).
 
 **A kickoff mode** is `{lane_kind, capacity_bucket, title_kind, preflight, text, label}`: the bucket is `dev`, `test`,

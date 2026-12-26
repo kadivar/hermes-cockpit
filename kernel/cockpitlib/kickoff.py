@@ -233,7 +233,7 @@ def start(
     from .halt import describe, halted
     from .kanban import card_title, open_cards, open_twin, place_card
     from .lanes import free_lane
-    from .registry import kickoff_modes
+    from .registry import kickoff_modes, mode_skills
     from .settings import seats_in_force
     from .slots import free_slots
 
@@ -390,7 +390,7 @@ def start(
     folder = qa_of(ticket, "human", pack=pack) if ticket else os.path.join(platform_dir(pack), "human")
     os.makedirs(folder, exist_ok=True)
     write_text(os.path.join(folder, f"{mode}.md"), text)
-    skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
+    skills = mode_skills(pack, mode)
     if mode == "rework" and named:
         from .acts import _rework_per_repo
 

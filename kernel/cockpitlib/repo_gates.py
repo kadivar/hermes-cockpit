@@ -265,6 +265,37 @@ def run_gates(pack, repo_name: str = "", record_baseline: bool = False, run_id: 
     return code, lines + [f"log: {log_path}"]
 
 
+def _at(folder: str) -> dict:
+    """What a gate runs on: the checkout's commit, and whether anything in it is not committed."""
+
+    def git(*args) -> str:
+        answer = subprocess.run(host_git.argv(folder, *args), capture_output=True, text=True, check=False)
+        return answer.stdout.strip() if answer.returncode == 0 else ""
+
+    return {"commit": git("rev-parse", "HEAD"), "clean": not git("status", "--porcelain")}
+
+
+def last_run(ticket: str, repo: str) -> dict:
+    """The ticket's newest run that covered this repo, as its record keeps it: {id, status, log, commit, clean, code,
+    failures, new}. {} when none did. One written before runs recorded their commit does not count."""
+    folder = gates_dir(ticket)
+    names = [name for name in os.listdir(folder) if name.endswith(".json")] if os.path.isdir(folder) else []
+    records = [_read(os.path.join(folder, name)) for name in names if name != "baseline.json"]
+    for record in sorted(records, key=lambda item: (item.get("started") or 0, item.get("id") or ""), reverse=True):
+        found = (record.get("repos") or {}).get(repo)
+        if isinstance(found, dict):
+            live = record.get("status") == "running" and _alive(int(record.get("pid") or 0))
+            known = baseline(ticket)
+            return {
+                "id": record.get("id") or "",
+                "status": "running" if live else str(record.get("status") or "") if "code" in found else "ended",
+                "log": record.get("log") or os.path.join(folder, f"{record.get('id')}.log"),
+                **found,
+                "new": [name for name in found.get("failures") or [] if name not in known],
+            }
+    return {}
+
+
 def _ticket_repos(repos, roots, ticket: str) -> tuple:
     """The repos a gate run covers: the ones the ticket has a checkout of (or a source on a ticket branch). A repo
     that falls back to the workspace holds nothing of the ticket's to gate, and its tools fail there. When the ticket
@@ -287,6 +318,8 @@ def _run(pack, repos, roots, log_path, record, ticket) -> tuple:
     ran = False
     with links.opened(log_path, "a") as log:
         for repo, folder in zip(repos, roots):
+            before = _at(folder) if repo.get("gates") else {}
+            ended: dict = {"code": 0, "failures": []}
             for command in repo.get("gates") or []:
                 ran = True
                 log.write(f"$ ({repo.get('name')}) {command}\n")
@@ -303,6 +336,7 @@ def _run(pack, repos, roots, log_path, record, ticket) -> tuple:
                     env={**os.environ, "COCKPIT_TICKET": ticket} if ticket else None,
                 )
                 record["child"] = proc.pid
+                record.setdefault("repos", {})[repo.get("name")] = before
                 _write(_record_path(ticket, record["id"]), record)
                 output, _ = proc.communicate()
                 log.write(output or "")
@@ -313,9 +347,17 @@ def _run(pack, repos, roots, log_path, record, ticket) -> tuple:
                     f"{repo.get('name')}: {'ok' if status == 0 else 'failed'} {command}"
                     + (f" — {tail[0]}" if tail[0] else "")
                 )
-                failing += [name for name in _failures(repo, output or "") if name not in failing]
-                if status != 0 and not code:
-                    code = status
+                named = _failures(repo, output or "")
+                failing += [name for name in named if name not in failing]
+                ended["failures"] += [name for name in named if name not in ended["failures"]]
+                ended["code"] = ended["code"] or status
+                code = code or status
+            if before:  # a checkout that moved while its gates ran was judged at no one commit
+                still = _at(folder)
+                record["repos"][repo.get("name")] = {
+                    **(before if still == before else {"commit": "", "clean": False}),
+                    **ended,
+                }
     if not ran:
         return 1, ["no repo gates"], []
     return code, lines, failing

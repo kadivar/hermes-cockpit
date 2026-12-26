@@ -408,9 +408,10 @@ def check_ticket(ticket: str, pattern: str) -> str:
 def ticket_folder(root: str, ticket: str, pack=None) -> str:
     """The ticket's folder under that root. The key is checked as the outbox checks it and the folder cannot lie
     outside the root: a path, a dot name or an empty key never names a folder to write or remove."""
+    from .pack import ticket_keys
     from .paths import inside
 
-    return inside(root, check_ticket(ticket, (pack or {}).get("ticket_pattern")), what="ticket")
+    return inside(root, check_ticket(ticket, ticket_keys(pack)), what="ticket")
 
 
 def check_payload(kind: str, payload) -> dict:

@@ -1198,7 +1198,7 @@ _TOP = (
     _k(
         "plugins.*.card_kinds",
         "map",
-        "Card kinds the plugin owns, each {title (with {ticket}), flow, role}.",
+        "Card kinds the plugin owns, each {title (with {ticket}), flow, role, skills_of (a skills.yaml kickoff list to borrow)}.",
         {"release": {"title": "{ticket}: release"}},
         open=True,
     ),
@@ -1215,6 +1215,12 @@ _TOP = (
         "The plugin's own page, as {label, path}: cockpit offers a link to it.",
         {"label": "Ledger", "path": "/ledger"},
         open=True,
+    ),
+    _k(
+        "plugins.*.ticket_keys",
+        "str",
+        "The pattern, from ^ to $, of the ticket keys the plugin makes itself; taken beside ticket_pattern.",
+        "^RUN-[0-9]+$",
     ),
     _k("kickoff", "map", "Which seat kind each kickoff mode starts and the checks before its card.", {"lanes": {}}),
     _k(

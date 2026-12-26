@@ -677,7 +677,7 @@ def test_a_plugin_registers_its_kind_and_mode_in_process_and_bad_ones_are_refuse
     assert [card["id"] for card in plugin_api.board_cards(ticket)] == [started["card_id"]] != [other]
     assert plugin_api.board_cards(ticket)[0]["flow"] == flow and registry.owned_kinds() == {kind: plugin}
     for bad, message in (
-        (("x", "no ticket here"), "card kind x: {title (with {ticket}), flow, role}"),
+        (("x", "no ticket here"), "card kind x: {title (with {ticket}), flow, role, skills_of}"),
         (("x", "{ticket}: x", "", "pilot"), "card kind x: role is a seat kind"),
     ):
         with pytest.raises(PackError, match=re.escape(message)):

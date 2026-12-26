@@ -505,6 +505,12 @@ def _kickoff_modes(data) -> None:
     kickoff_modes(data)
 
 
+def _plugin_ticket_keys(data) -> None:
+    from .registry import plugin_ticket_keys
+
+    plugin_ticket_keys(data)
+
+
 def _plugin_pages(data) -> None:
     from .registry import plugin_pages
 
@@ -572,6 +578,7 @@ def _steps() -> tuple:
         ("kickoff", _kickoff),
         ("kickoff_modes", _kickoff_modes),
         ("plugin_pages", _plugin_pages),
+        ("plugin_ticket_keys", _plugin_ticket_keys),
         ("personal", _personal),
     )
 
@@ -588,6 +595,7 @@ NEEDS = {
     "kickoff": ("required", "companions", "plugins"),
     "kickoff_modes": ("required", "companions", "plugins"),
     "plugin_pages": ("required", "plugins"),
+    "plugin_ticket_keys": ("required", "plugins"),
 }
 
 
@@ -2431,14 +2439,16 @@ def plugin_dir(data, name: str) -> str:
 
 
 # Keys of a plugin's block that cockpit reads itself (registry): that plugin's validator never sees them.
-COCKPIT_PLUGIN_KEYS = ("card_kinds", "kickoff_modes", "page")
+COCKPIT_PLUGIN_KEYS = ("card_kinds", "kickoff_modes", "page", "ticket_keys")
 
 
 # one retry at a time swaps modules in and out of sys.modules
 _RELOAD = threading.Lock()
 
 
-def _run_validator(name: str, validator: str, block: dict, pack_dir: str):
+def _run_validator(name: str, validator: str, asked: str, given):
+    """Call one function of a plugin's cockpit_pack.py with what `given()` answers. `complete` is optional: None when the
+    plugin has none, and nothing is gathered for it."""
     import importlib.util
     import sys
 
@@ -2449,7 +2459,9 @@ def _run_validator(name: str, validator: str, block: dict, pack_dir: str):
     sys.dont_write_bytecode = True
     try:
         spec.loader.exec_module(module)
-        return module.validate(dict(block), pack_dir)
+        if asked == "complete" and not hasattr(module, asked):
+            return None
+        return getattr(module, asked)(*given())
     finally:
         sys.dont_write_bytecode = writing
 
@@ -2467,58 +2479,119 @@ def _held_modules(folder: str) -> list:
     return found
 
 
-def _validated(name: str, validator: str, folder: str, block: dict, pack_dir: str):
-    """The plugin's validator on its block. The validator is read from disk each time, but what it imports stays as
+def _validated(name: str, validator: str, folder: str, asked: str, given):
+    """The plugin's validator, or its `complete`, on a block. The validator is read from disk each time, but what it imports stays as
     this process first imported it: a session that outlives an update of the plugin would check the new pack with the
     old code. So a refusal is asked again with the plugin's modules read from disk, and the ones the rest of the process
     holds are put back afterwards."""
     import sys
 
     try:
-        return _run_validator(name, validator, block, pack_dir)
+        return _run_validator(name, validator, asked, given)
     except Exception:
         with _RELOAD:
             held = {key: sys.modules.pop(key) for key in _held_modules(folder) if key in sys.modules}
             if not held:
                 raise
             try:
-                return _run_validator(name, validator, block, pack_dir)
+                return _run_validator(name, validator, asked, given)
             finally:
                 for key in _held_modules(folder):
                     sys.modules.pop(key, None)
                 sys.modules.update(held)
 
 
+def _asked(name: str, validator: str, folder: str, asked: str, given):
+    """A plugin's answer about a block. Its refusal, whatever it raises, is a PackError in its own words."""
+    try:
+        return _validated(name, validator, folder, asked, given)
+    except PackError:
+        raise
+    except Exception as exc:  # the other plugin's own error, in its words
+        raise PackError(f"plugins.{name}: {exc}") from exc
+
+
+def _validator_of(data, name: str) -> tuple:
+    """(the plugin's folder, its cockpit_pack.py), both empty when it is not installed or reads no pack."""
+    folder = plugin_dir(data, name)
+    validator = os.path.join(folder, VALIDATOR) if folder else ""
+    return (folder, validator) if validator and _isfile(validator) else ("", "")
+
+
+def _facts(data) -> dict:
+    """The pack as a plugin that completes its block reads it. The plugins' blocks are checked before repos.yaml and
+    skills.yaml are (a card title is held to the plugins' kinds), so those two are read here for it."""
+    late = {}
+    for key in ("repos", "skills"):
+        if key not in data and _isfile(os.path.join(data["_dir"], f"{key}.yaml")):
+            late[key] = _companion_files(data["_dir"], (f"{key}.yaml",))[0] or {}
+    return copy.deepcopy({**{key: value for key, value in data.items() if key != "plugins"}, **late})
+
+
+def completed_block(data, name: str, block: dict) -> tuple:
+    """(block, whether the plugin completes blocks): the pack's block, filled in by the plugin's own
+    `complete(block, pack, pack_dir)` when it has one. An empty block asks it for everything it needs to run."""
+    folder, validator = _validator_of(data, name)
+    if not validator:
+        return block, False
+
+    def given() -> tuple:
+        return copy.deepcopy(block), _facts(data), data["_dir"]
+
+    whole = _asked(name, validator, folder, "complete", given)
+    return (block, False) if whole is None else (dict(whole), True)
+
+
+def checked_block(data, name: str, block: dict, given: bool) -> dict:
+    """The block the plugin will use: completed, then checked by the plugin (its keys) and by cockpit (its own)."""
+    from . import plugin_switch, registry
+
+    folder, validator = _validator_of(data, name)
+    if not validator:
+        if not given:
+            raise PackError(f"plugins.{name}: it is not installed")
+        data["_plugins_unchecked"].append(name)
+        return block
+    block, completes = completed_block(data, name, block)
+    if not given and not completes:
+        raise PackError(f"plugins.{name}: {plugin_switch.NO_BLOCK}")
+    own = {key: block.pop(key) for key in COCKPIT_PLUGIN_KEYS if key in block}
+    checked = _asked(name, validator, folder, "validate", lambda: (dict(block), data["_dir"]))
+    if not given:  # nothing of a box alone may stop the pack later on
+        registry.check_block({"plugins": {name: own}})
+    return {**(checked if isinstance(checked, dict) else {}), **own}
+
+
 def _plugin_blocks(data) -> None:
     """plugins: {name: block}, the settings a pack gives another plugin. That plugin checks its own block: its
     cockpit_pack.py validate(block, pack_dir) returns the block it will use or raises with the reason. A block for a
-    plugin that is not installed loads unchecked, and doctor says so."""
+    plugin that is not installed loads unchecked, and doctor says so. Settings may switch a plugin off for the pack, or
+    on without a block (plugin_switch)."""
+    from . import plugin_switch
+
     raw = data.get("plugins")
-    data["_plugins_unchecked"] = []
-    if raw is None:
-        return
-    if not isinstance(raw, dict) or any(
-        not isinstance(name, str) or not PLUGIN_NAME.match(name) or name == "cockpit" for name in raw
+    data["_plugins_unchecked"], data["_plugins_off"], data["_plugins_refused"] = [], [], {}
+    given = {} if raw is None else raw
+    if not isinstance(given, dict) or any(
+        not isinstance(name, str) or not PLUGIN_NAME.match(name) or name == "cockpit" for name in given
     ):
         raise PackError("plugins maps another plugin's name to its block")
-    for name, block in raw.items():
+    for name, block in given.items():
         if block is not None and not isinstance(block, dict):
             raise PackError(f"plugins.{name} is a mapping")
-        block = dict(block or {})
-        own = {key: block.pop(key) for key in COCKPIT_PLUGIN_KEYS if key in block}
-        folder = plugin_dir(data, name)
-        validator = os.path.join(folder, VALIDATOR) if folder else ""
-        if not validator or not _isfile(validator):
-            data["_plugins_unchecked"].append(name)
-            raw[name] = {**block, **own}
-            continue
-        try:
-            checked = _validated(name, validator, folder, block, data["_dir"])
-        except PackError:
-            raise
-        except Exception as exc:  # the other plugin's own error, in its words
-            raise PackError(f"plugins.{name}: {exc}") from exc
-        raw[name] = {**(checked if isinstance(checked, dict) else {}), **own}
+    data["_plugins_given"] = copy.deepcopy(given)
+    found = plugin_switch.settle(data, given)
+    if found or raw is not None:
+        data["plugins"] = found
+
+
+def ticket_keys(data) -> str:
+    """The pattern of every ticket key that is the pack's: its own (`ticket_pattern`), and the ones its plugins name
+    their own tickets by (`ticket_keys`). What reads keys out of a text keeps to the pack's own pattern."""
+    own = (data or {}).get("ticket_pattern") or ""
+    blocks = ((data or {}).get("plugins") or {}).values()
+    added = [block["ticket_keys"] for block in blocks if isinstance(block, dict) and block.get("ticket_keys")]
+    return "|".join(f"(?:{pattern})" for pattern in [own, *added]) if own and added else own
 
 
 def plugin_block(data, name: str) -> dict:

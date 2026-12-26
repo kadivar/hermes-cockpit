@@ -1520,7 +1520,9 @@ def drop_branches(snap, force) -> tuple:
 
 
 def archive_ticket(pack, ticket) -> dict:
-    check_ticket(ticket, (pack or {}).get("ticket_pattern"))
+    from .pack import ticket_keys
+
+    check_ticket(ticket, ticket_keys(pack))
     refuse_busy(pack, ticket)
     ids = archive_ticket_cards(pack["board"], ticket)
     removed = remove_worktrees(pack, ticket)
@@ -3293,9 +3295,9 @@ def standup_send(pack, text) -> dict:
 def kickoff_text(pack, ticket, mode, prompt) -> str:
     from .pack import agent_launch
     from .prompts import resolve
-    from .registry import kickoff_modes
+    from .registry import kickoff_modes, mode_skills
 
-    skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
+    skills = mode_skills(pack, mode)
     launch = agent_launch(pack)
     # A question's answer is read in the Inbox (cockpitlib.answers): the complete call's summary and the files the lane
     # wrote under qa/<ticket>/ are the row. The other modes' work reaches the human through their intents and cards.
