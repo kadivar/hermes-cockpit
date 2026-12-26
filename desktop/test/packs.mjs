@@ -168,7 +168,7 @@ const PANES = {
   reopen: [m.ReopenForm, { ticket: TICKET, onDone: nothing }],
   'CI override': [m.CiOverride, { r: row, onDone: nothing }],
   'submit review': [m.SubmitReviewForm, { r: { ...row, type: 'pr-review-submit', payload: { number: 44 } }, busy: false, setBusy: nothing, onDone: nothing }],
-  advisory: [m.AdvisoryPanel, { a: { id: 'GHSA-1', severity: 'high' }, onDone: nothing }],
+  advisory: [m.AdvisoryPanel, { a: { id: 'advisory-1', severity: 'high' }, onDone: nothing }],
   'record pane': [m.RecordDetail, { vault: 'lane', id: 'a1b2c3d4e5f6', state: BASE.vaults, vaults: BASE.vaults.vaults, placed: true, onEdit: nothing, onGone: nothing }],
   'record form': [m.RecordForm, { vault: 'lane', kinds: BASE.vaults.kinds, placed: true, onDone: nothing, onCancel: nothing }],
   'vault key': [m.KeyBar, { state: { ...BASE.vaults, key: { needs: '', protected: true, cached: true, ttl: {} } }, refresh: nothing }],
