@@ -48,9 +48,9 @@ def live_order(pack) -> list:
     if not (pack or {}).get("seats"):
         return []
     try:
-        from .settings import load
+        from .settings import pack_seats
 
-        seats = load(pack)["seats"]
+        seats = pack_seats(pack)
     except (CockpitError, OSError):  # no workspace to read the settings from: the pack's own counts
         seats = pack["seats"]
     found = seats_from(pack, seats)
@@ -69,10 +69,10 @@ def free_lane(kind: str, pack, open_cards: dict, ticket: TicketKey | str = "") -
     of a ticket that holds a slot goes to that slot's seat (worker-N, tester-N), which has the worktree and the slot data;
     once the slot is released, to the seat that last worked the ticket (its worktree and memory are there)."""
     from .errors import CockpitError
-    from .settings import frozen, load
+    from .settings import frozen, pack_seats
 
     per_slot = kind in ("worker", "tester")
-    seats = load(pack)["seats"]
+    seats = pack_seats(pack)
     count = seats["slots"] if per_slot else seats[kind]
     blocked = frozen()
     names = [name for name in lanes_of(kind, count, per_slot) if name not in blocked]

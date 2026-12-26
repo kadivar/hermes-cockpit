@@ -583,17 +583,19 @@ def capacity():
     from cockpitlib.capacity import caps_for
     from cockpitlib.kanban import open_cards
     from cockpitlib.settings import load as load_settings
+    from cockpitlib.settings import pack_seats
     from cockpitlib.slots import free_slots
 
     seats = load_settings(pack)["seats"]
+    own = pack_seats(pack)  # what a flow is counted out of is the pack's
     caps = caps_for(pack, seats, len(free_slots(seats["slots"])), open_cards(pack["board"]))
     held = held_slots(seats["slots"]) if caps["dev"] <= 0 else []
     spec = (
-        ("dev", "Dev", caps["dev"], max(seats["intake"], 1)),
-        ("test", "Test", caps["test"], max(seats["slots"], seats["intake"])),
-        ("review", "Review", caps["review"], seats["reviewer"]),
-        ("bump", "Bump", caps["review"], seats["reviewer"]),
-        ("question", "Question", caps["question"], seats["analyst"]),
+        ("dev", "Dev", caps["dev"], max(own["intake"], 1)),
+        ("test", "Test", caps["test"], max(own["slots"], own["intake"])),
+        ("review", "Review", caps["review"], own["reviewer"]),
+        ("bump", "Bump", caps["review"], own["reviewer"]),
+        ("question", "Question", caps["question"], own["analyst"]),
     )
     flows = []
     for key, label, free, total in spec:

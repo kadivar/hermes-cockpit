@@ -49,8 +49,8 @@ beside `cockpit.yaml`.
 - A command about one pack takes `--pack <name>`; without it, it is refused with the bound names. `cockpit setup`,
   `cockpit doctor` and `cockpit pack check` without it cover every pack.
 - A lane acts for its own pack and needs no flag.
-- The pages list every pack's rows with the pack's name, and can be narrowed to one. A form opens on the default pack
-  (`cockpit pack default NAME --write`).
+- The pages list every pack's rows with the pack's name; the selector in the toolbar narrows all of them to one. A form
+  opens on the selected pack, or else the default (`cockpit pack default NAME --write`).
 - A pack that does not load is named in its own row and by `cockpit doctor`; its lanes stop, the others keep working. An
   update is refused while any bound pack would not load under the new code.
 
@@ -67,13 +67,21 @@ beside `cockpit.yaml`.
 | the gateway, the Hermes browser, the desktop | the installation's; what is lent is kept per pack and ticket |
 | scheduled jobs | a pack's jobs once a pack, the machine's once |
 
-A card running or a slot held in one pack counts against the totals of all: one pack's cards can hold the only slot.
+### Seats of each pack
+
+Settings holds the machine's total of each kind of seat. A card running or a slot held in one pack counts against it
+for all: one pack's cards can hold the only slot. Give each pack a number of its own (Settings with that pack
+selected, or `seats.max` in its file) and it has the seats and slot numbers up to that number and no more. For three
+slots in one pack and one in another at the same time, give the packs 3 and 1 first and then raise the total to 4,
+since a saved number creates its seats at once; each pack then needs slot commands for its own number only. A pack
+with no number may use all of the total, and has seats for all of it. A kind set to 0 starts nothing in that pack.
 
 ## What keeps them apart
 
 - Each pack has its own seats, so sessions, memory, skills and rules are not shared.
 - A card goes only to a seat of its own pack, and a lane works its own pack's board.
-- A lane that names a file, a folder to work in, a place to search or a session of another pack is refused. This reads
+- A lane that names a file, a folder to work in, a place to search or a session of another pack is refused, and so is one
+  that starts Hermes as another pack's seat. This reads
   what a call says: a path built at run time, or one inside a script, is not seen.
 - Records say which pack they are of, and each pack has its own jobs, vault and accounts.
 

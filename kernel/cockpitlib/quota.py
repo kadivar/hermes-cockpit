@@ -382,12 +382,12 @@ def reset_after(message: str, at: float) -> float:
 def lane_providers(pack) -> dict:
     """{lane: the Hermes provider its seat runs}, from the pack's roles and the seat counts in force."""
     from .lanes import seats_from
-    from .settings import load
+    from .settings import pack_seats
 
     providers = (pack or {}).get("providers") or {}
     roles = (pack or {}).get("roles") or {}
     shaped = dict(pack)
-    shaped["seats"] = load(pack)["seats"]
+    shaped["seats"] = pack_seats(pack)
     found = {}
     for kind, lanes in seats_from(shaped).items():
         name = roles.get(kind)

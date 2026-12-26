@@ -57,6 +57,31 @@ def seat_caps(pack) -> dict:
     return {kind: int(most) for kind, most in {**given, **saved}.items() if kind in KINDS and most is not None}
 
 
+def without_slots(pack, seats: dict) -> dict:
+    """`seats` as they are for this pack: a pack whose file has no slots has none beside a pack that has some."""
+    declared = (pack or {}).get("seats") or {}
+    if not several() or "slots" not in declared or int(declared["slots"]):
+        return seats
+    return {**seats, "slots": 0}
+
+
+def seats_in_force(pack, given: dict | None = None) -> dict:
+    """The totals a start is counted against, `given` or the saved ones, without slots for a pack that has none."""
+    return without_slots(pack, given or load(pack)["seats"])
+
+
+def pack_seats(pack) -> dict:
+    """The seats that are this pack's own, {kind: count}: which lanes and slot numbers it has. One pack has all of the
+    machine's. Beside others it has no more of a kind than its cap (seat_caps), and shares the total with them. A kind
+    capped at 0 keeps its first seat: nothing starts on it (capacity), but a card handed on still finds a lane."""
+    totals = load(pack)["seats"]
+    if not several():
+        return totals
+    most = seat_caps(pack)
+    own = {kind: min(int(total), max(1, most.get(kind, int(total)))) for kind, total in totals.items()}
+    return without_slots(pack, own)
+
+
 def desktop_overrides(pack) -> list:
     """The Desktop fixes in force. They are the installation's: with several packs no pack file says them, and while one
     pack is bound its file is the installation's."""
@@ -275,7 +300,7 @@ def missing_lanes(pack) -> list:
     from .lanes import profile_dir, seats_from
 
     shaped = dict(pack)
-    shaped["seats"] = load(pack)["seats"]
+    shaped["seats"] = pack_seats(pack)
     missing = []
     for names in seats_from(shaped).values():
         for lane in names:
@@ -318,7 +343,7 @@ def ensure_seat_profiles(pack) -> list:
     from .setup import _profile, _seat_plugin
 
     shaped = dict(pack)
-    shaped["seats"] = load(pack)["seats"]
+    shaped["seats"] = pack_seats(pack)
     created = []
     for kind, lanes in seats_from(shaped).items():
         for lane in lanes:
@@ -344,6 +369,16 @@ def apply_seats(pack, scope: str = "") -> list:
     return created
 
 
+def save_page(pack, body: dict) -> dict:
+    """What the Settings page is told after its save. With several packs the seats a raised number adds are made at
+    once, since the next card may go to one; with one pack the page offers it (Apply profiles)."""
+    record = save(pack, body)
+    scope = str(body.get("scope") or "")
+    created = apply_seats(pack, scope) if scope else []
+    said = f"saved; new seats: {', '.join(created)}" if created else "saved"
+    return {"ok": True, "seats": record.get("seats"), "saved": True, "out": said, "created": created}
+
+
 def pages_view(pack) -> dict:
     """With several packs, what Settings shows beside the values: the installation's part and this pack's own."""
     from . import paths
@@ -363,6 +398,7 @@ def pages_view(pack) -> dict:
         "pack_settings": {
             "name": paths.current_pack(),
             "seats_max": seat_caps(pack),
+            "seats": pack_seats(pack),
             "notify": sorted(pack.get("notify") or {}),
             "egress": {key: egress[key] for key in shown if egress.get(key)},
         },

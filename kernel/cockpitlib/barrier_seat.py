@@ -229,7 +229,26 @@ def _kept_apart(tool: str, given: dict) -> str:
         return _card(tool, given, held=False)
     if tool == "session_search":
         return _other_history(given)
-    return other_folder(tool, given)
+    return _other_seat(given) or other_folder(tool, given)
+
+
+# A Hermes started as a seat: `hermes ... -p NAME`, `--profile NAME` or `--profile=NAME`, in a shell line or as the
+# words of a program, or the command of the seat's own name that Hermes puts on PATH.
+_AS_PROFILE = re.compile(r"""\bhermes\b[^|;&\n]*?(?<![\w-])(?:--profile|-p)(?:=|[\s'",]*)([\w.-]+)""")
+_AS_COMMAND = re.compile(r"""(?:^|[|;&\n(`]|\$\()\s*(?:\w+=\S*\s+)*(?:[\w.~$/{}-]*/)?([\w-]+_[\w-]+)(?=\s|$)""")
+
+
+def _other_seat(given: dict) -> str:
+    """Why this call starts a Hermes as a seat of another pack, whose memory and sessions it would then work with; ""
+    when it does not. It reads the call as it is written, as pack_folders does."""
+    from .pack import SEAT_KINDS
+
+    text = "\n".join(str(given.get(key) or "") for key in ("command", "code"))
+    for name in _AS_PROFILE.findall(text) + _AS_COMMAND.findall(text):
+        seat = Lane.parse(name)
+        if seat.pack and seat.pack != caller.pack() and seat.pack in paths.packs() and seat.role in SEAT_KINDS:
+            return f"{name} is a seat of the pack {seat.pack}: a lane starts no Hermes but its own pack's seats"
+    return ""
 
 
 def _other_history(given: dict) -> str:

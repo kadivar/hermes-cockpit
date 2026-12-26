@@ -427,13 +427,13 @@ def hand_over_card(card: str, pack=None) -> str:
     from .kanban import BoardWrites, open_cards
     from .lane_feed import card as card_view
     from .lanes import lanes_of
-    from .settings import load as load_settings
+    from .settings import pack_seats
 
     data = _pack(pack)
     current = str(card_view(data, card).get("assignee") or "")
     kind = Lane.parse(current).role
     per_slot = kind in ("worker", "tester")
-    seats = load_settings(data)["seats"]
+    seats = pack_seats(data)
     count = seats.get("slots" if per_slot else kind) or 0
     others = [lane for lane in lanes_of(kind, int(count), per_slot) if lane != current]
     if not current or not others:

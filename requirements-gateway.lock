@@ -1,0 +1,6 @@
+# The web framework as the Hermes that cockpit supports today ships it, older than the one in requirements-test.lock: the
+# gateway loads cockpit's routes into its own environment. CI runs the web tests on it too. Write it by hand when Hermes
+# moves; install it over the test set: pip install --no-deps --require-hashes -r requirements-gateway.lock
+fastapi==0.133.1 \
+    --hash=sha256:658f34ba334605b1617a65adf2ea6461901bdb9af3a3080d63ff791ecf7dc2e2 \
+    --hash=sha256:ed152a45912f102592976fde6cbce7dae1a8a1053da94202e51dd35d184fadd6

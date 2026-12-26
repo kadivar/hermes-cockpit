@@ -1266,25 +1266,25 @@
           "type": "object",
           "properties": {
             "analyst": {
-              "description": "The most analyst seats this pack works at once.",
+              "description": "The analyst seats this pack has.",
               "type": "integer",
               "minimum": 0,
               "maximum": 8
             },
             "intake": {
-              "description": "The most intake seats this pack works at once.",
+              "description": "The intake seats this pack has.",
               "type": "integer",
               "minimum": 0,
               "maximum": 8
             },
             "reviewer": {
-              "description": "The most reviewer seats this pack works at once.",
+              "description": "The reviewer seats this pack has.",
               "type": "integer",
               "minimum": 0,
               "maximum": 8
             },
             "slots": {
-              "description": "The most slots this pack holds at once.",
+              "description": "The slots this pack has: it holds and makes seats for no more.",
               "type": "integer",
               "minimum": 0,
               "maximum": 8

@@ -247,9 +247,9 @@ def setup(pack, rerender=False, seat="") -> list:
     # so raising a seat put cards on a lane that was never given a profile or its plugins — and the
     # provider a card needs lives in that lane's plugins/, so every one of them crashed before the
     # agent existed. A seat cockpit will dispatch to is a seat cockpit sets up.
-    from .settings import load as _settings
+    from .settings import pack_seats
 
-    seats = [(kind, lane) for kind, names in seats_from(pack, _settings(pack)["seats"]).items() for lane in names]
+    seats = [(kind, lane) for kind, names in seats_from(pack, pack_seats(pack)).items() for lane in names]
     if seat and seat not in [lane for _kind, lane in seats]:
         raise CockpitError(f"no seat {seat}")
     stamp = time.strftime("%Y%m%dT%H%M%S")

@@ -695,9 +695,9 @@ def unguard(pack, now=None) -> str:
         raise RuntimeError(str(exc)) from exc
     finally:
         connection.close()
-    from .settings import load as load_settings
+    from .settings import pack_seats
 
-    seats = seats_from(dict(pack, seats=load_settings(pack)["seats"]))
+    seats = seats_from(dict(pack, seats=pack_seats(pack)))
     owned = _owned_cards(pack)
     writes = BoardWrites(pack["board"])
     handed = 0

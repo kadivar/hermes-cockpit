@@ -1722,10 +1722,9 @@ def mount(router):
     @router.post("/settings")
     def settings_save(body: dict):
         pack = _guard()
-        from cockpitlib.settings import save
+        from cockpitlib.settings import save_page
 
-        record = _act(lambda: save(pack, body or {}))
-        return {"ok": True, "seats": record.get("seats"), "saved": True, "out": "saved"}
+        return _act(lambda: save_page(pack, body or {}))
 
     @router.post("/worktree-gc")
     def worktree_gc(body: dict = None):
