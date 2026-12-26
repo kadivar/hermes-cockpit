@@ -174,14 +174,16 @@ def _worktree_gc_of(current: dict, body: dict) -> dict:
 def _save(pack, body, scope: str) -> dict:
     current = load(pack)
     record = _record_of(current, body)
-    shared = {**_record(installation("settings.json")), **{key: record[key] for key in SHARED}}
+    path = installation("settings.json")
+    shared = {key: record[key] for key in SHARED}
     if scope == "installation":
         shared.update(_installation_extras(body))
     else:
         os.makedirs(os.path.dirname(_overlay_path()), exist_ok=True)
         dump_json(_overlay_path(), {**_record(_overlay_path()), **record})
-    os.makedirs(os.path.dirname(installation("settings.json")), exist_ok=True)
-    dump_json(installation("settings.json"), shared)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    # read after the pack's own write: in a process pointed elsewhere both are one file
+    dump_json(path, {**_record(path), **shared})
     _freeze(current, record)
     return record
 

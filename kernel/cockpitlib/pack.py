@@ -1514,10 +1514,14 @@ def _providers(data) -> None:
 
 def _barrier(data) -> None:
     """barrier.containers: the Docker labels, `key=value` with wildcards in the value, of the containers this pack's lanes
-    reach through cockpit's gate while several packs are bound. None: `cockpit.pack=<name>`."""
+    reach through cockpit's gate while several packs are bound. None: `cockpit.pack=<name>`. barrier.reach: folders of the
+    pack's own, under the home folder, that its lanes reach and no other pack's."""
     raw = data.get("barrier") or {}
-    if not isinstance(raw, dict) or [key for key in raw if key != "containers"]:
-        raise PackError("barrier holds only containers")
+    if not isinstance(raw, dict) or [key for key in raw if key not in ("containers", "reach")]:
+        raise PackError("barrier holds only containers and reach")
+    reach = raw.get("reach") or []
+    if not isinstance(reach, list) or not all(isinstance(path, str) and path.startswith("~/") for path in reach):
+        raise PackError("barrier.reach lists folders under your home folder, each written ~/...")
     listed = raw.get("containers") or []
     if not isinstance(listed, list) or not all(
         isinstance(rule, str) and re.fullmatch(r"[^=\s]+=.*[^*=\s].*", rule) for rule in listed

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Hermes plugin entry. Registers the bundled migrate skill and the egress hook."""
 
+import contextlib
 import os
 import sys
 
@@ -10,8 +11,8 @@ sys.path.insert(0, os.path.join(_ROOT, "kernel"))
 
 
 def _register_barrier(ctx) -> None:
-    """The terminal backend a seat runs in once several packs are bound. A Hermes without host sandboxes gets none, and
-    cockpit then refuses a second pack."""
+    """The terminal backend a seat runs in when its pack's barrier is on. A Hermes without host sandboxes gets none, and
+    cockpit then refuses to turn a barrier on."""
     register = getattr(ctx, "register_terminal_environment_provider", None)
     if register is None:
         return
@@ -22,7 +23,22 @@ def _register_barrier(ctx) -> None:
     register(Barrier())
 
 
+def _hold_a_seats_process() -> None:
+    """A seat's own process reads and writes without the barrier: where a pack's barrier is on it follows no link a lane
+    made past that lane's reach, and a seat of that pack starts in no folder its lanes do not see."""
+    # nothing here may stop the hooks below from being registered: they refuse what cannot be judged
+    with contextlib.suppress(Exception):
+        from cockpitlib import barrier_seat, caller, links, paths
+
+        pack = caller.seat().get(paths.PACK_ENV)
+        if pack and paths.several():
+            links.guard()
+            if paths.barred(pack):
+                barrier_seat.start_inside(pack)
+
+
 def register(ctx):
+    _hold_a_seats_process()
     root = _ROOT
     # A cockpit process outside Hermes (a cron job, the CLI) calls Hermes's connectors on Hermes's interpreter.
     try:

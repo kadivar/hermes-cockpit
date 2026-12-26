@@ -8,6 +8,7 @@ hook instead. A call outside a cockpit lane (no COCKPIT_LANE: a person's own Cur
 lane, unreadable input and any failure of the fence itself are refused.
 """
 
+import contextlib
 import json
 import os
 import sys
@@ -90,4 +91,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    with contextlib.suppress(Exception):  # main() answers for a kernel that cannot be imported: deny, never a crash
+        from cockpitlib import links
+
+        links.guard()  # beside another pack, no link a lane made leads this hook past that lane's reach
     raise SystemExit(main())

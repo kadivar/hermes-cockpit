@@ -11,7 +11,7 @@ import subprocess
 import pytest
 import yaml
 
-from cockpitlib import cli, migrate, pack_keys, scaffold
+from cockpitlib import cli, migrate, pack_keys, paths, scaffold, settings
 from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.pack import _skills, load
 from cockpitlib.paths import binding_file, load_binding
@@ -523,16 +523,16 @@ def test_a_draft_replaces_no_file_and_a_worker_and_a_tester_seat_exist_in_it(mac
 
 def test_a_second_init_adds_a_pack_beside_the_first(machine, tmp_path, monkeypatch, capsys):
     from cockpitlib import paths
-    from tests.support.two_packs import unlock
+    from tests.support.two_packs import no_hermes
 
     assert cli.main(["init", str(machine["workspace"]), "--no-production", "--write"]) == 0, capsys.readouterr().err
     other = tmp_path / "x" / "shop"
     (other / "web").mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(other / "web")], check=True)
     line = ["init", str(other), "--no-production", "--write"]
-    assert cli.main(line) == 2 and "run cockpit migrate packs --write first" in capsys.readouterr().err
+    assert cli.main(line) != 0 and "cockpit migrate packs" in capsys.readouterr().err  # said before the rest
     assert not (other / "cockpit-pack").exists()
-    unlock(monkeypatch)
+    no_hermes(monkeypatch)
     assert cli.main(["migrate", "packs", "--write"]) == 0, capsys.readouterr().err
     capsys.readouterr()
     assert cli.main(line[:-1]) == 0
@@ -543,13 +543,13 @@ def test_a_second_init_adds_a_pack_beside_the_first(machine, tmp_path, monkeypat
 
 
 def test_an_added_pack_that_clashes_leaves_nothing(machine, tmp_path, monkeypatch, capsys):
-    from tests.support.two_packs import unlock
+    from tests.support.two_packs import no_hermes
 
     shared = machine["workspace"].parent / "shared"  # beside both workspaces, so both packs would list it
     shared.mkdir()
     subprocess.run(["git", "init", "-q", str(shared)], check=True)
     assert cli.main(["init", str(machine["workspace"]), "--no-production", "--write"]) == 0, capsys.readouterr().err
-    unlock(monkeypatch)
+    no_hermes(monkeypatch)
     assert cli.main(["migrate", "packs", "--write"]) == 0, capsys.readouterr().err
     beside = machine["workspace"].parent / "other-workspace"
     before = open(binding_file(), encoding="utf-8").read()
@@ -557,3 +557,39 @@ def test_an_added_pack_that_clashes_leaves_nothing(machine, tmp_path, monkeypatc
     said = capsys.readouterr().err
     assert "the pack cannot be added" in said and "shared" in said
     assert not (beside / "cockpit-pack").exists() and open(binding_file(), encoding="utf-8").read() == before
+
+
+@pytest.mark.parametrize("theirs", [None, 2], ids=["the new one keeps no record", "the new one keeps its own"])
+def test_a_rebind_to_another_workspace_leaves_the_seats_and_budget_behind(machine, tmp_path, theirs):
+    other = tmp_path / "w2" / "ws"
+    (other / "api").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(other / "api")], check=True)
+    if theirs:
+        (other / "hermes" / "watch").mkdir(parents=True)
+        (other / "hermes" / "watch" / "settings.json").write_text(f'{{"seats": {{"slots": {theirs}}}}}')
+
+    def init(workspace, *more):
+        assert cli.main(["init", str(workspace), "--no-production", "--write", *more]) == 0
+
+    def in_force():
+        found = settings.load(load(paths.pack_path()))
+        return found["seats"]["slots"], found["budget"]["monthly_usd"]
+
+    init(machine["workspace"])
+    budget = {"monthly_usd": 500, "plan_window_max_pct": 90}
+    settings.save(load(paths.pack_path()), {"scope": "installation", "seats": {"slots": 5}, "budget": budget})
+    assert in_force() == (5, 500)
+    init(other, "--rebind")
+    assert in_force() == (theirs or 1, 0)
+    init(machine["workspace"], "--rebind", "--pack", str(tmp_path / "again"))
+    assert in_force() == (5, 500)
+
+
+def test_a_rebind_of_the_same_workspace_keeps_where_its_folders_are(machine, tmp_path):
+    assert cli.main(["init", str(machine["workspace"]), "--no-production", "--write"]) == 0
+    with open(binding_file(), "a", encoding="utf-8") as handle:
+        handle.write(f"root: {tmp_path / 'elsewhere'}\nwt: {tmp_path / 'checkouts'}\n")
+    again = ["init", str(machine["workspace"]), "--no-production", "--write", "--rebind"]
+    assert cli.main([*again, "--pack", str(tmp_path / "again")]) == 0
+    assert load_binding()["wt"] == str(tmp_path / "checkouts")
+    assert load_binding()["root"] == str(tmp_path / "elsewhere")

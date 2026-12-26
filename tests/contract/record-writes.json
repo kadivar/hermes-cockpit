@@ -1,12 +1,20 @@
 {
  "writes": [
   {
-   "file": "kernel/cockpitlib/acts.py",
-   "function": "run_watcher",
+   "file": "kernel/cockpitlib/board_gate.py",
+   "function": "ensure",
    "form": "open",
-   "target": "os.path.join(watch_dir(), f'.run-{script}.lock')",
+   "target": "path + '.log'",
    "count": 1,
-   "reason": "lock file: the Run now guard holds a flock on it and never reads what it holds"
+   "reason": "the gate process's own output, appended by that process: no shared record"
+  },
+  {
+   "file": "kernel/cockpitlib/board_gate.py",
+   "function": "serve",
+   "form": "open",
+   "target": "path + '.lock'",
+   "count": 1,
+   "reason": "lock file: one gate at a time holds a flock on it and nothing reads what it holds"
   },
   {
    "file": "kernel/cockpitlib/demo.py",
@@ -81,12 +89,12 @@
    "reason": "atomic rename between the sweep's request and serving markers"
   },
   {
-   "file": "kernel/cockpitlib/helpers.py",
-   "function": "run",
-   "form": "open",
-   "target": "log_path",
+   "file": "kernel/cockpitlib/links.py",
+   "function": "opened",
+   "form": "os.fdopen",
+   "target": "fd",
    "count": 1,
-   "reason": "log stream: the helper's steps write into this handle for as long as they run"
+   "reason": "the one guarded open of a log or a run lock in a folder lanes write"
   },
   {
    "file": "kernel/cockpitlib/migrate.py",
@@ -266,27 +274,11 @@
   },
   {
    "file": "kernel/cockpitlib/record.py",
-   "function": "start",
-   "form": "open",
-   "target": "os.path.join(_state_dir(), f'{session}.log')",
-   "count": 1,
-   "reason": "log stream: the recorder child writes into this handle"
-  },
-  {
-   "file": "kernel/cockpitlib/record.py",
    "function": "stop",
    "form": "open",
    "target": "os.path.join(frames, 'stop')",
    "count": 1,
    "reason": "recorder marker: an empty file whose presence is the message"
-  },
-  {
-   "file": "kernel/cockpitlib/repo_gates.py",
-   "function": "_run",
-   "form": "open",
-   "target": "log_path",
-   "count": 1,
-   "reason": "log stream: the gate's commands write into this handle for as long as they run"
   },
   {
    "file": "kernel/cockpitlib/sandbox.py",
@@ -322,6 +314,38 @@
   },
   {
    "file": "kernel/cockpitlib/scaffold.py",
+   "function": "_set_aside_what_was_its",
+   "form": "os.replace",
+   "target": "f'{kept}.{stamp}'",
+   "count": 1,
+   "reason": "init: moves a record of the workspace left behind aside under a dated name, nothing is rewritten"
+  },
+  {
+   "file": "kernel/cockpitlib/scaffold.py",
+   "function": "_write_binding",
+   "form": "open",
+   "target": "scratch",
+   "count": 1,
+   "reason": "init: builds a new pack folder beside the target and renames it in, and writes the binding through its own scratch file"
+  },
+  {
+   "file": "kernel/cockpitlib/scaffold.py",
+   "function": "_write_binding",
+   "form": "os.replace",
+   "target": "path",
+   "count": 1,
+   "reason": "init: builds a new pack folder beside the target and renames it in, and writes the binding through its own scratch file"
+  },
+  {
+   "file": "kernel/cockpitlib/scaffold.py",
+   "function": "_write_binding",
+   "form": "shutil.copy2",
+   "target": "backup",
+   "count": 1,
+   "reason": "init: builds a new pack folder beside the target and renames it in, and writes the binding through its own scratch file"
+  },
+  {
+   "file": "kernel/cockpitlib/scaffold.py",
    "function": "_write_new",
    "form": "open",
    "target": "path",
@@ -331,32 +355,8 @@
   {
    "file": "kernel/cockpitlib/scaffold.py",
    "function": "write",
-   "form": "open",
-   "target": "scratch",
-   "count": 1,
-   "reason": "init: builds a new pack folder beside the target and renames it in, and writes the binding through its own scratch file"
-  },
-  {
-   "file": "kernel/cockpitlib/scaffold.py",
-   "function": "write",
    "form": "os.rename",
    "target": "pack_dir",
-   "count": 1,
-   "reason": "init: builds a new pack folder beside the target and renames it in, and writes the binding through its own scratch file"
-  },
-  {
-   "file": "kernel/cockpitlib/scaffold.py",
-   "function": "write",
-   "form": "os.replace",
-   "target": "path",
-   "count": 1,
-   "reason": "init: builds a new pack folder beside the target and renames it in, and writes the binding through its own scratch file"
-  },
-  {
-   "file": "kernel/cockpitlib/scaffold.py",
-   "function": "write",
-   "form": "shutil.copy2",
-   "target": "backup",
    "count": 1,
    "reason": "init: builds a new pack folder beside the target and renames it in, and writes the binding through its own scratch file"
   },
@@ -383,22 +383,6 @@
    "target": "copied",
    "count": 1,
    "reason": "seat setup: a pack script copied into the Hermes home"
-  },
-  {
-   "file": "kernel/cockpitlib/slots.py",
-   "function": "CommandProvider.run",
-   "form": "open",
-   "target": "os.path.join(state_dir(int(slot)), f'{verb}.log')",
-   "count": 1,
-   "reason": "log of one slot command, written by the process that ran it"
-  },
-  {
-   "file": "kernel/cockpitlib/slots.py",
-   "function": "warm_slot",
-   "form": "open",
-   "target": "os.path.join(folder, 'bringup.log')",
-   "count": 1,
-   "reason": "log stream: the bring-up child writes into this handle"
   },
   {
    "file": "kernel/cockpitlib/vault.py",
@@ -498,7 +482,7 @@
   },
   {
    "file": "kernel/cockpitlib/worktree.py",
-   "function": "_prepare",
+   "function": "_place",
    "form": "shutil.copy2",
    "target": "copied",
    "count": 1,
@@ -506,15 +490,7 @@
   },
   {
    "file": "kernel/cockpitlib/worktree.py",
-   "function": "_prepare",
-   "form": "shutil.copy2",
-   "target": "written",
-   "count": 1,
-   "reason": "worktree preparation: copies files into a checkout, not into the records"
-  },
-  {
-   "file": "kernel/cockpitlib/worktree.py",
-   "function": "_prepare",
+   "function": "_place",
    "form": "shutil.copytree",
    "target": "copied",
    "count": 1,

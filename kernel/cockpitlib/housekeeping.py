@@ -13,6 +13,7 @@ from .gate import auto_publish, base_gone, closeout_returned, recard, resweep_he
 from .ids import Lane
 from .kanban import BoardWrites, block_reason, db_path, ticket_of
 from .lend import take_back
+from .machine import within_caps
 from .ops import _health, _health_hold
 from .paths import asked, qa_of
 from .slots import claim, data_ready, free_slots, warm_slot
@@ -986,7 +987,7 @@ def warm_waiting(pack) -> str:
     if data_ready(pack) != "ready":
         return "0"
     slots = (pack.get("seats") or {}).get("slots") or 0
-    free = [slot for slot in _unbound(slots) if data_ready(pack, slot) == "ready"]
+    free = within_caps([slot for slot in _unbound(slots) if data_ready(pack, slot) == "ready"], pack)
     if not free:
         return "0"
     connection = _db(pack)
@@ -1184,6 +1185,11 @@ STEPS = (
     (
         "docker-gate",
         lambda pack: __import__("cockpitlib.docker_gate", fromlist=["ensure"]).ensure(asked(pack)),
+    ),
+    # with several packs, the socket a lane's card writes go to
+    (
+        "board-gate",
+        lambda pack: __import__("cockpitlib.board_gate", fromlist=["ensure"]).ensure(asked(pack)),
     ),
     ("unguard", unguard),
     ("awake", awake),

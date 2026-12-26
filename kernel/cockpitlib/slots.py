@@ -9,9 +9,10 @@ import subprocess
 import threading
 import time
 
+from . import links
 from .errors import CockpitError
 from .fence import outside
-from .paths import qa_of, volumes, worktree_of
+from .paths import child_env, qa_of, volumes, worktree_of
 from .store import append_line, dump_json, write_existing_text, write_text
 
 
@@ -331,7 +332,7 @@ def warm_slot(slot: int, ticket: str, owner: str, pack=None) -> str:
 
     from .paths import PLUGIN_ROOT
 
-    with open(os.path.join(folder, "bringup.log"), "a", encoding="utf-8") as log:
+    with links.opened(os.path.join(folder, "bringup.log"), "a") as log:
         child = subprocess.Popen(
             [sys.executable, os.path.join(PLUGIN_ROOT, "bin", "cockpit"), "slot", "bringup", str(slot)],
             stdout=log,
@@ -1093,13 +1094,15 @@ class CommandProvider(NoneProvider):
                 raise CockpitError(f"slot {verb} takes no arguments")
         argv = self.argv(entry["argv"], slot, ticket, args, repo)
         values = self.values(slot, ticket, repo)
-        env = {
-            **os.environ,
-            "COCKPIT_SLOT": values["slot"],
-            "COCKPIT_TICKET": values["ticket"],
-            "COCKPIT_OWNER": values["owner"],
-            "COCKPIT_LANE": os.environ.get("COCKPIT_LANE") or "",
-        }
+        env = child_env(
+            {
+                **os.environ,
+                "COCKPIT_SLOT": values["slot"],
+                "COCKPIT_TICKET": values["ticket"],
+                "COCKPIT_OWNER": values["owner"],
+                "COCKPIT_LANE": os.environ.get("COCKPIT_LANE") or "",
+            }
+        )
         try:
             done = subprocess.run(argv, capture_output=True, text=True, env=env, check=False, timeout=3600)
             code, out, err = done.returncode, done.stdout or "", done.stderr or ""
@@ -1108,7 +1111,7 @@ class CommandProvider(NoneProvider):
         state = EXIT_STATES.get(code, "failed")
         tail = [line for line in (err or out).splitlines() if line.strip()][-5:]
         os.makedirs(state_dir(int(slot)), exist_ok=True)
-        with open(os.path.join(state_dir(int(slot)), f"{verb}.log"), "w", encoding="utf-8") as handle:
+        with links.opened(os.path.join(state_dir(int(slot)), f"{verb}.log"), "w") as handle:
             handle.write(f"exit {code}\n{out}{err}")
         try:
             parsed = json.loads(out) if out.strip().startswith(("{", "[")) else None

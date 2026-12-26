@@ -514,6 +514,7 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 |---|---|---|---|---|---|
 | `barrier` | map |  |  | What the barrier between packs gives this pack's lanes, once several packs are bound. | `{}` |
 | `barrier.containers` | list | security |  | The Docker labels, as key=value with wildcards in the value, of the containers this pack's lanes may list, read, start, stop and exec in. None: cockpit.pack=<name>. | `["com.docker.compose.project=demo-slot-*"]` |
+| `barrier.reach` | list | security |  | Folders of this pack's own, under your home folder, that its lanes reach and no other pack's lanes see: a credential holder's socket folder. In the Hermes home only a folder under run/. | `["~/.hermes/run/demo-holder"]` |
 
 ### ide
 

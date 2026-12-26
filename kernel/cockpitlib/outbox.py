@@ -5,6 +5,7 @@
 import os
 import re
 
+from . import host_git, links
 from .errors import CockpitError
 from .intents import (
     OPEN_STATUSES,
@@ -503,8 +504,8 @@ def draft_digests(payload) -> dict:
         if shape != "file" or not value or not isinstance(value, str):
             continue
         try:
-            with open(value if os.path.isabs(value) else os.path.join(workspace(), value), "rb") as handle:
-                found[field] = hashlib.sha256(handle.read()).hexdigest()
+            full = value if os.path.isabs(value) else os.path.join(workspace(), value)
+            found[field] = hashlib.sha256(links.read_bytes(full)).hexdigest()
         except OSError:
             found[field] = ""
     return found
@@ -535,14 +536,29 @@ def attachment_digests(payload) -> dict:
     found = {}
     listed = (payload or {}).get("attach")
     for item in listed if isinstance(listed, list) else []:
-        digest = hashlib.sha256()
+        full = item if os.path.isabs(str(item)) else os.path.join(workspace(), str(item))
         try:
-            with open(item if os.path.isabs(str(item)) else os.path.join(workspace(), str(item)), "rb") as handle:
-                for block in iter(lambda: handle.read(1 << 20), b""):
-                    digest.update(block)
-            found[str(item)] = digest.hexdigest()
+            found[str(item)] = hashlib.sha256(links.read_bytes(full)).hexdigest()
         except OSError:
             found[str(item)] = ""
+    return found
+
+
+def strayed_files(intent) -> list:
+    """The drafts and attachments an intent names that now lead outside the workspace and the ticket's outbox: the record
+    is a file a lane can write, so where it points is looked at again before anything of it leaves."""
+    from .intents import FIELDS
+    from .paths import workspace
+
+    roots = [os.path.realpath(workspace()), os.path.realpath(outbox_of(intent.get("ticket") or ""))]
+    payload = intent.get("payload") or {}
+    found = []
+    for field, shape in FIELDS.items():
+        value = payload.get(field)
+        for item in (value if shape == "files" else [value] if shape == "file" else []) or []:
+            full = os.path.realpath(os.path.join(roots[0], str(item)))
+            if item and not any(full.startswith(root + os.sep) for root in roots):
+                found.append(str(item))
     return found
 
 
@@ -843,14 +859,12 @@ def lines_read(ticket: str) -> set:
 
 def note_read(ticket: str, line: str) -> str:
     """Record one line the reviewer read. A repeated read stays a single line."""
-    text = str(line or "").strip()
+    text = " ".join(str(line or "").strip().splitlines())  # one read is one line, whatever was passed
     if not ticket or not text:
         return ""
     if text in lines_read(ticket):
         return text
-    path = _reads_path(ticket)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    append_line(path, text + "\n")
+    append_line(_reads_path(ticket), text + "\n")
     return text
 
 
@@ -939,13 +953,14 @@ def _run_verify(pack, repo, payload, folder) -> list:
     from .git_push import source
 
     head = subprocess.run(
-        ["git", "-C", folder, "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+        host_git.argv(folder, "rev-parse", "HEAD"), capture_output=True, text=True, check=False
     ).stdout.strip()
-    spare = ""
+    spare = main = ""
     if head != payload.get("sha"):
+        main = source(pack, payload["repo"])
         spare = tempfile.mkdtemp(prefix="cockpit-verify-")
         made = subprocess.run(
-            ["git", "-C", source(pack, payload["repo"]), "worktree", "add", "-q", "--detach", spare, payload["sha"]],
+            host_git.argv(main, "worktree", "add", "-q", "--detach", spare, payload["sha"], keep=[spare]),
             capture_output=True,
             text=True,
             check=False,
@@ -971,14 +986,16 @@ def _run_verify(pack, repo, payload, folder) -> list:
                     .replace("{worktree}", folder)
                     .replace("{pack}", pack["_dir"])
                 )
-            done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, check=False)
+            # the commands run the lane's code: behind its pack's barrier, when another pack is beside it
+            held = host_git.held(folder, argv, keep=host_git.keepable(folder), cwd=folder)
+            done = subprocess.run(held, cwd=folder, capture_output=True, text=True, check=False)
             if done.returncode != 0:
                 tail = (done.stdout + done.stderr).strip().splitlines()[-1:] or [f"exit {done.returncode}"]
                 problems.append(f"verify {os.path.basename(argv[0])} failed on the pushed range: {tail[0]}")
     finally:
         if spare:
             subprocess.run(
-                ["git", "-C", source(pack, payload["repo"]), "worktree", "remove", "--force", spare],
+                host_git.argv(main, "worktree", "remove", "--force", spare, keep=[spare]),
                 capture_output=True,
                 check=False,
             )
@@ -994,7 +1011,8 @@ def _push_problems(pack, intent) -> list:
     try:
         repo = repo_entry(pack, payload["repo"])
         folder = checkout(pack, intent["ticket"], payload["repo"])
-        tip = remote_tip(source(pack, payload["repo"]), payload.get("publish_as") or payload.get("branch") or "")
+        main = source(pack, payload["repo"])
+        tip = remote_tip(main, payload.get("publish_as") or payload.get("branch") or "")
     except CockpitError as exc:
         return [str(exc)]
     lease = payload.get("remote_sha") or ""

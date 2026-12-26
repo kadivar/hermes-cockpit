@@ -53,7 +53,7 @@ WRITERS = {
     "acts.rework_queued": FOLDER,
     "answers.dismiss": FOLDER,
     "answers.use": FOLDER,
-    "barrier._theirs": INSTALL,
+    "barrier_pins._keep": INSTALL,
     "chat._write_record": "chat",
     "cleanup._write_record": FOLDER,
     "connector.record_runtime": INSTALL,
@@ -138,10 +138,20 @@ def type_of(relative: str) -> str:
 
 def record_roots() -> list:
     """(pack, its records folder) of every bound pack; [] where that cannot be told."""
+    import yaml
+
+    unread = (CockpitError, NeedMigrate, OSError, ValueError, yaml.YAMLError)
     try:
-        return [(name, os.path.abspath(paths.records(name))) for name in paths.packs()]
-    except (CockpitError, NeedMigrate, OSError):
+        names = paths.packs()
+    except unread:
         return []  # no pack can be told: the record is written as it is, and the migration stamps it
+    found = []
+    for name in names:
+        try:
+            found.append((name, os.path.abspath(paths.records(name))))
+        except unread:
+            continue  # this pack's file cannot be read: the records of the others are stamped all the same
+    return found
 
 
 def owner(path: str, roots: list | None = None) -> tuple:

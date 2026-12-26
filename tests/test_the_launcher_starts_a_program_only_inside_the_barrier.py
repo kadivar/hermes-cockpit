@@ -29,6 +29,8 @@ def test_a_program_runs_behind_the_barrier_of_its_pack(started):
 
 @pytest.mark.parametrize("configured, program", [("/opt/chrome", "/opt/chrome"), ("", "/hermes/chrome")])
 def test_the_browser_is_the_configured_one_or_hermess_own(started, monkeypatch, configured, program):
+    for name in ("DISPLAY", "XAUTHORITY"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(barrier_seat, "chromium", lambda: "/hermes/chrome")
     barrier_seat.run(["acme", "/seat", "--browser", configured, "--headless"])
     argv = started[0]
@@ -36,6 +38,16 @@ def test_the_browser_is_the_configured_one_or_hermess_own(started, monkeypatch, 
     moved = {argv[i + 1]: argv[i + 2] for i, word in enumerate(argv) if word == "--setenv"}
     assert set(moved) == {"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"}
     assert all(os.path.isdir(folder) and "acme" in folder for folder in moved.values())
+
+
+def test_a_browser_with_a_window_is_shown_and_nothing_else_is_given_the_screen(started, monkeypatch):
+    monkeypatch.setenv("DISPLAY", ":7")
+    monkeypatch.delenv("XAUTHORITY", raising=False)
+    barrier_seat.run(["acme", "/seat", "--browser", "/opt/chrome"])
+    barrier_seat.run(["acme", "/seat", "node"])
+    browser, program = started
+    assert browser[browser.index("DISPLAY") - 1 : browser.index("DISPLAY") + 2] == ["--setenv", "DISPLAY", ":7"]
+    assert "DISPLAY" not in program
 
 
 def test_without_a_program_nothing_starts(started):

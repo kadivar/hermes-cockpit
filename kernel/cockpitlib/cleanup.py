@@ -16,6 +16,7 @@ import os
 import subprocess
 import time
 
+from . import host_git
 from .errors import CockpitError
 from .kanban import OPEN, board_cards
 from .paths import qa_of, watch_dir, worktree_of, wt
@@ -43,7 +44,7 @@ def last_pass() -> dict:
 def _git(folder: str, *args, timeout: int = 20) -> tuple:
     try:
         done = subprocess.run(
-            ["git", "-C", folder, *args], check=False, capture_output=True, text=True, timeout=timeout
+            host_git.argv(folder, *args), check=False, capture_output=True, text=True, timeout=timeout
         )
     except (subprocess.TimeoutExpired, OSError) as exc:
         return 1, str(exc)
@@ -194,7 +195,19 @@ def keep_reason(pack, ticket: str, days: int, held: set, carded: dict, cwds: lis
             return f"{repo} has uncommitted changes"
         if _unpushed(ticket, path, merged_prs_count(pack)):
             return f"{repo} has commits not on a remote"
-    return ""
+    return _kept_deeper_down(folder, checkouts)
+
+
+def _kept_deeper_down(folder: str, judged: list) -> str:
+    """Why a ticket folder stays when a checkout under it is none of those judged, or a folder cannot be read; "" when
+    there is neither. Another pack's worktrees, or a repository named group/name, lie there: nothing has looked at them."""
+    unread: list = []
+    for base, folders, files in os.walk(folder, onerror=unread.append):
+        if base in judged:
+            folders[:] = []
+        elif ".git" in folders or ".git" in files:
+            return f"a checkout deeper down, in {os.path.relpath(base, folder)} (remove by hand)"
+    return f"{os.path.relpath(unread[0].filename, folder)} cannot be read (remove by hand)" if unread else ""
 
 
 def inventory(pack, days: int = 0, now=None) -> list:

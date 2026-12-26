@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 
+from . import host_git, links
 from .paths import qa_of, workspace, worktree_of
 from .store import dump_json
 
@@ -272,14 +273,16 @@ def _run(pack, repos, roots, log_path, record, ticket) -> tuple:
     failing = []
     code = 0
     ran = False
-    with open(log_path, "a", encoding="utf-8") as log:
+    with links.opened(log_path, "a") as log:
         for repo, folder in zip(repos, roots):
             for command in repo.get("gates") or []:
                 ran = True
                 log.write(f"$ ({repo.get('name')}) {command}\n")
                 log.flush()
+                # a gate runs the checkout's code: behind its pack's barrier, when another pack is beside it
+                argv = ["bash", "-o", "pipefail", "-c", command]
                 proc = subprocess.Popen(
-                    ["bash", "-o", "pipefail", "-c", command],
+                    host_git.held(folder, argv, keep=host_git.keepable(folder), cwd=folder),
                     cwd=folder,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,

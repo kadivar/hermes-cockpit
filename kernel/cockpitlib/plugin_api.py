@@ -36,7 +36,7 @@ def _bound(pack=None):
     acts for. With one pack bound there is nothing to choose; with several and neither, the first path asked refuses."""
     from . import paths
 
-    if not (pack and paths.several()):
+    if not pack:
         yield
         return
     with paths.use_pack(pack):

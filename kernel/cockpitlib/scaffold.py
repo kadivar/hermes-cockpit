@@ -11,11 +11,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 import yaml
 
-from .errors import CockpitError, UsageError
+from .errors import CockpitError, NeedMigrate, UsageError
 from .paths import PLUGIN_ROOT, binding_file, hermes_home
 
 GIT_TIMEOUT = 20
@@ -668,19 +669,50 @@ def _add_written(name: str, workspace: str, pack_dir: str) -> None:
 
 def _write_binding(binding: dict) -> str:
     """The binding file, whole or not at all; returns the copy kept of the one it replaces, or ""."""
-    path, backup = binding["path"], ""
+    path, backup, folders, moving = binding["path"], "", {}, False
     if binding["replaces"]:
         backup = f"{path}.{time.strftime('%Y%m%dT%H%M%S')}"
         shutil.copy2(path, backup)
+        folders, moving = _leaving(binding["workspace"])
     os.makedirs(os.path.dirname(path), exist_ok=True)
     scratch = f"{path}.init-{os.getpid()}"
-    data = {"workspace": binding["workspace"], "pack": binding["pack"]}
+    data = {"workspace": binding["workspace"], "pack": binding["pack"], **folders}
     if binding.get("as"):  # a file that names its packs keeps doing so
         data = {"default": binding["as"], "packs": {binding["as"]: data}}
     with open(scratch, "w", encoding="utf-8") as handle:
         handle.write(yaml.safe_dump(data, sort_keys=False))
     os.replace(scratch, path)
+    if moving:  # after the write: a process still bound to the old workspace would copy its record in again
+        _set_aside_what_was_its()
     return backup
+
+
+def _leaving(workspace: str) -> tuple:
+    """For a binding about to be replaced: (the root, wt and volumes it names for this same workspace, which stay;
+    whether it binds another one, whose seats and budget then go back into its own record first)."""
+    from .paths import configured, hand_back, load_binding
+
+    was = next(iter(configured().values()), None) or load_binding()
+    if os.path.realpath(str(was.get("workspace") or "")) == os.path.realpath(workspace):
+        return {key: was[key] for key in ("root", "wt", "volumes") if was.get(key)}, False
+    try:
+        hand_back()
+    except (CockpitError, NeedMigrate, OSError, ValueError, yaml.YAMLError) as exc:  # a workspace that is gone
+        print(
+            f"cockpit: the seats and budget in force were not written back to the old workspace ({exc})",
+            file=sys.stderr,
+        )
+    return {}, True
+
+
+def _set_aside_what_was_its() -> None:
+    """The totals, budget and seat holds were the old workspace's: the new one starts from its own record, else its
+    pack. plugin-update.json stays, it is about the plugin."""
+    stamp = time.strftime("%Y%m%dT%H%M%S")
+    for name in ("settings.json", "frozen-seats.json"):
+        kept = os.path.join(hermes_home(), "cockpit", "installation", name)
+        if os.path.isfile(kept):
+            os.replace(kept, f"{kept}.{stamp}")
 
 
 def _remove_made(made) -> None:

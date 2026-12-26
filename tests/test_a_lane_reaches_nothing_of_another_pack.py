@@ -13,10 +13,18 @@ import pytest
 from cockpitlib import paths, seat_names
 from cockpitlib.lanes import profile_dir
 from cockpitlib.pack import load
+from tests.support.two_packs import bar
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NAMES = ("acme", "bravo")
 BOTH = [NAMES, NAMES[::-1]]
+
+
+@pytest.fixture
+def two_packs(two_packs):
+    """The two packs with their barriers on."""
+    bar()
+    return two_packs
 
 
 @pytest.fixture

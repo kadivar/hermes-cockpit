@@ -8,19 +8,28 @@ import os
 import sys
 
 from . import pack_binding, paths
+from .barrier import pin_all
 from .errors import CockpitError
 
-VERBS = ("list", "add", "default", "remove", "rename")
+VERBS = ("list", "add", "barrier", "default", "remove", "rename")
 USAGE = {
     "list": "cockpit pack list [--json]",
-    "add": "cockpit pack add NAME --workspace DIR [--pack FILE] [--root DIR] [--write]",
+    "add": "cockpit pack add NAME --workspace DIR [--pack FILE] [--root DIR] [--barrier] [--write]",
+    "barrier": "cockpit pack barrier NAME on|off [--write]",
     "default": "cockpit pack default NAME [--write]",
     "remove": "cockpit pack remove NAME [--write]",
     "rename": "cockpit pack rename OLD NEW",
 }
 _VALUES = {"add": ("--workspace", "--pack", "--root")}
-_SWITCHES = {"list": ("--json",), "add": ("--write",), "default": ("--write",), "remove": ("--write",), "rename": ()}
-_WORDS = {"list": 0, "add": 1, "default": 1, "remove": 1, "rename": 2}
+_SWITCHES = {
+    "list": ("--json",),
+    "add": ("--barrier", "--write"),
+    "barrier": ("--write",),
+    "default": ("--write",),
+    "remove": ("--write",),
+    "rename": (),
+}
+_WORDS = {"list": 0, "add": 1, "barrier": 2, "default": 1, "remove": 1, "rename": 2}
 
 
 def _refused(reason: str, verb: str) -> int:
@@ -67,9 +76,9 @@ def _list(_words, _values, switches) -> int:
         print(json.dumps(rows, indent=2))
         return 0
     for row in rows:
-        print(f"{row['name']}{' (default)' if row['default'] else ''}: {row['workspace']} · {row['pack']}")
-    for name in sorted(set(paths.configured()) - set(paths.packs())):
-        print(f"{name}: named in the binding and not in force: {paths.second_pack_refusal()}")
+        marks = " (default)" if row["default"] else ""
+        marks += " (barrier on)" if paths.barred(row["name"]) else ""
+        print(f"{row['name']}{marks}: {row['workspace']} · {row['pack']}")
     return 0
 
 
@@ -86,10 +95,12 @@ def _add(words, values, switches) -> int:
     if not os.path.isdir(workspace):
         raise CockpitError(f"{workspace}: no such workspace folder")
     entries, wrong = pack_binding.plan_add(name, workspace, values.get("--pack", ""), values.get("--root", ""))
+    if "--barrier" in switches:
+        entries[name]["barrier"] = True
     print(f"plan: bind the pack {name} at {entries[name]['workspace']}; packs after: {', '.join(entries)}")
     if len(entries) > 1:
         _say_the_renames()
-    locked = _second_pack_locked() if len(entries) > 1 else ""
+    locked = _cannot_hold(entries)
     for line in wrong:
         print(f"cockpit: {line}", file=sys.stderr)
     if wrong:
@@ -117,6 +128,8 @@ def _bind(entries: dict, name: str) -> None:
     print(f"bound {name}" + (f"; the binding that was there is kept as {kept}" if kept else ""))
     if len(entries) > 1:
         _render_the_other_seats(name)
+        if any(entry.get("barrier") for entry in entries.values()):
+            pin_all()
         print("now run cockpit setup: it sets up every bound pack's seats, board and watchers")
 
 
@@ -138,9 +151,9 @@ def cannot_add(name: str) -> str:
     PackName(name)
     if name in paths.configured() or name in pack_binding.table():
         return f"a pack named {name} is already bound: name this one with --name"
-    if not os.path.isfile(record_table.marker()):
+    locked = _cannot_hold(pack_binding.table())
+    if not locked and not os.path.isfile(record_table.marker()):  # no use stamping records for a pack refused anyway
         return "the records do not name their pack yet: run cockpit migrate packs --write first"
-    locked = _second_pack_locked()
     if locked or suffixed():
         return locked
     from .pack import load
@@ -152,27 +165,64 @@ def cannot_add(name: str) -> str:
 
 def _render_the_other_seats(added: str) -> None:
     """The seats that were there are written again, now that another pack is beside theirs."""
+    for name in paths.packs():
+        if name != added:
+            _render_seats(name)  # bound all the same
+
+
+def _cannot_hold(entries: dict) -> str:
+    """Why this machine cannot keep the barriers these entries ask for; "" when it can, and when none asks."""
+    from .barrier_seat import blockers
+
+    if len(entries) < 2 or not any(entry.get("barrier") for entry in entries.values()):
+        return ""
+    return "; ".join(blockers())
+
+
+def _barrier(words, _values, switches) -> int:
+    name, asked = words
+    entries = pack_binding.table()
+    if name not in entries:
+        raise CockpitError(f"no pack named {name}; known: {', '.join(entries) or 'none'}")
+    if asked not in ("on", "off"):
+        return _refused("say on or off", "barrier")
+    if len(entries) < 2:
+        raise CockpitError("a barrier stands between packs: bind a second one first")
+    wanted = {**entries, name: {key: value for key, value in entries[name].items() if key != "barrier"}}
+    if asked == "on":
+        wanted[name]["barrier"] = True
+    print(f"plan: the barrier of {name} is {asked}; its seats are written again")
+    if "--write" not in switches:
+        locked = _cannot_hold(wanted)
+        print(f"refused with --write: {locked}" if locked else "nothing written; --write sets it")
+        return 0
+    locked = _cannot_hold(wanted)
+    if locked:
+        raise CockpitError(locked)
+    from .outbox import human_gate
+
+    human_gate("packs")
+    pack_binding.write(wanted, _default_name(wanted))
+    if any(entry.get("barrier") for entry in wanted.values()):
+        pin_all()
+    _render_seats(name)
+    print(f"the barrier of {name} is {asked}")
+    return 0
+
+
+def _render_seats(name: str) -> None:
+    """A pack's seats written again; one that cannot be is refused by the hook until setup writes it."""
     from .pack import load
     from .seat_rename import render_again
 
-    for name in paths.packs():
-        if name == added:
-            continue
-        try:
-            with paths.use_pack(name):
-                render_again(load(paths.pack_path()))
-        except (CockpitError, OSError, ValueError) as exc:  # bound all the same; its lanes are refused until rendered
-            print(
-                f"cockpit: {name}: its seats were not written again ({exc}): run cockpit setup --pack {name} --rerender",
-                file=sys.stderr,
-            )
-
-
-def _second_pack_locked() -> str:
-    """Why a second pack is not bound here; "" when it may be."""
-    from .barrier_seat import blockers
-
-    return paths.second_pack_refusal() or "; ".join(blockers())
+    try:
+        with paths.use_pack(name):
+            render_again(load(paths.pack_path()))
+    except (CockpitError, OSError, ValueError) as exc:
+        print(
+            f"cockpit: {name}: its seats were not written again ({exc}): run cockpit setup --pack {name} --rerender",
+            file=sys.stderr,
+        )
 
 
 def _say_the_renames() -> None:
@@ -220,16 +270,41 @@ def set_default(name: str) -> None:
 
 
 def _busy(name: str) -> list:
-    """Why the pack may not be removed yet."""
+    """Why the pack may not be removed yet. What cannot be read of a broken pack is said, and keeps it bound no longer."""
+    import yaml
+
     from .intents import OPEN_STATUSES, all_intents
     from .kanban import open_cards
-    from .pack import load
 
+    pack, waiting, running = _loaded(name), [], []
     with paths.use_pack(name):
-        waiting = [row["id"] for row in all_intents() if row.get("status") in OPEN_STATUSES]
-        running = sorted(open_cards(load(paths.pack_path())["board"], ("running",)))
+        try:
+            waiting = [row["id"] for row in all_intents() if row.get("status") in OPEN_STATUSES]
+        except (OSError, UnicodeError, yaml.YAMLError) as exc:
+            _unchecked(name, "open intents", exc)
+        if pack is None:
+            _unchecked(name, "running lanes", "it does not load")
+        else:
+            running = sorted(open_cards(pack["board"], ("running",)))
     found = [f"{len(waiting)} open intents ({', '.join(waiting[:3])}…)"] if waiting else []
     return found + ([f"running lanes: {', '.join(running)}"] if running else [])
+
+
+def _unchecked(name: str, what: str, why) -> None:
+    print(f"cockpit: {name}: its {what} could not be checked ({why})", file=sys.stderr)
+
+
+def _hand_back(kept: str) -> None:
+    """The machine's values into the record of the one pack that stays, which is read over them from then on."""
+    import yaml
+
+    try:
+        paths.hand_back()
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        raise CockpitError(
+            f"nothing is unbound: {kept} stays, its pack file cannot be read, and the totals and budget in force would "
+            f"be lost. Fix {paths.pack_path(kept)} first ({exc})"
+        ) from exc
 
 
 def _remove(words, _values, switches) -> int:
@@ -242,8 +317,11 @@ def _remove(words, _values, switches) -> int:
     busy = _busy(name)
     if busy:
         raise CockpitError(f"{name} is in use: {'; '.join(busy)}")
-    left = {bound: entry for bound, entry in entries.items() if bound != name}
+    left = _in_place({bound: entry for bound, entry in entries.items() if bound != name})
     print(f"plan: unbind {name}; its workspace and records stay on disk; packs after: {', '.join(left)}")
+    for bound, entry in left.items():
+        for key in [key for key in ("wt", "volumes") if entry.get(key) != entries[bound].get(key)]:
+            print(f"plan: {bound} keeps its {key} folder {entry[key]}, now written in its binding")
     if "--write" not in switches:
         print("nothing written; --write removes it")
         return 0
@@ -251,20 +329,47 @@ def _remove(words, _values, switches) -> int:
 
     human_gate("packs")
     gone = _loaded(name)
+    if len(left) == 1:  # before the write: from then on the pack's own record, however old, is read over the machine's
+        _hand_back(next(iter(left)))
     kept = pack_binding.write(left, _default_name(left))
+    if any(entry.get("barrier") for entry in left.values()) and len(left) > 1:
+        pin_all()
     print(f"removed {name}; the binding that was there is kept as {kept}")
     _clear_from_the_root_home(gone)
     return 0
 
 
+def _folders(entries: dict) -> dict:
+    """{name: its wt and volumes folders} as a binding of these entries places them, the environment left out."""
+    found = {}
+    for name, entry in entries.items():
+        with paths.using_entry(name, entry):
+            found[name] = {"wt": paths.wt(), "volumes": paths.volumes()}
+    return found
+
+
+def _in_place(left: dict) -> dict:
+    """The entries that stay, with `wt` or `volumes` written where unbinding another pack would move that folder: what
+    is in it (checkouts, slot state) would be lost from view."""
+    before = _folders(left)
+    with paths.with_table(left):
+        after = _folders(left)
+    return {
+        name: {**entry, **{key: path for key, path in before[name].items() if after[name][key] != path}}
+        for name, entry in left.items()
+    }
+
+
 def _loaded(name: str):
     """A bound pack as it is, or None when it does not load."""
+    import yaml
+
     from .pack import load
 
     try:
         with paths.use_pack(name):
             return load(paths.pack_path())
-    except (CockpitError, OSError):
+    except (CockpitError, OSError, ValueError, yaml.YAMLError):
         return None
 
 
@@ -287,4 +392,4 @@ def _rename(words, _values, _switches) -> int:
     return 2
 
 
-_RUN = {"list": _list, "add": _add, "default": _default, "remove": _remove, "rename": _rename}
+_RUN = {"list": _list, "add": _add, "barrier": _barrier, "default": _default, "remove": _remove, "rename": _rename}

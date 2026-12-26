@@ -64,12 +64,6 @@ def configured() -> dict:
     return {str(name): dict(entry) for name, entry in table.items() if isinstance(entry, dict)}
 
 
-def second_pack_refusal() -> str:
-    """Why this installation may not bind a second pack; "" when it may. The one check that `pack add` and every read of
-    the binding ask (`init` never writes a second pack). No environment variable, flag or setting of an installation changes its answer."""
-    return "a second pack cannot be bound yet: the separation between packs is not finished"
-
-
 _PROPOSED: contextvars.ContextVar = contextvars.ContextVar("cockpit_pack_table", default=None)
 
 
@@ -84,17 +78,9 @@ def with_table(entries: dict):
 
 
 def _table() -> dict:
-    """The packs in force. While a second pack is refused, a file that names several keeps the one that runs: the
-    default, else the first."""
+    """The packs in force: those the binding names, or those a change being checked would name."""
     proposed = _PROPOSED.get()
-    if proposed is not None:
-        return proposed
-    table = configured()
-    if len(table) < 2 or not second_pack_refusal():
-        return table
-    default = str(load_binding().get("default") or "")
-    name = default if default in table else next(iter(table))
-    return {name: table[name]}
+    return configured() if proposed is None else proposed
 
 
 def is_bound() -> bool:
@@ -113,6 +99,16 @@ def packs() -> list:
 
 def several() -> bool:
     return len(_table()) > 1
+
+
+def barred(name: str) -> bool:
+    """Whether the barrier is on for this pack: several packs are bound and its entry in the binding says so. It is off
+    by default: without it the packs are kept apart by their folders, seats, records and logins."""
+    return several() and _table().get(name, {}).get("barrier") not in (None, False)
+
+
+def any_barred() -> bool:
+    return any(barred(name) for name in _table())
 
 
 def default_pack() -> str:
@@ -150,7 +146,7 @@ def _only_name() -> str:
     """The name of the only pack of the one-pack form: the pack file's own `name`."""
     try:
         name = _head(_pack_file(load_binding(), "", False)).get("name")
-    except NeedMigrate:
+    except Exception:  # noqa: BLE001 - a pack file that cannot be read has no name to hold anything to
         return UNNAMED
     return str(name).strip() if isinstance(name, str) and name.strip() else UNNAMED
 
@@ -163,8 +159,6 @@ def asked(pack=None) -> str:
 
 
 def _unknown(name: str, known: list) -> CockpitError:
-    if name in configured():
-        return CockpitError(f"{name}: {second_pack_refusal()}")
     return CockpitError(f"no pack named {name}; known: {', '.join(known) or 'none'}")
 
 
@@ -194,7 +188,8 @@ def _entry(pack=None) -> tuple:
         meant = _one_of(table, pack)
         return meant, table[meant], True
     name, entry = next(iter(table.items())) if table else ("", load_binding())
-    named = "" if loaded else asked(pack)
+    # with one pack there is nothing to choose: a name left in a seat's environment is not held against it
+    named = "" if loaded else str(pack or _CONTEXT.get() or "")
     if named and named != (name or _only_name()):
         raise _unknown(named, [name or _only_name()])
     return name, entry, False
@@ -346,7 +341,9 @@ def _pack_file(entry: dict, name: str, many: bool) -> str:
     value = _override("COCKPIT_PACK", name, many) or entry.get("pack")
     if value:
         return os.path.realpath(value)
-    bound = entry.get("workspace") if many else os.environ.get("COCKPIT_WORKSPACE") or load_binding().get("workspace")
+    bound = entry.get("workspace")
+    if not many:
+        bound = os.environ.get("COCKPIT_WORKSPACE") or load_binding().get("workspace") or bound
     if not bound:
         raise NeedMigrate()
     return os.path.join(os.path.realpath(bound), "cockpit-pack", "pack.yaml")
@@ -362,9 +359,14 @@ def _entry_root(entry: dict) -> str:
 
 
 def _shares_parent(name: str, entry: dict, kind: str) -> bool:
-    """Another bound pack puts its `kind` folder in the same parent folder."""
+    """Another bound pack puts its `kind` folder in the same parent folder, or names one inside `<that folder>/kind`."""
     own = _entry_root(entry)
-    return any(other != name and not found.get(kind) and _entry_root(found) == own for other, found in _table().items())
+    base = os.path.join(own, kind) + os.sep
+    return any(
+        os.path.realpath(found[kind]).startswith(base) if found.get(kind) else _entry_root(found) == own
+        for other, found in _table().items()
+        if other != name
+    )
 
 
 def _side_folder(kind: str, pack) -> str:
@@ -449,6 +451,9 @@ def installation(name: str, of=None) -> str:
     out of the copy what is one pack's own. While one pack is bound, an older cockpit may have written the pack's file
     since (a rollback): the newer of the two is the one in force."""
     path = os.path.join(hermes_home(), "cockpit", "installation", name)
+    apart = _apart()
+    if apart:
+        return os.path.join(apart, name)
     old = _where_it_was(name)
     if not old or not _newer(old, path):
         return path
@@ -458,6 +463,9 @@ def installation(name: str, of=None) -> str:
 def machine_places(name: str) -> list:
     """Where a file of the machine is written: the folder beside the binding and, while one pack is bound, first the
     place an older cockpit reads, so a rollback finds what is in force."""
+    apart = _apart()
+    if apart:
+        return [os.path.join(apart, name)]
     places = [os.path.join(hermes_home(), "cockpit", "installation", name)]
     if not several():
         try:
@@ -465,6 +473,31 @@ def machine_places(name: str) -> list:
         except (CockpitError, NeedMigrate, OSError):
             pass  # no workspace to keep it in
     return places
+
+
+def _apart() -> str:
+    """The watch folder of a process whose environment points it at another workspace, pack file or root than the bound
+    one, or "". What it reads and writes of the machine's files stays there, and nothing there becomes the
+    installation's: a lane can set these variables for a command of its own."""
+    try:
+        if several():
+            return ""
+        entry = _entry()[1]
+        bound = entry.get("workspace")
+        if not bound:
+            return ""
+        kept = {
+            "COCKPIT_WORKSPACE": bound,
+            "COCKPIT_PACK": _declared_pack_file(entry),
+            "COCKPIT_ROOT": entry.get("root") or os.path.dirname(os.path.realpath(bound)),
+        }
+        moved = any(
+            os.environ.get(variable) and os.path.realpath(os.environ[variable]) != os.path.realpath(str(value))
+            for variable, value in kept.items()
+        )
+        return watch_dir() if moved else ""
+    except (CockpitError, NeedMigrate, OSError):
+        return ""
 
 
 def hand_back() -> None:

@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 
+from . import links
 from .errors import CockpitError, Conflict
 from .paths import receipt_log
 
@@ -26,9 +27,8 @@ _COUNT = itertools.count()
 
 def read_json(path):
     try:
-        with open(path, encoding="utf-8") as handle:
-            return json.load(handle)
-    except (FileNotFoundError, json.JSONDecodeError):
+        return json.loads(links.read_text(path))
+    except (FileNotFoundError, json.JSONDecodeError, links.LaneLink):
         return None
 
 
@@ -40,19 +40,19 @@ def _sync(fd) -> None:
             raise
 
 
-def _temp(path: str, payload: bytes, mode) -> str:
+def _temp(at, payload: bytes, mode) -> str:
     """A synced temp file beside the target holding the bytes: it has the target's mode, or for a new file the given
     one (as open() would create it when none is given)."""
-    folder = os.path.dirname(path) or "."
-    os.makedirs(folder, exist_ok=True)
+    folder, name = os.path.split(at.name)
     try:
-        kept = stat.S_IMODE(os.stat(path).st_mode)
+        kept = stat.S_IMODE(os.stat(at.name, dir_fd=at.fd, follow_symlinks=at.fd is None).st_mode)
     except OSError:
         kept = None
-    if kept is not None and not os.access(path, os.W_OK):  # a file made read-only is not replaced behind its mode
-        raise PermissionError(errno.EACCES, "the file is not writable", path)
-    temp = os.path.join(folder, f".{os.path.basename(path)}.{os.getpid()}.{next(_COUNT)}.{os.urandom(3).hex()}.tmp")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666 if mode is None else mode)
+    # a file made read-only is not replaced behind its mode
+    if kept is not None and not os.access(at.name, os.W_OK, dir_fd=at.fd):
+        raise PermissionError(errno.EACCES, "the file is not writable", at.name)
+    temp = os.path.join(folder, f".{name}.{os.getpid()}.{next(_COUNT)}.{os.urandom(3).hex()}.tmp")
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666 if mode is None else mode, dir_fd=at.fd)
     try:
         try:
             if kept is not None:
@@ -64,45 +64,52 @@ def _temp(path: str, payload: bytes, mode) -> str:
         finally:
             os.close(fd)
     except BaseException:
-        _drop(temp)
+        _drop(temp, at.fd)
         raise
     return temp
 
 
-def _drop(temp: str) -> None:
+def _drop(temp: str, fd=None) -> None:
     try:
-        os.unlink(temp)
+        os.unlink(temp, dir_fd=fd)
     except OSError:
         pass
 
 
 def write_bytes(path, payload: bytes, mode=None, exclusive: bool = False) -> None:
     """The file holds exactly these bytes, whole or not at all: an existing file keeps its mode, a link is written
-    through, and missing parent folders are made. An exclusive write makes a new file or raises FileExistsError: of two
-    writers of one name exactly one wins, and the file is whole from the moment it has its name."""
+    through (a lane's only as far as the lane reaches: links.py), and missing parent folders are made. An exclusive
+    write makes a new file or raises FileExistsError: of two writers of one name exactly one wins, and the file is whole
+    from the moment it has its name."""
     path = os.fspath(path)
-    if os.path.islink(path):
+    if os.path.islink(path) and not links.territory():
         path = os.path.realpath(path)
-    temp = _temp(path, bytes(payload), mode)
-    try:
-        if exclusive:
-            _link(temp, path)
-        else:
-            os.replace(temp, path)
-    finally:
-        _drop(temp)
+    with links.place(path, make=True) as at:
+        temp = _temp(at, bytes(payload), mode)
+        try:
+            if exclusive:
+                _link(temp, at)
+            else:
+                os.replace(temp, at.name, **_beside(at))
+        finally:
+            _drop(temp, at.fd)
 
 
-def _link(temp: str, path: str) -> None:
+def _beside(at) -> dict:
+    """The folder handle both names are in, when the write is guarded."""
+    return {} if at.fd is None else {"src_dir_fd": at.fd, "dst_dir_fd": at.fd}
+
+
+def _link(temp: str, at) -> None:
     """The temp file gets the name only when nothing has it. Where the filesystem has no hard links the name is taken
     with an exclusive create first, and the bytes are moved onto it."""
     try:
-        os.link(temp, path)
+        os.link(temp, at.name, **_beside(at))
     except FileExistsError:
         raise
     except OSError:
-        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
-        os.replace(temp, path)
+        os.close(os.open(at.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=at.fd))
+        os.replace(temp, at.name, **_beside(at))
 
 
 def write_text(path, text: str, encoding="utf-8", mode=None, exclusive: bool = False) -> None:
@@ -118,11 +125,12 @@ def write_existing_text(path, text: str, encoding="utf-8") -> bool:
     import locale
 
     path = os.fspath(path)
-    if os.path.islink(path):
+    if os.path.islink(path) and not links.territory():
         path = os.path.realpath(path)
     payload = text.encode(encoding or locale.getpreferredencoding(False))
     try:
-        fd = os.open(path, os.O_WRONLY | os.O_TRUNC)
+        with links.place(path) as at:
+            fd = os.open(at.name, os.O_WRONLY | os.O_TRUNC | links.own_flags(at), dir_fd=at.fd)
     except FileNotFoundError:
         return False
     try:
@@ -159,17 +167,15 @@ def write_json(path, data) -> bytes:
 
 def copy_file(source, path) -> None:
     """The file holds the bytes of the source, whole or not at all."""
-    with open(source, "rb") as handle:
-        write_bytes(path, handle.read())
+    write_bytes(path, links.read_bytes(source))
 
 
 def append_line(path, line: str, encoding="utf-8", mode=None) -> None:
     """The text is added to the end of the file in one write, so two writers never interleave inside a line. A missing
     final newline is added; the folder is made."""
-    path = os.fspath(path)
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     text = line if line.endswith("\n") else line + "\n"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o666 if mode is None else mode)
+    with links.place(path, make=True) as at:
+        fd = links.descriptor(at, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o666 if mode is None else mode)
     try:
         os.write(fd, text.encode(encoding))
     finally:
@@ -246,8 +252,7 @@ def _lock_write(fd, data: dict) -> None:
 
 def _busy(path: str) -> str:
     try:
-        with open(path, "rb") as handle:
-            data = json.loads(handle.read() or b"{}")
+        data = json.loads(links.read_bytes(path) or b"{}")
     except (OSError, ValueError):
         data = {}
     folder = os.path.basename(os.path.dirname(path))
@@ -286,8 +291,8 @@ def _flock(path: str, wait=None):
         raise Conflict(_busy(path))
     try:
         if held.depth == 0 or held.pid != os.getpid():
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+            with links.place(path, make=True) as at:
+                fd = links.descriptor(at, os.O_RDWR | os.O_CREAT, 0o600)
             deadline, pause = time.monotonic() + limit, 0.001
             while True:
                 try:

@@ -325,14 +325,26 @@ def explained(reason: str) -> str:
     return reason
 
 
+# Matched only from where a run of blanks starts: tried from every blank of a long run, it would take the square of its
+# length, and a hook that times out refuses nothing.
+_PACK_FLAG = re.compile(r"""(?<!\s)\s+["']?--pack["']?(?:\s+|=)(?:"[^"]*"|'[^']*'|[^\s;&|]+)""")
+
+
+def denied_by(patterns, text: str) -> str:
+    """The first pattern that matches the line, as typed or without `--pack NAME`, which may stand between two words a
+    pattern wants side by side; "" when none does."""
+    plain = _PACK_FLAG.sub("", text)
+    return next((pattern for pattern in patterns if re.search(pattern, text) or re.search(pattern, plain)), "")
+
+
 def check(command: str, extra_deny=(), production_hosts=(), sacred=(), infra_paths=()) -> str:
     """Return a block reason, or '' when the command may run."""
     if command is None:
         return "unreadable tool call"
     text = str(command)
-    for pattern in list(KERNEL_DENY) + list(extra_deny or []):
-        if re.search(pattern, text):
-            return _blocked(f"a denied command (rule {pattern[:80]})")
+    pattern = denied_by(list(KERNEL_DENY) + list(extra_deny or []), text)
+    if pattern:
+        return _blocked(f"a denied command (rule {pattern[:80]})")
     behind = _git_behind_options(text)
     if behind:
         return _blocked(behind)
@@ -368,9 +380,9 @@ def kernel_refusal(command, pack=None) -> str:
     if command is None:
         return "unreadable tool call"
     text = str(command)
-    for pattern in KERNEL_DENY:
-        if re.search(pattern, text):
-            return _blocked(f"a denied command (rule {pattern[:80]})")
+    pattern = denied_by(KERNEL_DENY, text)
+    if pattern:
+        return _blocked(f"a denied command (rule {pattern[:80]})")
     behind = _git_behind_options(text)
     if behind:
         return _blocked(behind)
@@ -1686,7 +1698,24 @@ def check_tool(name: str, tool_input, payload=None) -> str:
     what the hook that fired was given (the command hook's stdin payload, the plugin hook's keywords): the running
     card is read from it (running_card)."""
     with hook_input(payload):
-        return _check_tool(name, tool_input)
+        return _under_every_pack(name, tool_input)
+
+
+def _under_every_pack(name: str, tool_input) -> str:
+    """A session that is no seat's and names no pack, the person's own chat, is held to every bound pack's rules while
+    several are bound: one refusal refuses."""
+    from . import caller, paths
+
+    try:
+        every = paths.packs() if paths.several() and not (caller.lane() or paths.asked()) else []
+    except Exception:  # noqa: BLE001 - a binding that cannot be read is pack_down's to say
+        every = []
+    for pack in every:
+        with paths.use_pack(pack):
+            reason = _check_tool(name, tool_input)
+        if reason:
+            return f"{pack}: {reason}"
+    return "" if every else _check_tool(name, tool_input)
 
 
 def _check_tool(name: str, tool_input) -> str:

@@ -137,7 +137,8 @@ def test_an_older_cockpit_gets_the_one_pack_binding_back(old, tmp_path):
     older = tmp_path / "older"
     older.mkdir()
     for args in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "an older cockpit"]):
-        subprocess.run(["git", "-C", str(older), *args], check=True)
+        who = ("-c", "user.name=Dev", "-c", "user.email=dev@example.test")  # a test machine has no identity
+        subprocess.run(["git", "-C", str(older), *who, *args], check=True)
     was = self_update._older_binding(str(older), "HEAD")
     assert was.startswith("default: acme")
     with open(paths.binding_file(), encoding="utf-8") as handle:

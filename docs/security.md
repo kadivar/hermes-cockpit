@@ -71,8 +71,7 @@ They read command lines and tool inputs; they do not watch system calls. Known g
 - a program the agent writes and runs can do anything your user can do;
 - a lane that unsets `COCKPIT_LANE` in a child process is no longer recognised as a lane by that process;
 - with several packs, `COCKPIT_PACK_NAME` is read from the environment the same way, so a child process can name another
-  pack. What keeps a lane out of that pack is [the barrier](#several-packs-the-barrier-between-them), not the name: its
-  folders are not there to be read;
+  pack. Packs are [kept from mixing](#several-packs), not walled off from each other;
 - with a pack's `agent_credentials`, a lane still runs as your user: it can read the token made for the agents, and
   whatever that token reads; it can lock your credential store (work stops, nothing is revealed); and it can cause your
   store to ask you for an approval. Only a separate operating-system user for the agents prevents these.
@@ -109,26 +108,61 @@ cockpit's own pages send.
 status command. `GET /settings` reads the plan's usage windows, which writes the last good reading under the records'
 `watch/` folder. Treat a `GET` as able to run pack code.
 
-## Several packs: the barrier between them
+## Several packs
 
-With one pack bound there is no barrier and nothing above changes. With two or more, everything a seat starts is put in
-[bubblewrap](https://github.com/containers/bubblewrap), so this is an operating system's boundary and not a reading of
-command lines. It needs Linux, a working `bwrap` and a Hermes that offers host sandboxes; without them a second pack is
-refused.
+With two or more packs bound, a lane is refused the files, folders, searches, sessions, cards and board of another pack.
+That keeps one project's knowledge out of another's work when both are set up properly. **It is not a security boundary
+between packs**: a lane runs as your user, and what a script does is not read. For a pack that another must not be able to
+read, use a separate operating-system user or a virtual machine.
+
+### The barrier
+
+Off by default, and turned on for a pack with `cockpit pack barrier <name> on --write`. It is **experimental**: it is built
+and tested, and review found ways past it, so treat it as extra protection and not as a guarantee. It limits what the
+lanes of that pack reach; it does not hide that pack from lanes without one.
+
+With it on, everything a seat of the pack starts is put in [bubblewrap](https://github.com/containers/bubblewrap), so this
+is an operating system's limit and not a reading of command lines. It needs Linux, a working `bwrap` and a Hermes that
+offers host sandboxes; without them it cannot be turned on, and a lane whose barrier cannot start runs nothing.
 
 | What a seat starts | How it is held in |
 | --- | --- |
-| terminal and background commands, the file tools, `vision_analyze` | cockpit's terminal backend, `cockpit_barrier` |
+| terminal commands, the file tools, `vision_analyze` | cockpit's terminal backend, `cockpit_barrier`, which runs no background command |
 | the browser | `browser.executable_path` starts Chromium inside the barrier |
 | `browser_exec` scripts | cockpit's hook runs the script inside the barrier |
 | MCP servers started by a command | each is started inside the barrier |
+| card tools (`kanban_*`) | each named, and held to the pack's board; a card is given only to a seat of the same pack, in a scratch folder |
+| cockpit's own card writes from a terminal | the board's database is read-only inside; the writes go to a gate of the pack's, under the same rule |
 | every other tool | refused, unless it only reaches the seat's own home, its pack's board or the network |
 | `docker` | cockpit's gate, one a pack: list, inspect, logs, start, stop, restart and exec on the containers carrying a label of the pack (`barrier.containers`); `run`, `create`, `build`, `cp` and a privileged exec are refused |
 
-Inside, the host's filesystem is read-only. A lane writes its own pack's folders, its seat's home, its board and a `/tmp`,
-`~/.cache` and `~/.npm` of its pack's own. Every other pack's folders, clones, env files and sign-in files, the Hermes
-home beyond the plugins and the program, `/run` (Docker, the agents, the desktop) and the mounted drives are empty, and
-the variables that sign in as the other pack are unset.
+Inside, the host's filesystem is read-only, and your home folder is rebuilt from mounts of what it holds when the
+command starts, so a file that is written anew later does not appear. A lane writes its own pack's folders, the `home`
+and `cache` folders of its seat's home, its cards' scratch folders and a `/tmp`, `~/.cache` and `~/.npm` of its pack's
+own. Its pack folder and the programs the pack
+names are read-only to it, and so is the rest of its seat's home, which says who it is. Every other pack's folders,
+clones, env files and sign-in files, the Hermes home beyond the plugins and the program, `/run` (Docker, the agents, the
+desktop), a Docker or key agent socket under your home folder and the mounted drives are empty, and the variables that
+sign in as the other pack are unset, together with your screen's.
+
+**What a lane reaches is read by you, not by the lane.** `cockpit setup`, `pack add` and `pack remove` read each pack's
+folders, sign-ins, remotes and protected files and keep them in the Hermes home. An edit of a pack file takes effect at
+your next `cockpit setup`. A slot folder turned into a link, or a repository pointed outside the pack's folders, opens
+nothing. A repository's address and git folder are read from files a lane writes: one read before stays as it was, setup
+says what differs, and only `cockpit setup --repin` takes it over.
+
+**What your own processes open in a pack's folders** is the lane's to rearrange. With a barrier on, cockpit's commands,
+hooks and record writes are built to follow a link that sits where a pack's lanes write only to a place those lanes reach
+themselves; a seat's own Hermes process also leaves a card folder its lanes could not reach before it reads rule files
+there. A card call that names files is refused, and a path in a card's summary or result is rewritten so that Hermes's
+notifier does not take it for a file to upload.
+
+**What your own processes run on a pack's checkouts** is the lane's to write: git configuration, hooks, filters and the
+code a repo's `verify` and `gates` commands run. With its barrier on, cockpit runs git there, those commands and the
+copies into a new checkout behind that pack's barrier, whenever a lane could write anything that is read there, a link
+on the way included. A push leaves from a repository of cockpit's own, to the remote address read at setup, so your sign-in never
+meets a lane's git configuration. Fetching into a checkout from behind the barrier has no key agent: sign in with a key
+file or a token.
 
 A seat that was not rendered this way, or whose cockpit plugin did not load, calls no tool at all.
 
@@ -140,11 +174,17 @@ What it does **not** cover:
   every barrier refuses it, so a browser does not hand over the other pack's files. It holds for Chrome, Chrome for
   Testing and a Chromium that reads `/etc/chromium`; another browser a lane brings along reads no such policy.
 - **A browser of yours that is lent to a lane** runs outside the barrier: what that browser can open, the lane can.
-- **What both packs are given.** A variable or a file both packs name, and the machine's own forge or git sign-in for a
+- **What two packs are both given.** A variable or a file both packs name, and the machine's own forge or git sign-in for a
   pack that names none of its own, is seen by both.
 - **An MCP server reached by URL** is another program on the network: what it holds, it answers.
 - **The programs outside the lanes.** The dashboard, the gateway, the cron jobs, a pack's scripts and the plugins run as
-  you, unheld.
+  you, unheld. So does a pack's slot command, run by you or by cockpit for a waiting card, and the app it starts from a
+  ticket's checkout: a pack script that sources or imports a file of a checkout, or hands a container a compose file
+  from one, runs the lane's choice with your reach. **A lane behind a barrier can leave code there that runs as you and
+  reaches another pack.** Whatever you run or open in a checkout yourself, an editor's tasks included, does too. Git
+  that Hermes runs for a card is not held either.
+- **Abstract sockets** have no path to hide, and share the machine's network: an X server or a desktop service listening
+  on one can be reached.
 - **What a pack's container can reach.** An exec runs inside it with whatever it mounts: a container that mounts the
   other pack's folders, or the Docker socket, hands them to the lanes that may exec in it. `barrier.containers` names only
   containers you would let that pack run anything in.

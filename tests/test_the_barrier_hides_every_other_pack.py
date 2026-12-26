@@ -91,14 +91,6 @@ def test_without_bubblewrap_no_lane_command_is_built(two_packs, monkeypatch):
         barrier.command("acme")
 
 
-def test_a_pack_the_closed_lock_does_not_run_is_hidden_all_the_same(lane, monkeypatch):
-    monkeypatch.setattr(paths, "second_pack_refusal", lambda: "closed")
-    assert paths.packs() == ["acme"]
-    theirs = paths.load_binding()["packs"]["bravo"]["workspace"]
-    code, said = lane(f"cat {theirs}/secret.txt")
-    assert code != 0 and "bravo-only" not in said
-
-
 def test_a_pack_whose_file_breaks_stays_hidden_and_the_other_goes_on(lane, two_packs):
     theirs = paths.workspace("bravo")
     assert lane("true")[0] == 0  # seen once
@@ -156,6 +148,8 @@ def test_a_lane_reaches_no_file_or_variable_the_other_pack_signs_in_with(lane, t
     own = lane(script, "bravo")[1]
     assert "bravo-file-secret" in own and "bravo-key-secret" in own and "machine-netrc-secret" not in own
     _sign_in(two_packs, "acme", "agent_credentials:\n  forge_command: [env]\n")
+    assert "machine-gh-secret" in lane(script, "acme")[1]  # a pack file changes nothing until a person reads it again
+    barrier.pin_all()
     said = lane(script, "acme")[1]
     assert "machine-gh-secret" not in said and "inherited-GH_TOKEN" not in said
 

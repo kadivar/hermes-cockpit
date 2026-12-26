@@ -18,7 +18,7 @@ from . import key_seal
 from .errors import CockpitError
 from .ids import Lane
 from .paths import current_pack, hermes_home, packs, use_pack
-from .seat_names import seat, suffixed
+from .seat_names import bare, seat, suffixed
 from .store import write_bytes, write_text
 
 
@@ -1043,7 +1043,8 @@ def _restore_seats(source: str) -> bool:
     if not os.path.isdir(folder):
         return unwrapped
     for lane in sorted(os.listdir(folder)):
-        store = os.path.join(hermes_home(), "profiles", seat(lane), "vault")  # a backup from before a rename too
+        # A backup from before a rename too, either way: a bare name takes the pack's on, a pack's name comes off.
+        store = os.path.join(hermes_home(), "profiles", seat(lane if suffixed() else bare(lane)), "vault")
         _copy_file(os.path.join(folder, lane, "vault.json.enc"), os.path.join(store, "vault.json.enc"))
         wrapped = os.path.join(folder, lane, "vault.key.gpg")
         if not os.path.isfile(wrapped):

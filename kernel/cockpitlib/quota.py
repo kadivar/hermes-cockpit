@@ -178,8 +178,11 @@ def _save(name: str, data: dict) -> None:
         for path in machine_places(name):
             _write(path, data)
         return
-    _write(_own_path(name), data)
+    own = _own_path(name)
+    _write(own, data)
     path = installation(name, of=_shared_bytes)
+    if path == own:  # a process pointed elsewhere keeps both in one file, which the machine's part would cut down
+        return
     with locked_file(path):
         _write(path, _merged(_read(path), data))
 

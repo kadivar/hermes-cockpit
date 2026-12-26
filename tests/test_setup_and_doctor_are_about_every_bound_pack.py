@@ -4,10 +4,11 @@
 that does not load stops neither for the others."""
 
 import json
+import os
 
 import pytest
 
-from cockpitlib import cli, doctor, paths
+from cockpitlib import cli, doctor, pack_stamp, paths, record_table
 
 NAMES = ("acme", "bravo")
 
@@ -108,3 +109,12 @@ def _passed():
     import subprocess
 
     return subprocess.CompletedProcess([], 0, "", "")
+
+
+def test_a_pack_file_that_is_not_yaml_stops_no_look_for_unstamped_records(two_packs):
+    os.makedirs(os.path.dirname(record_table.marker()), exist_ok=True)
+    with open(record_table.marker(), "w", encoding="utf-8") as handle:
+        handle.write("{}")
+    with open(two_packs["bravo"]["pack"], "w", encoding="utf-8") as handle:
+        handle.write("{not yaml: [\n")
+    assert pack_stamp.missing() == []

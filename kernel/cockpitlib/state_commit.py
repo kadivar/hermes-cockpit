@@ -6,6 +6,7 @@ import os
 import subprocess
 import time
 
+from . import host_git
 from .agent_credentials import git_env
 from .errors import CockpitError
 from .kanban import board_cards
@@ -24,7 +25,7 @@ def _git(root, args, check=True):
     env.setdefault("GIT_COMMITTER_NAME", env["GIT_AUTHOR_NAME"])
     env.setdefault("GIT_COMMITTER_EMAIL", env["GIT_AUTHOR_EMAIL"])
     env["GRAPHIFY_SKIP_HOOK"] = "1"
-    result = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, env=env, check=False)
+    result = subprocess.run(host_git.argv(root, *args), capture_output=True, text=True, env=env, check=False)
     if check and result.returncode != 0:
         detail = (result.stderr or result.stdout or "git failed").strip()
         raise CockpitError(detail)

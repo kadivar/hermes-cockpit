@@ -9,6 +9,7 @@ next step instead of posting twice. An intent that follows another (`after`) pub
 import os
 import re
 
+from . import links
 from .errors import CockpitError
 from .intents import MANUAL_TYPES, advance, claimed  # what left has left: its record is never refused
 from .intents import settle as save
@@ -48,11 +49,23 @@ def _pack(pack):
 
 def _text(payload) -> str:
     """The intent's body: its draft file, or inline text."""
-    from .paths import workspace
-
     if payload.get("body_file"):
-        return open(os.path.join(workspace(), payload["body_file"]), encoding="utf-8").read()
+        return _draft(payload["body_file"])
     return str(payload.get("body") or "")
+
+
+def _draft(name: str) -> str:
+    """A draft's text. Beside another pack the file is a lane's to swap for a link at any moment, so what was opened is
+    checked, not what was named: nothing from outside the workspace is sent."""
+    from .paths import several, workspace
+
+    path = os.path.join(workspace(), name)
+    with open(path, encoding="utf-8") as handle:
+        if several():
+            opened = os.path.realpath(f"/proc/self/fd/{handle.fileno()}")
+            if not opened.startswith(os.path.realpath(workspace()) + os.sep):
+                raise CockpitError(f"the draft {name} leads outside the workspace: nothing was sent")
+        return handle.read()
 
 
 def _json_file(path):
@@ -60,7 +73,7 @@ def _json_file(path):
 
     from .paths import workspace
 
-    return json.load(open(os.path.join(workspace(), path), encoding="utf-8"))
+    return json.loads(links.read_text(os.path.join(workspace(), path)))
 
 
 def _steps(intent) -> dict:
@@ -734,15 +747,25 @@ def _first(intent, by_id) -> dict:
         return {}
 
 
-def _refuse(intent, pack, explicit_approve) -> None:
+def _refuse_what_leaves(intent, pack) -> None:
+    """A file from outside the workspace, or a text naming what only this machine has."""
     from .local_refs import find_local_refs
-    from .outbox import _body_text, _payload_text, refuse_unread, verify
+    from .outbox import _body_text, _payload_text, strayed_files
 
+    strayed = strayed_files(intent)
+    if strayed:
+        raise CockpitError(f"{intent['id']}: {strayed[0]} is not in the workspace: nothing outside it is published")
     payload = intent.get("payload") or {}
-    texts = _payload_text(payload) + "\n" + _body_text(payload)
-    hits = find_local_refs(texts, pack)
+    hits = find_local_refs(_payload_text(payload) + "\n" + _body_text(payload), pack)
     if hits:
         raise CockpitError(f"local reference: {hits[0]}")
+
+
+def _refuse(intent, pack, explicit_approve) -> None:
+    from .outbox import refuse_unread, verify
+
+    _refuse_what_leaves(intent, pack)
+    payload = intent.get("payload") or {}
     if intent["type"] in MANUAL_TYPES:
         raise CockpitError(f"{intent['type']} is not executed")
     if intent.get("status") not in ("endorsed", "posted"):

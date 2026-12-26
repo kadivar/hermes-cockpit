@@ -20,6 +20,7 @@ import time
 
 from . import paths
 from .errors import CockpitError
+from .store import write_text
 
 UPSTREAM = "/var/run/docker.sock"
 INSIDE = "/run/docker.sock"  # where a lane finds its gate
@@ -47,9 +48,28 @@ BODY_LIMIT = 1024 * 1024
 SOCKET_LIMIT = 100  # a unix socket's address holds about 108 bytes
 
 
+def _record() -> str:
+    return os.path.join(paths.hermes_home(), "cockpit-barrier", "docker-upstream")
+
+
 def upstream() -> str:
+    """The person's own Docker socket: this process's DOCKER_HOST, else the one their setup saw (a cron job has no
+    shell's variables), else the usual one."""
     host = os.environ.get("DOCKER_HOST") or ""
-    return host.removeprefix("unix://") if host.startswith("unix://") else UPSTREAM
+    if host.startswith("unix://") and host != "unix://" + INSIDE:
+        return host.removeprefix("unix://")
+    try:
+        with open(_record(), encoding="utf-8") as handle:
+            return handle.read().strip() or UPSTREAM
+    except OSError:
+        return UPSTREAM
+
+
+def record_upstream() -> None:
+    """Keep the socket this shell names, for the processes that are started without it."""
+    host = os.environ.get("DOCKER_HOST") or ""
+    if host.startswith("unix://") and host != "unix://" + INSIDE:
+        write_text(_record(), host.removeprefix("unix://") + "\n")
 
 
 def socket_path(pack: str) -> str:
@@ -58,11 +78,12 @@ def socket_path(pack: str) -> str:
 
 def rules(pack: str) -> list:
     """The labels, as `key=value` with shell wildcards in the value, that make a container this pack's."""
-    from .pack import load
+    from . import barrier_pins
+    from .barrier import every_pack
 
-    with paths.use_pack(pack):
-        found = (load(paths.pack_path()).get("barrier") or {}).get("containers")
-    return [str(rule) for rule in found] if found else [f"cockpit.pack={pack}"]
+    table = every_pack()  # as the person's setup last read them: an edit of the pack file waits for the next
+    found = barrier_pins.pinned(pack, table[pack], table).get("containers")
+    return list(found) if found else [f"cockpit.pack={pack}"]
 
 
 def owned(labels, wanted: list) -> bool:
@@ -262,9 +283,9 @@ class Gate(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         return rules(self.pack)
 
     def service_actions(self) -> None:
-        """An updated cockpit ends the gate of the old one; housekeeping starts the new one."""
+        """An updated cockpit ends the gate of the old one, and a gate whose socket is gone ends itself."""
         try:
-            stale = os.stat(__file__).st_mtime_ns != self._code
+            stale = os.stat(__file__).st_mtime_ns != self._code or not os.path.exists(str(self.server_address))
         except OSError:
             stale = True
         if stale:
@@ -296,8 +317,8 @@ def answering(path: str) -> bool:
 
 
 def ensure(pack: str, wait: float = 5.0) -> str:
-    """Start the pack's gate when several packs are bound, this machine has Docker and none answers. What was done."""
-    if not paths.several() or not os.path.exists(upstream()):
+    """Start the pack's gate when its barrier is on, this machine has Docker and none answers. What was done."""
+    if not paths.barred(pack) or not os.path.exists(upstream()):
         return "none needed"
     path = socket_path(pack)
     if answering(path):

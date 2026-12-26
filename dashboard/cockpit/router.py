@@ -795,11 +795,32 @@ def screen():
 
 @router.post("/setup")
 def run_setup():
+    """As `cockpit setup`: with several packs bound, each of them."""
+    from cockpitlib.paths import default_pack, several
+
+    if several():  # no one pack is asked for first: a broken one stops only its own set up
+        _set_up_every_pack()
+        return {"ok": True, "name": default_pack()}
     pack = _guard()
     from cockpitlib.setup import setup
 
     setup(pack)
     return {"ok": True, "name": pack["name"]}
+
+
+def _set_up_every_pack() -> None:
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.paths import each_pack
+    from cockpitlib.setup import setup
+
+    failed = []
+    for name in each_pack():
+        try:
+            setup(_pack())
+        except (CockpitError, NeedMigrate, OSError) as exc:  # one pack's trouble leaves the others set up
+            failed.append(f"{name}: {exc}")
+    if failed:
+        raise HTTPException(409, "; ".join(failed))
 
 
 def _of_all_packs(row: dict) -> dict:

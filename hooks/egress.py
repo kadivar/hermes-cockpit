@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """pre_tool_call hook. Unreadable input blocks. A match exits 2 and names the reason as the message."""
 
+import contextlib
 import json
 import os
 import sys
@@ -52,4 +53,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    with contextlib.suppress(Exception):  # main() answers for a kernel that cannot be imported: deny, never a crash
+        from cockpitlib import links
+
+        links.guard()  # beside another pack, no link a lane made leads this hook past that lane's reach
     raise SystemExit(main())

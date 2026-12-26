@@ -8,6 +8,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from . import host_git
 from .agent_credentials import git_env
 from .errors import CockpitError
 from .paths import in_context, root, worktree_of, wt
@@ -27,7 +28,7 @@ def _run(argv) -> None:
 
 def _worktree_config(target: str) -> None:
     subprocess.run(
-        ["git", "-C", target, "config", "extensions.worktreeConfig", "true"],
+        host_git.argv(target, "config", "extensions.worktreeConfig", "true"),
         check=False,
         capture_output=True,
         text=True,
@@ -38,13 +39,13 @@ def _push(target: str, value: str) -> str:
     """The push URL lives on this checkout. A linked worktree does not change the source repo."""
     _worktree_config(target)
     subprocess.run(
-        ["git", "-C", target, "config", "--worktree", "remote.origin.pushurl", value],
+        host_git.argv(target, "config", "--worktree", "remote.origin.pushurl", value),
         check=False,
         capture_output=True,
         text=True,
     )
     subprocess.run(
-        ["git", "-C", target, "config", "--worktree", "cockpit.push", "disabled"],
+        host_git.argv(target, "config", "--worktree", "cockpit.push", "disabled"),
         check=False,
         capture_output=True,
         text=True,
@@ -56,13 +57,13 @@ def _clear_push(target: str) -> str:
     """Human mode uses the real origin. The blocking push URL is removed."""
     _worktree_config(target)
     subprocess.run(
-        ["git", "-C", target, "config", "--worktree", "--unset", "remote.origin.pushurl"],
+        host_git.argv(target, "config", "--worktree", "--unset", "remote.origin.pushurl"),
         check=False,
         capture_output=True,
         text=True,
     )
     subprocess.run(
-        ["git", "-C", target, "config", "--worktree", "cockpit.push", "allowed"],
+        host_git.argv(target, "config", "--worktree", "cockpit.push", "allowed"),
         check=False,
         capture_output=True,
         text=True,
@@ -79,13 +80,13 @@ def _checkout(ticket: str, repo: str, pack=None) -> str:
 
 
 def _git(source, *args) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", source, *args], check=False, capture_output=True, text=True)
+    return subprocess.run(host_git.argv(source, *args), check=False, capture_output=True, text=True)
 
 
 def _fetch(folder: str, *refs) -> None:
     """A fetch from origin, with the pack's git settings; one that fails leaves what is already here."""
     subprocess.run(
-        ["git", "-C", folder, "fetch", "--quiet", "origin", *refs],
+        host_git.argv(folder, "fetch", "--quiet", "origin", *refs),
         check=False,
         capture_output=True,
         text=True,
@@ -150,9 +151,9 @@ def _refresh(target: str, branch_from: str) -> None:
             f"was not applied (it is at {want[:10]}). Commit and push, or set the work aside, then run it again"
         )
     if branch in ("", "HEAD"):
-        _run(["git", "-C", target, "checkout", "--quiet", "--detach", want])
+        _run(host_git.argv(target, "checkout", "--quiet", "--detach", want))
         return
-    _run(["git", "-C", target, "checkout", "--quiet", "-B", branch, want])
+    _run(host_git.argv(target, "checkout", "--quiet", "-B", branch, want))
 
 
 def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "", base: str = "", setup=None) -> str:
@@ -187,28 +188,37 @@ def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "",
     return target
 
 
-def _prepare(target: str, source: str, setup: dict, ticket: str) -> None:
+def _place(origin: str, copied: str, target: str) -> None:
+    """One file or folder into a ticket's checkout. The checkout holds what was committed to the branch, a link where a
+    file is expected too: beside another pack the copy is made behind the barrier, where a link leads nowhere else."""
     import shutil
 
+    folder = os.path.isdir(origin)
+    into = copied if folder else os.path.dirname(copied)
+    if host_git.owner(target):
+        script = 'mkdir -p -- "$1" && cp -RPp --remove-destination -- "$2" "$3"'
+        _run(host_git.held(target, ["sh", "-c", script, "sh", into, origin + ("/." if folder else ""), copied]))
+    elif folder:
+        shutil.copytree(origin, copied, dirs_exist_ok=True, symlinks=True)
+    else:
+        os.makedirs(into, exist_ok=True)
+        shutil.copy2(origin, copied)
+
+
+def _prepare(target: str, source: str, setup: dict, ticket: str) -> None:
     for item in setup.get("copy") or []:
         origin = os.path.join(source, item)
-        copied = os.path.join(target, item)
-        if os.path.isdir(origin):
-            shutil.copytree(origin, copied, dirs_exist_ok=True, symlinks=True)
-        elif os.path.isfile(origin):
-            os.makedirs(os.path.dirname(copied), exist_ok=True)
-            shutil.copy2(origin, copied)
+        if os.path.exists(origin):
+            _place(origin, os.path.join(target, item), target)
     if setup.get("hooks_path"):
         hooks = setup["hooks_path"] if os.path.isabs(setup["hooks_path"]) else os.path.join(source, setup["hooks_path"])
         _worktree_config(target)
-        _run(["git", "-C", target, "config", "--worktree", "core.hooksPath", hooks])
+        _run(host_git.argv(target, "config", "--worktree", "core.hooksPath", hooks))
     for item in setup.get("worktree_files") or []:
-        written = os.path.join(target, item["target"])
-        os.makedirs(os.path.dirname(written), exist_ok=True)
-        shutil.copy2(item["source"], written)
+        _place(item["source"], os.path.join(target, item["target"]), target)
     for argv in setup.get("after_add") or []:
         done = subprocess.run(
-            argv,
+            host_git.held(target, argv, cwd=target),
             cwd=target,
             check=False,
             capture_output=True,
@@ -225,7 +235,7 @@ def head_of(ticket: str, repo: str, pack=None) -> str:
         folder = _checkout(ticket, repo, pack)
     except CockpitError:
         return ""
-    done = subprocess.run(["git", "-C", folder, "rev-parse", "HEAD"], check=False, capture_output=True, text=True)
+    done = subprocess.run(host_git.argv(folder, "rev-parse", "HEAD"), check=False, capture_output=True, text=True)
     if done.returncode != 0:
         return ""
     return (done.stdout or "").strip()
@@ -278,7 +288,7 @@ def _git_read(folder: str, *args):
     env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
     try:
         done = subprocess.run(
-            ["git", "-C", folder, *args], check=False, capture_output=True, text=True, timeout=20, env=env
+            host_git.argv(folder, *args), check=False, capture_output=True, text=True, timeout=20, env=env
         )
     except (subprocess.TimeoutExpired, OSError):
         return None
