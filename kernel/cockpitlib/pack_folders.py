@@ -35,7 +35,7 @@ def _of(name: str) -> list:
     entry = paths.binding_for(name)
     found += [str(entry.get("workspace") or ""), os.path.dirname(str(entry.get("pack") or ""))]
     try:
-        with paths.use_pack(name):
+        with paths.using_entry(name, entry):  # read, not acted for: a lane may act for no pack but its own
             found += [paths.wt(), paths.volumes()]
             pack = load(paths.pack_path())
             found += _clones(pack)

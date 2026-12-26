@@ -21,9 +21,10 @@ def _others() -> list:
 
 
 def _of(name: str, count):
-    """count() with pack `name` acting; 0 or {} where it cannot be read."""
+    """count() of what pack `name` holds; None where it cannot be read. Read from its binding, not acted for: a lane may
+    act for no pack but its own, and the slot or seat it takes still counts against the machine's total."""
     try:
-        with paths.use_pack(name):
+        with paths.using_entry(name, paths.binding_for(name)):
             return count()
     except (CockpitError, NeedMigrate, OSError):
         return None

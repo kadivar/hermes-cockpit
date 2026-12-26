@@ -110,6 +110,22 @@ def test_a_lane_is_refused_the_files_of_another_pack(three, own, other):
         assert code == 2 and f"pack {other}" in said, (tool, asked, said)
 
 
+@pytest.mark.parametrize("own, other", PAIRS)
+def test_a_lane_is_refused_the_clones_worktrees_and_volumes_of_another_pack(three, own, other):
+    with paths.use_pack(other):
+        repos = load(paths.pack_path())["repos"]["repos"]
+        theirs = [os.path.join(paths.root(), repos[0]["path"]), paths.wt(), paths.volumes()]
+    for folder in theirs:
+        for tool, asked in (
+            ("read_file", {"path": f"{folder}/notes.md"}),
+            ("search_files", {"pattern": "secret", "path": folder}),
+            ("terminal", {"command": f"cd {folder} && git log -1"}),
+            ("terminal", {"command": "ls", "workdir": folder}),
+        ):
+            code, said = _hook(three[own], tool, asked)
+            assert code == 2 and f"pack {other}" in said, (tool, asked, said)
+
+
 @pytest.mark.parametrize("own", NAMES)
 def test_a_lane_keeps_every_tool_on_its_own_files(three, own):
     mine = three[own]["workspace"]

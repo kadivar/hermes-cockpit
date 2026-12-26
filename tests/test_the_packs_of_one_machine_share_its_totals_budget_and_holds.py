@@ -13,7 +13,7 @@ from cockpitlib import paths, quota, settings, slots
 from cockpitlib.capacity import caps_for
 from cockpitlib.errors import CockpitError
 from cockpitlib.kanban import open_cards
-from cockpitlib.machine import kind_of, taken_elsewhere
+from cockpitlib.machine import kind_of, reserve, taken_elsewhere
 from cockpitlib.pack import load
 from tests.support.boards import put_card
 from tests.support.two_packs import NAMES
@@ -118,6 +118,17 @@ def test_the_last_slot_of_the_machine_is_taken_once(two_packs):
         slots.warm_slot(1, "ABC-1", "lane:worker-1", _pack("acme"))
     with paths.use_pack("bravo"), pytest.raises(CockpitError, match="its 1 are held"):
         slots.warm_slot(1, "ABC-1", "lane:worker-1", _pack("bravo"))
+
+
+@pytest.mark.parametrize("holder, taker", [NAMES, NAMES[::-1]])
+def test_a_lane_that_takes_a_slot_counts_what_the_other_pack_holds(two_packs, monkeypatch, holder, taker):
+    with paths.use_pack(holder):
+        settings.save(_pack(holder), {"seats": {"slots": 1}})
+        slots.write_owner(1, "worker-1")
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    monkeypatch.setenv("COCKPIT_PACK_NAME", taker)
+    with pytest.raises(CockpitError, match="no slot of this machine is free"):
+        reserve(1)
 
 
 def test_a_hold_one_pack_found_parks_the_other_packs_ready_card(two_packs):
