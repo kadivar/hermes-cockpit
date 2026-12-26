@@ -98,7 +98,7 @@ def test_over_budget_refuses_kickoff_and_names_the_window_or_the_spend(env, pack
     pack = load(pack_file)
     other = _other(pack)
     assert pack["budget"] != other["budget"]
-    from cockpitlib.paths import hermes_home, watch_dir
+    from cockpitlib.paths import hermes_home, installation
     from cockpitlib.settings import budget_state
     from cockpitlib.usage import WINDOWS_FRESH, plan_windows, providers_in_use
 
@@ -128,7 +128,7 @@ def test_over_budget_refuses_kickoff_and_names_the_window_or_the_spend(env, pack
     assert state["over"] is True and state["why"] == f"window session {pack['name']} is {ceiling + 1}%"
     assert state["window"]["name"] == f"session {pack['name']}" and state["window"]["resets_in"].endswith("d")
     assert {window["name"] for window in state["windows"]} == {f"session {pack['name']}", "one model"}
-    os.remove(os.path.join(watch_dir(), "plan-windows.json"))
+    os.remove(installation("plan-windows.json"))
     refused = client.post(
         "/kickoff", json={"mode": "intake", "ticket": f"{pack['tracker']['project']}-41", "prompt": "go"}
     )
@@ -141,7 +141,7 @@ def test_over_budget_refuses_kickoff_and_names_the_window_or_the_spend(env, pack
     json.dump(
         {used[0]: {"windows": [{"label": "session", "used_percent": ceiling - 1}]}}, open(usage, "w", encoding="utf-8")
     )
-    os.remove(os.path.join(watch_dir(), "plan-windows.json"))
+    os.remove(installation("plan-windows.json"))
     assert budget_state(pack)["over"] is False
     database = os.path.join(hermes_home(), "profiles", "worker-1", "state.db")
     os.makedirs(os.path.dirname(database), exist_ok=True)
@@ -179,7 +179,7 @@ def test_a_plan_window_gates_only_the_seats_that_bill_on_the_plan_not_seats_on_a
     pack = load(pack_file)
     assert pack["budget"] != _other(pack)["budget"]
     from cockpitlib.lanes import profile_dir, seats_from
-    from cockpitlib.paths import watch_dir
+    from cockpitlib.paths import installation
     from cockpitlib.settings import budget_state
     from cockpitlib.settings import load as load_settings
 
@@ -220,7 +220,7 @@ def test_a_plan_window_gates_only_the_seats_that_bill_on_the_plan_not_seats_on_a
             )
 
     def state():
-        cached = os.path.join(watch_dir(), "plan-windows.json")
+        cached = installation("plan-windows.json")
         if os.path.exists(cached):
             os.remove(cached)
         return budget_state(pack)

@@ -75,10 +75,11 @@ EXAMPLES = {
 }
 FLAGS = {
     "pack": {"--json", "--sources", "--all", "--workspace", "--pack", "--root", "--write"},
+    "migrate": {"--write", "--back"},
     "publish": {"--dry-run", "--approve", "--id", "--all"},
     "advisories": {"--note"},
     "export": {"--keep"},
-    "vault": {"--key", "--fix", "--lane", "--force", "--to-keyring-key", "--title"},
+    "vault": {"--key", "--fix", "--lane", "--force", "--to-keyring-key", "--title", "--to"},
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
     "update": {"--no-restart", "--to", "--branch", "--dry-run", "--undo"},
@@ -1290,9 +1291,55 @@ def cmd_plan(argv) -> int:
         return 0
 
 
+def _migrate_packs(argv) -> int:
+    """`cockpit migrate packs [--write]`: the records say which pack they are of."""
+    if argv not in ([], ["--write"]):
+        _header("invalid value", "cockpit migrate packs [--write]")
+        return 2
+    from . import pack_stamp
+
+    if not argv:
+        print(json.dumps(pack_stamp.report(), indent=1))
+        print("nothing written; --write stamps them")
+        return 0
+    from .outbox import human_gate
+
+    human_gate("packs")
+    print(json.dumps(pack_stamp.apply(), indent=1))
+    return 0
+
+
+def _migrate_seats(argv) -> int:
+    """`cockpit migrate seats [--back] [--write]`: every seat carries its pack's name, or loses it again."""
+    if set(argv) - {"--back", "--write"}:
+        _header("invalid value", "cockpit migrate seats [--back] [--write]")
+        return 2
+    from . import seat_rename
+    from .pack import load
+    from .paths import pack_path
+
+    pack, carry = load(pack_path()), "--back" not in argv
+    if "--write" not in argv:
+        for old, new, _lane in seat_rename.plan(pack, carry):
+            print(f"plan: rename {old} to {new}")
+        for line in seat_rename.blockers(pack, carry):
+            print(f"before it can be written: {line}")
+        print("nothing written; --write renames them")
+        return 0
+    from .outbox import human_gate
+
+    human_gate("packs")
+    print(seat_rename.run(pack, carry))
+    return 0
+
+
 def cmd_migrate(argv) -> int:
     from .migrate import discover, draft, rollback
 
+    if argv[:1] == ["packs"]:
+        return _migrate_packs(argv[1:])
+    if argv[:1] == ["seats"]:
+        return _migrate_seats(argv[1:])
     if not argv or argv[0] not in ("discover", "draft", "rollback", "plan", "apply", "verify"):
         _header("missing argument" if not argv else "invalid value", EXAMPLES["migrate"])
         return 2
@@ -1785,6 +1832,19 @@ def _vault_human_add(argv) -> int:
     return 0
 
 
+def _vault_copy(argv) -> int:
+    """cockpit vault copy <origin> <email> --to <pack>: one login, from this pack's vault into another's."""
+    if len(argv) != 5 or argv[3] != "--to":
+        _header("invalid value", "cockpit vault copy <origin> <email> --to <pack>")
+        return 2
+    from .outbox import human_gate
+    from .vault import copy_login
+
+    human_gate("packs")
+    print(copy_login(argv[1], argv[2], argv[4]))
+    return 0
+
+
 def cmd_vault(argv) -> int:
     from .ops import vault_put
     from .vault import init_vault, login_metadata
@@ -1862,8 +1922,8 @@ def cmd_vault(argv) -> int:
         lines = verbs[argv[1]](data)
         print("\n".join(lines) if lines else "accounts: as declared")
         return 1 if argv[1] == "verify" and lines else 0
-    if argv[0] == "human-add":
-        return _vault_human_add(argv)
+    if argv[0] in ("human-add", "copy"):
+        return _vault_human_add(argv) if argv[0] == "human-add" else _vault_copy(argv)
     if argv[0] in ("status", "unlock", "lock"):
         if _fits(argv, 1, 1, f"cockpit vault {argv[0]}"):
             return 2

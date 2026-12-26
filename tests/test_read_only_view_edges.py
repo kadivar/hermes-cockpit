@@ -848,7 +848,7 @@ def test_the_max_plan_source_skips_a_window_without_a_reset_and_dates_a_stale_re
         ],
     }
     monkeypatch.setattr(usage, "plan_windows", lambda _pack, _now, fresh=False: read)
-    monkeypatch.setattr(paths, "watch_dir", lambda *_: str(tmp_path))
+    monkeypatch.setattr(paths, "installation", lambda name, of=None: str(tmp_path / name))
     source = pace.MaxPlanSource()
     out = source.windows({}, "claude-code", now)
     assert out["windows"] == [pace.PlanWindow("Current week", 40.0, now + 2 * 86400, pace.WEEK, "account")]

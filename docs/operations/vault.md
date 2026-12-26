@@ -93,6 +93,15 @@ The Desktop's **Vault** tab, before Settings, is the human's credential manager 
 - **Older single-file store.** Logins still in `cockpit-vault.json.gpg` move into the vaults with **Re-read vault**
   (`cockpit vault reindex`).
 
+## With several packs
+
+Each pack's logins are in a folder of its own, `~/.hermes/vault/packs/<pack>/`, and its backups under
+`~/.hermes/backups/vault/<pack>/`: its Vault page, its command line and its lanes see no other pack's. The key that seals
+them is the machine's. What was there is moved into the folder of the pack that had it when the second pack is added,
+and moved back by `cockpit migrate seats --back`. A login goes to another pack only when asked for by name:
+`cockpit vault copy <origin> <email> --to <pack>`, at your own terminal. Masking secrets in output takes every pack's, so
+one pack's secret does not leave through another's lane.
+
 ## The key never prompts on its own
 
 Every read the page makes runs with `--pinentry-mode error`. It reads a file by itself only when the key opens with

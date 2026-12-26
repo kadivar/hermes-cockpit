@@ -9,7 +9,7 @@ The Platform page draws `platform/map.yaml` next to `pack.yaml`. It is a model o
 
 Do this when the page is empty, when `cockpit map check` reports misses, or when the human asks to refresh the map.
 
-1. Read the binding (`~/.hermes/cockpit.yaml`) and the pack it names. Read `repos.yaml` for each repo's `name` and `path`.
+1. Read the binding (`~/.hermes/cockpit.yaml`) and the pack it names; one that lists several under `packs:` names each pack's own, and yours is `COCKPIT_PACK_NAME`. Read `repos.yaml` for each repo's `name` and `path`.
 2. Read the product's own docs and the code those paths point at. Group by the job a person does (place an order, run a shift, manage a team). One area per job family. One feature per thing that person can finish.
 3. A feature's `user` is one sentence in that person's words. `hld` is one sentence on which code does it. `anchors` name every repo that implements it. Paths are repo-relative globs: `**` crosses directories, `*` stays in one segment. A directory glob covers the files under it.
 4. A component is machinery several features share (a queue, a login, a gateway). Features list it in `depends`. The component lists them in `used_by`. Every id is unique. Every reference is an id in this file.

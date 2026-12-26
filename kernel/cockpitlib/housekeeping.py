@@ -1177,6 +1177,7 @@ STEPS = (
     ("quota", lambda pack: __import__("cockpitlib.quota", fromlist=["step"]).step(pack)),
     # a card a lane parked as scheduled: ready again at its SCHEDULED_UNTIL, an Inbox row while it waits
     ("wake-scheduled", lambda pack: __import__("cockpitlib.scheduled", fromlist=["step"]).step(pack)),
+    ("foreign-lanes", lambda pack: __import__("cockpitlib.machine", fromlist=["refuse_foreign"]).refuse_foreign(pack)),
     ("unguard", unguard),
     ("awake", awake),
     ("return-lends", return_lends),

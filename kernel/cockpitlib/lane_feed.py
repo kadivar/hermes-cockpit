@@ -18,6 +18,7 @@ import re
 import sqlite3
 import time
 
+from .seat_names import seat
 from .store import read_db
 
 TAIL_BYTES = 64 * 1024
@@ -135,7 +136,7 @@ def _profile_db(profile: str) -> str:
 
     if not NAME.fullmatch(str(profile or "")):
         return ""
-    path = os.path.join(hermes_home(), "profiles", profile, "state.db")
+    path = os.path.join(hermes_home(), "profiles", seat(str(profile)), "state.db")
     return path if os.path.isfile(path) else ""
 
 

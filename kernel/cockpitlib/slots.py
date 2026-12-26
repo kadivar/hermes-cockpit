@@ -301,6 +301,12 @@ def _lock_wait(pack) -> float:
     return float(((pack or {}).get("slots") or {}).get("lock_wait_seconds") or 0)
 
 
+def reserve(slot: int, pack=None) -> None:
+    from .machine import reserve as against_the_machine
+
+    against_the_machine(slot, pack)
+
+
 def warm_slot(slot: int, ticket: str, owner: str, pack=None) -> str:
     """Claim the slot and take its lock, then hand the lock to a detached bring-up (`cockpit slot bringup N`), which
     outlives the process that asked. A slot already warming answers warming."""
@@ -311,6 +317,7 @@ def warm_slot(slot: int, ticket: str, owner: str, pack=None) -> str:
     os.makedirs(folder, exist_ok=True)
     if lock_busy(slot):
         return "warming"
+    reserve(slot, pack)
     _acquire(slot)
     write_owner(slot, owner)
     write_ticket(slot, ticket)
@@ -853,7 +860,9 @@ def free_slots(count: int) -> list:
     for slot in range(1, count + 1):
         if read_owner(slot) == "free" and not claimed_recently(slot):
             found.append(slot)
-    return found
+    from .machine import slots_left
+
+    return slots_left(found, count)
 
 
 def exec_refused(pack, argv) -> str:

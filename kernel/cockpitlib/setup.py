@@ -13,6 +13,7 @@ from .errors import CockpitError
 from .lanes import profile_dir, role_provider, seats_from
 from .pack import check_known_providers, extra_plugins_for, mcp_config, plugin_root, seat_env, seat_skills_for
 from .paths import hermes_home
+from .seat_names import seat
 from .store import write_text
 
 # Schedules match the watcher table. --no-agent: the script is the job.
@@ -100,7 +101,7 @@ def _analyst_seat(pack) -> str:
 
 def _profile_args(pack, name: str) -> list:
     if job_kind(name) in SEAT_JOBS:
-        return ["--profile", _analyst_seat(pack)]
+        return ["--profile", seat(_analyst_seat(pack))]
     return []
 
 

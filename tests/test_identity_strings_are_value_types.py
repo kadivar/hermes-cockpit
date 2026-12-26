@@ -28,6 +28,21 @@ def test_a_lanes_slot(text, slot):
     assert Lane(text).slot == slot
 
 
+@pytest.mark.parametrize(
+    "text, role, slot, pack",
+    [
+        ("worker-2_alpha", "worker", 2, "alpha"),
+        ("intake_my-pack", "intake", 0, "my-pack"),
+        ("reviewer_alpha", "reviewer", 0, "alpha"),
+        ("worker-2", "worker", 2, ""),
+        ("_alpha", "_alpha", 0, ""),
+    ],
+)
+def test_a_seat_name_may_end_in_its_pack(text, role, slot, pack):
+    lane = Lane.parse(text)
+    assert (lane.role, lane.slot, lane.pack) == (role, slot, pack) and str(lane) == text
+
+
 @pytest.mark.parametrize("given", ["", ".", "..", "a/b", "a\\b", "a\x00", None, 4])
 def test_a_ticket_key_is_refused_as_a_path_segment_is(given):
     with pytest.raises(CockpitError) as typed:

@@ -434,6 +434,22 @@
   },
   {
    "file": "kernel/cockpitlib/vault.py",
+   "function": "move_back",
+   "form": "os.rename",
+   "target": "source",
+   "count": 1,
+   "reason": "vault: a whole folder or file of sealed records moved with os.rename when the seats are renamed; nothing is rewritten"
+  },
+  {
+   "file": "kernel/cockpitlib/vault.py",
+   "function": "move_records",
+   "form": "os.rename",
+   "target": "target",
+   "count": 1,
+   "reason": "vault: a whole folder or file of sealed records moved with os.rename when the seats are renamed; nothing is rewritten"
+  },
+  {
+   "file": "kernel/cockpitlib/vault.py",
    "function": "restore_vault",
    "form": "os.open",
    "target": "_hermes_key()",

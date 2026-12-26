@@ -23,7 +23,7 @@ import tempfile
 import time
 
 from .errors import CockpitError
-from .store import dump_json
+from .store import dump_json, write_text
 
 CHECK_EVERY = 3600
 PREFLIGHT_TIMEOUT = 120
@@ -67,9 +67,15 @@ def _out(root: str, *args) -> str:
 
 
 def _check_path() -> str:
-    from .paths import watch_dir
+    from .paths import installation
 
-    return os.path.join(watch_dir(), "plugin-update.json")
+    return installation("plugin-update.json")
+
+
+def machine_places(name: str) -> list:
+    from .paths import machine_places as places
+
+    return places(name)
 
 
 def _read_check() -> dict:
@@ -85,13 +91,17 @@ def _read_check() -> dict:
 
 def _write_check(data: dict) -> None:
     from .errors import NeedMigrate
+    from .paths import watch_dir
 
     try:
-        path = _check_path()
+        watch_dir()  # with no workspace bound no record is kept, so a rollback names its commit
+        _read_check()  # copies an older cockpit's record in first, so it is not written over
+        paths = machine_places("plugin-update.json")
     except NeedMigrate:
         return  # no workspace bound: there is nowhere to keep the record, and nothing reads it
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    dump_json(path, data)
+    for path in paths:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        dump_json(path, data)
 
 
 KEPT = ("previous", "rolled_back_from")
@@ -848,6 +858,65 @@ def _floor(root: str) -> str:
         ) from exc
 
 
+def _refuse_long_names(root: str, target: str) -> None:
+    """A cockpit from before seats carried their pack finds neither them nor the logins moved with them."""
+    from .seat_names import suffixed
+
+    if suffixed() and _git(root, "cat-file", "-e", f"{target}:kernel/cockpitlib/seat_names.py").returncode != 0:
+        raise CockpitError(
+            "that cockpit does not know seats that carry their pack's name: run cockpit migrate seats --back --write "
+            "first (one bound pack, the gateway stopped), then roll back"
+        )
+
+
+def _older_binding(root: str, target: str) -> str:
+    """Before an older cockpit is asked to load anything: the machine's values go back where it reads them, and the
+    one-pack binding is written where it reads no other. The text that binding replaced, or ""."""
+    from .pack_stamp import flat_binding
+    from .paths import binding_file, configured, hand_back
+
+    _refuse_long_names(root, target)
+    if _git(root, "cat-file", "-e", f"{target}:kernel/cockpitlib/pack_binding.py").returncode == 0:
+        return ""
+    if not configured():
+        hand_back()
+        return ""
+    import yaml
+
+    text = yaml.safe_dump(flat_binding(), sort_keys=False, allow_unicode=True)
+    path = binding_file()
+    with open(path, encoding="utf-8") as handle:
+        was = handle.read()
+    hand_back()
+    write_text(path + ".bak", was)
+    write_text(path, text)
+    return was
+
+
+def _move_back(root: str, target: str) -> dict:
+    """Check the older commit out, after its own `pack check` passed on the binding it can read. A step that fails
+    leaves the binding as it was."""
+    from .paths import binding_file
+
+    was = _older_binding(root, target)
+    try:
+        # the older code meets the same live pack: its pack check, not the comparison of values (they differ on purpose)
+        checked = _preflight(root, target, compare=False)
+        on_branch = _out(root, "rev-parse", "--abbrev-ref", "HEAD") != "HEAD"
+        moved = (
+            _git(root, "checkout", "-q", "-B", branch_of(root), target)
+            if on_branch
+            else _git(root, "checkout", "-q", "--detach", target)
+        )
+        if moved.returncode != 0:
+            raise CockpitError("rollback failed: " + (moved.stderr or moved.stdout or "").strip()[-200:])
+    except CockpitError:
+        if was:
+            write_text(binding_file(), was)
+        raise
+    return checked
+
+
 def rollback(root: str = "", restart: bool = True, now=None, to: str = "") -> dict:
     """Move the checkout back to the commit its last update came from, or to the commit named: only to a commit behind
     the installed one on its own history, never below the floor (FLOOR_FILE), never with local edits, and only to a
@@ -878,14 +947,5 @@ def rollback(root: str = "", restart: bool = True, now=None, to: str = "") -> di
     branch = remote_branch(root)
     checked = {}
     if target != before:
-        # the older code meets the same live pack: its own pack check, not the comparison of values (they differ on purpose)
-        checked = _preflight(root, target, compare=False)
-        on_branch = _out(root, "rev-parse", "--abbrev-ref", "HEAD") != "HEAD"
-        moved = (
-            _git(root, "checkout", "-q", "-B", branch_of(root), target)
-            if on_branch
-            else _git(root, "checkout", "-q", "--detach", target)
-        )
-        if moved.returncode != 0:
-            raise CockpitError("rollback failed: " + (moved.stderr or moved.stdout or "").strip()[-200:])
+        checked = _move_back(root, target)
     return _finish(root, before, branch, restart, now, checked, back=True)

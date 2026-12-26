@@ -267,9 +267,9 @@ class Scope:
 
     @property
     def root(self) -> str:
-        from .vault import vault_dir
+        from .vault import records_dir
 
-        return os.path.join(vault_dir(), "scopes", self.name)
+        return os.path.join(records_dir(), "scopes", self.name)
 
     @property
     def folder(self) -> str:
@@ -488,9 +488,9 @@ class VaultAudit:
         self.path = path
 
     def _path(self) -> str:
-        from .vault import vault_dir
+        from .vault import records_dir
 
-        return self.path or os.path.join(vault_dir(), "audit.log")
+        return self.path or os.path.join(records_dir(), "audit.log")
 
     def add(self, act: str, vault: str, record_id: str = "", title: str = "", field_name: str = "") -> None:
         os.makedirs(os.path.dirname(self._path()), mode=0o700, exist_ok=True)
@@ -549,11 +549,11 @@ class VaultBook:
 
     def vaults(self) -> list:
         from .fence import refuse_outside
-        from .vault import vault_dir
+        from .vault import records_dir
 
         refuse_outside()
         built = self.builtin()
-        folder = os.path.join(vault_dir(), "scopes")
+        folder = os.path.join(records_dir(), "scopes")
         names = sorted({*built.values(), *(os.listdir(folder) if os.path.isdir(folder) else [])})
         found = []
         for name in names:

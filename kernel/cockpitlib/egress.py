@@ -1645,6 +1645,30 @@ def pack_down(name: str) -> str:
     return ""
 
 
+def _closed(name: str, tool_input) -> str:
+    """Why this process may use no such tool at all: its pack cannot be loaded, or the call is another pack's."""
+    return pack_down(name) or _other_board(name, tool_input)
+
+
+def _other_board(name: str, tool_input) -> str:
+    """With several packs a lane works its own pack's board and no other: not the card it was handed by mistake, and
+    not one a board argument names."""
+    from .paths import several
+
+    try:
+        if not os.environ.get("COCKPIT_LANE") or not several():
+            return ""
+    except Exception:  # noqa: BLE001 - a pack that cannot be read is pack_down's to say, which ran first
+        return ""
+    own = str(_bound_pack().get("board") or "")
+    named = [os.environ.get("HERMES_KANBAN_BOARD") or ""]
+    if str(name).startswith("kanban_") and isinstance(tool_input, dict):
+        named.append(str(tool_input.get("board") or ""))
+    if any(board and board != own for board in named):
+        return _blocked(f"a board of another pack: this lane works only {own}")
+    return ""
+
+
 def check_tool(name: str, tool_input, payload=None) -> str:
     """Every tool's input. A shell line, code, and browser scripts get every check; a URL or any other argument is
     checked for refused hosts; file paths are fenced. A worker edit outside a ticket checkout is refused. `payload` is
@@ -1657,7 +1681,7 @@ def check_tool(name: str, tool_input, payload=None) -> str:
 def _check_tool(name: str, tool_input) -> str:
     name = str(name or "")
     _WHY.text = ""
-    down = pack_down(name)
+    down = _closed(name, tool_input)
     if down:
         return down
     if os.environ.get("COCKPIT_LANE") and name in LANE_REFUSED_TOOLS:

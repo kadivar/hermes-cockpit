@@ -7,6 +7,7 @@ import re
 
 from .ids import Lane, TicketKey
 from .paths import hermes_home
+from .seat_names import seat
 
 
 def lanes_of(kind: str, count: int, per_slot: bool) -> list:
@@ -109,4 +110,4 @@ def role_provider(pack, role: str) -> dict:
 
 
 def profile_dir(lane: Lane | str) -> str:
-    return os.path.join(hermes_home(), "profiles", lane)
+    return os.path.join(hermes_home(), "profiles", seat(str(lane)))

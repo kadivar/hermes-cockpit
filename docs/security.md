@@ -70,6 +70,8 @@ They read command lines and tool inputs; they do not watch system calls. Known g
 - git aliases that already exist in a git config are not resolved (defining one is refused);
 - a program the agent writes and runs can do anything your user can do;
 - a lane that unsets `COCKPIT_LANE` in a child process is no longer recognised as a lane by that process;
+- with several packs, `COCKPIT_PACK_NAME` is read from the environment the same way, so a child process can name another
+  pack. What keeps a lane out of that pack is the barrier below, not the name: its folders are not there to be read;
 - with a pack's `agent_credentials`, a lane still runs as your user: it can read the token made for the agents, and
   whatever that token reads; it can lock your credential store (work stops, nothing is revealed); and it can cause your
   store to ask you for an approval. Only a separate operating-system user for the agents prevents these.

@@ -7,6 +7,24 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- Inside the barrier a lane does not get the other pack's env files, key files or variables; a pack that names its own
+  forge or git sign-in does not get the machine's either.
+- A lane inherits no environment variable that another pack names as its tracker sign-in.
+- Doctor names a pack that shares a forge host with another and has no forge sign-in of its own.
+- With several packs each pack has a vault of its own and its own vault backups; `cockpit vault copy` copies one login to
+  another pack.
+- Adding a second pack renames the seats that are there to `<lane>_<pack>`, all of them or none, and `cockpit migrate
+  seats` does the same by itself or takes the suffix off again.
+- With several packs a card assigned to another pack's lane is blocked and shown in the Inbox, and a lane works no
+  board but its own pack's.
+- Seats can carry their pack's name (`worker-1_beta`) as Hermes profiles and card assignees, while cockpit keeps the
+  lane's own name everywhere else.
+- The packs of one installation share its seat and slot totals, monthly budget, plan percentage, shared-browser hours,
+  quota reads and provider holds, kept under `~/.hermes/cockpit/installation/`. With one pack nothing changes.
+- Cockpit's own records say which pack they are of, and `cockpit migrate packs` stamps the ones that do not, keeping a
+  copy first. Run it before a second pack is bound.
+- With several packs bound, a Hermes seat can be held to its own pack by a bubblewrap barrier (`cockpit_barrier`): the
+  other packs' folders are not there for its commands and file tools.
 - `cockpit pack list`, `add`, `default` and `remove` manage the packs an installation binds, and `~/.hermes/cockpit.yaml`
   may name several under `packs:` with a `default:`. Two packs may not share a workspace, a worktree or volumes folder,
   a board, a local clone, a slot's port or folder; `cockpit pack check` names each clash.

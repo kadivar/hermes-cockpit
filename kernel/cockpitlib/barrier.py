@@ -32,6 +32,8 @@ HERMES_READS = (
     "cockpit.yaml",
     "known-providers",
     os.path.join("cockpit", "hermes-runtime.json"),
+    os.path.join("cockpit", "records-stamped.json"),
+    os.path.join("cockpit", "installation"),
 )
 # The host's folders that hold sockets and other people's sessions.
 EMPTY = ("/run", "/mnt", "/media")
@@ -62,6 +64,49 @@ def unavailable() -> str:
     return "" if ran.returncode == 0 else f"bubblewrap does not run: {ran.stderr.strip()[:200]}"
 
 
+# The variables a forge's command line signs in with: a lane of a pack that signs in by itself inherits none.
+FORGE_TOKENS = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_CONFIG_DIR")
+FORGE_LOGINS = ("~/.config/gh",)
+GIT_LOGINS = ("~/.ssh", "~/.netrc", "~/.git-credentials")
+GIT_SIGN_IN = ("credential.helper",)  # an ssh command is refused to a pack: the push fence
+NEVER_UNSET = ("PATH", "HOME", "SHELL", "TERM", "LANG", "USER")
+
+
+def _sign_in(pack: dict) -> dict:
+    """What a pack signs in with: the files that hold it (an env file, a key), the variables its seats are given, and
+    whether it has a forge or git sign-in of its own."""
+    blocks = [block for block in (pack.get("seat_config") or {}).values() if isinstance(block, dict)]
+    credentials = pack.get("agent_credentials") or {}
+    pairs = credentials.get("git_config") or []
+    words = [*(credentials.get("forge_command") or []), *(word for _key, value in pairs for word in str(value).split())]
+    env_files = [os.path.expanduser(str(path)) for block in blocks for path in block.get("env_files") or []]
+    named = [os.path.expanduser(str(word)) for word in words]
+    # a program a pack runs is no secret; a file it only reads (a key) is
+    files = env_files + [
+        path for path in named if os.path.isabs(path) and os.path.isfile(path) and not os.access(path, os.X_OK)
+    ]
+    variables = {str(name) for block in blocks for name in block.get("env") or {}}
+    for path in env_files:
+        variables.update(_names_in(path))
+    return {
+        "files": files,
+        "vars": sorted(variables),
+        "forge": bool(credentials.get("forge_command")),
+        "git": any(str(key).lower() in GIT_SIGN_IN for key, _value in pairs),
+    }
+
+
+def _names_in(path: str) -> list:
+    """The variable names an env file sets; never their values."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    names = [line.split("=", 1)[0].removeprefix("export ").strip() for line in lines if "=" in line]
+    return [name for name in names if name and not name.startswith("#")]
+
+
 def places(name: str, entry: dict) -> dict:
     """One pack's folders: {"write": [...], "board": slug}. A pack that cannot be read raises: what is not known cannot
     be hidden from the others."""
@@ -70,7 +115,9 @@ def places(name: str, entry: dict) -> dict:
     found = read(name, entry)
     write = [found["workspace"], found["wt"], found["volumes"], found["scratch"], *found["clones"], *found["folders"]]
     checkouts = [os.path.dirname(common) for common in found["clones"] if os.path.basename(common) == ".git"]
-    return {"write": _real(write), "clones": _real(checkouts), "board": found["board"]}
+    tokens = [str(name) for name in (found["pack"].get("tracker") or {}).get("auth_env") or []]
+    held = {"write": _real(write), "clones": _real(checkouts), "board": found["board"], "env": tokens}
+    return {**held, **_sign_in(found["pack"])}
 
 
 def _known_path() -> str:
@@ -97,7 +144,8 @@ def _theirs(name: str, entry: dict) -> dict:
         if known.get(name) != found:
             os.makedirs(os.path.dirname(_known_path()), mode=0o700, exist_ok=True)
             dump_json(_known_path(), {**known, name: found})
-    return {"write": found["write"] + _real(declared), "clones": found["clones"], "board": found["board"]}
+    kept = {key: found.get(key) or [] for key in ("env", "files", "vars")}
+    return {**kept, "write": found["write"] + _real(declared), "clones": found["clones"], "board": found["board"]}
 
 
 def _their_root(entry: dict, mine: list) -> list:
@@ -114,18 +162,22 @@ def _real(folders) -> list:
 
 def layout(name: str, table: dict) -> dict:
     """What a lane of pack `name` sees: {"hide": folders left empty, "read": paths shown read-only inside a hidden one,
-    "write": folders it writes, "private": {where it appears: the pack's own folder behind it}}."""
+    "write": folders it writes, "private": {where it appears: the pack's own folder behind it}, "unset": the environment
+    variables it does not get}."""
     if name not in table:
         raise CockpitError(f"no pack named {name}; known: {', '.join(table) or 'none'}")
     mine = places(name, table[name])
     home = os.path.realpath(paths.hermes_home())
     hide = [home, *EMPTY]
+    foreign: set = set()  # variables that another pack signs in with
     needed = [*mine["write"], paths.PLUGIN_ROOT, home]
     for other, entry in table.items():
         if other == name:
             continue
         theirs = _theirs(other, entry)
         hide += theirs["write"] + theirs["clones"] + _their_root(entry, needed)
+        foreign.update(theirs["env"], theirs["vars"])
+        hide += sorted(set(_real(theirs["files"])) - set(_real(mine["files"])))
     own = os.path.join(home, "cockpit-barrier", name)
     private = {where: os.path.join(own, where.strip("/").replace("/", "-")) for where in PRIVATE}
     person = os.path.expanduser("~")
@@ -138,7 +190,14 @@ def layout(name: str, table: dict) -> dict:
     # to start its own Python, Hermes takes a lock and leaves a lease: those two folders, never the dependencies beside them
     for folder in ("locks", "leases"):
         write += glob.glob(os.path.join(home, "installs", "*", folder))
-    return {"hide": _real(hide), "read": _real(read), "write": _real(write), "private": private}
+    if mine["forge"]:
+        hide += [os.path.expanduser(path) for path in FORGE_LOGINS]
+        foreign.update(FORGE_TOKENS)
+    if mine["git"]:
+        hide += [os.path.expanduser(path) for path in GIT_LOGINS]
+    read += [path for path in mine["files"] if os.path.isfile(path)]
+    unset = sorted(foreign - set(mine["env"]) - set(mine["vars"]) - set(NEVER_UNSET))
+    return {"hide": _real(hide), "read": _real(read), "write": _real(write), "private": private, "unset": unset}
 
 
 def _depth(path: str) -> int:
@@ -149,6 +208,7 @@ def mounts(seen: dict) -> list:
     """The bwrap arguments of a layout. A deeper path is mounted after the folder around it, so it wins over it; at one
     path, hidden wins."""
     steps = [(_depth(path), 2, ["--tmpfs", path]) for path in seen["hide"] if os.path.isdir(path)]
+    steps += [(_depth(path), 2, ["--ro-bind", os.devnull, path]) for path in seen["hide"] if os.path.isfile(path)]
     steps += [(_depth(path), 0, ["--ro-bind", path, path]) for path in seen["read"] if os.path.exists(path)]
     steps += [(_depth(path), 1, ["--bind", path, path]) for path in seen["write"] if os.path.isdir(path)]
     steps += [(_depth(where), 1, ["--bind", source, where]) for where, source in seen["private"].items()]
@@ -191,7 +251,7 @@ def command(name: str, seat_home: str = "", keep=(), table: dict | None = None, 
     argv = [shutil.which("bwrap"), "--die-with-parent", "--unshare-pid", "--unshare-ipc", "--unshare-uts"]
     argv += ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
     argv += mounts(seen)
-    for variable in DROPPED:
+    for variable in (*DROPPED, *seen["unset"]):
         argv += ["--unsetenv", variable]
     argv += ["--chdir", cwd] if cwd else []
     return [*argv, "--setenv", paths.PACK_ENV, name, "--"]

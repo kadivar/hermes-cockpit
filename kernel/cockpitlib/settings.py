@@ -6,8 +6,8 @@ import json
 import os
 
 from .errors import CockpitError
-from .paths import watch_dir
-from .store import dump_json
+from .paths import installation, machine_places, watch_dir
+from .store import dump_json, locked_file
 
 
 def _base(pack) -> dict:
@@ -43,21 +43,48 @@ def _flag(value) -> bool:
     raise ValueError("not a flag")
 
 
+# What the machine has once, whatever the number of packs: these come from the installation's record, the rest of a
+# Settings save from the pack's own.
+SHARED = ("seats", "budget", "shared_chrome_hours")
+
+
 def _overlay_path() -> str:
+    """The pack's own Settings record."""
     return os.path.join(watch_dir(), "settings.json")
+
+
+def _record(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            found = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def overlay() -> dict:
+    """What Settings saves put over the pack: the installation's totals and budget, and this pack's own settings."""
+    own = _record(_overlay_path())
+    shared = _record(installation("settings.json"))
+    return {**own, **{key: shared[key] for key in SHARED if key in shared}}
+
+
+def seed_installation(pack) -> None:
+    """Write the totals and the budget in force into the installation's record, so that a second pack shares them."""
+    path = installation("settings.json")
+    with locked_file(path):
+        record = {key: load(pack)[key] for key in SHARED}
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        dump_json(path, {**_record(path), **record})
 
 
 def load(pack) -> dict:
     data = _base(pack)
-    path = _overlay_path()
-    if not os.path.isfile(path):
-        return data
-    try:
-        overlay = json.load(open(path, encoding="utf-8"))
-    except json.JSONDecodeError:
-        return data
-    if not isinstance(overlay, dict):
-        return data
+    saved = overlay()
+    return _over(data, saved) if saved else data
+
+
+def _over(data: dict, overlay: dict) -> dict:
     if isinstance(overlay.get("seats"), dict):
         data["seats"] = {**data["seats"], **overlay["seats"]}
     if isinstance(overlay.get("budget"), dict):
@@ -71,6 +98,11 @@ def load(pack) -> dict:
 
 def save(pack, body) -> dict:
     """Persist seats, budget, and the browser-loan duration. The pack file stays the source a migrate wrote."""
+    with locked_file(installation("settings.json")):
+        return _save(pack, body)
+
+
+def _save(pack, body) -> dict:
     current = load(pack)
     nested = body.get("settings") if isinstance(body, dict) else None
     if isinstance(nested, dict):
@@ -102,15 +134,18 @@ def save(pack, body) -> dict:
 
     if not DAYS_RANGE[0] <= record["worktree_gc"]["days"] <= DAYS_RANGE[1]:
         raise CockpitError(f"worktree_gc.days is a whole number of days from {DAYS_RANGE[0]} to {DAYS_RANGE[1]}")
-    path = _overlay_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    dump_json(path, record)
+    for path, kept in (
+        (_overlay_path(), record),
+        (installation("settings.json"), {key: record[key] for key in SHARED}),
+    ):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        dump_json(path, kept)
     _freeze(current, record)
     return record
 
 
 def frozen_path() -> str:
-    return os.path.join(watch_dir(), "frozen-seats.json")
+    return installation("frozen-seats.json")
 
 
 def frozen() -> set:
@@ -142,6 +177,11 @@ def _mark(names: set, kind: str, per_slot: bool, old: int, new: int) -> None:
 
 def _freeze(previous, record) -> None:
     """A seat removed from the overlay keeps its profile and receives no new cards."""
+    with locked_file(installation("frozen-seats.json")):
+        _refreeze(previous, record)
+
+
+def _refreeze(previous, record) -> None:
     names = set(frozen())
     for key in ("intake", "reviewer", "analyst"):
         _mark(names, key, False, int(previous["seats"].get(key) or 0), int(record["seats"][key]))
@@ -149,9 +189,9 @@ def _freeze(previous, record) -> None:
     new_slots = int(record["seats"]["slots"])
     _mark(names, "worker", True, old_slots, new_slots)
     _mark(names, "tester", True, old_slots, new_slots)
-    path = frozen_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    dump_json(path, sorted(names))
+    for path in machine_places("frozen-seats.json"):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        dump_json(path, sorted(names))
 
 
 def missing_lanes(pack) -> list:

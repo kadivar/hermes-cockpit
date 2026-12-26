@@ -813,6 +813,7 @@ def test_handoff_without_a_lane_skips_a_frozen_worker(env, pack_file, monkeypatc
         {"seats": {"slots": 2, "intake": 1, "reviewer": 1, "analyst": 1}},
         open(os.path.join(watch_dir(), "settings.json"), "w", encoding="utf-8"),
     )
+    os.makedirs(os.path.dirname(frozen_path()), exist_ok=True)
     json.dump(["worker-1"], open(frozen_path(), "w", encoding="utf-8"))
     posted = _client().post("/session", json={"action": "handoff", "slot": 1})
     assert posted.status_code == 200

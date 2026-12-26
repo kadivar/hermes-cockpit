@@ -10,9 +10,10 @@ import threading
 import pytest
 import yaml
 
-from cockpitlib import pack_binding, paths
+from cockpitlib import pack_binding, paths, record_table
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
+from cockpitlib.store import write_json
 
 
 def _packs(path: str, change) -> None:
@@ -200,6 +201,7 @@ def test_a_second_pack_cannot_be_written_while_the_lock_is_closed(env, two_packs
     monkeypatch.setenv("COCKPIT_HUMAN", "1")
     _flat(env, two_packs)
     before = open(paths.binding_file(), encoding="utf-8").read()
+    write_json(record_table.marker(), {})  # the records name their packs
     bravo = two_packs["bravo"]
     line = ["pack", "add", "bravo", "--workspace", bravo["workspace"], "--pack", bravo["pack"], "--root", bravo["root"]]
     assert main(line) == 0
@@ -226,6 +228,7 @@ def test_no_variable_of_an_installation_opens_the_lock(variable, monkeypatch):
 def test_adding_a_pack_writes_the_map_form_and_keeps_the_file_it_replaced(env, two_packs, capsys):
     _flat(env, two_packs)
     before = open(paths.binding_file(), encoding="utf-8").read()
+    write_json(record_table.marker(), {})  # the records name their packs
     bravo = two_packs["bravo"]
     line = ["pack", "add", "bravo", "--workspace", bravo["workspace"], "--pack", bravo["pack"], "--root", bravo["root"]]
     assert main([*line, "--write"]) == 0, capsys.readouterr().err
