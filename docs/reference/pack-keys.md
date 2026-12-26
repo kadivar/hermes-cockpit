@@ -344,9 +344,10 @@ In any string value of these files `{home}` is the reader's home folder and `{lo
 |---|---|---|---|---|---|
 | `plugins` | map |  |  | The settings a pack gives another plugin, by that plugin's name; its own validator checks its block. |  |
 | `plugins.*` | map |  |  | One plugin's block, as its cockpit_pack.py validate returns it. |  |
-| `plugins.*.card_kinds` | map |  |  | Card kinds the plugin owns, each {title (with {ticket}), flow, role}. | `{"release": {"title": "{ticket}: release"}}` |
+| `plugins.*.card_kinds` | map |  |  | Card kinds the plugin owns, each {title (with {ticket}), flow, role, skills_of (a skills.yaml kickoff list to borrow)}. | `{"release": {"title": "{ticket}: release"}}` |
 | `plugins.*.kickoff_modes` | map |  |  | Kickoff modes the plugin adds, each {lane_kind, capacity_bucket, title_kind, preflight, text, label}. | `{"release": {"lane_kind": "worker"}}` |
 | `plugins.*.page` | map |  |  | The plugin's own page, as {label, path}: cockpit offers a link to it. | `{"label": "Ledger", "path": "/ledger"}` |
+| `plugins.*.ticket_keys` | str |  |  | The pattern, from ^ to $, of the ticket keys the plugin makes itself; taken beside ticket_pattern. | `^RUN-[0-9]+$` |
 
 ### kickoff
 

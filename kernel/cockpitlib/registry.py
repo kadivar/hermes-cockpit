@@ -9,6 +9,8 @@ Cockpit's own kinds and modes are here. A plugin beside cockpit adds its own, ei
 them too. A kind a plugin adds is owned by that plugin: housekeeping leaves its cards to it.
 """
 
+import re
+
 from .errors import PackError
 
 # kind: (title template, flow, seat kind). Flow and twin detection read the kind cockpit recorded for a card,
@@ -128,17 +130,18 @@ def _registered(common: dict, by_pack: dict, pack) -> dict:
 def _check_kind(name, entry, owner) -> dict:
     if (
         not isinstance(entry, dict)
-        or set(entry) - {"title", "flow", "role"}
+        or set(entry) - {"title", "flow", "role", "skills_of"}
         or not isinstance(entry.get("title"), str)
         or "{ticket}" not in entry["title"]
     ):
-        raise PackError(f"card kind {name}: {{title (with {{ticket}}), flow, role}}")
+        raise PackError(f"card kind {name}: {{title (with {{ticket}}), flow, role, skills_of}}")
     if entry.get("role", "worker") not in ROLES:
         raise PackError(f"card kind {name}: role is a seat kind ({', '.join(ROLES)})")
     return {
         "title": entry["title"],
         "flow": str(entry.get("flow") or name),
         "role": entry.get("role", "worker"),
+        "skills_of": str(entry.get("skills_of") or ""),
         "owner": owner,
     }
 
@@ -220,7 +223,7 @@ def _from_pack(pack, field, check, builtin) -> dict:
 
 def card_kinds(pack=None) -> dict:
     return {
-        **{name: {**entry, "owner": ""} for name, entry in CARD_KINDS.items()},
+        **{name: {**entry, "skills_of": "", "owner": ""} for name, entry in CARD_KINDS.items()},
         **_registered(_kinds, _pack_kinds, pack),
         **_from_pack(pack, "card_kinds", _check_kind, CARD_KINDS),
     }
@@ -262,6 +265,45 @@ def plugin_pages(pack=None) -> list:
             raise PackError(f"plugins.{owner}.page takes label and path, and the path starts with /")
         found.append({"plugin": owner, "label": label, "path": path})
     return sorted(found, key=lambda item: item["label"])
+
+
+def plugin_ticket_keys(pack=None) -> dict:
+    """{plugin: the pattern of the ticket keys it makes itself}, `plugins.<name>.ticket_keys`: a plugin's own tickets
+    (a release, say) need no key of the pack's tracker. A pattern is held to the kernel's shape as the pack's is."""
+    from .intents import TICKET_RE
+    from .pack import LOOSE_SAMPLES
+
+    found = {}
+    for owner, block in ((pack or {}).get("plugins") or {}).items():
+        pattern = (block or {}).get("ticket_keys") if isinstance(block, dict) else None
+        if pattern is None:
+            continue
+        try:
+            compiled = re.compile(pattern)
+        except (re.error, TypeError) as exc:
+            raise PackError(f"plugins.{owner}.ticket_keys: {exc}") from exc
+        loose = [sample for sample in LOOSE_SAMPLES if compiled.match(sample) and not TICKET_RE.match(sample)]
+        if loose or not (pattern.startswith("^") and pattern.endswith("$")):
+            raise PackError(f"plugins.{owner}.ticket_keys is a whole key's pattern, from ^ to $")
+        found[owner] = pattern
+    return found
+
+
+def check_block(pack) -> None:
+    """Cockpit's own keys of a plugin's block, each by the check the pack's load runs."""
+    for check in (card_kinds, kickoff_modes, plugin_pages, plugin_ticket_keys):
+        check(pack)
+
+
+def mode_skills(pack, mode: str) -> list:
+    """The skills a card of this mode carries: the pack's list for the mode (skills.yaml kickoff), else the list its
+    card kind borrows (`skills_of`: worker, review, analyst), so that a plugin's card works by the pack's own skills."""
+    lists = ((pack or {}).get("skills") or {}).get("kickoff") or {}
+    if mode in lists:
+        return lists[mode] or []
+    entry = kickoff_modes(pack).get(mode) or {}
+    kind = card_kinds(pack).get(entry.get("title_kind") or mode) or {}
+    return lists.get(kind.get("skills_of")) or []
 
 
 def owned_kinds(pack=None) -> dict:

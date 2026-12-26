@@ -37,6 +37,16 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 - On a forge host two packs use, each needs a sign-in of its own, and `cockpit doctor` names one that has none. A lane
   inherits no variable another pack names as its tracker sign-in.
 - `cockpit vault copy` copies one login to another pack's vault.
+- **Settings has a box per plugin and pack.** Each plugin that reads a pack is a row, each bound pack a column; a box turns
+  the plugin on or off for that pack without a restart. A plugin may bring its own settings (`complete` in its
+  `cockpit_pack.py`), so a pack needs no block for it. A box nobody touched follows the pack file, as before. See
+  docs/plugins.md.
+- A plugin's Inbox row may stand for the drafts it names (`intents`): their rows fold into it, and its pane publishes them
+  in turn. A plugin's card kind may borrow the pack's skills (`skills_of`) and a plugin may name its own tickets
+  (`ticket_keys`).
+- `cockpit gate` records the commit each repo's gates judged. Plugins read it, a ticket's checkout and its drafts with
+  `ticket_gate`, `ticket_checkout` and `ticket_drafts`.
+- With several packs the toolbar has one button per plugin, and a plugin's page can follow the selected pack.
 - `cockpit init` with a workspace already bound adds the new one as another pack (`--name` names it).
 - Plugin API version 2: every function takes `pack`, `packs()` lists the bound ones, and `using(pack)` makes the calls
   inside it act for that pack. Version 1 is still served.

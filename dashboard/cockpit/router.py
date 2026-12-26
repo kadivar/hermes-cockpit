@@ -742,6 +742,28 @@ def plugin_pages_route():
     return {"pages": plugin_pages(pack)}
 
 
+@router.get("/plugin-switches")
+def plugin_switches_route():
+    """The Settings matrix: the plugins that read a pack, and for which of the bound packs each is on."""
+    _guard()
+    from cockpitlib.plugin_switch import matrix
+
+    return matrix()
+
+
+@router.post("/plugin-switch")
+def plugin_switch_route(body: dict):
+    """One box of the matrix: {plugin, on}, for the pack the request names. on null: as the pack file says."""
+    _guard()
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.plugin_switch import switch
+
+    try:
+        return switch(body.get("plugin") or "", body.get("on"))
+    except CockpitError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @router.get("/helpers")
 def helpers_route(group: str = ""):
     """The pack's helpers with their status rows and last runs, and the choices of each helper that takes one."""

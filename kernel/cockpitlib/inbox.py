@@ -28,7 +28,9 @@ TONES = ("info", "warn", "danger", "ok")
 # footer}. `fields` renders as a Brief. The kinds of button an action can be are one list, in
 # desktop/src/lib/row-actions.js, and docs/plugins.md says what each does. A row that names its `ticket` also gets
 # the pane's own Chat and Open IDE.
-FIELDS = ("id", "icon", "what", "action_label", "href", "tone", "ticket", "detail")
+# `intents`: ids of outbox items the row stands for. Their own rows fold into it while they only wait for a publish, and
+# its pane offers them together.
+FIELDS = ("id", "icon", "what", "action_label", "href", "tone", "ticket", "detail", "intents")
 ROW_ID = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -56,6 +58,9 @@ def put_row(plugin: str, row: dict) -> str:
     ident = row_id(row["id"])
     folder = _folder(row_id(plugin))
     os.makedirs(folder, exist_ok=True)
+    named = row.get("intents")
+    if named is not None and not (isinstance(named, list) and all(isinstance(item, str) and item for item in named)):
+        raise CockpitError("an Inbox row's intents is a list of outbox ids")
     kept = {field: row.get(field) for field in FIELDS if row.get(field) is not None}
     dump_json(os.path.join(folder, f"{ident}.json"), {**kept, "id": ident, "at": int(time.time())})
     return ident
@@ -97,14 +102,14 @@ def _shown(path: str):
 
 def rows(pack=None) -> list:
     """Every plugin's rows, as the Inbox shows them. A file that is not a row is skipped. A row whose plugin is not
-    installed any more says so (`orphan`): the Inbox offers Dismiss on it."""
+    installed any more says so (`orphan`): the Inbox offers Dismiss on it. A plugin switched off for the pack shows none."""
     base = os.path.join(_root(), "inbox")
     found = []
     if not os.path.isdir(base):
         return found
     for plugin in sorted(os.listdir(base)):
         folder = os.path.join(base, plugin)
-        if not os.path.isdir(folder):
+        if not os.path.isdir(folder) or plugin in ((pack or {}).get("_plugins_off") or ()):
             continue
         orphan = gone(plugin, pack)
         for name in sorted(os.listdir(folder)):

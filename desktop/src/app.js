@@ -42,14 +42,13 @@ function CapacityPills() {
 // plugin beside it gets an empty list and renders nothing: there is no row, no gap and no mention.
 function PluginPages() {
   const q = useQuery({ queryKey: ['cockpit', 'plugin-pages'], queryFn: () => CTX.rest('/plugin-pages'), refetchInterval: POLL_MS * 30, retry: 0 })
-  const pages = (q.data && q.data.pages) || []
+  // one button per plugin however many packs run it: its page follows the selector (lib/pack.js announce)
+  const pages = [...new Map(((q.data && q.data.pages) || []).map((page) => [page.plugin, page])).values()]
   if (!pages.length) return null
-  // two packs may run the same plugin: each link says its pack, and takes the reader to that pack's page
-  const link = (page) => { const scope = scopeOf(page.pack); return { id: scope.id(page.plugin), label: scope.pack ? `${page.label} · ${scope.pack}` : page.label, path: scope.url(page.path) } }
   // stretched, so each link is as tall as the tab group; never data-plugin-page, which the host pads as a whole page
   return h('span', { className: 'flex items-stretch self-stretch gap-1' },
-    ...pages.map((page) => { const to = link(page); return h('span', { key: to.id, className: 'flex', 'data-cockpit-link': page.plugin },
-      btn(`${to.label} ↗`, () => host.navigate(to.path), { title: `${to.label} (${to.path})` })) }))
+    ...pages.map((page) => h('span', { key: page.plugin, className: 'flex', 'data-cockpit-link': page.plugin },
+      btn(`${page.label} ↗`, () => host.navigate(page.path), { title: `${page.label} (${page.path})` }))))
 }
 
 // the form's own check: a Ticket needs Dev, a Test needs Test (on a local slot: a slot too)

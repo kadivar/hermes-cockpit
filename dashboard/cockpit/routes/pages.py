@@ -164,9 +164,10 @@ def _ticket(pack, value, blank=False, also=()) -> str:
     if (blank and value in (None, "")) or (also and value in also):
         return value or ""
     from cockpitlib.intents import check_ticket
+    from cockpitlib.pack import ticket_keys
 
     try:
-        return check_ticket(value, (pack or {}).get("ticket_pattern"))
+        return check_ticket(value, ticket_keys(pack))
     except CockpitError as exc:
         raise HTTPException(400, str(exc)) from exc
 

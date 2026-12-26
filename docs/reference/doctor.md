@@ -78,6 +78,7 @@ A warning is printed as `warning: …` and fails doctor only under `--strict`.
 | `repos.no-gates` |  | `no repo gates` | `give one repo its test command under gates in <pack>/repos.yaml` |
 | `helper.program-missing` |  | `<label>: <program> is not an executable file`<br>`<label>: <program> is not on PATH` | `make that program executable or put it on PATH, or correct its argv in <pack>/helpers.yaml` |
 | `plugin.block-unchecked` |  | `plugins.<name>: the plugin is not installed, so its block is not checked` | `install that plugin (extra_plugins in <pack>/pack.yaml), or drop its block under plugins` |
+| `plugin.cannot-run` |  | `plugin <name> is ticked in Settings and cannot run: <why>` | `settle what it says, or untick the plugin for this pack in Settings` |
 | `vault.key-unsealed-empty` |  | `vault key not sealed` | `cockpit vault init` |
 | `cron.turned-off` |  | `<action['name']> cron is registered under an old name: run setup`<br>`<action['name']> cron is registered but the pack turns it off: run setup` | `cockpit setup` |
 | `cron.schedule-differs` |  | `<action['name']> cron schedule differs` | `cockpit setup` |

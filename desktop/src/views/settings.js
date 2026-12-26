@@ -7,7 +7,7 @@
 // Below them: the plugin against its own repository (cockpitlib.self_update): what is installed, whether the repository is ahead, Update.
 import { useState } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, postShared, selectBox } from '../lib/sdk.js'
-import { InPack, usePack, usePacks, useSelected } from '../lib/pack.js'
+import { InPack, usePack, usePacks, useSelected, scopeOf } from '../lib/pack.js'
 import { copyBtn } from '../lib/secret.js'
 
 const SEATS = [['slots', 'Agent slots', 'a worker and a tester per slot (each needs a slot stack of its pack)'], ['intake', 'Intake seats', 'Dev kickoffs: intake reproduces and proposes'], ['reviewer', 'Reviewer seats', 'Review and Bump'], ['analyst', 'Analyst seats', 'Question']]
@@ -78,6 +78,38 @@ function PackShare({ own, caps, totals, setCap }) {
     box('Notifications and egress fence (from the pack file)',
       h('div', { 'data-pack-notify': '1' }, h('span', { style: sub }, 'notifies on: '), (own.notify || []).join(', ') || 'nothing'),
       ...(listed.length ? listed.map(([key, values]) => h('div', { key }, h('span', { style: sub }, `${key.replace(/_/g, ' ')}: `), h('span', { style: mono }, (values || []).join(', ')))) : [h('div', { key: 'none', style: sub }, 'no egress list of its own')]))]
+}
+
+// Which plugin runs for which pack: a row per plugin that reads a pack, a box per pack (cockpitlib.plugin_switch). What
+// is listed is what is installed or named by a pack, nothing here. Clearing a box asks first when the plugin has tickets.
+function PluginMatrix() {
+  const qc = useQueryClient(); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState(null)
+  const q = useQuery({ queryKey: ['cockpit', 'plugin-switches'], queryFn: () => CTX.rest('/plugin-switches'), refetchInterval: 60000, retry: 1 })
+  const { packs = [], plugins = [], unread = {} } = q.data || {}
+  const flip = async (plugin, pack, on) => {
+    setBusy(true); setAsk(null)
+    try { const r = await scopeOf(pack).post('/plugin-switch', { plugin, on }); host.notify({ kind: 'success', title: 'plugins', message: r.out }) }
+    catch (e) { host.notifyError(e, `${plugin}: not changed`) } finally { setBusy(false); qc.invalidateQueries({ queryKey: ['cockpit'] }) }
+  }
+  const press = (plugin, pack, cell) => (cell.on && cell.tickets.length ? setAsk({ plugin, pack, tickets: cell.tickets }) : flip(plugin, pack, !cell.on))
+  const cellOf = (row, pack) => {
+    const cell = row.packs[pack]
+    if (!cell) return h('span', { key: pack, style: sub, title: unread[pack] || '' }, '–')
+    const why = cell.on ? '' : cell.why
+    return h('label', { key: pack, className: 'flex items-center gap-1.5', title: why || (cell.tickets.length ? `works on ${cell.tickets.join(', ')}` : '') },
+      h('input', { type: 'checkbox', checked: cell.on, disabled: busy || Boolean(why), 'data-plugin-switch': `${row.plugin}/${pack}`, 'aria-label': `${row.plugin} for ${pack}`, onChange: () => press(row.plugin, pack, cell) }),
+      why ? h('span', { style: sub }, why) : cell.tickets.length ? h('span', { style: sub }, `${cell.tickets.length} ticket(s)`) : null)
+  }
+  return box('Plugins (which pack each one works for)',
+    q.error ? h('div', { style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
+      : !plugins.length ? h('div', { style: sub }, q.data ? 'No plugin beside cockpit reads a pack.' : 'loading')
+      : h('div', { className: 'grid items-center gap-x-4 gap-y-1.5', style: { gridTemplateColumns: `11rem repeat(${packs.length}, minmax(6rem, 1fr))` } },
+        h('span', { style: sub }, 'plugin'), ...packs.map((p) => h('span', { key: p, className: 'font-medium' }, p)),
+        ...plugins.flatMap((row) => [h('span', { key: `${row.plugin}/`, className: 'font-medium' }, row.plugin), ...packs.map((p) => cellOf(row, p))])),
+    ask ? h('div', { 'data-plugin-off-ask': '1', className: 'flex flex-wrap items-center gap-2 rounded border px-2 py-1', style: { borderColor: 'var(--ui-warning, #c98a00)' } },
+      h('span', null, `${ask.plugin} works on ${ask.tickets.join(', ')} in ${ask.pack}. Switched off, nothing moves them on: cards that run finish, and cockpit follows the tickets itself within the hour.`),
+      btn('Switch it off', () => flip(ask.plugin, ask.pack, false), { danger: true }), btn('Keep it on', () => setAsk(null))) : null,
+    h('div', { style: sub }, 'A plugin that is on without settings in the pack file works by its own defaults.'))
 }
 
 // with several packs the page is two: what is the installation's (read through the default pack while all are selected),
@@ -151,6 +183,7 @@ function SettingsBody() {
       d.apply.running ? h('span', { style: sub }, 'cockpit setup apply running…') : null),
     d.apply.log ? h('details', null, h('summary', { className: 'cursor-pointer', style: sub }, `last apply${d.apply.rc != null ? ` (exit ${d.apply.rc})` : ''}`), h('pre', { className: 'whitespace-pre-wrap', style: mono }, d.apply.log)) : null,
     h('div', { style: sub }, `Stored in ${d.path || 'hermes/watch/settings.json'}. A seat taken away keeps its profile; nothing gives it cards.`),
+    h(PluginMatrix),
     h(PluginUpdate),
     ...(inst && !selected ? [h('div', { 'data-pack-hint': '1', style: sub }, 'Choose a pack in the toolbar for its own seats and worktree pass.')] : []),
     ...(inst && selected ? [part(`Pack ${pack}`), worktrees,

@@ -602,6 +602,7 @@ CHECKS = {
     "plugin.block-unchecked": _c(
         W, "install that plugin (extra_plugins in {pack}/pack.yaml), or drop its block under plugins"
     ),
+    "plugin.cannot-run": _c(W, "settle what it says, or untick the plugin for this pack in Settings"),
     "vault.locked": _c(E, "cockpit vault index", security=True),
     # no --key: a vault sealed with the pack's key refuses one, and a public-key vault with several keys is asked for it
     "vault.key-unsealed": _c(E, "cockpit vault init", security=True),
@@ -921,6 +922,12 @@ def _python_problems() -> list:
     return [] if done.returncode == 0 else [f"{program} lacks PyYAML and the plugin has no .venv"]
 
 
+def _plugins(pack, key: str) -> list:
+    """What loading the pack noted of its plugins under this key: names, or (name, why) pairs."""
+    noted = pack.get(key) or []
+    return list(noted.items()) if isinstance(noted, dict) else list(noted)
+
+
 def _collect(pack, online: bool) -> tuple:
     """(findings, what the running Hermes said): one pass over every check, in the order doctor has always listed them."""
     from .prompts import problems as prompt_problems
@@ -1033,18 +1040,18 @@ def _collect(pack, online: bool) -> tuple:
     for line in _env_file_problems(pack):
         check_id, path = _env_file_check(line)
         add(check_id, line, path)
+    from . import vault
     from .helpers import problems as helper_problems
+    from .scrub import locked
 
     for line in helper_problems(pack):
         add("helper.program-missing", line, line.split(":", 1)[0])
-    for name in pack.get("_plugins_unchecked") or []:
+    for name in _plugins(pack, "_plugins_unchecked"):
         add("plugin.block-unchecked", f"plugins.{name}: the plugin is not installed, so its block is not checked", name)
-    from .scrub import locked
-
+    for name, why in _plugins(pack, "_plugins_refused"):
+        add("plugin.cannot-run", f"plugin {name} is ticked in Settings and cannot run: {why}", name)
     if locked():
         add("vault.locked", "vault locked: the scrub index lacks logins added since (cockpit vault index)")
-    from . import vault
-
     if vault.needs_seal():
         # a public key with nothing to seal yet is a reminder; a key or an entry left unwrapped is an exposure
         add(

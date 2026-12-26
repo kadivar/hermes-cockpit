@@ -557,6 +557,69 @@ def repo_checks(repo: str, pack=None) -> dict:
     return said
 
 
+def _repo_named(data: dict, repo: str) -> dict:
+    names = _resolve_repos([str(repo or "")], data)
+    return next(entry for entry in data["repos"]["repos"] if entry.get("name") == names[0])
+
+
+@_for_pack
+def ticket_checkout(ticket: str, repo: str, pack=None) -> dict:
+    """A ticket's own checkout of one repo: {repo, path, base, branch, commit, clean}. path is '' while the ticket has
+    none; base is the branch the repo's work starts from. repo is named as for start_card."""
+    import os
+    import subprocess
+
+    from .git_push import repo_branch
+    from .host_git import argv
+    from .paths import worktree_of
+    from .repo_gates import _at
+
+    data = _pack(pack)
+    name = _repo_named(data, repo)["name"]
+    path = worktree_of(ticket, name)
+    found = {"repo": name, "path": "", "base": repo_branch(data, name), "branch": "", "commit": "", "clean": True}
+    if not os.path.isdir(path):
+        return found
+    told = subprocess.run(argv(path, "branch", "--show-current"), capture_output=True, text=True, check=False)
+    return {**found, "path": path, "branch": told.stdout.strip(), **_at(path)}
+
+
+@_for_pack
+def ticket_gate(ticket: str, repo: str, pack=None) -> dict:
+    """The last run of a repo's gates for a ticket: {gates, status, commit, clean, code, failures, new, log}. gates is
+    whether the repo declares any; status is '' for never run, running, done, stopped, or ended (it died); commit and
+    clean say what it ran on; new names the failures the ticket's baseline does not know."""
+    from .repo_gates import last_run
+
+    entry = _repo_named(_pack(pack), repo)
+    none = {"status": "", "commit": "", "clean": True, "code": 0, "failures": [], "new": [], "log": ""}
+    return {"gates": bool(entry.get("gates")), **none, **last_run(ticket, entry["name"])}
+
+
+@_for_pack
+def ticket_drafts(ticket: str, pack=None) -> list:
+    """A ticket's outbox items in the order they publish: {id, type, status, repo, branch, base, commit, summary, created_by}."""
+    from .intents import ORDER, all_intents
+
+    found = []
+    for row in all_intents(ticket):
+        payload = row.get("payload") or {}
+        found.append(
+            {
+                "id": row["id"],
+                "type": row.get("type") or "",
+                "status": row.get("status") or "",
+                "repo": payload.get("repo") or "",
+                "branch": payload.get("branch") or payload.get("head") or "",
+                "base": payload.get("base") or "",
+                "commit": payload.get("sha") or "",
+                "summary": row.get("agent_summary") or "",
+                "created_by": row.get("created_by") or "",
+            }
+        )
+    return sorted(found, key=lambda item: (ORDER.get(item["type"], 99), item["id"]))
+
+
 def require(version: int) -> None:
     """A plugin calls this first with the API version it was built for: any version from API_MIN_SUPPORTED to
     API_VERSION is served; a newer one, or one this kernel no longer carries, refuses and says which side to update."""

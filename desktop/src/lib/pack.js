@@ -23,6 +23,25 @@ function remembered() {
   return kept && Array.isArray(kept.packs) ? kept : { packs: [], def: '' }
 }
 
+// What the selector says, where a page of another plugin can read it: a plugin sees neither cockpit's storage nor its
+// state. `data-cockpit-pack` on the document is the selected pack ('' for all of them, or with one pack bound),
+// `data-cockpit-default-pack` the one a page of one pack falls back to; `cockpit:pack` is sent on each change.
+export function announce(chosen, def) {
+  const root = typeof document === 'undefined' ? null : document.documentElement
+  if (!root || !root.dataset) return
+  const now = { cockpitPack: several() && PACKS.includes(chosen) ? chosen : '', cockpitDefaultPack: def || '' }
+  if (Object.entries(now).every(([k, v]) => root.dataset[k] === v)) return
+  Object.assign(root.dataset, now)
+  if (typeof window !== 'undefined' && window.dispatchEvent && typeof Event === 'function') window.dispatchEvent(new Event('cockpit:pack'))
+}
+// at the start, from what the last visit knew
+export function announceKept() {
+  const kept = remembered()
+  if (!PACKS.length) PACKS = kept.packs
+  announce(CTX.storage.get('pack', ''), several() ? kept.def || PACKS[0] : '')
+  return () => { const root = document.documentElement; if (root && root.dataset) { delete root.dataset.cockpitPack; delete root.dataset.cockpitDefaultPack } }
+}
+
 // what /list says about the packs: `settled` once it has answered, so that a request that needs a pack is not made
 // before there is one to name
 export function usePacks() {
@@ -33,6 +52,7 @@ export function usePacks() {
   if (known) PACKS = known.packs
   if (q.data && JSON.stringify(known) !== JSON.stringify(remembered())) CTX.storage.set('packs', known)
   const def = several() ? (known && known.def) || PACKS[0] : null
+  announce(CTX.storage.get('pack', ''), def)
   return { several: several(), packs: several() ? PACKS : [], def, errors: (several() && q.data && q.data.pack_errors) || {}, settled: Boolean(q.data || q.error) }
 }
 
@@ -70,11 +90,11 @@ export const ofPack = (rows, filter) => (filter ? rows.filter((r) => !r || !r.pa
 // the one pack selector, in the toolbar: "All packs" or a pack, kept for the next visit, followed by every page
 const Selector = createContext({ pack: '', choose: () => {} })
 export function useSelector() {
-  const { several: many, packs } = usePacks()
+  const { several: many, packs, def } = usePacks()
   const [chosen, setChosen] = useState(() => CTX.storage.get('pack', ''))
   // a pack that is no longer bound leaves the pages on all of them
   const pack = many && packs.includes(chosen) ? chosen : ''
-  const choose = (value) => { setChosen(value); CTX.storage.set('pack', value) }
+  const choose = (value) => { setChosen(value); CTX.storage.set('pack', value); announce(value, def) }
   const picker = many ? selectBox(pack, choose, [['', 'All packs'], ...packs.map((p) => [p, p])], { 'aria-label': 'Pack of every page', title: 'the pack every page shows' }) : null
   return { pack, choose, picker }
 }

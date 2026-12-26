@@ -11,6 +11,8 @@
     {"method": "POST", "path": "/kickoff", "pack_source": "form"},
     {"method": "GET", "path": "/kickoff-modes", "pack_source": "row"},
     {"method": "GET", "path": "/plugin-pages", "pack_source": "aggregate"},
+    {"method": "GET", "path": "/plugin-switches", "pack_source": "none"},
+    {"method": "POST", "path": "/plugin-switch", "pack_source": "row"},
     {"method": "GET", "path": "/helpers", "pack_source": "row"},
     {"method": "POST", "path": "/helper", "pack_source": "row"},
     {"method": "POST", "path": "/intake-finish", "pack_source": "row"},

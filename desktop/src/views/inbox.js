@@ -237,22 +237,30 @@ function groupByPr(items) {
       action: [...new Set(m.flatMap((x) => x.action.split(' / ')))].join(' / '), ts: m.map((x) => x.ts || '').sort().pop(), color: lead.color, group: { pr: g.pr, members: m } }
   })
 }
-// the items of one PR in publish order (cockpitlib.intents.ORDER, sent as row.order); "Publish all" sends the ready ones in turn
-function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
+// The drafts a plugin's row names (`intents`) leave the list for that row while a publish is all they wait for; a held one
+// with a question, or a PR with comments, stays a row of its own. {the plugin's row: its items}; `items` loses them.
+function foldInto(rows, items) {
+  const found = new Map()
+  for (const row of rows.filter((r) => r.intents && r.intents.length)) {
+    const mine = items.filter((it) => it.row && it.action === 'publish' && (it.pack || undefined) === (row.pack || undefined) && row.intents.includes(it.row.id))
+    found.set(row, mine)
+    for (const it of mine) items.splice(items.indexOf(it), 1)
+  }
+  return found
+}
+// publish order (cockpitlib.intents.ORDER, sent as row.order); a plugin's row puts its tickets in an order of its own first
+const inOrder = (members, ids = []) => [...members].sort((a, b) => ids.indexOf(a.row.id) - ids.indexOf(b.row.id) || (a.row.order ?? 99) - (b.row.order ?? 99))
+// items published together: each on its line with its own step, and one button that sends the ready ones in turn
+function PublishList({ members, goOutbox, onDone, empty }) {
   const { post } = usePack()
-  const [busy, setBusy] = useState(false); const [ask, setAsk] = useState(false); const [rework, setRework] = useState(false)
-  const members = [...g.members].sort((a, b) => (a.row.order ?? 99) - (b.row.order ?? 99))
+  const [busy, setBusy] = useState(false); const [ask, setAsk] = useState(false)
   const ready = members.filter((x) => x.action === 'publish' && x.row.status === 'endorsed' && !x.row.stale_head)
   const publishAll = async () => {
     setBusy(true); let done = 0
     try { for (const x of ready) { const r = await post('/publish', { id: x.row.id, confirm: x.row.id }); if (r && r.receipt && r.receipt.ok === false) throw new Error(r.receipt.error || 'refused'); done += 1; host.notify({ kind: 'success', title: `Published ${x.row.id}`, message: r.out }) } onDone() }
     catch (e) { host.notifyError(e, `publishing stopped after ${done} of ${ready.length}`) } finally { setBusy(false); setAsk(false) }
   }
-  return h('div', { className: 'cockpit-prgroup flex h-full min-h-0 flex-col gap-2 overflow-auto p-3' },
-    detailHead(`${ticket} · ${g.pr}`, { text: `${members.length} items on this PR`, color: 'var(--ui-accent)' }, ''),
-    h(TicketTools, { ticket, part: 'chat' }),
-    h('div', { className: 'flex items-center gap-2' }, btn(rework ? 'Close' : 'Rework', () => setRework(!rework), { title: 'something is missing on this PR: tell the worker; tester and reviewer follow, the push updates the PR' })),
-    rework ? h(ReworkForm, { ticket, repos: [String(g.pr).split('#')[0]], onDone: () => setRework(false) }) : null,
+  return h('div', { className: 'flex flex-col gap-2', 'data-publish-list': String(ready.length) },
     // each item carries its own next step, so a group never looks like it has nothing to do: a posted review is published
     // (or discarded) from its own pane, a held item is decided there, an endorsed one goes with "Publish in order"
     ...members.map((x) => h('div', { key: x.key, className: 'rounded border px-2.5 py-1.5 text-xs flex flex-col gap-1', style: { borderColor: stroke } },
@@ -267,7 +275,18 @@ function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
           h('div', { style: sub }, 'Each runs cockpit publish as you, one after the other; it stops at the first refusal. The sha is re-checked before anything leaves.'),
           h('div', { className: 'flex items-center gap-1.5' }, h('button', { type: 'button', disabled: busy, onClick: publishAll, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: GOOD, color: '#fff' } }, busy ? 'working' : 'Publish now'), btn('Cancel', () => setAsk(false))))
       : h('div', null, h('button', { type: 'button', onClick: () => setAsk(true), className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: GOOD, color: '#fff' } }, `✓ Publish ${ready.length} in order (${ready.map((x) => x.row.type).join(' → ')})`)))
-      : h('div', { style: sub }, 'Nothing on this PR is ready to publish yet: open an item for its own action.'),
+      : h('div', { style: sub }, empty))
+}
+// the items of one PR, published together
+function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
+  const members = inOrder(g.members)
+  const [rework, setRework] = useState(false)
+  return h('div', { className: 'cockpit-prgroup flex h-full min-h-0 flex-col gap-2 overflow-auto p-3' },
+    detailHead(`${ticket} · ${g.pr}`, { text: `${members.length} items on this PR`, color: 'var(--ui-accent)' }, ''),
+    h(TicketTools, { ticket, part: 'chat' }),
+    h('div', { className: 'flex items-center gap-2' }, btn(rework ? 'Close' : 'Rework', () => setRework(!rework), { title: 'something is missing on this PR: tell the worker; tester and reviewer follow, the push updates the PR' })),
+    rework ? h(ReworkForm, { ticket, repos: [String(g.pr).split('#')[0]], onDone: () => setRework(false) }) : null,
+    h(PublishList, { members, goOutbox, onDone, empty: 'Nothing on this PR is ready to publish yet: open an item for its own action.' }),
     h(TicketTools, { ticket, part: 'demo' }))
 }
 // the one step an item of a PR group offers on its own line: the posted review's publish, a held item's decision
@@ -545,6 +564,7 @@ function Inbox({ rows: every, refresh, openAll }) {
       decide: reasons.some((x) => x.action === 'decide') ? r : null }))
   }
   const doneFirst = (it) => (/confirm done/.test(it.action || '') ? 0 : 1)   // the final ack always sits on top
+  const folded = foldInto(ofPack((q.data && q.data.plugins) || [], filter), items)   // a plugin's row stands for the drafts it names
   items.splice(0, items.length, ...groupByPr(items))   // one row per PR
   items.sort((a, b) => doneFirst(a) - doneFirst(b) || (b.ts || '').localeCompare(a.ts || ''))
   const running = cards.filter((c) => ['in_progress', 'running', 'claimed', 'review'].includes(c.status))
@@ -599,6 +619,7 @@ function Inbox({ rows: every, refresh, openAll }) {
   for (const pack of Object.keys(unread).filter((p) => packs.includes(p))) items.push(of({ pack }, { key: 'unread', icon: '⚠', ticket: 'platform', what: `this project cannot be read: ${unread[pack]}`, action: 'fix project', ts: '', color: 'var(--ui-danger, #d33)', problem: { title: `project ${pack}`, reason: unread[pack] } }))
   // the gate behind your rows: what is in flight, what left, what was dropped — the Outbox, under the to-do, collapsed
   const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => scopeOf(x.row.pack).id(x.row.id)) : it.intent ? [scopeOf(it.pack).id(it.intent)] : []))
+  for (const it of [...folded.values()].flat()) yours.add(scopeOf(it.pack).id(it.intent))
   const mine = (r) => yours.has(scopeOf(r.pack).id(r.id))
   const digestOrder = (a, b) => (a.type === 'ticket-done' ? 0 : 1) - (b.type === 'ticket-done' ? 0 : 1) || (a.digest_no || 999) - (b.digest_no || 999) || a.id.localeCompare(b.id)
   const leftAt = (r) => (r.receipt && r.receipt.time) || r.created_at || ''
@@ -613,7 +634,7 @@ function Inbox({ rows: every, refresh, openAll }) {
   for (const p of ofPack((q.data && q.data.plugins) || [], filter)) items.push(of(p, { key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what,
     action: p.action_label || (p.detail ? 'read' : 'open'), ts: p.at ? new Date(p.at * 1000).toISOString() : null,
     color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '', detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || '',
-    orphan: Boolean(p.orphan) }))
+    orphan: Boolean(p.orphan), ...(p.intents ? { intents: p.intents, members: folded.get(p) || [] } : {}) }))
   for (const p of privileged) {
     const c = cards.find((x) => x.id === p.card && x.pack === p.pack) || null
     items.push(of(p, { key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: (c && c.ticket) || p.card || 'login', what: `${c ? c.assignee + ' asks: ' : ''}${(p.reason || 'privileged login').replace(/\s+/g, ' ').slice(0, 140)}`, action: p.unavailable ? `no login for ${p.environment || 'this environment'}` : 'approve or deny',
@@ -685,7 +706,7 @@ function Inbox({ rows: every, refresh, openAll }) {
         : sel.answer ? h(AnswerPanel, { a: sel.answer, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel.note ? h(TrackerNotePanel, { n: sel.note, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel.card ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3' }, detailHead(sel.card.title, { text: 'blocked · needs your answer', color: 'var(--ui-warning, #c98a00)' }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => { refresh(); setSel(null) } }))
-        : (sel.detail || sel.plugin) ? h(PluginPanel, { row: sel, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
+        : (sel.detail || sel.plugin) ? h(PluginPanel, { row: { ...sel, ...(items.find((it) => it.key === sel.key) || {}) }, goOutbox: (id) => openIntent(id, sel.pack), onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel.intent ? h(Detail, { id: sel.intent }) : null) : null }))
 }
 
@@ -709,7 +730,7 @@ function MergePanel({ m }) {
 // vocabulary. The payload of an act is read off the row file, never taken from this page. Chat and
 // Open IDE are cockpit's own doors on the row's ticket, the same ones every other pane gets.
 // A row with no detail never reaches this panel.
-function PluginPanel({ row, initialDone = {}, onDone = null }) {   // initialDone: tests only
+function PluginPanel({ row, initialDone = {}, onDone = null, goOutbox = () => {} }) {   // initialDone: tests only
   const { post, id: scoped } = usePack()
   const d = row.detail || {}
   const fields = (d.fields || []).filter((f) => f && f.label)
@@ -745,6 +766,7 @@ function PluginPanel({ row, initialDone = {}, onDone = null }) {   // initialDon
     // a plugin writes its brief and what it said in markdown; the backend renders them (brief_html, said_html)
     d.brief ? (d.brief_html ? h(RichMd, { html: d.brief_html }) : h('div', null, d.brief)) : null,
     fields.length ? h(BriefGrid, { fields }) : null,
+    row.intents ? h(PublishList, { members: inOrder(row.members || [], row.intents), goOutbox, onDone: onDone || (() => {}), empty: 'No draft of this row waits for you to publish.' }) : null,
     // what came of the last press, written by the plugin on the row the button is on: a request it
     // refused has to be readable here, or pressing again is the only way to find out it was refused
     d.said ? h('div', { 'data-said': '1', className: 'rounded px-2 py-1',
@@ -809,4 +831,4 @@ function WatcherPanel({ w }) {
     w.error ? h(Section, { title: 'Stack trace', open: false, extra: copyBtn(w.error, 'stack trace') }, h('pre', { className: 'whitespace-pre-wrap', style: mono }, w.error)) : h('div', { style: sub }, '(no output recorded)'))
 }
 
-export { Inbox, BlockedCard, credentialAsk, groupByPr, PrGroupPanel, CardView, FileButtons, ReReviewPanel, PrDiffPanel, BumpsPanel, WatcherPanel, StandupPanel, RefusalPanel, PrivilegedPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, stillOpen }
+export { Inbox, BlockedCard, credentialAsk, groupByPr, foldInto, PrGroupPanel, CardView, FileButtons, ReReviewPanel, PrDiffPanel, BumpsPanel, WatcherPanel, StandupPanel, RefusalPanel, PrivilegedPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, stillOpen }
