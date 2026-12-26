@@ -16,8 +16,8 @@ def _approve(monkeypatch, tmp_path, during_place=None, answer=None):
 
     monkeypatch.setenv("COCKPIT_WORKSPACE", str(tmp_path))  # the fixture pack, never this machine's own
     monkeypatch.setenv("COCKPIT_PACK", PACK)
-    monkeypatch.setattr(paths, "watch_dir", lambda: str(tmp_path))
-    monkeypatch.setattr(lend, "watch_dir", lambda: str(tmp_path), raising=False)
+    monkeypatch.setattr(paths, "watch_dir", lambda *_: str(tmp_path))
+    monkeypatch.setattr(lend, "watch_dir", lambda *_: str(tmp_path), raising=False)
     monkeypatch.setattr("cockpitlib.vault.sealed_to", lambda: "FP")
     monkeypatch.setattr(
         "cockpitlib.vault._items",

@@ -35,6 +35,8 @@ COMMANDS = (
     "outbox",
     "publish",
 )
+# Listed in the contract and never called here: each acts on the plugin's own checkout, not on the test's workspace.
+NOT_CALLED = {"/update-check", "/update-apply"}
 
 
 def _client():
@@ -68,6 +70,8 @@ def test_routes_answer_and_fixture_fields(env):
     for route in CONTRACT["routes"]:
         method = route["method"]
         path = route["path"]
+        if path in NOT_CALLED:
+            continue
         kind = "ticket-done" if path == "/ack" else "push-branch"
         # a route that is handed a row gets one no route has acted on yet; a read that names no row sees the last one
         # made (a push row costs nine git calls to probe, and thirty-seven reads never looked at theirs)

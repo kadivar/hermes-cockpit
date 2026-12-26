@@ -43,7 +43,7 @@ def _pack(pack):
     from .pack import load
     from .paths import pack_path
 
-    return load(pack_path())
+    return load(pack_path(pack))
 
 
 def _text(payload) -> str:

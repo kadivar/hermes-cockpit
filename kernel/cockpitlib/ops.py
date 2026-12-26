@@ -78,14 +78,14 @@ def watch_pr(pack=None, now=None):
     from .pr_watch import SpecUnreadable, watch
 
     if pack is None:
-        pack = load(pack_path())
+        pack = load(pack_path(pack))
     try:
         done = watch(pack, now=now)
     except SpecUnreadable as exc:  # no pass ran: health says why, and the next pass runs once the file reads
         _health_hold("pr-watch", f"pr-watch did not run: {exc}")
         return f"pr-watch did not run: {exc}"
     done["acknowledged"] = acknowledge_closed(pack)
-    _write(os.path.join(platform_dir(), "pr-watch.json"), done)
+    _write(os.path.join(platform_dir(pack), "pr-watch.json"), done)
     if done["errors"]:
         return _finish("pr-watch", "forge " + "; ".join(done["errors"]))
     return _finish("pr-watch", f"pr-watch {len(done['rows'])}")
@@ -96,11 +96,11 @@ def watch_ci(pack=None, now=None):
     from .ci_watch import watch
 
     done = watch(pack, now=now)
-    _write(os.path.join(platform_dir(), "ci-watch.json"), done)
+    _write(os.path.join(platform_dir(pack), "ci-watch.json"), done)
     from .housekeeping import run as house
 
     house(pack)
-    record = _read_json(os.path.join(watch_dir(), "housekeeping.json"))
+    record = _read_json(os.path.join(watch_dir(pack), "housekeeping.json"))
     house_failed = record.get("summary") or "housekeeping failed" if record.get("ok") is False else ""
     if done["errors"] or house_failed:
         detail = "; ".join(
@@ -231,7 +231,7 @@ def standup_draft(pack, after_send: str = "refuse"):
         raise CockpitError(f"the standup for {day} was already sent")
     now = _time.time()
     built = draft(pack, start.timestamp(), now)
-    folder = platform_dir()
+    folder = platform_dir(pack)
     os.makedirs(folder, exist_ok=True)
     write_text(os.path.join(folder, "standup.md"), built["markdown"])
     from .standup_note import chat_file
@@ -311,7 +311,7 @@ def ide_open(pack, ticket, file: str = "", worktrees=None):
         record["worktrees"] = list(worktrees)
     if file:
         record["file"] = str(file)
-    path = os.path.join(platform_dir(), f"ide-{ticket or 'own'}.json")
+    path = os.path.join(platform_dir(pack), f"ide-{ticket or 'own'}.json")
     _write(path, record)
     launched = ide_launch(pack, "file_command" if file and not ticket else "command", ticket=ticket, path=file)
     return launched or path
@@ -328,8 +328,8 @@ def ide_argv(pack, key: str, **fields) -> list:
     values = {
         "ticket": fields.get("ticket") or "",
         "path": fields.get("path") or "",
-        "workspace": workspace(),
-        "root": root(),
+        "workspace": workspace(pack),
+        "root": root(pack),
     }
     out = []
     for part in argv:
@@ -355,7 +355,7 @@ def ide_launch(pack, key: str, **fields) -> str:
     try:
         subprocess.Popen(
             argv,
-            cwd=workspace(),
+            cwd=workspace(pack),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -371,7 +371,7 @@ def ide_launch(pack, key: str, **fields) -> str:
 def map_build(pack):
     from .map_build import MISSING, compiled_tree, summary
 
-    path = os.path.join(platform_dir(), "map.json")
+    path = os.path.join(platform_dir(pack), "map.json")
     record = _read_json(path)
     tree = compiled_tree(pack)
     message = MISSING
@@ -488,7 +488,7 @@ def morning_digest(pack) -> str:
         lines += ["", f"Review requested: {len(requested)}", *requested[:8]]
     if replies:
         lines += ["", f"Replies in your threads: {len(replies)}", *replies[:8]]
-    path = os.path.join(platform_dir(), "digest.md")
+    path = os.path.join(platform_dir(pack), "digest.md")
     _write(path, "\n".join(lines).rstrip() + "\n")
     return require_record("morning-digest", path, "digest")
 
@@ -511,7 +511,7 @@ def _review_news(pack) -> tuple:
     from .paths import qa
     from .pr_watch import prs_of
 
-    for ticket in sorted(os.listdir(qa())) if os.path.isdir(qa()) else []:
+    for ticket in sorted(os.listdir(qa(pack))) if os.path.isdir(qa(pack)) else []:
         for pr in prs_of(ticket):
             for reply in pr.get("replies") or []:
                 replies.append(
@@ -566,7 +566,7 @@ def perf_sync(pack) -> str:
                     "number": payload.get("number") or 0,
                 }
             )
-    path = os.path.join(platform_dir(), "perf.json")
+    path = os.path.join(platform_dir(pack), "perf.json")
     _write(
         path,
         {
@@ -592,7 +592,7 @@ def _pack_command(pack, argv, record_path="") -> str:
 
     from .paths import records
 
-    words = [str(word).replace("{records}", records()).replace("{record}", record_path) for word in argv]
+    words = [str(word).replace("{records}", records(pack)).replace("{record}", record_path) for word in argv]
     if "/" in words[0] and not os.path.isabs(words[0]):
         words[0] = os.path.join(pack["_dir"], words[0])
     try:
@@ -611,7 +611,7 @@ def export_keep(pack, keep=None):
 
     def go():
         record = {"keep": keep, "name": pack["name"], "org": forge_org(pack)}
-        _write(os.path.join(platform_dir(), "export.json"), record)
+        _write(os.path.join(platform_dir(pack), "export.json"), record)
         return backup_vault(keep)
 
     import subprocess

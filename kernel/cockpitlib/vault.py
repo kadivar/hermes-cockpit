@@ -783,7 +783,7 @@ def human_secret(origin: str, email: str, pack=None) -> str:
             from .pack import load
             from .paths import pack_path
 
-            pack = load(pack_path())
+            pack = load(pack_path(pack))
         except Exception:  # noqa: BLE001 - no readable pack means no answer
             return ""
     try:

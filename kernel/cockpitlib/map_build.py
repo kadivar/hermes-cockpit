@@ -184,7 +184,7 @@ def _repo_dirs(pack) -> dict:
         name = repo.get("name") or ""
         path = repo.get("path") or ""
         if path and not os.path.isabs(path):
-            path = os.path.join(root(), path)
+            path = os.path.join(root(pack), path)
         found[name] = path
     return found
 

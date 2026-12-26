@@ -70,7 +70,7 @@ A warning is printed as `warning: …` and fails doctor only under `--strict`.
 | `helper.program-missing` |  | `<label>: <program> is not an executable file`<br>`<label>: <program> is not on PATH` | `make that program executable or put it on PATH, or correct its argv in <pack>/helpers.yaml` |
 | `plugin.block-unchecked` |  | `plugins.<name>: the plugin is not installed, so its block is not checked` | `install that plugin (extra_plugins in <pack>/pack.yaml), or drop its block under plugins` |
 | `vault.key-unsealed-empty` |  | `vault key not sealed` | `cockpit vault init` |
-| `cron.turned-off` |  | `<action['name']> cron is registered but the pack turns it off: run setup` | `cockpit setup` |
+| `cron.turned-off` |  | `<action['name']> cron is registered under an old name: run setup`<br>`<action['name']> cron is registered but the pack turns it off: run setup` | `cockpit setup` |
 | `cron.schedule-differs` |  | `<action['name']> cron schedule differs` | `cockpit setup` |
 | `desktop.stale-copy` |  | `Desktop runs a stale copy of the plugin UI (restart the Desktop; it re-copies on start)` | `restart the Desktop: it copies the plugin's UI again when it starts` |
 | `coding.command-missing` |  | `providers.coding.command: <program> is not on PATH`<br>`providers.coding.command: <program> is not an executable file` | `install that program or put it on PATH, or correct providers.coding.command in <pack>/pack.yaml` |

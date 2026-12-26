@@ -639,9 +639,9 @@ def _preflight(root: str, commit: str, compare: bool = True) -> dict:
                 "pre-flight skipped: no workspace is bound, so there is no live pack to check the new code against"
             ],
         }
-    from .paths import hermes_home
+    from .paths import env_naming, hermes_home
 
-    env = {**os.environ, "COCKPIT_PACK": pack, "COCKPIT_HERMES_HOME": hermes_home(), "PYTHONDONTWRITEBYTECODE": "1"}
+    env = env_naming({**os.environ, "COCKPIT_HERMES_HOME": hermes_home(), "PYTHONDONTWRITEBYTECODE": "1"}, pack)
     python = _python(root)
     found = {"ran": True, "checks": ["pack check"], "effective_changes": [], "notes": []}
     folder = _scratch()

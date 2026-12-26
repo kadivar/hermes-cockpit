@@ -1164,7 +1164,7 @@ def pack_write_roots(pack, kind: str) -> list:
     from .paths import root, workspace
 
     listed = (((pack or {}).get("egress") or {}).get("write_roots") or {}).get(kind) or []
-    return [os.path.normpath(str(item).format(workspace=workspace(), root=root())) for item in listed]
+    return [os.path.normpath(str(item).format(workspace=workspace(pack), root=root(pack))) for item in listed]
 
 
 def _inside(target: str, roots) -> bool:
@@ -1624,9 +1624,9 @@ def pack_down(name: str) -> str:
     network or change anything is refused until `cockpit pack check` passes. No binding at all is no adoption, and
     leaves the kernel's own checks."""
     try:
-        from .paths import load_binding
+        from .paths import configured, load_binding
 
-        bound = bool(os.environ.get("COCKPIT_PACK") or load_binding().get("pack"))
+        bound = bool(os.environ.get("COCKPIT_PACK") or load_binding().get("pack") or configured())
     except Exception:  # noqa: BLE001 - a binding that cannot be read counts as bound
         bound = True
     if not bound or name in PACK_DOWN_TOOLS or name.startswith("kanban_"):
@@ -1869,7 +1869,7 @@ def _shared_browser(command: str, pack) -> str:
 
     from .paths import watch_dir
 
-    path = os.path.join(watch_dir(), "shared-chrome.json")
+    path = os.path.join(watch_dir(pack), "shared-chrome.json")
     record = {}
     if os.path.isfile(path):
         try:

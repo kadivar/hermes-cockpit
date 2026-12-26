@@ -32,7 +32,20 @@ from .kanban import (
     ticket_of,
 )
 from .pack import batch_project, forge_org
-from .paths import PLUGIN_ROOT, inside, outbox, platform_dir, qa, qa_of, segment, watch_dir, within, worktree_of, wt
+from .paths import (
+    PLUGIN_ROOT,
+    child_env,
+    inside,
+    outbox,
+    platform_dir,
+    qa,
+    qa_of,
+    segment,
+    watch_dir,
+    within,
+    worktree_of,
+    wt,
+)
 from .store import append_line, dump_json, read_db, write_text
 from .worktree import dest, list_worktrees, repo_source
 
@@ -455,7 +468,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                     body = open(proposal, encoding="utf-8").read()
                 init(ticket, body, text.strip())
             if rerun:
-                folder = qa_of(ticket)
+                folder = qa_of(ticket, pack=pack)
                 os.makedirs(folder, exist_ok=True)
                 _reset_named_rows(ticket, rerun)
                 _write(os.path.join(folder, "rerun.json"), {"rows": rerun, "pack": pack.get("name") or ""})
@@ -469,7 +482,7 @@ def fail_login(pack, card: str, reason: str) -> dict:
     """Block the card once and record the reason. A second failure does not block again."""
     from .paths import watch_dir
 
-    folder = watch_dir()
+    folder = watch_dir(pack)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "login-blocks.json")
     seen = []
@@ -655,7 +668,7 @@ def start_manual_plan(pack, ticket: str) -> dict:
 
         logout(_tester_slot_for(pack, ticket))
         raise CockpitError("gate is red: " + "; ".join(lines))
-    folder = qa_of(ticket)
+    folder = qa_of(ticket, pack=pack)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "manual-plan.md")
     write_text(path, "\n".join(lines) + "\n")
@@ -682,7 +695,7 @@ def _plan_accepted(ticket: str) -> bool:
 
 def _accept_plan(ticket: str, pack) -> None:
     """The first human stop accepts the posted plan. It does not publish the run."""
-    folder = qa_of(ticket)
+    folder = qa_of(ticket, pack=pack)
     os.makedirs(folder, exist_ok=True)
     _write(_plan_marker(ticket), {"ticket": ticket, "pack": (pack or {}).get("name") or ""})
 
@@ -701,7 +714,7 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     from .lanes import free_lane
     from .outbox import create
 
-    folder = qa_of(ticket)
+    folder = qa_of(ticket, pack=pack)
     os.makedirs(folder, exist_ok=True)
     write_text(os.path.join(folder, "test-kickoff.md"), body or "")
     from .test_flow import rows_from_plan
@@ -775,9 +788,9 @@ def developed(pack, ticket: str) -> bool:
         if card["ticket"] == ticket
     ):
         return True
-    if os.path.isfile(qa_of(ticket, "session.json")):
+    if os.path.isfile(qa_of(ticket, "session.json", pack=pack)):
         return True
-    folder = qa_of(ticket, "pr")
+    folder = qa_of(ticket, "pr", pack=pack)
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if name.endswith(".json") and _read(os.path.join(folder, name)).get("role", "author") == "author":
             return True
@@ -795,7 +808,7 @@ def attach_evidence(pack, ticket: str) -> list:
     links = []
     from .test_flow import evidence_dir
 
-    shots = qa_of(ticket, evidence_dir(pack))
+    shots = qa_of(ticket, evidence_dir(pack), pack=pack)
     if os.path.isdir(shots):
         for name in sorted(os.listdir(shots)):
             if not name.endswith(".png"):
@@ -806,7 +819,7 @@ def attach_evidence(pack, ticket: str) -> list:
                 raise CockpitError(f"local reference: {hits[0]}")
             if link not in links:
                 links.append(link)
-    created = qa_of(ticket, "created")
+    created = qa_of(ticket, "created", pack=pack)
     if os.path.isdir(created):
         for name in sorted(os.listdir(created)):
             if not name.endswith(".json"):
@@ -843,7 +856,7 @@ def keep_created(ticket: str, name: str, body, pack=None) -> dict:
     label = (name or "").strip()
     if not label:
         raise CockpitError("created data needs a name")
-    folder = os.path.join(ticket_folder(qa(), ticket, pack), "created")
+    folder = os.path.join(ticket_folder(qa(pack), ticket, pack), "created")
     os.makedirs(folder, exist_ok=True)
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in label)
     origin = _public_origin(pack, ticket)
@@ -943,7 +956,7 @@ def run_listed(ticket: str, request: str, pack=None) -> str:
         raise CockpitError(NO_TICKET)
     if not _plan_accepted(ticket):
         raise CockpitError("the plan is not accepted")
-    path = qa_of(ticket, "test-kickoff.md")
+    path = qa_of(ticket, "test-kickoff.md", pack=pack)
     plan = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
     return scripted_line(plan, request, pack)
 
@@ -1014,7 +1027,7 @@ def begin_change(pack, ticket: str, text: str, lane: str) -> dict:
     from .halt import refuse
 
     refuse(ticket)
-    folder = qa_of(ticket)
+    folder = qa_of(ticket, pack=pack)
     os.makedirs(folder, exist_ok=True)
     read = os.path.join(folder, "ticket.md")
     write_text(read, (text or ticket).strip() + "\n")
@@ -1065,7 +1078,7 @@ def finish_intake(pack, card_id, proposal) -> dict:
         from .halt import refuse
 
         refuse(ticket)
-        folder = qa_of(ticket)
+        folder = qa_of(ticket, pack=pack)
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, "proposal.md")
         write_text(path, text + "\n")
@@ -1164,7 +1177,7 @@ def continue_ticket(
         title = card_title("reopened", ticket, pack=pack)
         lane = free_lane("intake", pack, open_cards(pack["board"]))
         status = "ready"  # intake proposes first, then blocks for go
-    folder = qa_of(ticket)
+    folder = qa_of(ticket, pack=pack)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{mode}.md")
     body = text + "\n"
@@ -1305,7 +1318,7 @@ def rework_queued(pack) -> str:
 
 def _ticket_repos(pack, ticket: str) -> list:
     """The pack's repos the ticket has a checkout of, in the pack's order."""
-    folder = worktree_of(ticket)
+    folder = worktree_of(ticket, pack=pack)
     present = set(os.listdir(folder)) if os.path.isdir(folder) else set()
     return [repo["name"] for repo in pack["repos"]["repos"] if repo.get("name") in present]
 
@@ -1458,7 +1471,7 @@ def snapshot(pack, ticket) -> list:
 def remove_worktrees(pack, ticket) -> list:
     """Every checkout of the ticket, then its folder. The name is one folder under the worktree root (the collector
     passes whatever folder it listed), never a path out of it."""
-    base = inside(wt(), ticket, what="ticket")
+    base = inside(wt(pack), ticket, what="ticket")
     removed = []
     for path in list_worktrees(ticket):
         repo = os.path.basename(path)
@@ -1525,7 +1538,7 @@ def archive_ticket(pack, ticket) -> dict:
 def delete_ticket(pack, ticket, force=False) -> dict:
     """The ticket's checkouts, branches, cards and records go. Only a ticket key names what goes: the two record
     folders are the key's own, under the records, before anything is touched."""
-    folders = (ticket_folder(qa(), ticket, pack), ticket_folder(outbox(), ticket, pack))
+    folders = (ticket_folder(qa(pack), ticket, pack), ticket_folder(outbox(pack), ticket, pack))
     snap = snapshot(pack, ticket)
     refuse_busy(pack, ticket)
     remove_worktrees(pack, ticket)
@@ -1555,7 +1568,7 @@ def describe_ticket(pack, ticket) -> dict:
     for row in _provider(pack).status(count=max(1, pack["seats"]["slots"])):
         if row.get("ticket") == ticket:
             slot = {"slot": row["slot"], "owner": row.get("owner") or ""}
-    folder = qa_of(ticket)
+    folder = qa_of(ticket, pack=pack)
     runs = []
     size = 0
     plan = os.path.join(folder, "plan.md")
@@ -1931,7 +1944,7 @@ def audit_bumps(pack) -> dict:
         if gap:
             missing.append({"pr": key, "missing": gap})
     report = {"missing": missing}
-    _write(os.path.join(platform_dir(), "bumps-audit.json"), report)
+    _write(os.path.join(platform_dir(pack), "bumps-audit.json"), report)
     return report
 
 
@@ -2155,7 +2168,7 @@ def scan_base(pack, runner=None, days=7, now=None) -> str:
         "changes": changes,
         "errors": errors,
     }
-    _write(os.path.join(platform_dir(), "base-watch.json"), summary)
+    _write(os.path.join(platform_dir(pack), "base-watch.json"), summary)
     if errors:
         return "forge " + "; ".join(errors)
     return f"base-watch {len(changes)}"
@@ -2340,7 +2353,7 @@ def acknowledge_closed(pack) -> list:
                 continue
             ack(intent["id"])
             record = {"id": intent["id"], "pack": pack.get("name") or "", "why": "ended without a pull request"}
-            folder = qa_of(ticket)
+            folder = qa_of(ticket, pack=pack)
             os.makedirs(folder, exist_ok=True)
             _write(os.path.join(folder, "acknowledged.json"), record)
             done.append(intent["id"])
@@ -2516,7 +2529,7 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     if note:
         lines.append(note)
     body = "\n".join(lines)
-    folder = qa_of(ticket, "human")
+    folder = qa_of(ticket, "human", pack=pack)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"pr-{repo}-{number}.md")
     write_text(path, body + "\n")
@@ -2867,7 +2880,7 @@ def run_watcher(name) -> dict:
     path = os.path.join(PLUGIN_ROOT, "cron", script)
     if not os.path.isfile(path):
         raise CockpitError(f"no watcher script {script}")
-    env = os.environ.copy()
+    env = child_env()  # the script is told the pack whose row was pressed
     env["PATH"] = os.path.join(PLUGIN_ROOT, "bin") + os.pathsep + env.get("PATH", "")
     import fcntl
 
@@ -2975,7 +2988,7 @@ def session_open(pack, slot, ticket, repos=()) -> str:
         worktree_add(pack, ticket, name)
     _session_command(pack, "open", number, ticket, human_only=True)
     record = {"slot": number, "ticket": ticket, "org": forge_org(pack), "action": "open"}
-    _write(qa_of(ticket, "session.json"), record)
+    _write(qa_of(ticket, "session.json", pack=pack), record)
     return f"session {ticket}"
 
 
@@ -3019,7 +3032,7 @@ def finish_open_runs(pack, ticket: str) -> list:
             _status(connection, card["id"], "failed", f"failed {pack.get('name') or ''}")
             failed.append(card["id"])
         if failed:
-            folder = qa_of(ticket)
+            folder = qa_of(ticket, pack=pack)
             os.makedirs(folder, exist_ok=True)
             _write(os.path.join(folder, "run-ended.json"), {"failed": failed, "pack": pack.get("name") or ""})
         connection.commit()
@@ -3235,7 +3248,7 @@ def standup_send(pack, text) -> dict:
     """Send the note: the text the human edited, else the draft in the channel's own format (the pack's standup.chat_file) when the
     draft was not edited, else the markdown."""
     body = (text or "").strip()
-    folder = platform_dir()
+    folder = platform_dir(pack)
     markdown = os.path.join(folder, "standup.md")
     from .standup_note import chat_file
 
@@ -3250,7 +3263,7 @@ def standup_send(pack, text) -> dict:
         raise CockpitError("the note is empty")
     from .notify import command, run
 
-    folder = platform_dir()
+    folder = platform_dir(pack)
     os.makedirs(folder, exist_ok=True)
     today = time.strftime("%Y-%m-%d")
     if _read(os.path.join(folder, "standup-sent.json")).get("sent_on") == today:
@@ -3289,7 +3302,7 @@ def kickoff_text(pack, ticket, mode, prompt) -> str:
     finish = (
         (
             "Finish with the board's complete call: your summary and every file you wrote under "
-            f"{qa_of(ticket)}/ reach the human's Inbox as the answer. Name each file you wrote in the summary; "
+            f"{qa_of(ticket, pack=pack)}/ reach the human's Inbox as the answer. Name each file you wrote in the summary; "
             "a question for the human is a block, as always."
         )
         if question
@@ -3309,7 +3322,7 @@ def kickoff_text(pack, ticket, mode, prompt) -> str:
         from .sequence import order_text
 
         lines.append("Each PR goes out as a sequence, " + order_text(pack["bump_sequence"]) + ".")
-    checkout = worktree_of(ticket) if ticket else ""
+    checkout = worktree_of(ticket, pack=pack) if ticket else ""
     if checkout and os.path.isdir(checkout):
         lines.append(f"Ticket checkout: {checkout}")
     return "\n".join(lines) + "\n"

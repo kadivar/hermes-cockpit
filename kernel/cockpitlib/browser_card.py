@@ -160,7 +160,7 @@ def loan_refusal(pack, ticket: str) -> str:
 
     from .paths import watch_dir
 
-    path = os.path.join(watch_dir(), "shared-chrome.json")
+    path = os.path.join(watch_dir(pack), "shared-chrome.json")
     try:
         record = json.load(open(path, encoding="utf-8"))
     except (OSError, ValueError):

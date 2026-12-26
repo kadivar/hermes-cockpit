@@ -593,7 +593,7 @@ def return_intent(
         writer=intent.get("created_by") or "its lane",
     )
     seq = iid.split("/", 1)[1][:3]
-    path = outbox_of(intent["ticket"], f"{seq}-return.md")
+    path = outbox_of(intent["ticket"], f"{seq}-return.md", pack=pack)
     write_text(path, body)
     stamp = iso()
     card, why = _rework_card(pack, intent, lane, body, extra_skills, stamp)
@@ -609,7 +609,7 @@ def return_intent(
         "card": card,
         "previous_status": intent["status"],
         "chain": chained,
-        "body_file": os.path.relpath(path, workspace()),
+        "body_file": os.path.relpath(path, workspace(pack)),
         "extra_skills": list(extra_skills),
         "no_chain": not chain,
         "by": actor,
@@ -722,7 +722,7 @@ def recard(pack) -> str:
         returned = intent.get("returned") or {}
         if intent.get("status") != "returned" or returned.get("card"):
             continue
-        path = os.path.join(workspace(), returned.get("body_file") or "")
+        path = os.path.join(workspace(pack), returned.get("body_file") or "")
         if not os.path.isfile(path):
             continue
         card, why = _rework_card(
@@ -868,7 +868,7 @@ def _return_rows(pack) -> None:
         ticket = intent["ticket"]
         closeout = (returned.get("closeout") or {}).get("card") or ""
         if not returned.get("card"):
-            if os.path.isfile(os.path.join(workspace(), returned.get("body_file") or "-")):
+            if os.path.isfile(os.path.join(workspace(pack), returned.get("body_file") or "-")):
                 continue  # recard makes its card on this pass or the next
             why = "the file that kept its instruction is gone, so no rework card can be made for it"
         elif closeout and (cards.get(closeout) or {}).get("status") not in OPEN_CARDS:
@@ -1151,7 +1151,7 @@ def announce(pack, ticket: str) -> str:
     )
     sent = notify(pack, "ready_for_review", f"{ticket} " + " ".join(state["prs"]), body, ticket=ticket)
     if sent.get("sent"):
-        path = qa_of(ticket, "ready-for-review.json")
+        path = qa_of(ticket, "ready-for-review.json", pack=pack)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         dump_json(path, {"time": iso(), "prs": state["prs"]})
     return f"{ticket}: {sent['out']}"

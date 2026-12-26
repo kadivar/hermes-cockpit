@@ -1,15 +1,30 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Workspace paths. Records live under the workspace hermes/ directory.
+"""Workspace paths, and which pack they are of. Records live under the workspace hermes/ directory.
 
 ~/.hermes is the installation: seats, crons, the vault, and vault backups.
+
+The binding holds one pack (`workspace:`, `pack:`) or several (`packs:`, `default:`). Every path function takes the pack,
+as its name or as the loaded pack. Without one, the pack is the context's (use_pack), else the process's
+(COCKPIT_PACK_NAME), else the only one bound. With two or more bound and none named it is `no pack given`: there is no
+silent default. default_pack() is for what a person sees and can change (a form's preselection, a list's filter).
 """
 
+import contextlib
+import contextvars
 import os
 
+from .errors import CockpitError, NeedMigrate
 from .ids import TicketKey, segment
 
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# What a shell may set to point one command somewhere else; with several packs each needs COCKPIT_PACK_NAME with it.
+OVERRIDES = ("COCKPIT_WORKSPACE", "COCKPIT_PACK", "COCKPIT_ROOT", "COCKPIT_WT", "COCKPIT_VOLUMES")
+PACK_ENV = "COCKPIT_PACK_NAME"
+UNNAMED = "default"  # the only pack of an installation whose pack file names none
+_CONTEXT: contextvars.ContextVar = contextvars.ContextVar("cockpit_pack", default="")
+# (name, binding entry) of a pack being read from that entry and no other: one that is loaded, or about to be bound.
+_ENTRY: contextvars.ContextVar = contextvars.ContextVar("cockpit_pack_entry", default=None)
 
 
 def hermes_home() -> str:
@@ -41,109 +56,403 @@ def load_binding():
     return dict(kept[1])
 
 
-def workspace() -> str:
-    env = os.environ.get("COCKPIT_WORKSPACE")
-    if env:
-        return os.path.realpath(env)
-    bound = load_binding().get("workspace")
-    if bound:
-        return os.path.realpath(bound)
-    from .errors import NeedMigrate
-
-    raise NeedMigrate()
+def configured() -> dict:
+    """The packs the binding file names in its map form, {name: entry}; {} for the one-pack form and for no binding."""
+    table = load_binding().get("packs")
+    if not isinstance(table, dict):
+        return {}
+    return {str(name): dict(entry) for name, entry in table.items() if isinstance(entry, dict)}
 
 
-def root() -> str:
-    env = os.environ.get("COCKPIT_ROOT")
-    if env:
-        return os.path.realpath(env)
-    return os.path.dirname(workspace())
+def second_pack_refusal() -> str:
+    """Why this installation may not bind a second pack; "" when it may. The one check that `pack add` and every read of
+    the binding ask (`init` never writes a second pack). No environment variable, flag or setting of an installation changes its answer."""
+    return "a second pack cannot be bound yet: the separation between packs is not finished"
 
 
-def pack_path() -> str:
-    env = os.environ.get("COCKPIT_PACK")
-    if env:
-        return os.path.realpath(env)
-    bound = load_binding().get("pack")
-    if bound:
-        return os.path.realpath(bound)
-    return os.path.join(workspace(), "cockpit-pack", "pack.yaml")
+_PROPOSED: contextvars.ContextVar = contextvars.ContextVar("cockpit_pack_table", default=None)
 
 
-def wt() -> str:
-    return os.environ.get("COCKPIT_WT") or os.path.join(root(), "wt")
-
-
-def volumes() -> str:
-    return os.environ.get("COCKPIT_VOLUMES") or os.path.join(root(), "volumes")
-
-
-DEFAULT_RECORDS = "hermes"
-_RECORDS = {"key": None, "name": DEFAULT_RECORDS}
-
-
-def records_name() -> str:
-    """The workspace folder the pack names for records (records_dir), or hermes.
-
-    Read straight from the bound pack.yaml, so a path lookup needs no loaded pack. pack.load validates the value.
-    The file is parsed once per version of it (path, size, mtime) and of the personal values beside it: every record
-    path goes through here, and a page that lists hundreds of intents asked for it thousands of times.
-    """
-    from . import pack_local
-    from .errors import NeedMigrate
-
+@contextlib.contextmanager
+def with_table(entries: dict):
+    """Resolve as if the binding named these packs, to check a change before it is written."""
+    token = _PROPOSED.set(dict(entries))
     try:
-        path = pack_path()
-    except NeedMigrate:
-        return DEFAULT_RECORDS
+        yield
+    finally:
+        _PROPOSED.reset(token)
+
+
+def _table() -> dict:
+    """The packs in force. While a second pack is refused, a file that names several keeps the one that runs: the
+    default, else the first."""
+    proposed = _PROPOSED.get()
+    if proposed is not None:
+        return proposed
+    table = configured()
+    if len(table) < 2 or not second_pack_refusal():
+        return table
+    default = str(load_binding().get("default") or "")
+    name = default if default in table else next(iter(table))
+    return {name: table[name]}
+
+
+def is_bound() -> bool:
+    """Whether the installation, or this shell, names a pack or a workspace at all."""
+    data = load_binding()
+    return bool(os.environ.get("COCKPIT_PACK") or data.get("pack") or data.get("workspace") or configured())
+
+
+def packs() -> list:
+    """The names of the bound packs. One name for the one-pack form and for a shell that only names a pack."""
+    table = _table()
+    if table:
+        return list(table)
+    return [_only_name()] if is_bound() else []
+
+
+def several() -> bool:
+    return len(_table()) > 1
+
+
+def default_pack() -> str:
+    """The pack a form opens on and a list filters by, where the person sees it. Never the pack code acts on."""
+    names = packs()
+    if not names:
+        raise NeedMigrate()
+    default = str(load_binding().get("default") or "")
+    return default if default in names else names[0]
+
+
+def _head(path: str) -> dict:
+    """`name` and `records_dir` of a pack file, read straight from it so a path lookup needs no loaded pack. Parsed once
+    per version of the file (path, size, mtime) and of the personal values beside it."""
+    from . import pack_local
+
     try:
         stat = os.stat(path)
     except OSError:
-        return DEFAULT_RECORDS
+        return {}
     real = pack_local.real(path, stat)
-    key = (path, stat.st_size, stat.st_mtime_ns, pack_local.stamp(os.path.dirname(real)))
-    if _RECORDS["key"] == key:
-        return _RECORDS["name"]
-    data = pack_local.early(real) or {}
-    value = data.get("records_dir") if isinstance(data, dict) else None
-    if not isinstance(value, str) or not value.strip() or os.path.isabs(value) or ".." in value.split("/"):
-        name = DEFAULT_RECORDS
-    else:
-        name = os.path.normpath(value.strip())
-    _RECORDS["key"] = key
-    _RECORDS["name"] = name
+    key = (stat.st_size, stat.st_mtime_ns, pack_local.stamp(os.path.dirname(real)))
+    kept = _HEADS.get(path)
+    if kept is None or kept[0] != key:
+        data = pack_local.early(real) or {}
+        found = data if isinstance(data, dict) else {}
+        kept = _HEADS[path] = (key, {name: found.get(name) for name in ("name", "records_dir")})
+    return kept[1]
+
+
+_HEADS: dict = {}  # pack.yaml path -> (its stamp, its name and records_dir)
+
+
+def _only_name() -> str:
+    """The name of the only pack of the one-pack form: the pack file's own `name`."""
+    try:
+        name = _head(_pack_file(load_binding(), "", False)).get("name")
+    except NeedMigrate:
+        return UNNAMED
+    return str(name).strip() if isinstance(name, str) and name.strip() else UNNAMED
+
+
+def asked(pack=None) -> str:
+    """The pack named here: the argument, else this context's, else the process's; "" for none."""
+    if pack:
+        return str(pack.get("name") or "") if isinstance(pack, dict) else str(pack)
+    return _CONTEXT.get() or os.environ.get(PACK_ENV, "")
+
+
+def _unknown(name: str, known: list) -> CockpitError:
+    if name in configured():
+        return CockpitError(f"{name}: {second_pack_refusal()}")
+    return CockpitError(f"no pack named {name}; known: {', '.join(known) or 'none'}")
+
+
+def _one_of(table: dict, pack) -> str:
+    """Which of several bound packs is meant."""
+    name = asked(pack)
+    if not name:
+        known = ", ".join(table)
+        raise CockpitError(f"no pack given: {len(table)} packs are bound ({known}); name one with --pack or {PACK_ENV}")
+    if name not in table:
+        raise _unknown(name, list(table))
+    acting = _CONTEXT.get() or os.environ.get(PACK_ENV, "")
+    if isinstance(pack, dict) and acting and acting != name:  # a caller mixed two packs up: write nothing anywhere
+        raise CockpitError(f"acting for {acting}, handed the pack of {name}")
     return name
 
 
-def records() -> str:
+def _entry(pack=None) -> tuple:
+    """(name, binding entry, whether several are bound) of the pack meant. The name is "" for the one-pack form, where
+    nothing needs it. A loaded pack handed to an installation with one pack means that pack, whatever it is called."""
+    given = _ENTRY.get()
+    if given is not None and (not pack or asked(pack) == given[0]):
+        return given[0], given[1], True
+    table = _table()
+    loaded = isinstance(pack, dict)
+    if len(table) > 1:
+        meant = _one_of(table, pack)
+        return meant, table[meant], True
+    name, entry = next(iter(table.items())) if table else ("", load_binding())
+    named = "" if loaded else asked(pack)
+    if named and named != (name or _only_name()):
+        raise _unknown(named, [name or _only_name()])
+    return name, entry, False
+
+
+@contextlib.contextmanager
+def using_entry(name: str, entry: dict):
+    """Every path of pack `name` comes from this binding entry until the block ends; the environment changes none."""
+    token = _ENTRY.set((name, dict(entry)))
+    try:
+        yield name
+    finally:
+        _ENTRY.reset(token)
+
+
+def _declared_pack_file(entry: dict) -> str:
+    """The pack file a binding entry names, without the environment."""
+    value = entry.get("pack") or os.path.join(entry.get("workspace") or "", "cockpit-pack", "pack.yaml")
+    return os.path.realpath(value)
+
+
+@contextlib.contextmanager
+def owning(pack_file: str):
+    """With several packs, everything read while this pack file is loaded resolves to the places of the pack that owns it,
+    whichever pack is acted for. A file no bound pack owns changes nothing."""
+    table = _table()
+    real = os.path.realpath(pack_file)
+    owner = ""
+    if len(table) > 1 and _ENTRY.get() is None:
+        owner = next((name for name, entry in table.items() if _declared_pack_file(entry) == real), "")
+    if not owner:
+        yield
+        return
+    with using_entry(owner, table[owner]):
+        yield
+
+
+def current_pack() -> str:
+    """The pack this code acts for, by name."""
+    name = _entry()[0]
+    return name or _only_name()
+
+
+def _lane_keeps_to_its_pack(name: str) -> None:
+    """A lane acts for the pack its seat was rendered for. With several packs, a lane that names none acts for none."""
+    if not os.environ.get("COCKPIT_LANE"):
+        return
+    own = os.environ.get(PACK_ENV, "")
+    if own and own != name:
+        raise CockpitError(f"a lane of {own} cannot act for {name}")
+    if not own and several():
+        raise CockpitError(f"a lane that names no pack ({PACK_ENV}) cannot act for {name}: run cockpit setup")
+
+
+@contextlib.contextmanager
+def use_pack(pack):
+    """Act for this pack until the block ends. A lane acts for its own pack and no other."""
+    name = asked(pack)
+    if not name:
+        raise CockpitError("no pack given")
+    known = packs()
+    if known and name not in known:
+        if isinstance(pack, dict) and len(known) == 1:
+            name = known[0]
+        else:
+            raise _unknown(name, known)
+    _lane_keeps_to_its_pack(name)
+    token = _CONTEXT.set(name)
+    try:
+        yield name
+    finally:
+        _CONTEXT.reset(token)
+
+
+def each_pack():
+    """Every bound pack in turn, each inside its own context: for what lists all packs."""
+    for name in packs():
+        with use_pack(name):
+            yield name
+
+
+def in_context(function):
+    """`function`, to run on another thread with the pack of this one: a new thread starts with no context."""
+    context = contextvars.copy_context()
+
+    def run(*args, **kwargs):
+        return context.copy().run(function, *args, **kwargs)
+
+    return run
+
+
+def child_env(env=None, pack=None) -> dict:
+    """The environment of a process started for this pack: it does not inherit the context, so it is told by name."""
+    out = dict(os.environ if env is None else env)
+    name = asked(pack)
+    if name:
+        out[PACK_ENV] = name
+    return out
+
+
+def env_naming(env: dict, pack_file: str) -> dict:
+    """`env` for a child that is to read this pack file. With one pack bound COCKPIT_PACK names it; with several, the
+    bound pack that owns it is named by COCKPIT_PACK_NAME, so its other places stay its own."""
+    out = {key: value for key, value in env.items() if key not in (PACK_ENV, "COCKPIT_PACK")}
+    table = _table()
+    real = os.path.realpath(pack_file)
+    owner = ""
+    if len(table) > 1:
+        owner = next((name for name, entry in table.items() if _declared_pack_file(entry) == real), "")
+    if owner:
+        out[PACK_ENV] = owner
+    else:
+        out["COCKPIT_PACK"] = pack_file
+    return out
+
+
+def _override(variable: str, name: str, many: bool) -> str:
+    """The environment's value for one path of this pack. With several packs it is the pack COCKPIT_PACK_NAME names that
+    it is for; without that name it cannot be told whose it is."""
+    value = "" if _ENTRY.get() is not None else os.environ.get(variable, "")
+    if not value or not many:
+        return value
+    own = os.environ.get(PACK_ENV, "")
+    if not own:
+        raise CockpitError(f"{variable} is set and several packs are bound: name its pack with {PACK_ENV}")
+    return value if own == name else ""
+
+
+def workspace(pack=None) -> str:
+    name, entry, many = _entry(pack)
+    value = _override("COCKPIT_WORKSPACE", name, many) or entry.get("workspace")
+    if value:
+        return os.path.realpath(value)
+    raise NeedMigrate()
+
+
+def _root(name: str, entry: dict, many: bool) -> str:
+    value = _override("COCKPIT_ROOT", name, many) or entry.get("root")
+    if value:
+        return os.path.realpath(value)
+    return os.path.dirname(workspace(name or None))
+
+
+def root(pack=None) -> str:
+    return _root(*_entry(pack))
+
+
+def _pack_file(entry: dict, name: str, many: bool) -> str:
+    value = _override("COCKPIT_PACK", name, many) or entry.get("pack")
+    if value:
+        return os.path.realpath(value)
+    bound = entry.get("workspace") if many else os.environ.get("COCKPIT_WORKSPACE") or load_binding().get("workspace")
+    if not bound:
+        raise NeedMigrate()
+    return os.path.join(os.path.realpath(bound), "cockpit-pack", "pack.yaml")
+
+
+def pack_path(pack=None) -> str:
+    name, entry, many = _entry(pack)
+    return _pack_file(entry or load_binding(), name, many)
+
+
+def _entry_root(entry: dict) -> str:
+    return os.path.realpath(entry.get("root") or os.path.dirname(os.path.realpath(entry.get("workspace") or "")))
+
+
+def _shares_parent(name: str, entry: dict, kind: str) -> bool:
+    """Another bound pack puts its `kind` folder in the same parent folder."""
+    own = _entry_root(entry)
+    return any(other != name and not found.get(kind) and _entry_root(found) == own for other, found in _table().items())
+
+
+def _side_folder(kind: str, pack) -> str:
+    """The pack's worktree or volumes folder: named by the binding, else `<root>/<kind>`, with the pack's name under it
+    when two packs have one root."""
+    name, entry, many = _entry(pack)
+    value = _override(f"COCKPIT_{kind.upper()}", name, many)
+    if value:
+        return value
+    if entry.get(kind):
+        return os.path.realpath(entry[kind])
+    base = os.path.join(_root(name, entry, many), kind)
+    return os.path.join(base, name) if many and _shares_parent(name, entry, kind) else base
+
+
+def wt(pack=None) -> str:
+    return _side_folder("wt", pack)
+
+
+def volumes(pack=None) -> str:
+    return _side_folder("volumes", pack)
+
+
+def binding_for(name: str) -> dict:
+    """Every path of one bound pack, by name."""
+    known = packs()
+    if name not in known:
+        raise _unknown(name, known)
+    return {
+        "name": name,
+        "workspace": workspace(name),
+        "root": root(name),
+        "pack": pack_path(name),
+        "wt": wt(name),
+        "volumes": volumes(name),
+    }
+
+
+DEFAULT_RECORDS = "hermes"
+
+
+def scratch_of(pack: dict | None, many: bool | None = None) -> str:
+    """The folder the pack's `scratch` names; with several packs bound, the pack's own folder under it."""
+    base = str((pack or {}).get("scratch") or "")
+    if base and (several() if many is None else many):
+        return os.path.join(base, str(pack.get("name") or ""))
+    return base
+
+
+def records_name(pack=None) -> str:
+    """The workspace folder the pack names for records (records_dir), or hermes. pack.load validates the value."""
+    try:
+        path = pack_path(pack)
+    except NeedMigrate:
+        return DEFAULT_RECORDS
+    value = _head(path).get("records_dir")
+    if not isinstance(value, str) or not value.strip() or os.path.isabs(value) or ".." in value.split("/"):
+        return DEFAULT_RECORDS
+    return os.path.normpath(value.strip())
+
+
+def records(pack=None) -> str:
     """Records live here. Moving an older layout in is a migration step, not something a lookup does."""
-    return os.path.join(workspace(), records_name())
+    return os.path.join(workspace(pack), records_name(pack))
 
 
-def outbox() -> str:
-    return os.path.join(records(), "outbox")
+def outbox(pack=None) -> str:
+    return os.path.join(records(pack), "outbox")
 
 
-def qa() -> str:
-    return os.path.join(records(), "qa")
+def qa(pack=None) -> str:
+    return os.path.join(records(pack), "qa")
 
 
-def watch_dir() -> str:
-    return os.path.join(records(), "watch")
+def watch_dir(pack=None) -> str:
+    return os.path.join(records(pack), "watch")
 
 
-def platform_dir() -> str:
-    return os.path.join(records(), "platform")
+def platform_dir(pack=None) -> str:
+    return os.path.join(records(pack), "platform")
 
 
-def chat_dir() -> str:
-    return os.path.join(records(), "chat")
+def chat_dir(pack=None) -> str:
+    return os.path.join(records(pack), "chat")
 
 
 def inside(root: str, *names, what: str = "name") -> str:
     """The path of those names under the root, each one segment. A path that a link takes out of the root is refused."""
-    from .errors import CockpitError
-
     path = os.path.join(root, *[segment(name, what) for name in names])
     if not os.path.realpath(path).startswith(os.path.realpath(root) + os.sep):
         raise CockpitError(f"bad {what} {names[-1]!r}: it leads outside {root}")
@@ -153,8 +462,6 @@ def inside(root: str, *names, what: str = "name") -> str:
 def within(root: str, relative, what: str = "name") -> str:
     """That relative path under the root (a repository may be named group/name). One that is absolute, holds a NUL, or
     climbs or is linked out of the root is refused."""
-    from .errors import CockpitError
-
     text = relative if isinstance(relative, str) else ""
     path = os.path.join(root, text)
     if (
@@ -171,8 +478,6 @@ def _of(root: str, key, parts, what: str) -> str:
     """The one checked way from a key to its place under a root: the key is one path segment, its folder is not a link
     that leaves the root, and what is joined below it stays below it. No key at all ("" or None) is the root's own
     level, where the records that belong to no ticket live; it is never a way to another folder."""
-    from .errors import CockpitError
-
     if key in ("", None):
         folder = root
     else:
@@ -189,20 +494,20 @@ def _of(root: str, key, parts, what: str) -> str:
     return path
 
 
-def qa_of(ticket: TicketKey | str, *parts) -> str:
+def qa_of(ticket: TicketKey | str, *parts, pack=None) -> str:
     """The ticket's records folder, or a path under it. Every path built from a ticket key goes through here."""
-    return _of(qa(), ticket, parts, "ticket")
+    return _of(qa(pack), ticket, parts, "ticket")
 
 
-def outbox_of(ticket: TicketKey | str, *parts) -> str:
+def outbox_of(ticket: TicketKey | str, *parts, pack=None) -> str:
     """The ticket's outbox folder, or a path under it (also the outbox's own files, by name)."""
-    return _of(outbox(), ticket, parts, "ticket")
+    return _of(outbox(pack), ticket, parts, "ticket")
 
 
-def worktree_of(ticket: TicketKey | str, repo: str = "") -> str:
+def worktree_of(ticket: TicketKey | str, repo: str = "", *, pack=None) -> str:
     """The ticket's checkouts folder, or its checkout of one repository (which may be named group/name)."""
-    return _of(wt(), ticket, [repo] if repo else [], "ticket")
+    return _of(wt(pack), ticket, [repo] if repo else [], "ticket")
 
 
-def receipt_log() -> str:
-    return os.path.join(outbox(), "_published.log")
+def receipt_log(pack=None) -> str:
+    return os.path.join(outbox(pack), "_published.log")

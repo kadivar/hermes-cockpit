@@ -12,7 +12,28 @@ Then run setup by its path, from any directory:
 ~/.hermes/plugins/cockpit/bin/cockpit setup
 ```
 
-`COCKPIT_WORKSPACE` and `COCKPIT_PACK` in the environment override the binding for one command.
+`COCKPIT_WORKSPACE` and `COCKPIT_PACK` in the environment override the binding for one command. With several packs
+bound, an override also needs `COCKPIT_PACK_NAME`, the pack it is for.
+
+### Several packs
+
+One installation may bind several independent projects. The file then names each under `packs:`, with the pack the forms
+open on under `default:`:
+
+```yaml
+default: alpha
+packs:
+  alpha: {workspace: /path/a-workspace, pack: /path/a-workspace/cockpit-pack/pack.yaml}
+  beta: {workspace: /path/b-workspace}
+```
+
+A name is the pack's own `name`. `cockpit pack list` shows what is bound, `cockpit pack add NAME --workspace DIR` prints
+what binding one more would do and `--write` does it, keeping the old file beside the new one. `cockpit pack remove`
+refuses the default and a pack with open intents or running lanes, and leaves its workspace on disk.
+
+Two packs may share a parent folder and a forge; their worktrees and volumes then go under `wt/<name>` and
+`volumes/<name>`. They may not share a workspace, a worktree or volumes folder, a board, a local clone, or a slot's port
+or folder: `cockpit pack check` reads every bound pack and names each clash.
 
 ## What setup does
 

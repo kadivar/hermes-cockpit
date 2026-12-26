@@ -34,8 +34,10 @@ def _pack_patterns(pack) -> list:
     found = []
     for domain in ((pack or {}).get("egress") or {}).get("local_domains") or []:
         found.append((re.compile(domain), "a local domain"))
-    found.append((re.compile(r"(?:^|[\s`(])" + re.escape(records_name().rstrip("/")) + "/", re.M), "a records path"))
-    for folder, reason in ((volumes(), "a slot path"), (wt(), "a worktree path")):
+    found.append(
+        (re.compile(r"(?:^|[\s`(])" + re.escape(records_name(pack).rstrip("/")) + "/", re.M), "a records path")
+    )
+    for folder, reason in ((volumes(pack), "a slot path"), (wt(pack), "a worktree path")):
         if folder:
             found.append((re.compile(re.escape(os.path.realpath(folder))), reason))
     return found

@@ -658,7 +658,7 @@ def pr_url_pattern(pack=None):
             from .pack import load
             from .paths import pack_path
 
-            pack = load(pack_path())
+            pack = load(pack_path(pack))
         except Exception:  # noqa: BLE001 - a comment is still written while the pack is down
             pack = {}
     forge = (pack or {}).get("forge")

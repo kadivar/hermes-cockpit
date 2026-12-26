@@ -236,7 +236,7 @@ def test_a_blocked_sweep_is_run_again_once_and_a_second_block_is_the_humans(monk
     monkeypatch.setattr(
         kanban, "_index", lambda: {"b": {"s-1": {"kind": "sweep"}, "s-2": {"kind": "sweep"}, "w-1": {"kind": "work"}}}
     )
-    monkeypatch.setattr(paths, "watch_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(paths, "watch_dir", lambda *_: str(tmp_path))
     assert housekeeping.retry_sweeps({"board": "b"}) == "1"
     assert done == [("comment", "s-1", "cockpit"), ("unblock", "s-1")]  # the worker's block is a question, not a sweep
     assert housekeeping.retry_sweeps({"board": "b"}) == "0" and len(done) == 2  # blocked again: left for the human
@@ -248,7 +248,7 @@ def test_a_rework_a_lane_asks_for_while_the_board_is_closed_is_queued_and_made_b
     from cockpitlib import acts, paths
     from cockpitlib.errors import CockpitError
 
-    monkeypatch.setattr(paths, "watch_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(paths, "watch_dir", lambda *_: str(tmp_path))
     request = {
         "ticket": "TASK-9",
         "title": "TASK-9: rework",

@@ -269,7 +269,7 @@ class MaxPlanSource(PlanPaceSource):
             from .paths import watch_dir
 
             try:
-                kept = json.load(open(os.path.join(watch_dir(), "plan-windows.json"), encoding="utf-8"))
+                kept = json.load(open(os.path.join(watch_dir(pack), "plan-windows.json"), encoding="utf-8"))
                 read_at = float(kept.get("at") or now)
             except (OSError, ValueError, TypeError, AttributeError):
                 read_at = now

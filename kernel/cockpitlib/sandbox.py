@@ -106,6 +106,7 @@ def shell(base: str, setenv, delenv, pack: str, homes=(), path: str = "") -> dic
     if path:
         setenv("PATH", path + os.pathsep + os.environ.get("PATH", ""))
     delenv("COCKPIT_LANE")
+    delenv("COCKPIT_PACK_NAME")  # a seat's shell names its own pack; the sandbox has another
     return {"workspace": workspace, "root": root, "home": home}
 
 

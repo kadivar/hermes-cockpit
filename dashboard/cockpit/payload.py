@@ -134,7 +134,7 @@ def _watcher_rows(pack) -> list:
     from cockpitlib.health import watcher_rows
 
     rows = []
-    for item in watcher_rows(pack, watch_dir()):
+    for item in watcher_rows(pack, watch_dir(pack)):
         record = item["record"]
         rows.append(
             {

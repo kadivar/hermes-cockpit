@@ -12,6 +12,7 @@ from fastapi.requests import (
 
 from cockpitlib.errors import NeedMigrate
 from cockpitlib.paths import pack_path
+from dashboard.cockpit.pack_scope import PackRoute
 
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
 OFF = ("", "0", "false", "no", "off")
@@ -59,7 +60,7 @@ def _own_origin(connection: HTTPConnection) -> None:
         raise HTTPException(403, why)
 
 
-router = APIRouter(dependencies=[Depends(_own_origin)])
+router = APIRouter(dependencies=[Depends(_own_origin)], route_class=PackRoute)
 
 
 def code_stamp() -> float:

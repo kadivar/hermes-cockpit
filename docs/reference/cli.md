@@ -8,7 +8,7 @@ Every `cockpit` command. A wrong argument prints the reason, the usage and an ex
 |---|---|
 | [`fence-check`](#fence-check) |  |
 | [`init`](#init) | `cockpit init --no-production \| cockpit init ~/work/shop --production-host 'app\.example\.test' --write` |
-| [`pack`](#pack) | `cockpit pack check [--all] \| cockpit pack effective [--json] [--sources] \| cockpit pack explain forge.bump_batch [--json] \| cockpit pack pin [--all] [--json]` |
+| [`pack`](#pack) | `cockpit pack check [--all] \| cockpit pack effective [--json] [--sources] \| cockpit pack explain forge.bump_batch [--json] \| cockpit pack pin [--all] [--json] \| cockpit pack list [--json] \| cockpit pack add beta --workspace . [--pack pack.yaml] [--root .] [--write] \| cockpit pack default beta [--write] \| cockpit pack remove beta [--write] \| cockpit pack rename alpha beta` |
 | [`describe`](#describe) | `cockpit describe --json` |
 | [`demo`](#demo) | `cockpit demo gate [--yes] [--keep]` |
 | [`setup`](#setup) | `cockpit setup` |
@@ -74,7 +74,7 @@ Options: `--accept-gates`, `--json`, `--no-bind`, `--no-production`, `--no-start
 
 ## pack
 
-cockpit pack check [--all] | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json]: the bound pack, checked (with --all: every problem it has, not only the first); every setting with the value in force (and where it came from); one key with its meaning; the lines that write out each value the pack takes from a default that will change (with --all, from any default).
+cockpit pack check [--all] | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json] | list [--json] | add NAME --workspace DIR [--pack FILE] [--root DIR] [--write] | default NAME [--write] | remove NAME [--write] | rename OLD NEW. list to rename manage the packs the installation binds (pack_cli). The rest read the bound pack, checked (with --all: every problem it has, not only the first); every setting with the value in force (and where it came from); one key with its meaning; the lines that write out each value the pack takes from a default that will change (with --all, from any default).
 
 Example:
 
@@ -83,9 +83,14 @@ cockpit pack check [--all]
 cockpit pack effective [--json] [--sources]
 cockpit pack explain forge.bump_batch [--json]
 cockpit pack pin [--all] [--json]
+cockpit pack list [--json]
+cockpit pack add beta --workspace . [--pack pack.yaml] [--root .] [--write]
+cockpit pack default beta [--write]
+cockpit pack remove beta [--write]
+cockpit pack rename alpha beta
 ```
 
-Options: `--all`, `--json`, `--sources`.
+Options: `--all`, `--json`, `--pack`, `--root`, `--sources`, `--workspace`, `--write`.
 
 ## describe
 

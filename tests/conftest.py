@@ -42,7 +42,7 @@ _SANDBOX_HOME = os.path.realpath(
 )
 __import__("atexit").register(shutil.rmtree, _SANDBOX_HOME, ignore_errors=True)
 os.environ["COCKPIT_HERMES_HOME"] = _SANDBOX_HOME
-for _name in ("COCKPIT_WORKSPACE", "COCKPIT_ROOT", "COCKPIT_PACK", "COCKPIT_LANE"):
+for _name in ("COCKPIT_WORKSPACE", "COCKPIT_ROOT", "COCKPIT_PACK", "COCKPIT_PACK_NAME", "COCKPIT_LANE"):
     os.environ.pop(_name, None)
 
 
@@ -92,7 +92,7 @@ def no_machine_binding(monkeypatch, tmp_path_factory):
     pack and the lane a shell may carry are dropped. A test that needs a workspace names one (the env fixture, or its
     own setenv); without this a test passed on a machine with a bound workspace and failed on one without."""
     monkeypatch.setenv("COCKPIT_HERMES_HOME", str(tmp_path_factory.mktemp("h")))
-    for name in ("COCKPIT_WORKSPACE", "COCKPIT_ROOT", "COCKPIT_PACK", "COCKPIT_LANE"):
+    for name in ("COCKPIT_WORKSPACE", "COCKPIT_ROOT", "COCKPIT_PACK", "COCKPIT_PACK_NAME", "COCKPIT_LANE"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -179,6 +179,14 @@ def bare(tmp_path, monkeypatch):
     made = _workspace(tmp_path, monkeypatch)
     made["root"].mkdir()
     return made
+
+
+@pytest.fixture
+def two_packs(env, monkeypatch, repos_template, tmp_path):
+    """Both fixture packs bound in one installation (tests/support/two_packs.py): {name: {workspace, root, pack}}."""
+    from tests.support.two_packs import build
+
+    return build(env, monkeypatch, str(repos_template), tmp_path)
 
 
 @pytest.fixture

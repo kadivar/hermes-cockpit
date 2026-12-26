@@ -61,7 +61,7 @@ def _is_workspace(pack, ticket: str, repo: str) -> bool:
     if os.path.isdir(dest(ticket, repo)):
         return False
     try:
-        return os.path.realpath(repo_source(pack, repo)) == workspace()
+        return os.path.realpath(repo_source(pack, repo)) == workspace(pack)
     except (CockpitError, KeyError):  # a repository the pack does not list has no folder to compare
         return False
 
@@ -79,7 +79,7 @@ def _patched_files(folder: str, patch: str) -> list:
 def _apply_on_workspace(pack, intent, branch: str, patch: str) -> dict:
     from .paths import workspace
 
-    folder, iid = workspace(), intent["id"]
+    folder, iid = workspace(pack), intent["id"]
     on = _git(folder, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
     if on != branch:
         raise CockpitError(f"the workspace is on {on}, the note is for {branch}: it is never switched")
@@ -126,7 +126,7 @@ def apply(pack, iid: str) -> dict:
         raise CockpitError(f"{iid} carries no patch to apply: an infra-note names --repo, --branch and --patch-file")
     if intent.get("status") not in OPEN_STATUSES:
         raise CockpitError(f"{iid} is {intent.get('status')}: only an open note is applied")
-    patch = found["patch"] if os.path.isabs(found["patch"]) else os.path.join(workspace(), found["patch"])
+    patch = found["patch"] if os.path.isabs(found["patch"]) else os.path.join(workspace(pack), found["patch"])
     if not os.path.isfile(patch):
         raise CockpitError(f"no patch file {found['patch']}")
     if _is_workspace(pack, intent["ticket"], found["repo"]):

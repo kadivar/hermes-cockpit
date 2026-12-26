@@ -331,7 +331,7 @@ def plan_windows(pack, now=None, fresh=False) -> dict:
 
     moment = time.time() if now is None else now
     wanted = sorted(providers_in_use(pack))
-    path = os.path.join(watch_dir(), "plan-windows.json")
+    path = os.path.join(watch_dir(pack), "plan-windows.json")
     try:
         kept = json.load(open(path, encoding="utf-8"))
     except (OSError, ValueError):

@@ -524,6 +524,35 @@ def detect(
     }
 
 
+def _binding_of(workspace: str, pack_file: str, rebind: bool) -> tuple:
+    """(what init would write to the binding file, why it may not). A file naming its packs under `packs:` is never
+    rewritten here: the flat form would drop every pack but this one."""
+    from .paths import configured, load_binding
+
+    wanted = {"workspace": workspace, "pack": pack_file}
+    named = configured()
+    if named:
+        kept = any(
+            all(os.path.realpath(str(entry.get(key) or "")) == os.path.realpath(wanted[key]) for key in wanted)
+            for entry in named.values()
+        )
+        against = (
+            f"{binding_file()} names its packs: add this one with `cockpit pack add`, or --no-bind writes the pack only"
+        )
+        return {"path": binding_file(), **wanted, "replaces": False, "kept": True}, "" if kept else against
+    current = load_binding()
+    same = current and all(
+        os.path.realpath(str(current.get(key) or "")) == os.path.realpath(wanted[key]) for key in wanted
+    )
+    binding = {"path": binding_file(), **wanted, "replaces": bool(current and not same), "kept": bool(same)}
+    if not current or same or rebind:
+        return binding, ""
+    return binding, (
+        f"{binding_file()} binds another workspace ({current.get('workspace')}): --rebind keeps a copy and binds this one, "
+        "--no-bind writes the pack only"
+    )
+
+
 def plan(found: dict, bind: bool = True, rebind: bool = False) -> dict:
     """What init would do with a detection: the files by name, the starter folders copied in, and the binding. A
     refusal is a reason in `refused`; nothing here touches the disk."""
@@ -551,19 +580,8 @@ def plan(found: dict, bind: bool = True, rebind: bool = False) -> dict:
         refused = "--tracker command needs the starter's bin/tracker: leave --no-starter out, or choose --tracker jira"
     binding = None
     if bind:
-        from .paths import load_binding
-
-        wanted = {"workspace": found["workspace"], "pack": os.path.join(pack_dir, "pack.yaml")}
-        current = load_binding()
-        same = current and all(
-            os.path.realpath(str(current.get(key) or "")) == os.path.realpath(wanted[key]) for key in wanted
-        )
-        binding = {"path": binding_file(), **wanted, "replaces": bool(current and not same), "kept": bool(same)}
-        if current and not same and not rebind and not refused:
-            refused = (
-                f"{binding_file()} binds another workspace ({current.get('workspace')}): --rebind keeps a copy and binds this one, "
-                "--no-bind writes the pack only"
-            )
+        binding, against = _binding_of(found["workspace"], os.path.join(pack_dir, "pack.yaml"), rebind)
+        refused = refused or against
     return {
         "found": found,
         "files": files,

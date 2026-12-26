@@ -91,9 +91,9 @@ def commits(pack) -> list:
             )
     from .paths import qa
 
-    root = qa()
+    root = qa(pack)
     for ticket in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-        folder = qa_of(ticket, "pr")
+        folder = qa_of(ticket, "pr", pack=pack)
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
             state = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
             if not state.get("repo") or not state.get("head_sha") or "rows" in state:
@@ -500,7 +500,7 @@ def dismiss(pack, ticket: str, repo: str, sha: str) -> dict:
         raise CockpitError("bad repo/sha")
     from .paths import platform_dir
 
-    path = os.path.join(platform_dir(), "ci-dismissed.json")
+    path = os.path.join(platform_dir(pack), "ci-dismissed.json")
     record = _read(path)
     record.setdefault("items", []).append({"ticket": ticket, "repo": repo, "sha": sha, "time": iso()})
     _write(path, record)

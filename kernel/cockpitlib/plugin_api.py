@@ -9,29 +9,67 @@ Everything here goes through cockpit's own policy: start_card runs the same chec
 writes go through Hermes's board functions, and outbox writes through the outbox.
 """
 
+import contextlib
+import functools
+import inspect
+
 from . import halt  # noqa: F401  halt.write(ticket, note) and halt.clear(ticket)
 from .errors import CockpitError
 
-API_VERSION = 1
+API_VERSION = 2
 API_MIN_SUPPORTED = 1  # the oldest API version a plugin may have been built for
 
 
 def _pack(pack=None) -> dict:
-    if pack is not None:
+    if isinstance(pack, dict):
         return pack
     from .pack import load
     from .paths import pack_path
 
-    return load(pack_path())
+    return load(pack_path(pack))
 
 
-def records_root() -> str:
+@contextlib.contextmanager
+def _bound(pack=None):
+    """Act for the pack a call is for: the one handed in (a loaded pack or its name), else the one this process already
+    acts for. With one pack bound there is nothing to choose; with several and neither, the first path asked refuses."""
+    from . import paths
+
+    if not (pack and paths.several()):
+        yield
+        return
+    with paths.use_pack(pack):
+        yield
+
+
+def _for_pack(function):
+    """Run a call that takes `pack` inside that pack, so everything under it (records, board, index) is that pack's."""
+    signature = inspect.signature(function)
+
+    @functools.wraps(function)
+    def run(*args, **kwargs):
+        with _bound(signature.bind(*args, **kwargs).arguments.get("pack")):
+            return function(*args, **kwargs)
+
+    return run
+
+
+def packs() -> list:
+    """The bound packs' names. A plugin that works across them passes one of these as `pack` on each call."""
+    from .paths import packs as bound
+
+    return bound()
+
+
+@_for_pack
+def records_root(pack=None) -> str:
     """The workspace folder the bound pack keeps its records in."""
     from .paths import records
 
-    return records()
+    return records(pack)
 
 
+@_for_pack
 def plugin_block(name: str, pack=None) -> dict:
     """The block the bound pack gives this plugin, as the plugin's own validator returned it."""
     from .pack import plugin_block as block
@@ -39,6 +77,7 @@ def plugin_block(name: str, pack=None) -> dict:
     return block(_pack(pack), name)
 
 
+@_for_pack
 def start_card(
     mode: str,
     ticket: str,
@@ -118,6 +157,7 @@ def _resolve_repos(names: list, pack=None) -> list:
     return found
 
 
+@_for_pack
 def archive(card: str, reason: str, plugin: str, pack=None) -> dict:
     """Archive one of a plugin's own cards: a card of a kind registered with owner=plugin. The reason is commented on it
     first, as the plugin; then Hermes archives it, which ends a running worker. Any other card (cockpit's own kinds,
@@ -141,6 +181,7 @@ def archive(card: str, reason: str, plugin: str, pack=None) -> dict:
     return {"archived": bool(results[-1]), "was_running": status == "running"}
 
 
+@_for_pack
 def board_cards(ticket: str = "", pack=None) -> list:
     """The board's cards, or one ticket's: id, title, status, assignee, ticket, flow, kind, skills, body."""
     from .kanban import _index
@@ -156,6 +197,7 @@ def board_cards(ticket: str = "", pack=None) -> list:
     return found
 
 
+@_for_pack
 def runs(card: str, pack=None) -> list:
     """A card's runs, oldest first: {id, status, outcome, error, summary, metadata, profile, started_at, ended_at}. The
     metadata carries the claims a lane put on its closing run; outcome and error are Hermes's own (a run ended for its
@@ -165,6 +207,7 @@ def runs(card: str, pack=None) -> list:
     return task_runs(str(_pack(pack)["board"]), card)
 
 
+@_for_pack
 def comment(card: str, text: str, author: str = "cockpit", pack=None) -> None:
     """A comment on a card. On a running card Hermes hands it to the live worker."""
     from .kanban import BoardWrites
@@ -174,6 +217,7 @@ def comment(card: str, text: str, author: str = "cockpit", pack=None) -> None:
     writes.flush()
 
 
+@_for_pack
 def answer(card: str, text: str, pack=None) -> dict:
     """The human's answer on a blocked card, with the same rules the Inbox applies."""
     from .acts import answer_card
@@ -181,6 +225,7 @@ def answer(card: str, text: str, pack=None) -> dict:
     return answer_card(_pack(pack), card, text)
 
 
+@_for_pack
 def block(card: str, reason: str, kind: str = "", pack=None) -> None:
     from .kanban import BoardWrites, block_kind
 
@@ -189,6 +234,7 @@ def block(card: str, reason: str, kind: str = "", pack=None) -> None:
     writes.flush()
 
 
+@_for_pack
 def unblock(card: str, pack=None) -> None:
     from .kanban import BoardWrites
 
@@ -197,6 +243,7 @@ def unblock(card: str, pack=None) -> None:
     writes.flush()
 
 
+@_for_pack
 def register_kickoff_mode(
     name: str,
     lane_kind: str,
@@ -206,19 +253,22 @@ def register_kickoff_mode(
     text: str = "",
     label: str = "",
     owner: str = "",
+    pack=None,
 ) -> None:
     from .registry import register_kickoff_mode as register
 
-    register(name, lane_kind, capacity_bucket, title_kind, preflight, text, label, owner)
+    register(name, lane_kind, capacity_bucket, title_kind, preflight, text, label, owner, pack)
 
 
-def register_card_kind(name: str, title: str, flow: str = "", role: str = "worker", owner: str = "") -> None:
+@_for_pack
+def register_card_kind(name: str, title: str, flow: str = "", role: str = "worker", owner: str = "", pack=None) -> None:
     from .registry import register_card_kind as register
 
-    register(name, title, flow, role, owner)
+    register(name, title, flow, role, owner, pack)
 
 
-def inbox_row(plugin: str, row: dict) -> str:
+@_for_pack
+def inbox_row(plugin: str, row: dict, pack=None) -> str:
     """A row on the human's Inbox: {id, icon, what, action_label, href, tone}. The same file contract a plugin may
     write itself: <records>/inbox/<plugin>/<id>.json."""
     from .inbox import put_row
@@ -226,19 +276,22 @@ def inbox_row(plugin: str, row: dict) -> str:
     return put_row(plugin, row)
 
 
-def drop_inbox_row(plugin: str, row_id: str) -> bool:
+@_for_pack
+def drop_inbox_row(plugin: str, row_id: str, pack=None) -> bool:
     from .inbox import drop_row
 
     return drop_row(plugin, row_id)
 
 
-def wake_marker(plugin: str) -> str:
+@_for_pack
+def wake_marker(plugin: str, pack=None) -> str:
     """The file housekeeping touches when a card a plugin owns needs that plugin's attention."""
     from .inbox import wake_path
 
     return wake_path(plugin)
 
 
+@_for_pack
 def helper_run(name: str, verb: str, choice: str = "", background: bool = True, pack=None) -> dict:
     """Run one of the pack's helpers (helpers.yaml): its dependencies first, exit 3 when one is down."""
     from .helpers import run
@@ -246,6 +299,7 @@ def helper_run(name: str, verb: str, choice: str = "", background: bool = True, 
     return run(_pack(pack), name, verb, choice, background)
 
 
+@_for_pack
 def helper_status(group: str = "", pack=None) -> dict:
     """The helper groups' status rows and each helper's last run."""
     from .helpers import status
@@ -253,6 +307,7 @@ def helper_status(group: str = "", pack=None) -> dict:
     return status(_pack(pack), group)
 
 
+@_for_pack
 def outbox_create(
     ticket: str, kind: str, card: str, summary: str, payload: dict, created_by: str = "human", pack=None
 ) -> dict:
@@ -262,7 +317,8 @@ def outbox_create(
     return create(_pack(pack), ticket, kind, card, summary, payload, created_by=created_by)
 
 
-def halted(ticket: str) -> str:
+@_for_pack
+def halted(ticket: str, pack=None) -> str:
     """'' when the ticket takes new cards; otherwise why it does not, in cockpit's words ("TASK-123 is halted ...")."""
     from .halt import describe
     from .halt import halted as record
@@ -271,14 +327,16 @@ def halted(ticket: str) -> str:
     return describe(ticket, found) if found else ""
 
 
-def resume_ticket(ticket: str) -> str:
+@_for_pack
+def resume_ticket(ticket: str, pack=None) -> str:
     """Lift a ticket's halt, as the ticket page's Resume does. Closed cards stay closed."""
     from .acts import resume_ticket as resume
 
     return resume(ticket)
 
 
-def own_tickets(plugin: str, tickets) -> int:
+@_for_pack
+def own_tickets(plugin: str, tickets, pack=None) -> int:
     """The tickets this plugin runs itself, the whole list, rewritten on each of its passes. Cockpit's watchers leave
     their follow-up to it: a real CI failure on one of them opens no intake card waiting for the human."""
     from .owners import own
@@ -286,14 +344,16 @@ def own_tickets(plugin: str, tickets) -> int:
     return own(plugin, tickets)
 
 
-def ticket_owner(ticket: str) -> str:
+@_for_pack
+def ticket_owner(ticket: str, pack=None) -> str:
     """The plugin that runs this ticket, or ''."""
     from .owners import owner_of
 
     return owner_of(ticket)
 
 
-def watch_prs(plugin: str, prs) -> int:
+@_for_pack
+def watch_prs(plugin: str, prs, pack=None) -> int:
     """The PRs of the tickets this plugin runs, the whole list ([{ticket, repo, number, url, ready}]), rewritten on each
     pass. Cockpit's PR watch follows them like its own: the human gets a merge row once the plugin marks one ready, and a
     ticket's ticket-done ack once every PR of it is merged and nothing of it is open."""
@@ -302,7 +362,8 @@ def watch_prs(plugin: str, prs) -> int:
     return own_prs(plugin, prs)
 
 
-def done_waiting(tickets) -> list:
+@_for_pack
+def done_waiting(tickets, pack=None) -> list:
     """The ticket-done items of these tickets still waiting for the human's ack: [{id, ticket}]."""
     from .intents import all_intents
 
@@ -314,13 +375,15 @@ def done_waiting(tickets) -> list:
     ]
 
 
-def ack_tickets(tickets) -> list:
+@_for_pack
+def ack_tickets(tickets, pack=None) -> list:
     """Acknowledge every waiting ticket-done item of these tickets, as the human's Confirm done does one: the ids."""
     from .outbox import ack
 
-    return [ack(row["id"])["id"] for row in done_waiting(tickets)]
+    return [ack(row["id"])["id"] for row in done_waiting(tickets, pack)]
 
 
+@_for_pack
 def card_thread(card: str, pack=None) -> dict:
     """A card's state and what was said on it, for a plugin answering on the human's behalf: {id, title, status,
     block_kind, blocked_at, comments: [{author, body, at}]}, comments oldest first."""
@@ -347,6 +410,7 @@ def card_thread(card: str, pack=None) -> dict:
     }
 
 
+@_for_pack
 def hand_over_card(card: str, pack=None) -> str:
     """Move a card to another seat of its kind, the least busy one; the new seat, or '' when it has none. Hermes does
     not restart a card whose recent comments carry a PR link unless another seat takes it over, so an answered
@@ -375,7 +439,8 @@ def hand_over_card(card: str, pack=None) -> str:
     return lane
 
 
-def held_intents(tickets) -> list:
+@_for_pack
+def held_intents(tickets, pack=None) -> list:
     """These tickets' outbox items held for the human: what was held and why, with what a push sends."""
     from .intents import all_intents
 
@@ -435,6 +500,7 @@ def _protected_target(row, pack=None) -> bool:
     return False
 
 
+@_for_pack
 def decide_intent(iid: str, decision: str, note: str = "", by: str = "plugin", pack=None) -> dict:
     """A plugin's decision on a held item, on the human's behalf: confirm (endorsed as `by`; its scope's auto-publish
     then sends it), send_back (to its lane with `note`), or drop. The item records who decided and why."""
@@ -469,6 +535,7 @@ def decide_intent(iid: str, decision: str, note: str = "", by: str = "plugin", p
     raise CockpitError("decision is confirm, send_back or drop")
 
 
+@_for_pack
 def repo_checks(repo: str, pack=None) -> dict:
     """Whether a repo runs checks on its pull requests, as the bound pack declares it: {repo, checks, reason}. checks
     is `none` when its repos.yaml entry says `pr_checks: none` (reason: its `pr_checks_reason`, which a plugin shows

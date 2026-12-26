@@ -7,6 +7,14 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Added
 
+- `cockpit pack list`, `add`, `default` and `remove` manage the packs an installation binds, and `~/.hermes/cockpit.yaml`
+  may name several under `packs:` with a `default:`. Two packs may not share a workspace, a worktree or volumes folder,
+  a board, a local clone, a slot's port or folder; `cockpit pack check` names each clash.
+- With several packs bound, every command takes `--pack NAME` and every dashboard request names its pack; the list
+  pages show all packs, each row saying whose it is. A request or command that needs a pack and names none is refused.
+- Plugin API version 2: every function takes `pack`, and `packs()` lists the bound ones. Version 1 is still served.
+- With several packs, each pack has its own scheduled jobs (`ci-watch-<pack>` and so on) at its own hours; `cockpit setup`
+  writes them and removes the ones registered under the old names.
 - A review's `threads_file` row may carry `in_reply_to` instead of `path` and `line`: it replies in that comment's
   thread, inside the pending review, and the Inbox shows where each reply goes. A row without a body, or with both
   forms, is now refused when the intent is made.

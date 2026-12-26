@@ -399,9 +399,9 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
         from .patch_apply import body, rows
         from .paths import workspace
 
-        path = outbox_of(ticket, f"{seq}-body.md")
+        path = outbox_of(ticket, f"{seq}-body.md", pack=pack)
         write_text(path, body(payload, rows(payload["threads_file"])))
-        payload["body_file"] = os.path.relpath(path, workspace())
+        payload["body_file"] = os.path.relpath(path, workspace(pack))
     return waits
 
 

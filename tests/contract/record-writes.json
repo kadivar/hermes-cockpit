@@ -188,7 +188,7 @@
    "file": "kernel/cockpitlib/pack_migration.py",
    "function": "rollback",
    "form": "shutil.copy2",
-   "target": "os.path.join(workspace(), relative)",
+   "target": "os.path.join(workspace(pack), relative)",
    "count": 1,
    "reason": "migration: moves and snapshots an installation's files once, with its own journal and rollback"
   },

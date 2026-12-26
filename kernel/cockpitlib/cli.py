@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """One command line. Every subcommand calls the kernel and prints a line."""
 
+import contextlib
 import json
 import os
 import sys
@@ -9,14 +10,16 @@ import sys
 from .doctor import report as doctor_report
 from .errors import CockpitError, NeedMigrate
 from .pack import check_repos, load
-from .paths import pack_path, qa_of, workspace
+from .paths import pack_path, qa_of, use_pack, workspace
 from .setup import gateway_down, gateway_status, gateway_up
 from .setup import setup as do_setup
 
 EXAMPLES = {
     "pack": (
         "cockpit pack check [--all] | cockpit pack effective [--json] [--sources] | cockpit pack explain forge.bump_batch [--json] | "
-        "cockpit pack pin [--all] [--json]"
+        "cockpit pack pin [--all] [--json] | cockpit pack list [--json] | "
+        "cockpit pack add beta --workspace . [--pack pack.yaml] [--root .] [--write] | "
+        "cockpit pack default beta [--write] | cockpit pack remove beta [--write] | cockpit pack rename alpha beta"
     ),
     "describe": "cockpit describe --json",
     "demo": "cockpit demo gate [--yes] [--keep]",
@@ -71,7 +74,7 @@ EXAMPLES = {
     ),
 }
 FLAGS = {
-    "pack": {"--json", "--sources", "--all"},
+    "pack": {"--json", "--sources", "--all", "--workspace", "--pack", "--root", "--write"},
     "publish": {"--dry-run", "--approve", "--id", "--all"},
     "advisories": {"--note"},
     "export": {"--keep"},
@@ -173,6 +176,7 @@ def main(argv=None) -> int:
         if handler is None:
             _header("unknown command " + argv[0], "cockpit doctor")
             return 2
+        named, argv = _named_pack(argv)
         flag = _unknown_flag(argv[0], argv[1:]) if argv[0] not in SELF_PARSED else ""
         if flag:
             _header("unknown option " + flag, EXAMPLES.get(argv[0], "cockpit " + argv[0]))
@@ -185,7 +189,8 @@ def main(argv=None) -> int:
         with human_present(
             at_terminal()
         ):  # a person at a terminal may be asked for the vault key; a cron or a lane never
-            return handler(argv[1:])
+            with use_pack(named) if named else contextlib.nullcontext():
+                return handler(argv[1:])
     except NeedMigrate as exc:
         print(f"cockpit: {exc}", file=sys.stderr)
         return exc.exit_code
@@ -194,16 +199,38 @@ def main(argv=None) -> int:
         return exc.exit_code
 
 
+def _named_pack(argv: list) -> tuple:
+    """(the pack `--pack NAME` names, the line without it). `init` and `pack add` keep a `--pack` of their own, a file."""
+    if argv[0] == "init" or argv[:2] == ["pack", "add"]:
+        return "", argv
+    head = argv[: argv.index("--")] if "--" in argv else argv
+    if "--pack" not in head:
+        return "", argv
+    at = head.index("--pack")
+    if at + 1 >= len(head) or head[at + 1].startswith("--"):
+        raise CockpitError("--pack needs the name of a bound pack")
+    return head[at + 1], argv[:at] + argv[at + 2 :]
+
+
 def _pack():
     return load(pack_path())
 
 
 def cmd_pack(argv) -> int:
-    """cockpit pack check [--all] | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json]: the
-    bound pack, checked (with --all: every problem it has, not only the first); every setting with the value in force (and where it came from); one key with its meaning; the lines
+    """cockpit pack check [--all] | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json] |
+    list [--json] | add NAME --workspace DIR [--pack FILE] [--root DIR] [--write] | default NAME [--write] |
+    remove NAME [--write] | rename OLD NEW. list to rename manage the packs the installation binds (pack_cli). The rest
+    read the bound pack, checked (with --all: every problem it has, not only the first); every setting with the value in force (and where it came from); one key with its meaning; the lines
     that write out each value the pack takes from a default that will change (with --all, from any default)."""
     if not argv:
         _header("missing argument", "cockpit pack check")
+        return 2
+    from . import pack_cli
+
+    if argv[0] in pack_cli.VERBS:
+        return pack_cli.run(argv)
+    if any(word in ("--workspace", "--pack", "--root", "--write") for word in argv):
+        _header("unknown option " + next(word for word in argv if word.startswith("--")), "cockpit pack check")
         return 2
     flags = [word for word in argv if word.startswith("--")]
     words = [word for word in argv if not word.startswith("--")]
@@ -250,6 +277,27 @@ def cmd_pack(argv) -> int:
         return 2
     if _fits(words, 1, 1, "cockpit pack check"):
         return 2
+    return _check_packs(every)
+
+
+def _check_packs(every: bool) -> int:
+    """With several packs bound and none named: what would clash between them, then each pack checked in turn."""
+    from . import paths
+
+    if not (paths.several() and not paths.asked()):
+        return _check_pack(every)
+    from .pack_binding import bound_problems
+
+    found = bound_problems()
+    for line in found:
+        print(f"cockpit: {line}", file=sys.stderr)
+    worst = 2 if found else 0
+    for _name in paths.each_pack():
+        worst = max(worst, _check_pack(every))
+    return worst
+
+
+def _check_pack(every: bool) -> int:
     if every:  # every problem of the pack, not only the first a load stops at
         from .pack import problems
 

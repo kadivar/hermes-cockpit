@@ -295,7 +295,7 @@ def test_a_lock_or_a_temp_file_is_no_record_anywhere(bare, monkeypatch):
         ("outbox/TASK-100/.lock", True),
     ):
         assert store.scratch(name) is own and tool.scratch(os.path.basename(name)) is own
-    monkeypatch.setattr(state_commit, "records_name", lambda: "hermes")
+    monkeypatch.setattr(state_commit, "records_name", lambda *_: "hermes")
     assert (
         state_commit._concern("hermes/outbox/TASK-100/.lock") == ""
         and state_commit._concern("hermes/qa/TASK-100/pr/.api-1.json.lock") == ""

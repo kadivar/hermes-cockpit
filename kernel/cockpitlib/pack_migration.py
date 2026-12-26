@@ -136,7 +136,7 @@ def _argv(value) -> bool:
 
 
 def _command(pack, argv) -> list:
-    words = [str(word).replace("{workspace}", workspace()).replace("{home}", hermes_home()) for word in argv]
+    words = [str(word).replace("{workspace}", workspace(pack)).replace("{home}", hermes_home()) for word in argv]
     if "/" in words[0] and not os.path.isabs(words[0]):
         words[0] = os.path.join(pack["_dir"], words[0])
     return words
@@ -228,12 +228,12 @@ def scan(pack, spec=None) -> dict:
         "env": sorted(env_keys & set(root.get("env_drop") or [])),
         "config": [key for key in root.get("config_drop") or [] if _dotted(config, key) is not None],
         "editor_hooks": [
-            path for path in legacy.get("editor_hooks") or [] if os.path.exists(os.path.join(workspace(), path))
+            path for path in legacy.get("editor_hooks") or [] if os.path.exists(os.path.join(workspace(pack), path))
         ],
         "records": [
             row
             for row in (spec.get("records") or {}).get("map") or []
-            if os.path.exists(os.path.join(workspace(), row["from"]))
+            if os.path.exists(os.path.join(workspace(pack), row["from"]))
         ],
         "cards": [
             card["id"]
@@ -354,7 +354,7 @@ def _snapshot(pack, spec, stamp: str) -> str:
         source.close()
         copy.close()
     for path in (spec.get("legacy") or {}).get("editor_hooks") or []:
-        full = os.path.join(workspace(), path)
+        full = os.path.join(workspace(pack), path)
         if os.path.isfile(full):
             os.makedirs(os.path.dirname(os.path.join(folder, "editor", path)), exist_ok=True)
             shutil.copy2(full, os.path.join(folder, "editor", path))
@@ -575,8 +575,8 @@ def apply(pack) -> dict:
         open(path, "w", encoding="utf-8").write("\n".join(kept) + ("\n" if kept else ""))
         journal.add("env-dropped", keys=found["env"])
     for row in found["records"]:
-        source = os.path.join(workspace(), row["from"])
-        target = os.path.join(workspace(), row["to"])
+        source = os.path.join(workspace(pack), row["from"])
+        target = os.path.join(workspace(pack), row["to"])
         if os.path.exists(target) and row.get("kind", "dir") != "file":
             for name in sorted(os.listdir(source)):
                 _move(os.path.join(source, name), os.path.join(target, name), journal)
@@ -764,7 +764,7 @@ def rollback(pack, stamp: str) -> list:
     for dirpath, _dirs, names in os.walk(editor) if os.path.isdir(editor) else []:
         for name in names:
             relative = os.path.relpath(os.path.join(dirpath, name), editor)
-            os.makedirs(os.path.dirname(os.path.join(workspace(), relative)), exist_ok=True)
-            shutil.copy2(os.path.join(dirpath, name), os.path.join(workspace(), relative))
+            os.makedirs(os.path.dirname(os.path.join(workspace(pack), relative)), exist_ok=True)
+            shutil.copy2(os.path.join(dirpath, name), os.path.join(workspace(pack), relative))
             restored.append(relative)
     return restored

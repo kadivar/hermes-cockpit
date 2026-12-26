@@ -105,11 +105,11 @@ def video_path(pack, out: str, ticket: str = "") -> dict:
     raw = str(out or "").strip()
     if not raw or "\0" in raw:
         raise CockpitError(f"--out names the video: qa/<ticket>/<run>/{kept}/videos/<scenario>-<slug>-repro.mp4")
-    full = os.path.realpath(raw if os.path.isabs(raw) else os.path.join(workspace(), raw))
+    full = os.path.realpath(raw if os.path.isabs(raw) else os.path.join(workspace(pack), raw))
     if not os.path.isabs(raw) and not os.path.exists(os.path.dirname(full)):
         relative = os.path.realpath(os.path.join(os.getcwd(), raw))
         full = relative if os.path.exists(os.path.dirname(relative)) else full
-    root = os.path.realpath(qa())
+    root = os.path.realpath(qa(pack))
     if not full.startswith(root + os.sep):
         raise CockpitError(f"--out must be under the records' qa/<ticket>/<run>/{kept}/videos/ ({raw})")
     parts = os.path.relpath(full, root).split(os.sep)

@@ -13,6 +13,7 @@ import yaml
 from .agent_credentials import seat_git_values
 from .errors import PackError
 from .intents import TICKET_RE
+from .paths import owning, scratch_of
 
 KNOWN = {
     "name",
@@ -213,7 +214,7 @@ def policy(pack) -> dict:
         "login_scope": str(logins.get("scope") or "lane"),
         "standup_command": list(notify.get("standup") or []),
         "working_days": days,
-        "scratch": str(pack.get("scratch") or ""),
+        "scratch": scratch_of(pack),
     }
 
 
@@ -305,8 +306,7 @@ def _stamp(path: str, trail):
         tuple((item, how, _state(item, how)) for item, how in sorted(trail)),
         _state(binding_file(), "file"),
         places,
-        len(registry._kinds),
-        len(registry._modes),
+        registry.registered(),
     )
 
 
@@ -321,7 +321,8 @@ def load(path: str) -> dict:
     outer = getattr(_TRAIL, "seen", None)
     _TRAIL.seen = set()
     try:
-        data = _load(path)
+        with owning(path):
+            data = _load(path)
     except Exception as exc:  # noqa: BLE001 - a pack someone else wrote is refused as a pack, whatever shape its damage has
         raise _refusal(exc) from exc
     finally:

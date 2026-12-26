@@ -15,7 +15,7 @@ BREAKDOWN = {"repos": [{"repo": "api", "slot": 3}]}
 def watch(monkeypatch, tmp_path):
     from cockpitlib import paths
 
-    monkeypatch.setattr(paths, "watch_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(paths, "watch_dir", lambda *_: str(tmp_path))
     monkeypatch.setattr(plan_cards, "check", lambda pack, ticket, breakdown: [{"repo": "api", "slot": "3"}])
     return tmp_path
 
