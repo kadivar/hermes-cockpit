@@ -19,13 +19,15 @@ With one pack bound, none of this shows and every request is the one above.
 
 - Every row carries its pack's name, and what a row or its pane does is done in that pack. The same ticket key in two
   packs is two rows.
-- Inbox (the Outbox's rows are under it), Tickets, Live, QA and Usage filter by pack ("All packs" or one), remembered per view. Board, Platform, Vault
-  and the pack part of Settings show one pack at a time and open on the default.
+- The toolbar has one pack selector, "All packs" or a pack, remembered, and every page follows it. With all of them the
+  lists and the Board show every pack's rows, Platform and Vault have a part per pack, and Settings shows what the
+  installation decides. With one, each page shows that pack, Settings adds the pack's own part, and the seat pills count
+  that pack's seats; with all, a pill is the most any one pack can start, each named in the hover.
 - A form that creates something (kickoff, your own chat, a vault record, a platform or PR scan, a sweep) says which pack,
-  the default one preselected each time it opens. A pasted ticket key or tracker URL picks the pack whose tracker it is;
+  the selected one, or else the default, preselected each time it opens, and keeps a choice of its own. A pasted ticket key or tracker URL picks the pack whose tracker it is;
   when no tracker or more than one claims it, the form waits for the choice.
 - Settings has the installation's part (default pack, seats, budget, browser loan, Desktop appearance, update) and each
-  pack's own (worktree pass, `seats.max`, and its notifications and egress list, which are read from the pack file).
+  pack's own (worktree pass, its number of seats, and its notifications and egress list, which are read from the pack file).
 - A pack that cannot be read is one row of its own; the others show as before.
 - A notification leads with `[<pack>]`; a count is over every pack, split per pack in the hover.
 

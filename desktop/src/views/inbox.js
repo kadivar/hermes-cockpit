@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { host, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, toMs, trow, SplitList, detailHead, BriefGrid, Section, prButtons, prList, openWeb } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { hintsOf, trackerWord } from '../lib/packwords.js'
@@ -14,7 +14,7 @@ import { NextLine } from './settings.js'
 import { endorserOf } from '../lib/sdk.js'
 import { DecidePanel } from './decide.js'
 import { AdvisoryPanel, AdvisoryRow, advisoryWhat, severityColor, alertable } from './advisories.js'
-import { InPack, usePack, usePacks, usePackFilter, usePerPack, useRepos, scopeOf, ofPack, packChip } from '../lib/pack.js'
+import { InPack, usePack, usePacks, useSelected, useSelect, usePerPack, useRepos, scopeOf, ofPack, packChip } from '../lib/pack.js'
 
 // ---------- needs you: blocked cards (answer here), final acks, CI failures, PR comments ----------
 // media and text files of an evidence folder: a button each, the viewer inline under them
@@ -450,10 +450,26 @@ function PackProblem({ title, reason }) {
     h('div', { className: 'whitespace-pre-wrap' }, reason),
     h('div', { style: sub }, 'The other projects go on as before. The row leaves once this is fixed.'))
 }
+// the row a link `#plugin=<plugin>/<id>` (and `&pack=<pack>`) asks for: { open: row } when the list has it, { pack } when
+// the selector hides it and the pack it is of has to be selected first, else {}
+export function linkedRow(hash, items, plugins, filter) {
+  const asked = /(?:^|[#&])plugin=([^&]+)/.exec(hash)
+  if (!asked) return {}
+  let want = ''
+  try { want = decodeURIComponent(asked[1]) } catch { want = asked[1] }
+  const [plugin, ...rest] = want.split('/')
+  const id = rest.join('/')
+  const pack = (/(?:^|[#&])pack=([^&]+)/.exec(hash) || [])[1]
+  const is = (row) => row.plugin === plugin && row.id === id && (!pack || !row.pack || row.pack === pack)
+  const open = items.find(is)
+  if (open) return { open }
+  const hidden = filter ? plugins.find((row) => is(row) && row.pack && row.pack !== filter) : null
+  return hidden ? { pack: hidden.pack } : {}
+}
 function Inbox({ rows: every, refresh, openAll }) {
   const word = useTrackerWord()
   const { packs, errors, def } = usePacks()
-  const [filter, filterPicker] = usePackFilter('inbox')
+  const filter = useSelected(); const select = useSelect()
   const rows = ofPack(every, filter)
   const q = useQuery({ queryKey: ['cockpit', 'needs-you'], queryFn: () => CTX.rest('/needs-you'), refetchInterval: POLL_MS, retry: 1 })
   const bq = useQuery({ queryKey: ['cockpit', 'bumps'], queryFn: () => CTX.rest('/bumps'), refetchInterval: POLL_MS * 6, retry: 0 })
@@ -609,24 +625,24 @@ function Inbox({ rows: every, refresh, openAll }) {
   // A plugin row can be opened from outside: `/inbox#plugin=<plugin>/<id>` selects it and its pane.
   // That is how the supervisor's grid sends a stuck cell here, instead of keeping its own copy of
   // the message. An id nothing matches leaves the list as it is.
+  // Followed once: the link stays in the address, and must not take back a pane or a pack chosen after it.
+  const plugged = (q.data && q.data.plugins) || []
+  const followed = useRef('')
   useEffect(() => {
     if (typeof window === 'undefined' || !window.location) return undefined
     const follow = () => {
-      const asked = /(?:^|[#&])plugin=([^&]+)/.exec(window.location.hash || '')
-      if (!asked) return
-      let want = ''
-      try { want = decodeURIComponent(asked[1]) } catch { want = asked[1] }
-      const [plugin, ...rest] = want.split('/')
-      const id = rest.join('/')
-      const pack = (/(?:^|[#&])pack=([^&]+)/.exec(window.location.hash || '') || [])[1]
-      const found = items.find((it) => it.plugin === plugin && it.id === id && (!pack || !it.pack || it.pack === pack))
-      if (found) setSel(found)
+      const hash = window.location.hash || ''
+      if (hash === followed.current) return
+      const { open: found, pack } = linkedRow(hash, items, plugged, filter)
+      if (pack) select(pack)
+      if (found) { followed.current = hash; setSel(found) }
     }
+    const again = () => { followed.current = ''; follow() }
     follow()
     if (!window.addEventListener) return undefined
-    window.addEventListener('hashchange', follow)
-    return () => window.removeEventListener('hashchange', follow)
-  }, [items.length])
+    window.addEventListener('hashchange', again)
+    return () => window.removeEventListener('hashchange', again)
+  }, [items.length, plugged.length, filter])
   // a plugin row with a page of its own navigates there; one with neither a page nor a detail still opens a pane (what it
   // says, and Dismiss when its plugin is gone), so no row is a dead end
   const pick = (it) => { if (it.href !== undefined && !it.card && !it.detail) { if (it.href) host.navigate(it.href); else if (it.plugin) setSel(sel && sel.key === it.key ? null : it); return } // every row that carries its own pane opens it; only an intent's row opens the intent (a merge row has none, and opening
@@ -646,7 +662,6 @@ function Inbox({ rows: every, refresh, openAll }) {
     h('div', { className: 'flex items-center gap-3 px-3 py-1 text-xs border-b', 'data-inbox-summary': items.length, style: { ...sub, borderColor: stroke } },
       h('span', null, items.length ? `${items.length} for you: ` + Object.entries(items.reduce((tally, it) => { const what = String(it.action || 'look').split(' / ')[0]; tally[what] = (tally[what] || 0) + 1; return tally }, {}))
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([what, n]) => `${n} ${what}`).join(' · ') : 'nothing for you'),
-      filterPicker,
       h('label', { className: 'ml-auto flex items-center gap-1.5 cursor-pointer select-none', 'data-security-toggle': security ? 'on' : 'off' },
         h('input', { type: 'checkbox', checked: security, onChange: (e) => setSecurity(e.target.checked) }),
         `Show security advisories${alerts.length ? ` (${alerts.length} alert${alerts.length === 1 ? '' : 's'})` : ''}`)),

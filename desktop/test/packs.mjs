@@ -39,14 +39,14 @@ const from = (file, names) => `export { ${names} } from ${JSON.stringify(src(fil
 const entry = [
   from('index.js', 'default as plugin'),
   from('app.js', 'OutboxPage, KickoffForm, Chip'),
-  from('lib/pack.js', 'InPack, readTicket, packsNaming'),
+  from('lib/pack.js', 'InPack, Selected, readTicket, packsNaming'),
   from('views/outbox.js', 'Detail, CiOverride, SubmitReviewForm, ReworkForm, ReopenForm'),
-  from('views/inbox.js', 'Inbox, BlockedCard, ReReviewPanel, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, PrivilegedPanel'),
+  from('views/inbox.js', 'Inbox, BlockedCard, ReReviewPanel, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, PrivilegedPanel, linkedRow'),
   from('views/tickets.js', 'Tickets, TicketDetail'),
   from('views/find-prs.js', 'FindPrs'),
   from('views/qa.js', 'QaIndex, Evidence'),
   from('views/live.js', 'Live'),
-  from('views/board.js', 'Board'),
+  from('views/board.js', 'Board, merged'),
   from('views/platform.js', 'Platform, ChangeModal'),
   from('views/advisories.js', 'AdvisoryPanel'),
   from('views/vault.js', 'Vault, RecordDetail, KeyBar'),
@@ -73,12 +73,13 @@ globalThis.document = { head: { appendChild() {} }, createElement: () => ({ setA
 globalThis.window = { addEventListener() {}, removeEventListener() {}, location: { hash: '' } }
 const asked = []   // [method, path with query, body] of every request
 const notes = []
+const STORED = {}
 const ctx = {
   rest: (p, opts) => {
     asked.push([(opts && opts.method) || 'GET', p, opts && opts.body]); globalThis.__cockpitLastRest = p
     return Promise.resolve(FX[p.replace(/^\//, '').split('?')[0]] ?? {})
   },
-  storage: { get: (k, d) => d, set() {} },
+  storage: { get: (k, d) => (k in STORED ? STORED[k] : d), set: (k, v) => { STORED[k] = v } },
   os: { openExternal() {}, revealPath() {}, notify: (n) => notes.push(n), writeClipboard() {} },
   onDispose() {},
   registered: [],
@@ -188,6 +189,8 @@ let failed = 0
 let passed = 0
 const test = async (name, fn) => {
   asked.length = 0
+  for (const k of Object.keys(STORED)) delete STORED[k]
+  globalThis.__cockpitErrors = {}
   try { await fn(); passed += 1; console.log('ok  ', name) } catch (e) { failed += 1; console.log('FAIL', name, '\n    ', e.message) }
 }
 const console_error = console.error; console.error = () => {}
@@ -228,13 +231,91 @@ await test('two packs: every view names a pack wherever the route needs one', as
   held('kickoff', 'acme')
 })
 
-await test('two packs: the rows say their pack, and each switcher and filter is there', async () => {
-  twoPacks()
+const view = (v) => renderToString(createElement(m.OutboxPage, { initialView: v }))
+const count = (html, what) => html.split(what).length - 1
+
+await test('two packs: every page has the one selector, and shows every pack while it says so', async () => {
+  twoPacks(); FX.board = { acme: BASE.board, bravo: BASE.board }
+  const html = Object.fromEntries(VIEWS.map((v) => [v, view(v)]))
+  for (const v of VIEWS) {
+    assert.equal(count(html[v], '>All packs<'), 1, `${v} has one selector`)
+    assert.doesNotMatch(html[v], />Pack</, `${v} has no switch of its own`)
+  }
+  for (const v of ['inbox', 'worktrees', 'qa', 'board']) for (const pack of PACKS) assert.match(html[v], new RegExp(`title="project ${pack}"`), `${v} labels ${pack}'s rows`)
+  for (const v of ['platform', 'vault']) for (const pack of PACKS) assert.match(html[v], new RegExp(`data-pack-section="${pack}"`), `${v} has a part for ${pack}`)
+  assert.match(html.settings, /Machine total of seats/)
+  assert.match(html.settings, /data-pack-hint/)
+  assert.doesNotMatch(html.settings, /data-seats-max|data-worktree-gc/, 'no block of one pack while all are selected')
+})
+
+await test('two packs: every page follows the pack the selector names', async () => {
+  twoPacks(); STORED.pack = 'bravo'
   const html = {}
-  for (const v of VIEWS) html[v] = renderToString(createElement(m.OutboxPage, { initialView: v }))
-  for (const v of ['inbox', 'worktrees', 'qa', 'live', 'usage']) assert.match(html[v], /All packs/, `${v} filters by pack`)
-  for (const v of ['board', 'platform', 'vault', 'settings']) assert.match(html[v], />Pack</, `${v} switches packs`)
-  for (const v of ['inbox', 'worktrees', 'qa']) for (const pack of PACKS) assert.match(html[v], new RegExp(`title="project ${pack}"`), `${v} labels ${pack}'s rows`)
+  for (const v of VIEWS) {
+    asked.length = 0
+    html[v] = await pressAll(createElement(m.OutboxPage, { initialView: v }))
+    if (['board', 'platform', 'vault', 'settings'].includes(v)) held(v, 'bravo')
+    assert.ok(asked.some(([, p]) => p === '/capacity?pack=bravo'), `${v}: the seat pills are bravo's`)
+    assert.doesNotMatch(html[v], /title="project acme"|data-pack-section/, `${v} shows nothing of acme`)
+  }
+  asked.length = 0
+  view('usage')
+  assert.ok(asked.some(([, p]) => routeOf(p) === '/usage' && /[?&]of=bravo/.test(p)), 'the consumption is that of bravo')
+  assert.match(html.settings, /Seats of bravo/)
+  assert.match(html.settings, /data-seats-max/)
+  assert.doesNotMatch(html.settings, /data-pack-hint/)
+})
+
+await test('a selected pack that is no longer bound leaves the pages on all of them', () => {
+  twoPacks(); STORED.pack = 'gone'
+  assert.match(view('inbox'), /title="project acme"/)
+  assert.match(view('platform'), /data-pack-section="bravo"/)
+})
+
+await test('a gateway that does not answer at first leaves the pages with the packs they knew', () => {
+  twoPacks()
+  view('inbox')
+  assert.deepEqual(STORED.packs, { packs: PACKS, def: 'acme' })
+  onePack(); globalThis.__cockpitErrors = { list: 'Timed out connecting' }
+  STORED.pack = 'bravo'; asked.length = 0
+  assert.equal(count(view('board'), '>All packs<'), 1)
+  held('board', 'bravo')
+  // with nothing remembered it is one pack's page, as it always was
+  delete STORED.packs; asked.length = 0
+  assert.doesNotMatch(view('board'), /All packs/)
+  assert.ok(asked.some(([, p]) => p === '/board'), 'the board is still asked for')
+})
+
+await test('the merged board keeps two cards of one id apart, and names a pack with no answer', () => {
+  twoPacks(); view('inbox')
+  const card = { id: 't_1', ticket: TICKET, status: 'done', lane: 'worker-1' }
+  const board = { cards: [card], lanes: ['worker-1'], ticket_titles: { [TICKET]: 'a title' }, live: { [TICKET]: ['work'] } }
+  const all = m.merged({ acme: board, bravo: { ...board, ticket_titles: { [TICKET]: 'another' } } }, PACKS)
+  assert.deepEqual(all.cards.map((c) => [c.pack, c.id]), [['acme', 't_1'], ['bravo', 't_1']])
+  assert.deepEqual(all.ticket_titles, { [`acme/${TICKET}`]: 'a title', [`bravo/${TICKET}`]: 'another' })
+  assert.deepEqual(all.lanes, ['worker-1'])
+  assert.deepEqual(m.merged({ acme: board }, PACKS).unread, { bravo: 'its board did not answer' })
+})
+
+await test('a link to a row the selector hides selects the pack of that row', () => {
+  const mine = { plugin: 'p', id: 'a/1', pack: 'acme' }; const theirs = { plugin: 'p', id: '2', pack: 'bravo' }
+  const both = [mine, theirs]
+  assert.deepEqual(m.linkedRow('#plugin=p/a%2F1', [mine], both, 'acme'), { open: mine })
+  assert.deepEqual(m.linkedRow('#plugin=p/2', [mine], both, 'acme'), { pack: 'bravo' })
+  assert.deepEqual(m.linkedRow('#plugin=p/2&pack=acme', [mine], both, 'acme'), {})
+  assert.deepEqual(m.linkedRow('#plugin=p/3', [mine], both, 'acme'), {})
+  assert.deepEqual(m.linkedRow('', both, both, ''), {})
+})
+
+await test('a form opens on the selected pack and keeps a choice of its own', async () => {
+  twoPacks(); STORED.pack = 'bravo'; view('inbox')
+  const inside = (pack, element) => createElement(m.Selected, { selector: { pack, choose: nothing } }, element)
+  asked.length = 0
+  await pressAll(inside('bravo', createElement(m.KickoffForm, { onDone: nothing })))
+  held('kickoff', null)
+  assert.ok(asked.some(([, p]) => p === '/kickoff-modes?pack=bravo'), 'the form is bravo\'s')
+  const alone = renderToString(inside('', createElement(m.KickoffForm, { onDone: nothing })))
+  assert.match(alone, /<option value="acme" selected="">acme/)
 })
 
 await test('one pack: nothing of it shows', async () => {

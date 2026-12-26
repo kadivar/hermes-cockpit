@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect } from 'react'
 import { useQuery, CTX, h, sub, mono, stroke, btn, ago, trow, SplitList, detailHead } from '../lib/sdk.js'
-import { InPack, usePack, usePackFilter, scopeOf, ofPack, packChip, underPacks } from '../lib/pack.js'
+import { InPack, usePack, useSelected, scopeOf, ofPack, packChip, UnderPacks } from '../lib/pack.js'
 import { RichMd } from '../lib/markdown.js'
 import { runNames, evidenceRel } from '../lib/packwords.js'
 
@@ -103,10 +103,10 @@ function Counts({ c, total }) {
 function QaIndex() {
   const q = useQuery({ queryKey: ['cockpit', 'qa', ''], queryFn: () => CTX.rest('/qa'), refetchInterval: 60000, retry: 1 })
   const [selected, setSelected] = useState(null)
-  const [filter, picker] = usePackFilter('qa')
+  const filter = useSelected()
   if (q.isLoading) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
   if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
-  return underPacks(picker, q.data.pack_errors, h(SplitList, { cols: QA_COLS, labels: ['ticket', '>runs', 'last run', 'date',
+  return h(UnderPacks, { errors: q.data.pack_errors }, h(SplitList, { cols: QA_COLS, labels: ['ticket', '>runs', 'last run', 'date',
     h('div', { className: 'grid gap-x-3', style: { gridTemplateColumns: '3rem 3rem 3rem 3.5rem' } }, h('div', { className: 'text-right' }, 'pass'),
     h('div', { className: 'text-right' }, 'fail'), h('div', { className: 'text-right' }, 'partial'), h('div', { className: 'text-right' }, 'total')),
     '>age'], rows: ofPack(q.data.tickets, filter), selected, onSelect: setSelected, empty: 'No test runs under qa/.',

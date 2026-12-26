@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState } from 'react'
 import { useQuery, CTX, h, sub, mono, stroke, tabs, thead, trow, fmtDur, btn } from '../lib/sdk.js'
-import { usePackFilter } from '../lib/pack.js'
+import { useSelected } from '../lib/pack.js'
 
 // ---------- usage: tokens and estimated cost, every lane + coding tool, by lane / ticket / day / model, per period ----------
 const fmtN = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : n >= 1e7 ? 1 : 2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n || 0)
@@ -50,7 +50,7 @@ function Usage() {
   const [stackOnly, setStackOnlyRaw] = useState(() => CTX.storage.get('usageStackOnly', true)); const setStackOnly = (v) => { setStackOnlyRaw(v); CTX.storage.set('usageStackOnly', v) }
   const scope = stackOnly ? 'hermes' : 'all'
   // several packs: the windows, the budget and the providers are the installation's; the consumption is filtered by pack
-  const [of, picker] = usePackFilter('usage')
+  const of = useSelected()
   const q = useQuery({ queryKey: ['cockpit', 'usage', period, by, scope, ...(of ? [of] : [])], queryFn: () => CTX.rest(`/usage?period=${period}&by=${by}&scope=${scope}${of ? `&of=${encodeURIComponent(of)}` : ''}`), refetchInterval: 60000, retry: 1 })
   if (q.isLoading) return h('div', { className: 'p-3 text-xs', style: sub }, 'adding up every session')
   if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
@@ -79,7 +79,6 @@ function Usage() {
       h('div', { className: 'h-2.5', style: { width: (100 - pct) + '%', background: 'rgba(127,127,127,.55)' }, title: `outside Hermes: ${fmtN(sp.outside)} tokens in ${sp.outside_sessions} sessions` })))
   return h('div', { className: 'flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3' },
     h('div', { className: 'flex items-center gap-3 text-xs' },
-      ...(picker ? [picker] : []),
       h('label', { className: 'flex items-center gap-1 cursor-pointer' }, h('input', { type: 'checkbox', checked: stackOnly, onChange: (e) => setStackOnly(e.target.checked) }), 'Hermes stack only'),
       h('span', { style: sub }, stackOnly ? 'the numbers below count the lanes, the concierge and the lanes\' coding tool runs; your own coding tool sessions are left out' : 'the numbers below count everything, your own coding tool sessions included')),
     (d.windows || []).length ? h('div', { className: 'flex flex-col gap-1 rounded border px-3 py-2', style: { borderColor: stroke } }, h('div', { className: 'cockpit-head' }, 'provider plan windows'), ...(d.windows || []).map((w) => bar(w))) : null,

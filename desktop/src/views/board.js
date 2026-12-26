@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, Pane } from '../lib/sdk.js'
 import { CardView, BlockedCard } from './inbox.js'
-import { InPack, usePack, usePacks, usePackSwitch } from '../lib/pack.js'
+import { InPack, usePack, usePacks, useSelected, scopeOf, perPack, packChip, UnderPacks } from '../lib/pack.js'
 
 // ---------- Board: the kanban as the Cockpit reads it. Same look as the host's Kanban page (apps/desktop/src/plugins/kanban/board.tsx),
 // built with h() on GET /board; a reading board: click a card for its Brief (or the answer form when it is blocked), no drag, no edits ----------
@@ -35,15 +35,18 @@ const firstLine = (s) => (String(s || '').split('\n').find((l) => l.trim()) || '
 const elapsed = (iso) => { const s = Math.max(0, (Date.now() - ts(iso)) / 1000); return s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d` }
 function useTick(on) { const [, force] = useState(0); useEffect(() => { if (!on) return; const id = window.setInterval(() => force((n) => n + 1), 5000); return () => window.clearInterval(id) }, [on]) }
 // cards that just left a column linger ~200 ms with the leave animation (each ghost removes itself; a card that is back before then wins)
+// a card of the merged board carries its pack: ids and ticket keys may be in two
+const uid = (c) => scopeOf(c.pack).id(c.id)
+const ticketOf = (c) => scopeOf(c.pack).id(c.ticket)
 function useLeaving(cards) {
   const prev = useRef(new Map()); const [ghosts, setGhosts] = useState([])
   useEffect(() => {
-    const now = new Map(cards.map((c) => [c.id, c])); const gone = [...prev.current.values()].filter((c) => !now.has(c.id)); prev.current = now
+    const now = new Map(cards.map((c) => [uid(c), c])); const gone = [...prev.current.values()].filter((c) => !now.has(uid(c))); prev.current = now
     if (!gone.length) return
-    setGhosts((g) => [...g.filter((x) => !gone.some((c) => c.id === x.id)), ...gone])
-    window.setTimeout(() => setGhosts((g) => g.filter((x) => !gone.some((c) => c.id === x.id))), 220)
+    setGhosts((g) => [...g.filter((x) => !gone.some((c) => uid(c) === uid(x))), ...gone])
+    window.setTimeout(() => setGhosts((g) => g.filter((x) => !gone.some((c) => uid(c) === uid(x)))), 220)
   }, [cards])
-  return ghosts.filter((g) => !cards.some((c) => c.id === g.id))
+  return ghosts.filter((g) => !cards.some((c) => uid(c) === uid(g)))
 }
 
 // ---------- atoms: ticket chip, status chip, lane badge, run clock ----------
@@ -71,9 +74,9 @@ function Card({ c, column, selected, onOpen, leaving }) {
   const working = ['claimed', 'in_progress', 'running'].includes(c.status)
   const arc = working && c.alive ? 'live' : working && c.heartbeat && !c.alive ? 'stale' : null
   const last = c.last_comment && firstLine(c.last_comment.text)
-  return h('div', { className: 'cockpit-kb-card' + (selected ? ' sel' : '') + (leaving ? ' out' : '') + (column.closed ? ' closed' : ''), onClick: () => onOpen(c.id), title: c.title || c.id, style: { '--cockpit-kb-tone': t, borderLeftColor: t } },
+  return h('div', { className: 'cockpit-kb-card' + (selected ? ' sel' : '') + (leaving ? ' out' : '') + (column.closed ? ' closed' : ''), onClick: () => onOpen(uid(c)), title: c.title || c.id, style: { '--cockpit-kb-tone': t, borderLeftColor: t } },
     arc && !selected ? h('span', { 'aria-hidden': true, className: 'cockpit-kb-arc' + (arc === 'stale' ? ' stale' : '') }) : null,
-    h('div', { className: 'flex items-center gap-1.5 min-w-0' }, ticketChip(c.ticket), flowPill(c.flow, c.environment), column.statuses.length > 1 ? h('span', { className: 'cockpit-kb-sub', style: { color: t } }, statusLabel(c.status)) : null, h('span', { className: 'ml-auto cockpit-kb-age' }, c.created ? ago(c.created) : '')),
+    h('div', { className: 'flex items-center gap-1.5 min-w-0' }, packChip(c.pack), ticketChip(c.ticket), flowPill(c.flow, c.environment), column.statuses.length > 1 ? h('span', { className: 'cockpit-kb-sub', style: { color: t } }, statusLabel(c.status)) : null, h('span', { className: 'ml-auto cockpit-kb-age' }, c.created ? ago(c.created) : '')),
     h('div', { className: 'cockpit-kb-title' }, bareTitle(c)),
     c.status === 'blocked' && c.question ? h('div', { className: 'cockpit-kb-sum', style: { color: WARN } }, c.question) : null,
     c.error ? h('div', { className: 'cockpit-kb-line', style: { color: DANGER } }, c.error) : null,
@@ -92,7 +95,7 @@ function Card({ c, column, selected, onOpen, leaving }) {
 // A live ticket (the backend's `live`: work, publish, merge or your confirm still to come) stays in view whatever its age.
 const RECENT_HOURS = 24
 const splitDone = (cards, activity, now = Date.now(), hours = RECENT_HOURS, live = {}) => {
-  const recent = (c) => { if ((live || {})[c.ticket]) return true; const at = ts((activity || {})[c.ticket]); return at > 0 && now - at < hours * 3600e3 }
+  const recent = (c) => { if ((live || {})[ticketOf(c)]) return true; const at = ts((activity || {})[ticketOf(c)]); return at > 0 && now - at < hours * 3600e3 }
   return { recent: cards.filter(recent), hidden: cards.filter((c) => !recent(c)) }
 }
 // what a live ticket still waits for, as its group says it
@@ -104,28 +107,29 @@ const stackByTicket = (cards) => {
   const units = []; const byTicket = new Map()
   for (const c of cards) {
     if (!c.ticket) { units.push(c); continue }
-    if (!byTicket.has(c.ticket)) { const u = { id: 'stack:' + c.ticket, stack: true, ticket: c.ticket, cards: [] }; byTicket.set(c.ticket, u); units.push(u) }
-    byTicket.get(c.ticket).cards.push(c)
+    const of = ticketOf(c)
+    if (!byTicket.has(of)) { const u = { id: 'stack:' + c.ticket, stack: true, ticket: c.ticket, ...(c.pack ? { pack: c.pack } : {}), cards: [] }; byTicket.set(of, u); units.push(u) }
+    byTicket.get(of).cards.push(c)
   }
   return units
 }
 
 // ---------- stack: the ticket's tracker title (else the newest card's) over two offset layers; click opens it in place ----------
 function Stack({ s, title, waits, column, selected, onOpen, leaving }) {
-  const holds = s.cards.some((c) => c.id === selected)
+  const holds = s.cards.some((c) => uid(c) === selected)
   const [open, setOpen] = useState(false)
   const top = s.cards[0]; const lanes = [...new Set(s.cards.map((c) => c.lane).filter(Boolean))]
   const t = tone('done')
   return h('div', { className: 'cockpit-kb-stackwrap' + (leaving ? ' out' : '') },
     h('div', { className: 'cockpit-kb-card closed cockpit-kb-stack' + (open || holds ? ' open' : ''), onClick: () => setOpen(!open), title: `${s.ticket}: ${title || bareTitle(top)} · ${s.cards.length} done card${s.cards.length === 1 ? '' : 's'}, newest: ${bareTitle(top)} — click to ${open ? 'fold' : 'open'}`, style: { '--cockpit-kb-tone': t, borderLeftColor: t } },
-      h('div', { className: 'flex items-center gap-1.5 min-w-0' }, ticketChip(s.ticket), h('span', { className: 'cockpit-kb-stackn' }, `${s.cards.length} card${s.cards.length === 1 ? '' : 's'}`), h('span', { className: 'ml-auto cockpit-kb-age' }, top.completed ? ago(top.completed) : '')),
+      h('div', { className: 'flex items-center gap-1.5 min-w-0' }, packChip(s.pack), ticketChip(s.ticket), h('span', { className: 'cockpit-kb-stackn' }, `${s.cards.length} card${s.cards.length === 1 ? '' : 's'}`), h('span', { className: 'ml-auto cockpit-kb-age' }, top.completed ? ago(top.completed) : '')),
       h('div', { className: 'cockpit-kb-title' }, title || bareTitle(top)),
       waits ? h('div', { className: 'cockpit-kb-sub', 'data-waits': waits, style: { color: 'var(--ui-warning, #c98a00)' } }, waits) : null,
       h('div', { className: 'cockpit-kb-foot' }, ...lanes.slice(0, 4).map((l) => h('span', { key: l }, laneBadge(l))), lanes.length > 4 ? h('span', { style: sub }, `+${lanes.length - 4}`) : null,
         h('span', { className: 'ml-auto cockpit-kb-age' }, open || holds ? '▾ fold' : '▸ open'))),
-    open || holds ? h('div', { className: 'cockpit-kb-stackbody' }, ...s.cards.map((c) => h(Card, { key: c.id, c, column, selected: c.id === selected, onOpen }))) : null)
+    open || holds ? h('div', { className: 'cockpit-kb-stackbody' }, ...s.cards.map((c) => h(Card, { key: uid(c), c, column, selected: uid(c) === selected, onOpen }))) : null)
 }
-const Unit = ({ u, titles, live, column, selected, onOpen, leaving }) => (u.stack ? h(Stack, { s: u, title: (titles || {})[u.ticket], waits: waitsLine((live || {})[u.ticket]), column, selected, onOpen, leaving }) : h(Card, { c: u, column, selected: !leaving && u.id === selected, onOpen, leaving }))
+const Unit = ({ u, titles, live, column, selected, onOpen, leaving }) => (u.stack ? h(Stack, { s: u, title: (titles || {})[ticketOf(u)], waits: waitsLine((live || {})[ticketOf(u)]), column, selected, onOpen, leaving }) : h(Card, { c: u, column, selected: !leaving && uid(u) === selected, onOpen, leaving }))
 
 // ---------- column: header dot · label · count; body with the empty hint; Done shows one stack per ticket and hides the quiet
 // ones behind "show N done" at the bottom ----------
@@ -140,8 +144,8 @@ function Column({ column, cards, activity, titles, live, selected, onOpen, recen
   return h('div', { className: 'cockpit-kb-col' },
     h('header', { className: 'cockpit-kb-colhead' }, h('span', { className: 'cockpit-kb-dot', style: { background: t } }), h('span', { className: 'cockpit-kb-collabel' }, column.title), h('span', { className: 'cockpit-kb-count' }, cards.length)),
     h('div', { className: 'cockpit-kb-body' },
-      ...shown.map((u) => h(Unit, { key: u.id, u, titles, live, column, selected, onOpen })),
-      ...ghosts.map((u) => h(Unit, { key: u.id, u, titles, live, column, selected, onOpen, leaving: true })),
+      ...shown.map((u) => h(Unit, { key: uid(u), u, titles, live, column, selected, onOpen })),
+      ...ghosts.map((u) => h(Unit, { key: uid(u), u, titles, live, column, selected, onOpen, leaving: true })),
       !cards.length ? h('div', { className: 'cockpit-kb-empty' }, 'empty') : null,
       column.closed && hiddenUnits ? h('button', { type: 'button', className: 'cockpit-kb-more', onClick: () => setShowDone(!showDone) }, showDone ? 'hide done' : `show ${hiddenUnits} done`) : null))
 }
@@ -179,14 +183,38 @@ function LaneCardPane({ card, refresh }) {
 }
 
 // ---------- the view: filter row (lane chips, text), the lane strip, the pane ----------
-// one kanban per pack, never merged: the switch opens on the default, and another pack is another board from scratch
+// one kanban: the selected pack's, or every pack's cards in one strip, each labelled and opened in its own pack
 function Board() {
-  const [pack, picker] = usePackSwitch()
-  return h(InPack, { pack, key: pack || '' }, h(PackBoard, { picker }))
+  const selected = useSelected(); const { several: many } = usePacks()
+  if (many && !selected) return h(BoardPage, { key: '', useBoard: useMerged })
+  return h(InPack, { pack: selected, key: selected || 'one' }, h(BoardPage, { useBoard: useOne }))
 }
-function PackBoard({ picker }) {
+function useOne() {
   const { rest, key } = usePack(); const { settled } = usePacks()
-  const q = useQuery({ queryKey: key('cockpit', 'board'), queryFn: () => rest('/board'), refetchInterval: 5000, retry: 1, enabled: settled })
+  return useQuery({ queryKey: key('cockpit', 'board'), queryFn: () => rest('/board'), refetchInterval: 5000, retry: 1, enabled: settled })
+}
+// every board is read at once, so less often than one alone
+function useMerged() {
+  const { packs, errors } = usePacks()
+  const q = useQuery({ queryKey: ['cockpit', 'board', packs.join(',')], queryFn: () => perPack(packs, '/board'), refetchInterval: 15000, retry: 1 })
+  const data = useMemo(() => q.data && merged(q.data, packs, errors), [q.data, packs.join(','), JSON.stringify(errors)])
+  return { ...q, data }
+}
+// one board of {pack: board}: a card says its pack, what is known of a ticket is under its pack's name for it, and a pack
+// with no answer is named, not left out in silence
+function merged(boards, packs, errors = {}) {
+  const read = packs.filter((p) => boards[p])
+  const named = (field) => Object.fromEntries(read.flatMap((p) => Object.entries(boards[p][field] || {}).map(([ticket, v]) => [scopeOf(p).id(ticket), v])))
+  return {
+    cards: read.flatMap((p) => (boards[p].cards || []).map((c) => ({ ...c, pack: p }))),
+    lanes: [...new Set(read.flatMap((p) => boards[p].lanes || []))],
+    ticket_activity: named('ticket_activity'), ticket_titles: named('ticket_titles'), live: named('live'),
+    recent_hours: Math.max(0, ...read.map((p) => boards[p].recent_hours || 0)) || undefined,
+    unread: Object.fromEntries(packs.filter((p) => !boards[p]).map((p) => [p, errors[p] || 'its board did not answer'])),
+  }
+}
+function BoardPage({ useBoard }) {
+  const q = useBoard()
   const qc = useQueryClient()
   const [lanes, setLanesRaw] = useState(() => { const v = CTX.storage.get('boardLanes', []); return Array.isArray(v) ? v : [] })
   const setLanes = (v) => { setLanesRaw(v); CTX.storage.set('boardLanes', v) }
@@ -195,18 +223,18 @@ function PackBoard({ picker }) {
   const cards = (q.data && q.data.cards) || []
   const allLanes = useMemo(() => [...new Set([...((q.data && q.data.lanes) || []), ...lanes])].sort(), [q.data, lanes])
   const needle = text.trim().toLowerCase()
-  const keep = (c) => (!lanes.length || lanes.includes(c.lane)) && (!needle || `${c.ticket} ${c.title} ${c.id} ${c.lane} ${c.question || ''} ${c.error || ''}`.toLowerCase().includes(needle))
+  const keep = (c) => (!lanes.length || lanes.includes(c.lane)) && (!needle || `${c.pack || ''} ${c.ticket} ${c.title} ${c.id} ${c.lane} ${c.question || ''} ${c.error || ''}`.toLowerCase().includes(needle))
   // newest first in every column; Done by completion
   const byColumn = useMemo(() => COLUMNS.map((col) => [col, cards.filter((c) => col.statuses.includes(c.status) && keep(c)).sort((a, b) => (col.closed ? ts(b.completed || b.created) - ts(a.completed || a.created) : ts(b.created) - ts(a.created)))]), [cards, lanes, needle])
   const open = byColumn.filter(([col]) => !col.closed).reduce((n, [, cs]) => n + cs.length, 0)
   const closed = byColumn.filter(([col]) => col.closed).reduce((n, [, cs]) => n + cs.length, 0)
   const unmatched = cards.filter((c) => !COLUMNS.some((col) => col.statuses.includes(c.status))).length
-  const current = selected ? cards.find((c) => c.id === selected) : null
+  const current = selected ? cards.find((c) => uid(c) === selected) : null
   useEffect(() => { if (selected && q.data && !current) setSelected(null) }, [selected, q.data, current])  // the card left the board (archived elsewhere)
   const refresh = () => qc.invalidateQueries({ queryKey: ['cockpit'] })
   const toggleLane = (l) => setLanes(lanes.includes(l) ? lanes.filter((x) => x !== l) : [...lanes, l])
   const laneChip = (l) => { const on = lanes.includes(l); const hue = laneHue(l); return h('button', { key: l, type: 'button', onClick: () => toggleLane(l), className: 'cockpit-kb-chip', style: on ? { color: hue, borderColor: hue, background: `color-mix(in srgb, ${hue} 14%, transparent)` } : { color: 'var(--ui-text-secondary)', borderColor: stroke } }, l) }
-  const filterRow = h('div', { className: 'cockpit-kb-filter' }, ...(picker ? [picker] : []),
+  const filterRow = h('div', { className: 'cockpit-kb-filter' },
     h('span', { className: 'cockpit-kb-total' }, open), h('span', { className: 'text-xs', style: sub }, `open · ${closed} done`), unmatched ? h('span', { className: 'text-xs', style: sub }, `· ${unmatched} other`) : null,
     h('span', { className: 'mx-1', style: sub }, '|'),
     ...allLanes.map(laneChip), lanes.length ? btn('all lanes', () => setLanes([]), { title: 'clear the lane filter' }) : null,
@@ -214,9 +242,9 @@ function PackBoard({ picker }) {
   const strip = q.error && !q.data ? h('div', { className: 'p-3 text-xs', style: { color: DANGER } }, String(q.error.message || q.error))
     : !q.data ? h('div', { className: 'p-6 text-center text-xs', style: sub }, 'loading the board')
     : h('div', { className: 'cockpit-kb-lanes' }, ...byColumn.map(([col, cs]) => h(Column, { key: col.id, column: col, cards: cs, activity: q.data && q.data.ticket_activity, titles: q.data && q.data.ticket_titles, live: q.data && q.data.live, recentHours: q.data && q.data.recent_hours, selected, onOpen: (id) => setSelected(id === selected ? null : id) })))
-  return h('div', { className: 'cockpit-kb flex min-h-0 flex-1' },
+  return h(UnderPacks, { errors: q.data && q.data.unread }, h('div', { className: 'cockpit-kb flex min-h-0 flex-1' },
     h('div', { className: 'flex min-w-0 flex-col', style: { flex: current ? '0 0 54%' : '1 1 auto', borderRight: current ? `1px solid ${stroke}` : 'none', minHeight: 0 } }, filterRow, strip),
-    current ? h(Pane, { onClose: () => setSelected(null) }, h(CardPane, { key: current.id, card: current, refresh })) : null)
+    current ? h(Pane, { onClose: () => setSelected(null) }, current.pack ? h(InPack, { pack: current.pack, key: uid(current) }, h(CardPane, { card: current, refresh })) : h(CardPane, { key: current.id, card: current, refresh })) : null))
 }
 
-export { Board, splitDone, stackByTicket, RECENT_HOURS }
+export { Board, merged, splitDone, stackByTicket, RECENT_HOURS }

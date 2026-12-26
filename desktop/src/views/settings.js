@@ -7,10 +7,10 @@
 // Below them: the plugin against its own repository (cockpitlib.self_update): what is installed, whether the repository is ahead, Update.
 import { useState } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, postShared, selectBox } from '../lib/sdk.js'
-import { InPack, usePack, usePacks, usePackSwitch, underPacks } from '../lib/pack.js'
+import { InPack, usePack, usePacks, useSelected } from '../lib/pack.js'
 import { copyBtn } from '../lib/secret.js'
 
-const SEATS = [['slots', 'Agent slots', 'a worker and a tester per slot (the slot stacks exist for three)'], ['intake', 'Intake seats', 'Dev kickoffs: intake reproduces and proposes'], ['reviewer', 'Reviewer seats', 'Review and Bump'], ['analyst', 'Analyst seats', 'Question']]
+const SEATS = [['slots', 'Agent slots', 'a worker and a tester per slot (each needs a slot stack of its pack)'], ['intake', 'Intake seats', 'Dev kickoffs: intake reproduces and proposes'], ['reviewer', 'Reviewer seats', 'Review and Bump'], ['analyst', 'Analyst seats', 'Question']]
 const num = (v) => (v === '' || v == null ? '' : Number(v))
 const box = (title, ...kids) => h('div', { className: 'flex flex-col gap-1 rounded border px-3 py-2', style: { borderColor: stroke } }, h('div', { className: 'cockpit-head mb-1' }, title), ...kids)
 
@@ -70,30 +70,33 @@ const saveButton = (disabled, onClick, label = 'Save') => h('button', { type: 'b
 
 // what a pack keeps for itself besides its worktree pass: its share of the machine's seats, and what its file says of
 // notifications and of the fence, shown and not edited here
-function PackShare({ own, caps, setCap }) {
+function PackShare({ own, caps, totals, setCap }) {
   const listed = Object.entries(own.egress || {})
   return [
-    box('This pack\'s share of the machine\'s seats (empty: no cap; 0: the pack starts nothing of that kind)',
-      ...SEATS.map(([k, label]) => row(label, `at most this many of the machine's ${label.toLowerCase()}`, field(caps[k], (v) => setCap(k, v), { min: 0, max: 8, step: 1, 'data-seats-max': k })))),
+    box(`Seats of ${own.name} (empty: as many as the machine has; 0: the pack starts nothing of that kind)`,
+      ...SEATS.map(([k, label]) => row(label, `${(own.seats || {})[k] ?? totals[k]} now, of the machine's ${totals[k]}`, field(caps[k], (v) => setCap(k, v), { min: 0, max: 8, step: 1, 'data-seats-max': k })))),
     box('Notifications and egress fence (from the pack file)',
       h('div', { 'data-pack-notify': '1' }, h('span', { style: sub }, 'notifies on: '), (own.notify || []).join(', ') || 'nothing'),
       ...(listed.length ? listed.map(([key, values]) => h('div', { key }, h('span', { style: sub }, `${key.replace(/_/g, ' ')}: `), h('span', { style: mono }, (values || []).join(', ')))) : [h('div', { key: 'none', style: sub }, 'no egress list of its own')]))]
 }
 
-// with several packs the page is two: what is the installation's, and what is the chosen pack's own
+// with several packs the page is two: what is the installation's (read through the default pack while all are selected),
+// and what is the selected pack's own
 function Settings() {
-  const [pack, picker] = usePackSwitch()
-  return h(InPack, { pack }, h(SettingsBody, { picker }))
+  const { def, errors, packs } = usePacks(); const selected = useSelected()
+  const readable = [selected, def, ...packs].find((p) => p && !errors[p]) || def
+  return h(InPack, { pack: selected || readable }, h(SettingsBody, {}))
 }
-function SettingsBody({ picker }) {
+function SettingsBody() {
+  const selected = useSelected()
   const { pack, post, rest, key } = usePack(); const { settled } = usePacks()
   const q = useQuery({ queryKey: key('cockpit', 'settings'), queryFn: () => rest('/settings'), refetchInterval: (d) => (d && d.apply && d.apply.running ? 2000 : 20000), retry: 1, enabled: settled })
   const qc = useQueryClient(); const [edit, setForm] = useState(null); const [busy, setBusy] = useState(false)   // edit: the unsaved form, null = what is saved
   const [gc, setGc] = useState(null)   // the lines of the last Preview / Run now of the worktree pass, this visit
   const [held, setHeld] = useState(null)   // several packs: the unsaved part of the chosen pack
   const [install, setInstall] = useState({})   // several packs: the unsaved default pack and Desktop fixes
-  if (q.error) return underPacks(picker, null, h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error)))
-  if (q.isLoading || !q.data) return underPacks(picker, null, h('div', { className: 'p-3 text-xs', style: sub }, 'loading'))
+  if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
+  if (q.isLoading || !q.data) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
   const d = q.data; const b = d.budget || {}; const lim = d.limits || {}; const form = edit || d.settings
   const inst = d.installation; const share = d.pack_settings || {}
   const own = held && held.pack === pack ? held : null; const gcOut = gc && gc.pack === pack ? gc.lines : null
@@ -127,7 +130,7 @@ function SettingsBody({ picker }) {
     ...(inst ? [part('Installation (all packs)'),
       box('Default pack', row('Default pack', 'where a command or a form with no pack named goes',
         selectBox(install.default_pack || inst.default_pack, (v) => setInstall({ ...install, default_pack: v }), inst.packs.map((p) => [p, p]), { 'aria-label': 'Default pack' })))] : []),
-    box('Seats per flow (the capacity pills count them; anything queued is a taken seat)',
+    box(inst ? 'Machine total of seats (what all packs may work at once; each pack has its own number under it)' : 'Seats per flow (the capacity pills count them; anything queued is a taken seat)',
       ...SEATS.map(([k, label, hint]) => row(label, `${hint} · ${(lim[k] || [1, 5]).join('–')}`, input(`seats.${k}`, form.seats[k], { min: (lim[k] || [1])[0], max: (lim[k] || [1, 5])[1], step: 1 })))),
     box('Budget (stops new kickoffs; the lanes already running finish)',
       row('Monthly cap, $', `the Hermes stack's list-price estimate this month (the Usage page): ≈$${(b.month_usd || 0).toFixed(2)}${b.cap_usd ? ` of $${b.cap_usd.toFixed(2)}` : ' · 0 = no cap'}`, input('budget.monthly_usd', form.budget.monthly_usd, { min: 0, step: 10 })),
@@ -149,8 +152,9 @@ function SettingsBody({ picker }) {
     d.apply.log ? h('details', null, h('summary', { className: 'cursor-pointer', style: sub }, `last apply${d.apply.rc != null ? ` (exit ${d.apply.rc})` : ''}`), h('pre', { className: 'whitespace-pre-wrap', style: mono }, d.apply.log)) : null,
     h('div', { style: sub }, `Stored in ${d.path || 'hermes/watch/settings.json'}. A seat taken away keeps its profile; nothing gives it cards.`),
     h(PluginUpdate),
-    ...(inst ? [part('Pack', picker), worktrees,
-      ...PackShare({ own: share, caps, setCap: (k, v) => setHeld({ ...(own || { pack }), caps: { ...(own && own.caps), [k]: v } }) }),
+    ...(inst && !selected ? [h('div', { 'data-pack-hint': '1', style: sub }, 'Choose a pack in the toolbar for its own seats and worktree pass.')] : []),
+    ...(inst && selected ? [part(`Pack ${pack}`), worktrees,
+      ...PackShare({ own: { ...share, name: pack }, caps, totals: d.settings.seats, setCap: (k, v) => setHeld({ ...(own || { pack }), caps: { ...(own && own.caps), [k]: v } }) }),
       h('div', { className: 'flex items-center gap-2' }, saveButton(busy || !own, savePack, `Save ${pack}`), own ? btn('Discard', () => setHeld(null)) : null)] : []))
 }
 
