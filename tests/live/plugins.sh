@@ -7,6 +7,7 @@
 set -u
 here=$(dirname "$0")
 "$here/home.sh" "$@"
+export HERMES_DISABLE_LAZY_INSTALLS=1   # as home.sh left its home (lib.sh)
 home=$(ls -d "$3"/run.*/hermes)
 echo "== plugin per profile (plugins/cockpit target | plugins.enabled has cockpit)"
 python3 - "$home" "$1" <<'PY'

@@ -9,6 +9,8 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
+import types
 
 import pytest
 
@@ -346,3 +348,19 @@ def test_a_verified_hermes_prints_no_note(env, monkeypatch, capsys):
         lambda pack, **_how: _told([{"severity": "error", "message": "board metadata missing", "fix": ""}]),
     )
     assert cli.main(["doctor"]) == 1 and capsys.readouterr().out == "board metadata missing\n"
+
+
+def test_a_shell_hooks_block_is_read_where_hermes_1_1_keeps_the_parser(monkeypatch):
+    """1.1 made `agent.shell_hooks` a package and moved the parser to its `wire` module."""
+    wire = types.ModuleType("agent.shell_hooks.wire")
+    wire._parse_response = lambda event, stdout: {"action": "block", "message": json.loads(stdout)["reason"]}
+    for name, module in (("agent", types.ModuleType("agent")), ("agent.shell_hooks", types.ModuleType("shell_hooks"))):
+        module.__path__ = []
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setitem(sys.modules, "agent.shell_hooks.wire", wire)
+    spec = importlib.util.spec_from_file_location(
+        "cockpit_bridge_hook_probe", os.path.join(ROOT, "hermes_bridge", "hook_probe.py")
+    )
+    bridge = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bridge)
+    assert bridge._shell_hook() == {"block": True}

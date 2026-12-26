@@ -8,6 +8,7 @@
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 "$here/home.sh" "$@" > /dev/null
+export HERMES_DISABLE_LAZY_INSTALLS=1   # as home.sh left its home (lib.sh)
 home=$(ls -d "$3"/run.*/hermes); base=$(dirname "$home")
 export COCKPIT_HERMES_HOME=$home COCKPIT_WORKSPACE=$base/ws COCKPIT_ROOT=$base/root COCKPIT_PACK=$1/packs/$2/pack.yaml
 export COCKPIT_WT=$base/root/wt COCKPIT_VOLUMES=$base/root/volumes

@@ -5,6 +5,8 @@
 # Outside pytest: a real setup of a pack, then Hermes's own view of each home's extra plugins, provider plugins and skills.
 # Usage: extras.sh <plugin-root> <pack-dir> <out-dir>
 set -u
+# shellcheck source=tests/live/lib.sh
+. "$(dirname "$0")/lib.sh"
 here=$(dirname "$0")
 plugin=$1; pack=$2; out=$3
 rm -rf "$out"; mkdir -p "$out"
@@ -16,9 +18,10 @@ for repo in api web; do
   GIT_AUTHOR_NAME=Dev GIT_AUTHOR_EMAIL=dev@example.test GIT_COMMITTER_NAME=Dev GIT_COMMITTER_EMAIL=dev@example.test git -C "$root/repos/$repo" commit -qm init
 done
 printf 'fixture-a\nfixture-b\n' > "$home/known-providers"
-export COCKPIT_WORKSPACE=$ws COCKPIT_ROOT=$root COCKPIT_HERMES_HOME=$home COCKPIT_PACK=$pack/pack.yaml
+export COCKPIT_WORKSPACE=$ws COCKPIT_ROOT=$root COCKPIT_HERMES_HOME=$home HERMES_HOME=$home COCKPIT_PACK=$pack/pack.yaml
 export COCKPIT_WT=$root/wt COCKPIT_VOLUMES=$root/volumes COCKPIT_HUMAN=1
 unset PYTEST_CURRENT_TEST COCKPIT_LANE
+warm_home "$home" "$plugin"
 echo "== setup"; "$plugin/bin/cockpit" setup >/dev/null; echo "exit $?"
 echo "== doctor"; "$plugin/bin/cockpit" doctor; echo "exit $?"
 echo "== hermes plugins list (enabled rows, non-cockpit)"

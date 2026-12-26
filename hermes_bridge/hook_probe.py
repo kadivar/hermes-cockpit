@@ -48,7 +48,10 @@ def _pre_tool_call():
 
 def _shell_hook():
     """A shell hook's stdout as Hermes reads it: both spellings of a block, each with its text."""
-    from agent.shell_hooks import _parse_response
+    try:
+        from agent.shell_hooks.wire import _parse_response  # where Hermes 1.1 keeps it
+    except ImportError:
+        from agent.shell_hooks import _parse_response
 
     want = {"action": "block", "message": WORD}
     ours = _parse_response("pre_tool_call", json.dumps({"action": "block", "message": WORD, "reason": WORD}))
