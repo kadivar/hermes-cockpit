@@ -384,6 +384,13 @@ def test_a_default_that_is_not_bound_is_said(two_packs):
     assert "the default pack gone is not bound" in pack_binding.unusable_default()
 
 
+def test_a_default_pack_that_cannot_be_read_is_said_without_the_errors_own_text(two_packs):
+    with open(two_packs["acme"]["pack"], "w", encoding="utf-8") as handle:
+        handle.write("name: [unclosed\n")
+    said = pack_binding.unusable_default()
+    assert "the default pack acme cannot be read" in said and "unclosed" not in said and ".yaml" not in said
+
+
 def test_a_call_that_names_no_folder_or_no_pack_is_refused(two_packs, monkeypatch):
     def gone():
         raise OSError("no folder")

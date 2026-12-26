@@ -51,8 +51,9 @@ def unusable_default() -> str:
     try:
         with paths.use_pack(name):
             load(paths.pack_path())
-    except (CockpitError, NeedMigrate, OSError) as exc:
-        return f"the default pack {name} cannot be read ({exc}): fix it, or {choose}"
+    except (CockpitError, NeedMigrate, OSError):
+        # a page shows this: the error's own text, with its paths, is for the person's terminal
+        return f"the default pack {name} cannot be read (cockpit pack check says why): fix it, or {choose}"
     return ""
 
 
