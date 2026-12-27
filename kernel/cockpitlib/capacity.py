@@ -86,8 +86,9 @@ def refusal_for(needed: str, caps: dict) -> str:
     return f"no free {needed} seat"
 
 
-def caps_for(pack, seats, free: int, open_cards: dict) -> dict:
-    """compute() with the pack's budget, its capacity rules and the last vault audit."""
+def caps_for(pack, seats, free: int, open_cards: dict, own_idle: int = 0) -> dict:
+    """compute() with the pack's budget, its capacity rules and the last vault audit. `own_idle` is how many of the `free`
+    slots the asking ticket holds already (kickoff.own_idle_slot): it takes no further one of the pack's number."""
     from .kanban import OPEN
     from .machine import taken_elsewhere
     from .settings import budget_state, seat_caps, without_slots
@@ -110,7 +111,7 @@ def caps_for(pack, seats, free: int, open_cards: dict) -> dict:
     if "slots" in most:
         from .machine import held_here
 
-        free = min(free, max(0, most["slots"] - held_here(seats["slots"])))
+        free = min(free, max(0, most["slots"] - (held_here(seats["slots"]) - own_idle)))
     return compute(
         free,
         open_cards,

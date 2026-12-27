@@ -302,8 +302,8 @@ def start(
         from .slots import hand_over_release_slots
 
         hand_over_release_slots(pack, seats["slots"], ticket)  # the last release ticket is done with it: no gc wait
-    free = len(free_slots(seats["slots"])) + own_idle_slot(pack, ticket, seats["slots"], steps)
-    caps = caps_for(pack, seats, free, open_cards(pack["board"]))
+    own = own_idle_slot(pack, ticket, seats["slots"], steps)
+    caps = caps_for(pack, seats, len(free_slots(seats["slots"])) + own, open_cards(pack["board"]), own_idle=own)
     bucket = entry["capacity_bucket"]
     if bucket == "test" and place is not None and place["slot"]:
         bucket = "test_local"

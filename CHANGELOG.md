@@ -74,6 +74,9 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Fixed
 
+- **A ticket starts in the slot it holds when its pack holds all of its number.** With several packs, a ticket's own idle
+  slot counted against the pack's `seats.max` as if it asked for one more, so once every slot of the pack was held no
+  held one could be worked in, and each start was refused with "no free dev seat". The number itself is unchanged.
 - Live's "all jobs" no longer holds up the other pages. It merges the 20 newest jobs, and any a lane works on, unless
   `desktop.live_jobs` says another number; older jobs stay in the list to pick. The same stream is read once at a time, a
   lane's sessions are read once, and only the rows shown are rendered.
