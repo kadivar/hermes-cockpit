@@ -1827,6 +1827,9 @@ _TOP = (
         'How many of the newest jobs Live\'s "all" stream merges (absent: 20). A job a lane works on is always in it.',
         20,
         min=1,
+        default=Ref("lane_feed:LIVE_JOBS"),
+        when=FALSY,
+        site="lane_feed._stream_tickets",
     ),
     _k(
         "desktop.done_recent_hours",

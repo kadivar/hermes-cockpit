@@ -129,6 +129,10 @@
    "key": "seats.slots"
   },
   {
+   "file": "lane_feed.py",
+   "key": "desktop.live_jobs"
+  },
+  {
    "file": "lend.py",
    "key": "privileged.on_deny"
   },

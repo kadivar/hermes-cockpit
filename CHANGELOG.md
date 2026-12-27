@@ -74,6 +74,7 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Fixed
 
+- `cockpit pack effective` and the key reference name the default of `desktop.live_jobs`, 20; an empty value still means it.
 - **A ticket starts in the slot it holds when its pack holds all of its number.** With several packs, a ticket's own idle
   slot counted against the pack's `seats.max` as if it asked for one more, so once every slot of the pack was held no
   held one could be worked in, and each start was refused with "no free dev seat". The number itself is unchanged.
