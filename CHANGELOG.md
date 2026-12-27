@@ -74,6 +74,9 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Fixed
 
+- Live's "all jobs" no longer holds up the other pages. It merges the 20 newest jobs, and any a lane works on, unless
+  `desktop.live_jobs` says another number; older jobs stay in the list to pick. The same stream is read once at a time, a
+  lane's sessions are read once, and only the rows shown are rendered.
 - A pack that names no `hours.standup` gets no daily standup job. It was made for midnight and failed every night; setup
   removes it, and its red row goes.
 - With several packs bound, a lane is refused the other packs' clones, worktrees and volumes too, and a lane that takes

@@ -1821,7 +1821,13 @@ _TOP = (
         "The https URL the diagram frame loads the mermaid module from; without it the Desktop's own renderer draws the diagram.",
         "https://cdn.example.test/mermaid.esm.min.mjs",
     ),
-    _k("desktop.live_jobs", "int", 'How many of the newest jobs Live\'s "all" stream merges.', 20, min=1),
+    _k(
+        "desktop.live_jobs",
+        "int",
+        'How many of the newest jobs Live\'s "all" stream merges (absent: 20). A job a lane works on is always in it.',
+        20,
+        min=1,
+    ),
     _k(
         "desktop.done_recent_hours",
         "int",
