@@ -411,7 +411,10 @@
         },
         "live_jobs": {
           "description": "How many of the newest jobs Live's \"all\" stream merges (absent: 20). A job a lane works on is always in it.",
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 1
         },
         "mermaid_url": {

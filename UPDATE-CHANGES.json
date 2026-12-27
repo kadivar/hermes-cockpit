@@ -6,6 +6,7 @@
   "barrier.containers",
   "desktop.diff_held_suffix",
   "desktop.hints",
+  "desktop.live_jobs",
   "finding_labels",
   "forge.find_ticket_prs",
   "forge.rereview_job",
