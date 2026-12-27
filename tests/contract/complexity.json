@@ -421,12 +421,8 @@
    "lines": 27
   },
   "kernel/cockpitlib/kickoff.py::start": {
-   "complexity": 71,
+   "complexity": 68,
    "lines": 229
-  },
-  "kernel/cockpitlib/lane_feed.py::job_stream": {
-   "complexity": 19,
-   "lines": 52
   },
   "kernel/cockpitlib/lane_vault.py::audit": {
    "complexity": 24,
