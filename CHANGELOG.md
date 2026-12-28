@@ -75,6 +75,9 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 ### Fixed
 
 - `cockpit pack effective` and the key reference name the default of `desktop.live_jobs`, 20; an empty value still means it.
+- **A lane's `cockpit ci`, `cockpit flow` and `cockpit outbox rework|chain` know the card it is running.** Hermes takes the card
+  out of the environment of a lane's shell, so each was refused with "is not this card's ticket (no card)" on the lane's
+  own ticket. The board now says which card the lane runs; with none, with two, or for another ticket it is still refused.
 - **A ticket starts in the slot it holds when its pack holds all of its number.** With several packs, a ticket's own idle
   slot counted against the pack's `seats.max` as if it asked for one more, so once every slot of the pack was held no
   held one could be worked in, and each start was refused with "no free dev seat". The number itself is unchanged.

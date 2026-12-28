@@ -13,6 +13,7 @@ from cockpitlib.kanban import board_cards, db_path, open_cards, place_card
 from cockpitlib.lanes import profile_dir
 from cockpitlib.pack import load
 from cockpitlib.store import read_db
+from tests.support.boards import put_card
 from tests.support.two_packs import NAMES
 
 
@@ -48,6 +49,24 @@ def test_a_card_names_the_packs_seat_and_reads_back_as_the_lane(renamed, name):
         connection.close()
         assert profile_dir("worker-1") == os.path.join(paths.hermes_home(), "profiles", f"worker-1_{name}")
         assert profile_dir(f"worker-1_{name}") == profile_dir("worker-1")
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_a_lanes_command_finds_the_card_its_renamed_seat_runs(renamed, name, monkeypatch):
+    from cockpitlib.cli import _own_ticket
+    from cockpitlib.errors import CockpitError
+
+    board = renamed[name]["board"]
+    for variable in ("COCKPIT_TICKET", "HERMES_KANBAN_TASK", "HERMES_KANBAN_BOARD"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("COCKPIT_LANE", "analyst")
+    monkeypatch.setenv("COCKPIT_PACK_NAME", name)
+    with paths.use_pack(name):
+        card = put_card(board, "TASK-1: ci", "analyst", "running")
+        assert _raw(board, card) == f"analyst_{name}"
+        _own_ticket("TASK-1")
+        with pytest.raises(CockpitError, match=r"TASK-2 is not this card's ticket \(TASK-1\)"):
+            _own_ticket("TASK-2")
 
 
 def test_a_profile_of_the_persons_own_keeps_its_name(renamed):
