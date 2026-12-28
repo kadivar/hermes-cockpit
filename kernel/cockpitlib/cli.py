@@ -1309,12 +1309,17 @@ def cmd_flow(argv) -> int:
 
 
 def _own_ticket(ticket: str) -> None:
-    """A lane acts only on the ticket of the card it runs; the human (no lane) on any."""
+    """A lane acts only on the ticket of the card it runs; the human (no lane) on any. Hermes takes the card out of the
+    environment of a lane's shell, so when nothing there names one, the board says which card the lane is running."""
     if not os.environ.get("COCKPIT_LANE"):
         return
-    from .skill_log import current_ticket
+    from .browser_card import _lane_card
+    from .skill_log import card_of, current_card, current_ticket
 
     mine = current_ticket()
+    if not mine and not current_card()[1]:
+        pack = _pack()
+        mine = card_of(str(pack.get("board") or ""), _lane_card(pack)).get("ticket") or ""
     if mine != ticket:
         raise CockpitError(f"{ticket} is not this card's ticket ({mine or 'no card'})")
 
