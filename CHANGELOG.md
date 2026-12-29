@@ -74,6 +74,8 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 
 ### Fixed
 
+- A password the vault generates always has a small letter and a capital. Now and then one had only the one or the other,
+  which a site that asks for both refuses.
 - `cockpit pack effective` and the key reference name the default of `desktop.live_jobs`, 20; an empty value still means it.
 - **A lane's `cockpit ci`, `cockpit flow` and `cockpit outbox rework|chain` know the card it is running.** Hermes takes the card
   out of the environment of a lane's shell, so each was refused with "is not this card's ticket (no card)" on the lane's

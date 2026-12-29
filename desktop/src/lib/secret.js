@@ -17,10 +17,10 @@ export function CredRows({ username, password }) {
     h('span', { style: sub }, 'password'), h('span', { style: mono }, show ? password : '•'.repeat(12), ' ', h('button', { type: 'button', onClick: () => setShow(!show), className: 'text-[0.6875rem]', style: { color: 'var(--ui-text-tertiary)' } }, show ? 'hide' : 'show')), copyBtn(password, 'password'))
 }
 
-const POOL = { letters: 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ', digits: '23456789', symbols: '!@#$%^&*-_=+?' }
+const POOL = { small: 'abcdefghijkmnopqrstuvwxyz', capitals: 'ABCDEFGHJKLMNPQRSTUVWXYZ', digits: '23456789', symbols: '!@#$%^&*-_=+?' }
 // a random password from the browser's own generator; every class is used at least once
 export const genPassword = (length = 20, symbols = true) => {
-  const pools = [POOL.letters, POOL.digits, ...(symbols ? [POOL.symbols] : [])]
+  const pools = [POOL.small, POOL.capitals, POOL.digits, ...(symbols ? [POOL.symbols] : [])]
   const all = pools.join('')
   const pick = (set) => { const b = new Uint32Array(1); const max = Math.floor(0x100000000 / set.length) * set.length; do { crypto.getRandomValues(b) } while (b[0] >= max); return set[b[0] % set.length] }
   const out = pools.map(pick)
