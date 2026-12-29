@@ -4,6 +4,7 @@
 nothing a lane sends after a request reaches Docker as a request of its own."""
 
 import contextlib
+import errno
 import json
 import shutil
 import socket
@@ -78,6 +79,16 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         return connection, ("", 0)
 
 
+def _no_more_to_send(lane: socket.socket) -> None:
+    """The gate may have answered and hung up already. Linux lets the lane end its side then, macOS says it is not
+    connected; the answer can be read either way."""
+    try:
+        lane.shutdown(socket.SHUT_WR)
+    except OSError as exc:
+        if exc.errno != errno.ENOTCONN:
+            raise
+
+
 @pytest.fixture
 def gate(two_packs):
     folder = tempfile.mkdtemp(prefix="gate-", dir="/tmp")  # noqa: S108 - a socket's address is short
@@ -94,12 +105,13 @@ def gate(two_packs):
             lane.connect(f"{folder}/gate")
             head = f"{method} {path} HTTP/1.1\r\nContent-Length: {len(data)}\r\n\r\n".encode()
             lane.sendall(raw or head + data + more)
-            lane.shutdown(socket.SHUT_WR) if not more else None
+            if not more:
+                _no_more_to_send(lane)
             said = b""
             while part := lane.recv(65536):
                 said += part
                 if more and b"got " in said:
-                    lane.shutdown(socket.SHUT_WR)
+                    _no_more_to_send(lane)
         head, _gap, answer = said.partition(b"\r\n\r\n")
         return int(head.split()[1]), answer
 

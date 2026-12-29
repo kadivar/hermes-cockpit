@@ -1149,6 +1149,13 @@ test('vault: the form follows the record kind; a password is a masked input with
   assert.ok(/^[A-Za-z0-9]{20}$/.test(genPassword(20, false)), 'no symbols when asked')
   assert.notEqual(genPassword(20), genPassword(20))
 })
+test('vault: a generated password has a small letter, a capital, a digit and, unless told not to, a symbol, however short it is', () => {
+  for (let i = 0; i < 200; i++) {
+    const full = genPassword(4); const plain = genPassword(3, false)
+    for (const kind of [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/]) assert.match(full, kind)
+    for (const kind of [/^[A-Za-z0-9]{3}$/, /[a-z]/, /[A-Z]/, /[0-9]/]) assert.match(plain, kind)
+  }
+})
 test('vault: the key bar says what opens the vault — open, locked with Unlock, a security key with Enter PIN and its touch — and never keeps the passphrase', () => {
   const bar = (key, extra = {}) => render(createElement(KeyBar, { state: { ...FX.vaults, key: { ttl: {}, ...key }, ...extra }, refresh() {} }))
   const open = bar({ secret: 'disk', needs: '', protected: false, quiet: true })

@@ -1625,9 +1625,9 @@ function CredRows({ username, password }) {
     copyBtn(password, "password")
   );
 }
-var POOL = { letters: "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ", digits: "23456789", symbols: "!@#$%^&*-_=+?" };
+var POOL = { small: "abcdefghijkmnopqrstuvwxyz", capitals: "ABCDEFGHJKLMNPQRSTUVWXYZ", digits: "23456789", symbols: "!@#$%^&*-_=+?" };
 var genPassword = (length = 20, symbols = true) => {
-  const pools = [POOL.letters, POOL.digits, ...symbols ? [POOL.symbols] : []];
+  const pools = [POOL.small, POOL.capitals, POOL.digits, ...symbols ? [POOL.symbols] : []];
   const all = pools.join("");
   const pick = (set) => {
     const b = new Uint32Array(1);
