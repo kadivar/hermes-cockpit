@@ -12,6 +12,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
+import { pinned } from './pinned.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
@@ -75,7 +76,8 @@ const asked = []   // [method, path with query, body] of every request
 const notes = []
 const STORED = {}
 const ctx = {
-  rest: (p, opts) => {
+  rest: (given, opts) => {
+    const p = pinned(given)
     asked.push([(opts && opts.method) || 'GET', p, opts && opts.body]); globalThis.__cockpitLastRest = p
     return Promise.resolve(FX[p.replace(/^\//, '').split('?')[0]] ?? {})
   },

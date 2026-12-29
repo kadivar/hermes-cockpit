@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
+import { pinned } from './pinned.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
@@ -32,7 +33,7 @@ globalThis.document = { head: { appendChild() {} }, createElement: () => ({ setA
 
 const restCalls = []
 const ctx = {
-  rest: (p, opts) => { globalThis.__cockpitLastRest = p; restCalls.push([p, opts]); const key = p.replace(/^\//, '').split('?')[0]; return Promise.resolve(fixtures[key] ?? {}) },
+  rest: (given, opts) => { const p = pinned(given); globalThis.__cockpitLastRest = p; restCalls.push([p, opts]); const key = p.replace(/^\//, '').split('?')[0]; return Promise.resolve(fixtures[key] ?? {}) },
   storage: { get: (k, d) => d, set() {} },
   os: { openExternal() {}, revealPath() {}, notify() {}, writeClipboard() {} },
   onDispose() {},
@@ -66,7 +67,7 @@ console.error = (...a) => { if (String(a[0]).includes('containing a "key" prop i
 const failures = []
 for (const [view, needles] of Object.entries(views)) {
   let html = ''
-  try { html = renderToString(createElement(page.render().type, { initialView: view })) }
+  try { html = renderToString(createElement(page.render().props.children.type, { initialView: view })) }
   catch (e) { failures.push(`${view}: threw ${e && e.stack || e}`); continue }
   for (const n of needles) if (!html.includes(n)) failures.push(`${view}: rendered ${html.length} chars but no "${n}"`)
   console.log(`${failures.some((f) => f.startsWith(view + ':')) ? 'FAIL' : 'ok  '} ${view.padEnd(9)} ${html.length} chars`)

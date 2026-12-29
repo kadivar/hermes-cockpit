@@ -48,6 +48,9 @@ Before 1.0, a pack key may change; each change is listed here with what to write
 - `cockpit gate` records the commit each repo's gates judged. Plugins read it, a ticket's checkout and its drafts with
   `ticket_gate`, `ticket_checkout` and `ticket_drafts`.
 - With several packs the toolbar has one button per plugin, and a plugin's page can follow the selected pack.
+- **The Desktop page stays on one gateway, whatever chat is open.** The chat of an agent without cockpit no longer turns the
+  page into "404: Plugin not found". With a chat on another gateway open, the page says so and offers to open a chat on its
+  own, and then the way back to yours. Its gateway is the first where cockpit answered; another can be picked on the page.
 - `cockpit init` with a workspace already bound adds the new one as another pack (`--name` names it).
 - Plugin API version 2: every function takes `pack`, `packs()` lists the bound ones, and `using(pack)` makes the calls
   inside it act for that pack. Version 1 is still served.

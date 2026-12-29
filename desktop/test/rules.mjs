@@ -14,6 +14,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createElement } from 'react'
 import { renderToString } from 'react-dom/server'
+import { pinned } from './pinned.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(here, '..')
@@ -93,7 +94,7 @@ const notes = []
 const opened = []   // every address the page handed to the system (CTX.os.openExternal)
 const STORE = {}   // what the page keeps per viewer (CTX.storage) during the tests
 const ctx = {
-  rest: (p) => { globalThis.__cockpitLastRest = p; return Promise.resolve(FX[p.replace(/^\//, '').split('?')[0]] ?? {}) },
+  rest: (given) => { const p = pinned(given); globalThis.__cockpitLastRest = p; return Promise.resolve(FX[p.replace(/^\//, '').split('?')[0]] ?? {}) },
   storage: { get: (k, d) => (k in STORE ? STORE[k] : d), set: (k, v) => { STORE[k] = v } },
   os: { openExternal: (u) => opened.push(u), revealPath() {}, notify: (n) => notes.push(n), writeClipboard() {} },
   onDispose() {},
