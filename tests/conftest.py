@@ -44,6 +44,9 @@ __import__("atexit").register(shutil.rmtree, _SANDBOX_HOME, ignore_errors=True)
 os.environ["COCKPIT_HERMES_HOME"] = _SANDBOX_HOME
 for _name in ("COCKPIT_WORKSPACE", "COCKPIT_ROOT", "COCKPIT_PACK", "COCKPIT_PACK_NAME", "COCKPIT_LANE"):
     os.environ.pop(_name, None)
+# Nor does it hang on a fixture that git asks no remote host: the jobs some tests run look for an update in this very
+# checkout, whose origin is a real forge. The remotes of the tests are folders.
+os.environ["GIT_ALLOW_PROTOCOL"] = "file"
 
 
 def _inside(path: str, folder: str) -> bool:
