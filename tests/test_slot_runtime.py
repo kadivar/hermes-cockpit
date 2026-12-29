@@ -1344,8 +1344,6 @@ def test_a_helpers_file_that_cannot_run_is_refused_at_load(env, pack_file, tmp_p
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_helper_command_that_misbehaves_reads_as_failed_not_as_a_crash(env, pack_file, monkeypatch, tmp_path, capsys):
-    import time
-
     from cockpitlib import helpers
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -1405,9 +1403,9 @@ def test_a_helper_command_that_misbehaves_reads_as_failed_not_as_a_crash(env, pa
     assert helpers.options(pack, "refusing") == helpers.options(pack, "garbled") == helpers.options(pack, "gone") == []
     started = helpers.run(pack, "listed", "go", "two", background=True)
     assert started["code"] == 2
-    deadline = time.time() + 5
-    while not helpers._live("listed") and time.time() < deadline:
-        time.sleep(0.05)
+    assert helpers._read(helpers._record_path("listed"))["id"] == started["run"]
+    # the run itself ends at once: these helpers are in no pack file it could read. One that is still at work is this test
+    helpers._write(helpers._record_path("listed"), {"id": started["run"], "pid": os.getpid(), "status": "running"})
     assert helpers.run(pack, "listed", "go", "two")["already"]
     target = HELPER_CASES[load(pack_file)["name"]]
     helpers._write(helpers._record_path(target["target"]), {"id": "busy", "pid": os.getpid(), "status": "running"})
