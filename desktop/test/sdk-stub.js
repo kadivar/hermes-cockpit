@@ -34,7 +34,7 @@ export function useQuery({ queryKey, queryFn, enabled = true }) {
   if (globalThis.__cockpitRunQueries && queryFn) { try { const p = queryFn(); if (p && typeof p.catch === 'function') p.catch(() => {}) } catch { /* the request is recorded either way */ } }
   return { data: lookup(queryKey, queryFn), isLoading: false, error: null }
 }
-export const useQueryClient = () => ({ invalidateQueries: () => {} })
+export const useQueryClient = () => globalThis.__queryClient || ({ invalidateQueries: () => {} })
 export const ROUTES_AREA = 'routes'
 export const SIDEBAR_NAV_AREA = 'sidebar.nav'
 // the host's own markdown renderer; a test takes it away to stand for a Desktop that has none

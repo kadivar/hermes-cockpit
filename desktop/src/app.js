@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react'
 import { host, haptic, useQuery, useQueryClient, CTX, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, tabs, useList, postShared, selectBox } from './lib/sdk.js'
 import { HINTS, hintsOf } from './lib/packwords.js'
+import { heldBack } from './lib/home.js'
 import { Inbox } from './views/inbox.js'
 import { Attach, onPasteImages } from './views/outbox.js'
 import { Tickets } from './views/tickets.js'
@@ -194,7 +195,7 @@ function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openG
     kick ? h(KickoffForm, { onDone: () => setKick(false) }) : null,
     // Hermes's gateway sometimes stops answering for a few seconds (busy starting lane workers): that is not a plugin
     // that is missing, so it reads as a quiet retry over the last data, not as a red setup hint.
-    q.error ? (q.data || /ticket bootstrap|Timed out connecting|ECONNREFUSED|ECONNRESET/i.test(String(q.error.message || q.error))
+    q.error && !heldBack(q.error) ? (q.data || /ticket bootstrap|Timed out connecting|ECONNREFUSED|ECONNRESET/i.test(String(q.error.message || q.error))
       ? h('div', { className: 'px-3 py-1 text-[0.6875rem]', 'data-reconnecting': '1', style: { color: 'var(--ui-text-tertiary)' } }, 'Hermes did not answer for a moment — retrying' + (q.data ? '; the last data is shown' : ''))
       : h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, 'Backend not reachable: ', String(q.error.message || q.error), ' — is cockpit in plugins.enabled (~/.hermes/config.yaml)? cockpit setup apply does that.')) : null,
     view === 'usage' ? h(Usage, {}) : view === 'vault' ? h(Vault, {}) : view === 'settings' ? h(Settings, {}) : view === 'platform' ? h(Platform, {}) : view === 'live'
